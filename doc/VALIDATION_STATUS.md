@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Build interruption and recovery on macOS — 2026-12-19
+
+[Real Ninja Stop and timeout checks](evidence/20261219-xlang3-optimized.md#interrupt-forwarding-on-macos-arm64)
+passed after adding interrupt forwarding. All 60 native tests passed.
+Edge retained the failed turn across restart and review. Drivers that
+ignore interrupts and leave separate groups still need stronger containment.
+
 ## xlang3 build timeout and cleanup failure — 2026-12-19
 
 [Edge rebuild evidence](evidence/20261219-xlang3-optimized.md) records

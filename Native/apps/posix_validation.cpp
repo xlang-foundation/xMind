@@ -210,7 +210,7 @@ class ValidationChild {
     bool reaped_ = false;
 public:
     ValidationChild(pid_t pid,pid_t group):pid_(pid),group_(group){}
-    void terminate() const { if(::kill(-group_,SIGKILL)!=0&&errno!=ESRCH)throw ProcessEffectUncertain("Could not terminate validation process group"); }
+    void signal_group(int signal) const { if(::kill(-group_,signal)!=0&&errno!=ESRCH)throw ProcessEffectUncertain("Could not terminate validation process group"); }
     bool group_empty() const {
         if(::kill(-group_,0)==0)return false;
         // A denied or interrupted probe cannot establish retirement. Keep
@@ -336,6 +336,17 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
     checked(posix_spawnattr_setflags(&attributes.value,POSIX_SPAWN_SETPGROUP));
 #endif
     checked(posix_spawnattr_setpgroup(&attributes.value,group));
+    // Do not inherit a launcher that ignored or blocked Ctrl-C.
+    short flags=0;
+    checked(posix_spawnattr_getflags(&attributes.value,&flags));
+    sigset_t defaults,mask;
+    checked(sigemptyset(&defaults));
+    checked(sigaddset(&defaults,SIGINT));
+    checked(pthread_sigmask(SIG_SETMASK,nullptr,&mask));
+    checked(sigdelset(&mask,SIGINT));
+    checked(posix_spawnattr_setsigdefault(&attributes.value,&defaults));
+    checked(posix_spawnattr_setsigmask(&attributes.value,&mask));
+    checked(posix_spawnattr_setflags(&attributes.value,flags|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK));
     std::vector<std::string> arguments=profile.arguments;
     arguments.insert(arguments.begin(),profile.executable);
     std::vector<char*> argv;
@@ -368,6 +379,7 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
         LiveOutput live;
         auto limit=start+budget;
         bool terminated=false;
+        std::optional<Clock::time_point> force_at;
         int status=0;
         for(;;){
             stage="supervision";
@@ -377,7 +389,14 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
             drain(errors,true,result,store,run,operation);
             stage="output_progress";
             if(!service)live.publish(store,run,operation,profile.id,result,output.eof&&errors.eof);
-            if(output.eof&&errors.eof){
+            // Ninja puts workers in separate groups. Give the build driver
+            // time to forward SIGINT even if the root exits and pipes close.
+            // Escalate while the group leader is still pinned, before reaping.
+            if(force_at && Clock::now()>=*force_at){
+                child.signal_group(SIGKILL);
+                force_at.reset();
+            }
+            if(!force_at&&output.eof&&errors.eof){
                 stage="exit_status";
                 if(const auto exit=child.reap_if_exited()){
                     // Once the root PID can be reused, only observe the group.
@@ -396,7 +415,8 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
             stage="retirement";
             const auto now=Clock::now();
             if(!terminated&&(cancel.stop_requested()||now>=limit)){
-                child.terminate();
+                child.signal_group(SIGINT);
+                force_at=now+std::chrono::milliseconds(foreground_interrupt_ms);
                 terminated=true;
                 result.termination=cancel.stop_requested()?ProcessTermination::cancelled:ProcessTermination::timed_out;
                 limit=now+5s;

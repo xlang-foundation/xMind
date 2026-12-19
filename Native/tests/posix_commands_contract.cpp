@@ -2026,6 +2026,11 @@ static void edit_skip_journal(const std::string& root,const std::vector<std::str
 }
 int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])==foreground_guard_arg)return foreground_guard_main();
+    if(argc==3 && std::string_view(argv[1])=="ninja-worker"){
+        alarm(12);
+        std::ofstream(argv[2])<<getpid()<<' '<<getpgrp()<<' '<<getppid()<<std::endl;
+        for(;;)pause();
+    }
     if(argc==2 && std::string(argv[1])=="owner-loss-tree"){
         const auto child=fork();
         if(child<0)return 1;
@@ -2034,10 +2039,35 @@ int main(int argc,char** argv){
         for(;;)pause();
     }
     if(argc==2 && std::string(argv[1])=="wait-tree"){
+        // Ninja runs compilers in separate groups and forwards interrupts.
+        // A hard kill of just the outer group leaves the compiler alive.
+        alarm(12);
+        sigset_t signals;
+        sigemptyset(&signals);
+        sigaddset(&signals,SIGINT);
+        if(sigprocmask(SIG_BLOCK,&signals,nullptr))return 1;
         const auto child=fork();
         if(child<0)return 1;
-        alarm(12);
-        if(child>0)std::cout<<child<<' '<<getpgrp()<<std::endl;
+        if(child==0){
+            alarm(12);
+            close(STDOUT_FILENO);
+            close(STDERR_FILENO);
+            for(;;)pause();
+        }
+        if(setpgid(child,child))return 2;
+        // This worker stays in the original group and ignores interrupts.
+        const auto stubborn=fork();
+        if(stubborn<0)return 3;
+        if(stubborn==0){
+            alarm(12);
+            for(;;)pause();
+        }
+        std::cout<<child<<' '<<getpgrp()<<' '<<stubborn<<std::endl;
+        int received=0;
+        if(sigwait(&signals,&received)||received!=SIGINT)return 4;
+        kill(-child,SIGKILL);
+        int status;
+        while(waitpid(child,&status,0)<0&&errno==EINTR){}
         for(;;)pause();
     }
     if(argc==3 && (std::string_view(argv[1])=="serve"||std::string_view(argv[1])=="serve-tree")){
@@ -3010,10 +3040,10 @@ int main(int argc,char** argv){
             require(record.state==OperationState::uncertain && result.at("termination")=="cancelled" &&
                 result.at("process_tree_retired")==true,"interrupted process effects must remain unconfirmed");
             std::istringstream report_ids(result.at("stdout").at("data").get<std::string>());
-            pid_t child=0,group=0;
-            require(bool(report_ids>>child>>group)&&child>1&&group>1,"cancel fixture identities missing");
+            pid_t child=0,group=0,stubborn=0;
+            require(bool(report_ids>>child>>group>>stubborn)&&stubborn>1&&child>1&&group>1,"cancel fixture identities missing");
             const int root_pid=result.at("pid");
-            for(const auto pid:{root_pid,child,group,-group})require(::kill(pid,0)<0 && errno==ESRCH,"cancel left a live process");
+            for(const auto pid:{root_pid,child,stubborn,group,-group})require(::kill(pid,0)<0 && errno==ESRCH,"cancel left a live process");
         }
         store.transition("sixth",RunState::running,RunState::cancelled).get();
         // Reconcile only our fixture, after verifying every process above.
@@ -3032,10 +3062,10 @@ int main(int argc,char** argv){
         require(interrupted.state==OperationState::uncertain && receipt_timeout.at("termination")=="timed_out" &&
             receipt_timeout.at("process_tree_retired")==true && receipt_timeout.at("output_artifact").at("state")=="complete",
             "timeout lost output or quarantine");
-        pid_t child=0,group=0;
+        pid_t child=0,group=0,stubborn=0;
         std::istringstream identities(receipt_timeout.at("stdout").at("data").get<std::string>());
-        require(bool(identities>>child>>group)&&child>1&&group>1,"timeout fixture identities missing");
-        for(const auto pid:{receipt_timeout.at("pid").get<int>(),child,group,-group})
+        require(bool(identities>>child>>group>>stubborn)&&stubborn>1&&child>1&&group>1,"timeout fixture identities missing");
+        for(const auto pid:{receipt_timeout.at("pid").get<int>(),child,stubborn,group,-group})
             require(::kill(pid,0)<0 && errno==ESRCH,"timeout left a live process");
         store.transition("timeout-run",RunState::running,RunState::failed,
             R"({"reason":"process_timeout_uncertain"})").get();
@@ -3054,6 +3084,78 @@ int main(int argc,char** argv){
             "Inspected the wait-only fixture output and verified process retirement.").get();
         require(settled.state==OperationState::failed && Json::parse(settled.result_json).at("termination")=="timed_out",
             "reconciliation erased the timeout or implied success");
+        // Exercise actual Ninja process groups when both tools are supplied.
+        if(const auto cmake=std::getenv("XMIND_TEST_CMAKE")){
+            const auto ninja=std::getenv("XMIND_TEST_NINJA");
+            require(ninja && std::filesystem::equivalent(exe,root+"/xmind_posix_commands_contract"),
+                    "real Ninja fixture requires the native build directory and Ninja");
+            // A sibling of the command must survive both cleanup paths.
+            const pid_t sibling=fork();
+            require(sibling>=0,"cannot start unrelated process");
+            if(sibling==0){
+                alarm(20);
+                for(;;)pause();
+            }
+            struct SiblingGuard{
+                pid_t pid;
+                ~SiblingGuard(){
+                    if(pid<=0)return;
+                    kill(pid,SIGKILL);
+                    while(waitpid(pid,nullptr,0)<0&&errno==EINTR){}
+                }
+            } sibling_guard{sibling};
+            for(bool stop:{true,false}){
+                const std::string op=stop?"ninja-stop":"ninja-timeout";
+                const auto stem=op+"-"+std::to_string(getpid());
+                Cleanup rules{root+"/"+stem+".ninja"},report{root+"/"+stem+".pid"};
+                std::ofstream(rules.db)<<"rule waitworker\n  command = exec ./xmind_posix_commands_contract ninja-worker "
+                    <<stem<<".pid\nbuild "<<stem<<".out: waitworker\n";
+                begin(op,"owner");
+                const auto deadline=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    (std::chrono::system_clock::now()+(stop?6s:3s)).time_since_epoch()).count();
+                std::stop_source source;
+                auto run=std::async(std::launch::async,[&]{
+                    return runner.command(store,op,op,cmake,{"-E","env",ninja,"-f",stem+".ninja"},deadline,source.get_token());
+                });
+                pid_t worker=0,worker_group=0,driver=0;
+                bool approved=false;
+                while(run.wait_for(10ms)!=std::future_status::ready){
+                    if(!approved){
+                        try{
+                            const auto item=store.operation(op).get();
+                            if(item.state!=OperationState::awaiting_approval)continue;
+                            require(Json::parse(item.spec.arguments_json).at("executable")==std::filesystem::canonical(cmake).string(),"wrong build tool");
+                            store.decide_operation(op,OperationDecision::allow,"local-owner").get();
+                            approved=true;
+                        }catch(const NotFound&){}
+                    }
+                    pid_t observed=0;
+                    if(!worker && (std::ifstream(report.db)>>observed>>worker_group>>driver)){
+                        worker=observed;
+                        require(worker>1&&driver>1&&worker_group==worker&&getpgid(driver)!=worker_group,"expected a distinct Ninja worker group");
+                        if(stop)source.request_stop();
+                    }
+                }
+                try{(void)run.get();throw std::runtime_error("interrupted build returned success");}
+                catch(const ProcessEffectUncertain&){}
+                const auto record=store.operation(op).get();
+                const auto receipt=Json::parse(record.result_json);
+                require(approved&&worker>1&&driver>1&&record.state==OperationState::uncertain&&
+                        receipt.at("termination")== (stop?"cancelled":"timed_out"),"missing build interruption");
+                for(auto id:{worker,-worker_group,driver,receipt.at("pid").get<int>()}){
+                    for(int n=0;n<50&&kill(id,0)==0;++n)poll(nullptr,0,10);
+                    require(kill(id,0)<0&&errno==ESRCH,"build process survived interruption");
+                }
+                store.transition(op,RunState::running,stop?RunState::cancelled:RunState::failed,
+                    stop?"{}":R"({"reason":"process_timeout_uncertain"})").get();
+                store.reconcile_interrupted_process(op,"local-owner","Verified the test build and its worker group exited.").get();
+                if(waitpid(sibling,nullptr,WNOHANG)!=0){
+                    sibling_guard.pid=-1;
+                    throw std::runtime_error("unrelated process did not survive");
+                }
+                std::cout<<op<<" retired CMake, Ninja and worker "<<worker<<" and preserved sibling "<<sibling<<std::endl;
+            }
+        }
         // Seal the artifact while the approved child is still producing
         // output. The next append must fail without disclosing its contents.
         begin("capture-run","owner");

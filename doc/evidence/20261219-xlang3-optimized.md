@@ -79,3 +79,47 @@ After the idle restart the served layout matched the revised file
 Edge reopened the failed turn and showed 17 turns, 30 requests, three
 retries, three failures and one cancellation. Usage totals are lower
 bounds. The revised preview label still needs a live long build.
+
+## Interrupt forwarding on macOS arm64
+
+Reassembled 218,375 stdout bytes from process_output_chunks in byte-offset
+order. Output ended at [378/410], with no FAILED: or error: line and
+zero stderr bytes. The prior receipt reported tree retirement despite
+two surviving process groups. The new wait-tree contract reproduced
+that false positive before the fix (cancel left a live process).
+
+The group guard now survives SIGINT. The runner allows 500 ms for
+drivers such as Ninja to interrupt their own worker groups before
+forcing the original group down. Killing the owner also triggers this
+sequence through the guard socket. The command keeps its original
+deadline and uncertain outcome on interruption.
+
+To reproduce with a single-config Ninja build on macOS, build xmind
+and xmind_posix_commands_contract. From the configured build directory run
+
+```sh
+XMIND_TEST_CMAKE="$(command -v cmake)" XMIND_TEST_NINJA="$(command -v ninja)" \
+  ctest -R '^native_posix_.*(commands|owner_loss)_contract$' -V
+```
+
+The wait-tree fixture uses a separate child group and a same-group
+worker that ignores SIGINT. The optional real build runs cmake -E env
+with Ninja and a rule that runs a bounded worker. Checks include the
+worker PID, its separate group, Ninja and CMake. The 60-test run with
+these environment variables and -j 3 passed in 44.62 s. Stop removed
+worker 90028 and timeout removed 90032. The independent sibling 90018
+survived both. Foreground and server owner loss also passed.
+
+Runtime SHA-256
+`335f06ba5a24aa99838396b0b25c372a51de6c9d8e12f472c0420977f1477f35`.
+After an idle restart, headless Edge reopened the same failed turn and
+verified usage against the journal (17 turns, 30 requests). Checked the
+tracked source inventory again, then used the operation review form to
+record manual cleanup and release quarantine. Operation state became
+failed, retaining timed_out and exit 137. The run stayed failed and
+the workspace run count stayed 35.
+
+This covers build drivers that forward interrupts. An uncooperative
+detached group can still escape. The original group retiring does not
+prove every descendant exited. The full optimized build, Linux and
+Windows checks remain open.
