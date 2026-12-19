@@ -478,20 +478,20 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   send({type:'event',event:{seq:27,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape:'rebuild_required',text:'PRIVATE'}}});
   assert.match(note.textContent,/skipped.*executable.*source changed.*Rebuild/i);
   assert.doesNotMatch(note.textContent,/PRIVATE/);
-  for(const [seq,shape,pattern] of [[28,'edit_anchors',/verify all changes/],[29,'edit_block_limit',/the edit block limit/],[30,'build_failed',/build failed.*Rebuild/],[31,'edit_anchor_missing',/did not match/],[32,'edit_anchor_ambiguous',/matched more than once/],[33,'edit_anchor_partial',/inside a line/],[34,'edit_anchor_order',/out of order/],[35,'command_envelope',/unsupported JSON command format.*No command/],[36,'edit_file_object',/raw file JSON.*did not apply/]]){
+  for(const [seq,shape,pattern] of [[28,'edit_anchors',/verify all changes/],[29,'edit_block_limit',/the edit block limit/],[30,'build_failed',/build failed.*Rebuild/],[31,'edit_anchor_missing',/did not match/],[32,'edit_anchor_ambiguous',/matched more than once/],[33,'edit_anchor_partial',/inside a line/],[34,'edit_anchor_order',/out of order/],[35,'command_envelope',/unsupported JSON command format.*No command/],[36,'edit_file_object',/raw file JSON.*did not apply/],[37,'command_json',/invalid JSON.*No command/],[38,'command_list',/at most 64 arguments.*No command/]]){
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     assert.match(note.textContent,pattern);assert.doesNotMatch(note.textContent,/PRIVATE/);
   }
-  for(const [seq,shape,pattern] of [[37,'create_end',/END_CREATE/],[39,'create_sequence',/duplicate/]]){
+  for(const [seq,shape,pattern] of [[39,'create_end',/END_CREATE/],[41,'create_sequence',/duplicate/]]){
     send({type:'event',event:{seq,run_id:'app_one',kind:'agent.invalid_proposal',data:{shape,text:'PRIVATE'}}});
     send({type:'event',event:{seq:seq+1,run_id:'app_one',kind:'agent.incomplete_action_retry',data:{action_error:'invalid_block'}}});
     assert.match(note.textContent,pattern);assert.match(note.textContent,/correction was requested/);
     assert.doesNotMatch(note.textContent,/PRIVATE/);
   }
-  emit(41,'operation.awaiting_approval','app_one');
-  emit(40,'agent.file_continuation','app_one');
-  assert.match(note.textContent,/^Earlier attempt · The new file list/);
+  emit(43,'operation.awaiting_approval','app_one');
   emit(42,'agent.file_continuation','app_one');
+  assert.match(note.textContent,/^Earlier attempt · The new file list/);
+  emit(44,'agent.file_continuation','app_one');
   assert.doesNotMatch(note.textContent,/Earlier attempt/);
   select('app_two');assert.equal(note.hidden,true);assert.equal(note.textContent,'');
   send({type:'runs',selected:'app_two',runs:[{id:'app_two',state:'failed'}]});

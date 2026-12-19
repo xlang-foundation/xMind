@@ -266,3 +266,31 @@ The live run therefore tests the existing reverse order. Only the
 synthetic peer demonstrated the new empty-first correction. The C++
 benchmark remains open. Further investigation should distinguish invalid
 JSON from wrong argument types without retaining rejected command text.
+
+## Command format diagnostics
+
+The command correction originally supplied the same instruction for
+malformed JSON, a missing or oversized list, and a list containing
+non-string values. The added native_chat_provider_contract cases
+failed with "Missing safe reason for command correction". Run this
+contract with native_requested_source_contract to check the fixed
+diagnostic shapes, bounded correction, preservation of source reads
+and original task, and the absence of rejected arguments in the
+correction. The focused compiler correction offers one ACTION example
+and keeps the command restrictions in the system message. It does
+not turn a rejected argument list into a command. The browser and VS
+Code suites passed 1,180 tests with zero skips including the new
+command_json and command_list notices.
+
+The isolated Mac build
+`c06ddab8f71e721167b0de827efb417639ae6e102d871786c7fbeea0178d2f58`
+passed 58/58 native tests in 91.95 seconds. After the idle restart,
+send message 9443 once in the same Edge session. Run
+`9fff36138dbd4d25ba142251b6efc0ce` used Default permissions and the same
+CantorServe model. Activity displayed the invalid JSON notice and
+a pending correction matching event 133823. The second request used
+2,343 input tokens and 903 output tokens. The final event 133913
+reported chat_action_field_ambiguous. After reload, Edge retained
+the unknown or ambiguous field diagnostic. The journal had no
+operations and the two C++ source hashes and tracked diff were unchanged.
+The corrected format did not deliver a usable proposal.

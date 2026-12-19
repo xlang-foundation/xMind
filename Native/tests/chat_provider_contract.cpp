@@ -960,7 +960,11 @@ int main(int argc,char** argv) {
                 {"RUN [\"PRIVATE\"]\nextra","command_sequence"},
                 {R"({"cmd":["bash","-lc","apply_patch PRIVATE"]})","command_envelope"},
                 {R"({"cmd":["g++","PRIVATE"],"workdir":"."})","command_envelope"},
-                {"RUN [\"PRIVATE\"]\nRUN {}","command_arguments"}}){
+                {"RUN [\"PRIVATE\"]\nRUN {}","command_list"},
+                {"RUN [\"PRIVATE\",","command_json"},
+                {"RUN [\"PRIVATE\"] extra","command_json"},
+                {"RUN []","command_list"},
+                {"RUN [\"PRIVATE\",3]","command_arguments"}}){
                 ModelRequest request;
                 request.tools={{"run_command","run","{}"}};
                 request.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Build and run"}};
@@ -975,6 +979,14 @@ int main(int argc,char** argv) {
                         std::string_view(cantorserve::incomplete_code(error))=="invalid_block","Unsafe partial command");
                     cantorserve::ActionRetry repair;
                     require(repair.begin(error,{})&&!repair.begin(error,{}),"Command retry bound");
+                    auto guided=request;
+                    repair.guide_format(guided);
+                    const auto& hint=guided.messages.front().content;
+                    require(hint.find("PRIVATE")==std::string::npos &&
+                            (shape!="command_json" || hint.find("invalid JSON")!=std::string::npos) &&
+                            (shape!="command_list" || hint.find("nonempty array")!=std::string::npos) &&
+                            (shape!="command_arguments" || hint.find("flat array of strings")!=std::string::npos),
+                            "Missing safe reason for command correction");
                     auto restricted=request;
                     restricted.tools={{"read_file","read","{}"}};
                     repair.guide_format(restricted);

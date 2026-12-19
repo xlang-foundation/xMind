@@ -166,6 +166,15 @@ int main() {
                 cantorserve::ActionRetry retry;
                 assert(retry.begin(error,{}));
                 retry.guide_format(repair);
+                for(bool document:{false,true}){
+                    const auto corrected=cantorserve::text_actions(repair,false,document);
+                    const auto& body=corrected.messages.back().content;
+                    for(auto item:{"current sample.cpp","current sample_test.cpp","Build sample and run tests.",
+                                   "Partial listing","ACTION {","only the compiler invocation"})
+                        assert(body.find(item)!=std::string::npos);
+                    assert(body.find("RUN ")==std::string::npos);
+                    assert(corrected.messages.front().content.find("Command restrictions: run")!=std::string::npos);
+                }
                 rejected=error.shape==cantorserve::InvalidProposal::Shape::command_envelope &&
                     repair.retry_invalid_command && !retry.begin(error,{});
             }
