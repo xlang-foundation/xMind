@@ -9,7 +9,10 @@ checks. The live compile succeeded, but the proposed test command
 duplicated the executable and was denied. After adding an argument
 check, the [same request in Edge](evidence/20261219-approval-scope.md#retest-of-the-exact-invocation)
 compiled and ran with the correct arguments. The saved answer matched
-both exit codes after reload. Empty model responses still required retries.
+both exit codes after reload. That attempt needed a JSON retry. After
+a [follow-up change to the compiler prompt](evidence/20261219-approval-scope.md#streamed-proposal-after-compilation),
+the same request completed in three streamed calls without a retry.
+Broader provider reliability remains open.
 
 ## Interactive approval — 2026-12-19
 

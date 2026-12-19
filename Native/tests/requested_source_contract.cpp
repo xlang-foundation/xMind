@@ -2949,6 +2949,45 @@ int main() {
                 return cantorserve::text_actions(suite,false,retry);
             };
             const auto reduced=project(receipt);
+            {
+                auto literal=suite;
+                auto& prompt=literal.messages[literal.messages.size()-3].content;
+                auto& args=literal.messages[literal.messages.size()-2].tool_calls.front().arguments_json;
+                prompt="Compile Engine.cpp with g++ -o App Engine.cpp and run ./App. Tell me both exit codes.";
+                args=R"({"executable":"g++","arguments":["-o","App","Engine.cpp"]})";
+                const auto projected=[&]{
+                    return cantorserve::text_actions(literal,false,retry).messages.back().content.find(
+                        "exactly one array element")!=std::string::npos;
+                };
+                assert(projected());
+                const auto projected_wire=cantorserve::text_actions(literal,false,retry);
+                assert(projected_wire.messages.front().content.find("Available tools:")==std::string::npos);
+                assert(projected_wire.messages.back().content.find(prompt)!=std::string::npos);
+                assert(projected_wire.messages.back().content.find("RUN [\"./App") == std::string::npos);
+                const auto original=prompt;
+                for(auto invalid:{"Compile Engine.cpp with g++ and run ./app.",
+                                  "Compile Engine.cpp with g++ and run ./App --check.",
+                                  "Compile Engine.cpp with g++ and run ./App. Ask first.",
+                                  "Compile Engine.cpp with g++ and run ./App. Compile only."}){
+                    prompt=invalid;assert(!projected());
+                }
+                prompt=original;
+                for(auto invalid:{R"(["Engine.cpp","-o","Other"])",R"(["Engine.cpp","-o","App","-o","Other"])",
+                                  R"(["Engine.cpp","-c","-o","App"])",R"(["Other.cpp","-o","App"])",R"(["Engine.cpp","-o","App","-oOther"])"}){
+                    args=Json{{"executable","g++"},{"arguments",Json::parse(invalid)}}.dump();
+                    assert(!projected());
+                }
+                args=R"({"executable":"g++","arguments":["Engine.cpp","-o","./App"]})";
+                assert(projected());
+                auto partial=receipt;partial["truncated"]=true;
+                literal.messages.back().content=partial.dump();assert(!projected());
+                partial=receipt;partial["exit_code"]=1;
+                literal.messages.back().content=partial.dump();assert(!projected());
+                partial=receipt;partial["stderr"]["data"]="warning";
+                literal.messages.back().content=partial.dump();assert(!projected());
+                literal.messages.back().content=receipt.dump();
+                literal.messages.back().tool_call_id="foreign";assert(!projected());
+            }
             const auto& previous=reduced.messages[reduced.messages.size()-2].content;
             assert(previous.starts_with("Compiler exited 0.") && previous.find("test_parser")!=std::string::npos);
             const auto& prompt=reduced.messages.back().content;

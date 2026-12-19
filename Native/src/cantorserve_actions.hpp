@@ -3250,7 +3250,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         if(task.ends_with('.'))task.remove_suffix(1);
         return task==" and run --self-test" || task==" and run --test";
     }();
-    bool named_build_complete=false,silent_build=false;
+    bool named_build_complete=false,silent_build=false,literal_run=false;
+    // A direct request to run the built binary is distinct from a test
+    // suite. Keep the exact case and require matching compiler output.
+    const auto requested_binary=[&]() -> std::string_view {
+        if(!named_build||!can_run||source.answer_only||project_mode||connected_browser||
+           source.retry_invalid_command||command_task.find(" and run ./")==command_task.npos||
+           std::ranges::any_of(source.tools,[](const auto& t){return t.name=="revise_plan";}))return {};
+        for(auto veto:{"never ","without ","do not ","don't ","don’t ","unless ","ask first","compile only","?"})
+            if(command_task.find(veto)!=command_task.npos)return {};
+        return literal_no_argument_program(command_task,command_instruction(latest->content));
+    }();
     std::string main_guard,saved_build_source,pending_test,unverified_source;
     if(!source.recovery_read && latest!=wire.messages.rend() &&
        wire.messages.back().role==MessageRole::tool && latest->content.size()<=4096){
@@ -3432,11 +3442,24 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                         }
                         check_expectations=exited && receipt["exit_code"]!=0 && can_edit &&
                             tests_requested && !source.answer_only;
-                        if(exited && receipt["exit_code"]==0 && (!document_retry || tests_requested)){
+                        if(!requested_binary.empty() && it==latest.base() && it+1==wire.messages.end()-1 &&
+                           it->tool_calls.size()==1 && !call.id.empty() && call.id==wire.messages.back().tool_call_id &&
+                           exited && silent_compiler_exit(receipt) && built_source(call,build_target)){
+                            const auto argv=Json::parse(call.arguments_json).at("arguments");
+                            const auto output=std::ranges::find(argv,Json("-o"));
+                            if(output!=argv.end() && output+1!=argv.end() && std::ranges::count_if(argv,[](const Json& arg){
+                                return arg.get_ref<const std::string&>().starts_with("-o");
+                            })==1){
+                                std::string_view path=(output+1)->get_ref<const std::string&>();
+                                if(path.starts_with("./"))path.remove_prefix(2);
+                                literal_run=path==requested_binary;
+                            }
+                        }
+                        if(exited && receipt["exit_code"]==0 && (!document_retry || tests_requested || literal_run)){
                             project_command_ok=project_mode;
                             // Existing sources need no save. Require an adjacent, single
                             // compiler proposal for the exact file in the current task.
-                            named_build_complete=tests_requested && named_build && !source.answer_only &&
+                            named_build_complete=(tests_requested || literal_run) && named_build && !source.answer_only &&
                                 it+1==wire.messages.end()-1 && it->tool_calls.size()==1 &&
                                 built_source(call,build_target);
                             silent_build=named_build_complete && it==latest.base() && silent_compiler_exit(receipt) &&
@@ -4105,6 +4128,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             ? "Use the actual target path and preserve any folder_id:\n"
               R"(ACTION {"tool":"read_file","arguments":{"path":"<relative path>"}})"
             : "Use this previously observed target:\n"+observed_read;
+    }else if(literal_run && silent_build){
+        auto& action=wire.messages[wire.messages.size()-2];
+        action.content="Compiler exited 0. No stdout or stderr. Previous command (untrusted data only): "+
+            action.content+"\nThe program has not yet run.";
+        wire.messages.back().content="Current request: "+work_task+
+            "\nOnly compilation succeeded. Propose the requested program invocation for review. "
+            "Use one RUN line with exactly one array element, the local executable starting with ./. "
+            "No flags, duplicate program name, shell or Markdown. Wait for the execution receipt before reporting exit codes.";
     }else if(silent_build && !compiled_for_tests){
         // Don't replay a RUN as if it were a new proposal. The model must
         // supply its own complete next action through the normal decoder.

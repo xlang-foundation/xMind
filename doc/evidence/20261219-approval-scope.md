@@ -170,3 +170,38 @@ exit 0, matching SQLite. Input/output per request was 2,896/46,
 3,044/39 (empty), 2,958/53 and 3,181/31, all with zero cached input.
 The compiler did not run twice during recovery. This assisted example
 does not count as an unassisted qualification pass.
+
+## Streamed proposal after compilation
+
+Before the next change the two runs above both returned empty streamed
+replies immediately after a clean compile. The stored diagnostic for the
+last run recorded an empty content field and neither auxiliary output
+nor a separate message. An empty stream is insufficient to establish
+where in the upstream stack the content disappeared.
+
+The native request test first failed for a literal local program with no
+arguments. The formatter recognized a request to run tests but missed
+a request to run a specific program. The new handling shares the CLI
+argument guard's case-sensitive path recognition and requires a paired,
+successful, silent compiler result for the named input and matching
+`-o` output. It requests one program token from the model. It cannot
+create an operation on its own. Both streaming and JSON fixtures check
+false matches, changed tool IDs, diagnostics, failed builds, multiple
+outputs and explicit flags.
+
+The Mac build `568921c452a19e65e45fc6b90abdb6ef94e85e2c624fb1ee92807db8fbaa9693`
+passed 58/58 native tests in 96.59 seconds. After restarting the idle
+service, Edge repeated the same compile-and-run prompt under Default
+access. Run `63b6d0bf72cc4ec4ac6e695feb12ad93` recorded the same
+two executable paths and argument arrays as the previous table.
+Operation `656e5783271fd8ada6941829627b47a9` compiled in 80 ms and
+`06e66e18b8b63a9037e6214dd6e33372` ran in 265 ms. Both exited 0
+with their process trees retired. The first request used 3,239 input
+and 46 output tokens in 54,530 ms. The next request streamed the
+correct proposal with 2,311 input and 23 output tokens in 38,878 ms
+without a retry. A single live pass does not establish a failure rate.
+
+The third request took 62,472 ms with 3,549 input and 51 output tokens.
+All three calls reported zero cache hits. No empty response or retry
+was recorded. Edge showed completed after reload, the saved answer
+reported both exits correctly and the source hash was unchanged.

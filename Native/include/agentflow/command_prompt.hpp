@@ -67,4 +67,27 @@ inline std::string_view command_instruction(std::string_view task) {
         task.remove_prefix(split);
     }
 }
+
+// A single literal "run ./program" ending a sentence specifies empty
+// argv after the executable. Do not infer this for shell syntax,
+// multiple invocations or prose describing additional arguments.
+inline std::string_view literal_no_argument_program(std::string_view task,std::string_view original){
+    if(task.size()!=original.size())return {};
+    constexpr std::string_view prefix="run ./";
+    const auto start=task.find(prefix);
+    if(start==task.npos || (start && task[start-1]!=' ') ||
+       task.find(prefix,start+prefix.size())!=task.npos)return {};
+    const auto begin=start+4;
+    auto name=original.substr(begin);
+    name=name.substr(0,name.find_first_of(" \t\r\n"));
+    auto suffix=task.substr(begin+name.size());
+    if(name.ends_with('.'))name.remove_suffix(1);
+    else if(suffix.find_first_not_of(" \t\r\n")!=suffix.npos)return {};
+    if(name.size()<=2||name.size()>1024||name.ends_with('.')||
+       name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./-")!=name.npos)return {};
+    name.remove_prefix(2);
+    if(name.starts_with('/')||name.starts_with('-')||name.starts_with("./")||
+       name.find("../")!=name.npos||name.find("/./")!=name.npos||name.find("//")!=name.npos)return {};
+    return name;
+}
 }
