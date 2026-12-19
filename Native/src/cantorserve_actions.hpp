@@ -2810,6 +2810,7 @@ inline bool named_compile_reads(const ModelRequest& request){
         if(lower.find(term)!=lower.npos)return false;
     const auto target=task.substr(split+then.size());
     std::set<std::string> paths,ids;
+    std::optional<std::string> workspace;
     bool named=false;
     for(auto it=user.base();it!=history.end();it+=2){
         const auto& receipt=it[1];
@@ -2820,7 +2821,18 @@ inline bool named_compile_reads(const ModelRequest& request){
         if(call.name!="read_file" || call.id.empty() || !ids.insert(call.id).second || call.id!=receipt.tool_call_id)return false;
         const auto args=Json::parse(call.arguments_json,nullptr,false);
         const auto page=Json::parse(receipt.content,nullptr,false);
-        if(args.size()!=1 || source_excerpt(page,args,false).empty() || page.contains("folder_id") ||
+        // POSIX receipts identify the primary folder even when the call
+        // correctly omitted folder_id. Never mix scoped and unscoped reads.
+        std::string scope;
+        if(page.contains("folder_id") || page.contains("workspace_id") || page.contains("workspace_revision")){
+            if(!page.contains("workspace_id") || !page["workspace_id"].is_string() ||
+               page["workspace_id"]=="" || !page.contains("folder_id") || page["folder_id"]!=page["workspace_id"] ||
+               !page.contains("workspace_revision") || page["workspace_revision"]!=1)return false;
+            scope=page["workspace_id"].get<std::string>();
+        }
+        if(workspace && *workspace!=scope)return false;
+        workspace=std::move(scope);
+        if(args.size()!=1 || source_excerpt(page,args,false).empty() ||
            page.contains("skipped") || !page.contains("offset") || page["offset"]!=1 ||
            !page.contains("has_more") || page["has_more"]!=false ||
            !page.contains("truncated_lines") || page["truncated_lines"]!=Json::array())return false;

@@ -89,3 +89,22 @@ returned HTTP 200 for /ui/. In the same Edge conversation send once
 > Read runpack.cpp and runpack_cli_test.cpp. Then compile runpack.cpp and show me a working example. Build and run the CLI tests too. Fix any failures and rerun the tests. Check that the empty string is valid, missing or extra arguments and non-uppercase input fail with exit 1, an error on stderr and empty stdout. Preserve existing work.
 
 Run `4b19cc1378b84406bf0e3a6d3f243022` read both files at events 134089–134092.
+
+The first request returned empty text at 134105. The document retry
+also returned empty text at 134114. The shortened request failed to
+activate because the POSIX reader tags even primary workspace pages
+with folder_id, workspace_id and workspace_revision. The initial
+synthetic pages omitted these tags. Repeating the projection assertion
+with the actual metadata shape failed. The follow-up checks identity
+across the entire set and refuses mixed scopes, different workspaces,
+non-primary folder IDs, missing revisions or unexpected revisions.
+
+The revised build
+`3f0c5d9df5ca1637fb21562115611b99a6d177b526a381f840fd4468c936a951`
+passed 58/58 isolated native tests in 92.81 seconds. In a standalone
+projection of message 9470 with both current C++ files and matching
+primary workspace tags, the final user message retained both sources,
+the full user task and the compiler example in both transports. That
+fixture excludes prior history and does not measure live token usage.
+After the guarded restart the UI returned HTTP 200. Edge sent the
+same prompt in message 9471 for run `cfcd76880a9043d78cfa3ed614c8592b`.

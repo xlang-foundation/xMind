@@ -1031,6 +1031,24 @@ int main() {
                 wire.messages[1].content=="Read missing.ts";
         };
         assert(projects(request) && projects(request,true));
+        for(int k:{4,6}){
+            auto page=nlohmann::json::parse(request.messages[k].content);
+            page["folder_id"]=page["workspace_id"]="primary";
+            page["workspace_revision"]=1;
+            request.messages[k].content=page.dump();
+        }
+        assert(projects(request) && projects(request,true));
+        for(int kind=0;kind<5;++kind){
+            auto mixed=request;
+            auto page=nlohmann::json::parse(mixed.messages[6].content);
+            if(kind==0)page["folder_id"]="other";
+            if(kind==1)page["folder_id"]=page["workspace_id"]="other";
+            if(kind==2)page.erase("workspace_revision");
+            if(kind==3)page["workspace_revision"]=2;
+            if(kind==4)for(auto field:{"workspace_id","folder_id","workspace_revision"})page.erase(field);
+            mixed.messages[6].content=page.dump();
+            assert(!projects(mixed));
+        }
         for(int kind=0;kind<9;++kind){
             auto bad=request;
             if(kind==0)bad.messages.back().tool_call_id="different";
