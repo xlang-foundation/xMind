@@ -11,6 +11,74 @@ int main() {
     using agentflow::requested_source;
     {
         using namespace agentflow;
+        using Json=nlohmann::json;
+        const std::string draft="Continue the unfinished work from the interrupted turn. Check the current workspace first. "
+            "Preserve existing changes and do not repeat completed actions. 1 file change recorded. "
+            "Review saved results before repeating any action.\nNo command exit recorded after the latest edit in this turn."
+            "\n\nOriginal request\nUpdate sample and run tests.";
+        ModelRequest initial;
+        initial.tools={{"read_file","read","{}"},{"list_files","list","{}"},{"search_files","find","{}"},
+                       {"create_file","create","{}"},{"edit_file","edit","{}"},{"run_command","run","{}"}};
+        initial.messages={{MessageRole::system,"policy"},{MessageRole::tool,R"({"path":"old","content":"old"})",{},"old"},
+                          {MessageRole::user,draft}};
+        RecoveryInspection guard;
+        guard.begin("Explain this text: "+draft);
+        assert(!guard.pending());
+        guard.begin(draft);
+        auto replay=initial;
+        replay.messages={{MessageRole::system,"policy"},{MessageRole::user,"Update sample and run tests."},
+                         {MessageRole::assistant,"",{{"save","edit_file",R"({"path":"sample.cpp"})"}}},
+                         {MessageRole::tool,R"({"path":"other.cpp"})",{},"save"},
+                         {MessageRole::assistant,"",{{"build","create_file",R"({"path":"Makefile"})"}}},
+                         {MessageRole::tool,R"({"error":{"code":"target_exists"}})",{},"build"},
+                         {MessageRole::user,draft},{MessageRole::user,draft}};
+        const auto names=guard.targets(replay);
+        assert((names==std::vector<std::string>{"Makefile","sample.cpp"}));
+        const auto listed=Json::parse(R"({"path":".","entries":[{"kind":"file","name":"sample.cpp","extra":"PRIVATE"},{"kind":"file","name":"other.cpp"},{"kind":"file","name":"Makefile"}],"text":"SECRET"})");
+        const auto filtered=RecoveryInspection::filter_listing(listed,names);
+        assert(filtered["entries"].size()==2 && filtered.at("truncated")==true && filtered.at("previous_targets_only")==true);
+        for(auto field:{"PRIVATE","SECRET","other.cpp"})assert(filtered.dump().find(field)==std::string::npos);
+        for(auto veto:{" Do not list files."," Without tools."," Only read sample.cpp."}){
+            auto blocked=replay;
+            for(auto& msg:blocked.messages)if(msg.role==MessageRole::user)msg.content+=veto;
+            assert(guard.targets(blocked).empty());
+        }
+        auto amended=replay;
+        amended.messages.back().content.insert(draft.find("1 file change"),"Do not list files. ");
+        assert(guard.targets(amended).empty());
+        replay.messages[1].content="different task";
+        assert(guard.targets(replay).empty());
+        replay.messages[1].content="Update sample and run tests.";
+        replay.messages[2].tool_calls[0].arguments_json=R"({"path":"../outside"})";
+        replay.messages[4].tool_calls[0].arguments_json=R"({"folder_id":"elsewhere","path":"Makefile"})";
+        assert(guard.targets(replay).empty());
+        auto limited=initial;
+        guard.restrict_offer(limited);
+        assert(guard.pending() && limited.tools.size()==3 && limited.messages.front().content.starts_with("policy"));
+        ModelCompletion batch;
+        batch.tool_calls={{"a","read_file","{}"},{"b","create_file","{}"}};
+        assert(!tools_offered(limited,batch));
+        batch.tool_calls.pop_back();
+        assert(tools_offered(limited,batch));
+        guard.observe("read_file",{{"path","x"},{"content",""},{"error",Json::object()}});
+        guard.observe("list_files",{{"path","."},{"entries",Json::array()},{"skipped",true}});
+        guard.observe("search_files",{{"path","."},{"matches","wrong"}});
+        guard.observe("edit_file",{{"path","x"},{"content","old"}});
+        assert(guard.pending());
+        auto retry=initial;
+        retry.tools.erase(retry.tools.begin());
+        guard.restrict_offer(retry);
+        assert(!tools_offered(retry,batch) && retry.tools.size()==2);
+        for(const auto& [tool,key]:{std::pair{"read_file","content"},{"list_files","entries"},{"search_files","matches"}}){
+            guard.begin(draft);
+            guard.observe(tool,{{"path","x"},{key,std::string_view(key)=="content"?Json(""):Json::array()}});
+            auto next=initial;
+            guard.restrict_offer(next);
+            assert(!guard.pending() && next.tools.size()==initial.tools.size() && next.messages.front().content=="policy");
+        }
+    }
+    {
+        using namespace agentflow;
         using cantorserve::companion_test;
         ModelRequest r;
         const std::string task="Add a helper in src/lib.ts. Add regression tests in Tests/lib.spec.ts using the public export and run npm test.";

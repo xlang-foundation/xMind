@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Recovery after a saved edit — 2026-12-19
+
+[Edge recovery checks](evidence/20261219-recovery-order.md) distinguish
+an edit without a later command exit from a compiler exit without a
+later command result. The Mac runtime checked the workspace before
+requesting a new proposal. Both CantorServe responses were empty. The
+runpack recovery remains incomplete. Independent checks passed 77 CLI
+cases and four generated assertions. The isolated suites passed 58
+native and 1,180 browser and editor tests.
+
 ## Multi-turn C++ CLI in Edge — 2026-12-19
 
 [The digital-root exercise](evidence/20261219-cpp-behavior.md) now passes

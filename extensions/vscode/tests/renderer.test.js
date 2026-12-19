@@ -1064,6 +1064,48 @@ test('timeout recovery keeps test chronology and refreshes cancelled and empty t
   }
  }finally{r.dom.window.close();}
 });
+test('recovery distinguishes old commands, an untested build and a later command without replay',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='failure',session_id='saved';
+ const prompt=doc.getElementById('prompt'),original='Fix the program and run the tests.';
+ const turn={run_id,session_id,first:5,last:5,state:'failed',requests:[]};
+ const plan={workspace_id:'fixture-root',folder_id:'folder',workspace_revision:2,target_workspace_id:'folder',path:'private.cpp',
+  file_id:'file',before_content:'PRIVATE',after_content:'SECRET',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)};
+ const edit={id:'edit',run_id,workspace_id:plan.workspace_id,tool:'replace_file',state:'succeeded',expires_unix_ms:0,
+  arguments_json:JSON.stringify(plan),result_json:JSON.stringify({path:plan.path,file_id:plan.file_id,after_sha256:plan.after_sha256})};
+ const command=(id,executable,exit_code=0)=>{
+  const base=processProposalFixture();
+  return {...base,id,run_id,state:'succeeded',arguments_json:JSON.stringify({...JSON.parse(base.arguments_json),executable}),
+    result_json:JSON.stringify({...processOutcomeFixture(),operation_id:id,exit_code})};
+ };
+ const compiler=command('build','/usr/bin/g++'),run=command('run','/work/PRIVATE');
+ const stale='No command exit recorded after the latest edit in this turn.';
+ const built='Compiler exited 0 after the latest edit. No later command exit recorded in this turn.';
+ try{
+  r.send({type:'sessions',selected:session_id,workspace_id:'fixture-root',sessions:[{id:session_id,title:'Saved'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_incomplete_action',action_error:'empty'}}});
+  let previous=original;
+  for(const [operations,notice] of [[[edit],stale],[[compiler,run,edit],stale],[[edit,compiler],built],
+    [[edit,command('cl','C:/tools/CL.EXE')],built],[[edit,compiler,run],''],[[edit,command('failed','clang++',1)],''],
+    [[edit,{...compiler,run_id:'other'}],stale],[[run],'']]){
+   prompt.value='';
+   r.send({type:'transcript',turnMetrics:[turn],history:[{id:'msg_5',seq:5,role:'user',data:{content:previous}}]});
+   r.send({type:'operations',operations});
+   doc.getElementById('copy-recovery-report').click();
+   const copy=r.posted.at(-1).text,n=r.posted.length;
+   doc.getElementById('draft-follow-up').click();
+   assert.equal(r.posted.length,n);
+   for(const value of [copy,prompt.value,doc.getElementById('failure-actions').textContent]){
+    assert.equal(value.includes(stale),notice===stale,value);
+    assert.equal(value.includes(built),notice===built,value);
+   }
+   assert.equal(prompt.value.split('Original request').length,2);
+   assert.ok(prompt.value.endsWith(original));
+   assert.doesNotMatch(prompt.value,/PRIVATE|SECRET|private.cpp|g\+\+|fixture/);
+   previous=prompt.value;
+  }
+ }finally{r.dom.window.close();}
+});
 test('local recovery report binds process receipts, keeps drafts and never resends',()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='failed-run';
  try{

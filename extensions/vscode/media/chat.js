@@ -1962,7 +1962,7 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   const detail=facts.tests?[facts.tests]:[];
   if(plan&&typeof plan.executable==='string'&&Array.isArray(plan.arguments)){
     const name=plan.executable.split(/[\\/]/).pop();
-    if(/^(?:g\+\+|gcc|clang\+\+|clang|cl|c\+\+|cc|rustc|javac)(?:\.exe)?$/i.test(name))detail.push('Compiler');
+    if(/^(?:g\+\+|gcc|clang\+\+|clang|cl|c\+\+|cc|rustc|javac)(?:\.exe)?$/i.test(name)){facts.compiler=true;detail.push('Compiler');}
     if(plan.executable && plan.arguments.length<=64 && plan.arguments.every(arg=>typeof arg==='string')){
       const n=plan.arguments.length;
       facts.argumentCount=n===0?'No arguments':n===1?'1 argument':n+' arguments';
@@ -1984,6 +1984,22 @@ function flagRecordedOutcomes(facts,flag){
     'command with skipped or todo tests','commands with skipped or todo tests');
   flag(facts.filter(f=>f.cancelledTests).length,
     'command with cancelled tests','commands with cancelled tests','process-interrupted');
+}
+const noExitAfterEdit='No command exit recorded after the latest edit in this turn.';
+const noExitAfterCompiler='Compiler exited 0 after the latest edit. No later command exit recorded in this turn.';
+function recoveryTiming(actions){
+  const facts=actions.map(([id])=>operationRows.get(id).facts);
+  const reports=testOrderNotice(facts);
+  // Use the same snapshot order as the actions list. A compiler exit alone
+  // does not establish that the requested program was tested.
+  const edit=facts.findLastIndex(f=>f.changed);
+  if(edit<0||facts.some(f=>f.unresolved||f.interrupted))return reports;
+  const exit=facts.findLastIndex(f=>Number.isSafeInteger(f.exit));
+  if(exit<edit)return [reports,noExitAfterEdit].filter(Boolean).join('\n');
+  const last=facts[exit];
+  if(last.compiler&&last.exit===0&&!last.commandFailed&&!last.testRatio)
+    return [reports,noExitAfterCompiler].filter(Boolean).join('\n');
+  return reports;
 }
 function recoverySummary(actions){
   const facts=actions.map(([id])=>operationRows.get(id).facts);
@@ -2007,7 +2023,14 @@ function recoveryTask(text){
   while(text.startsWith(recoveryLead)){
     const split=text.indexOf(recoveryDivider,recoveryLead.length);
     if(split<0)break;
-    const summary=text.slice(recoveryLead.length,split).replace(
+    let header=text.slice(recoveryLead.length,split);
+    for(const notice of [noExitAfterEdit,noExitAfterCompiler]){
+      if(header.endsWith('\n'+notice)){
+        header=header.slice(0,-notice.length-1);
+        break;
+      }
+    }
+    const summary=header.replace(
       /\n(?:All test reports predate the latest edit|Test reports before the latest edit · [1-9]\d* of [1-9]\d*)$/,'');
     if(!summary.endsWith(end)||!summary.slice(0,-end.length).split(' · ').every(part=>count.test(part)))break;
     const task=text.slice(split+recoveryDivider.length);
@@ -2026,7 +2049,7 @@ function followUpText(){
     const f=operationRows.get(id).facts;
     return !f.unresolved&&(f.changed||Number.isSafeInteger(f.exit));
   }))return;
-  const timing=testOrderNotice(actions.map(([id])=>operationRows.get(id).facts));
+  const timing=recoveryTiming(actions);
   const text=recoveryLead+recoverySummary(actions)+(timing?'\n'+timing:'')+recoveryDivider+recoveryTask(source.text);
   if(text.length<=262144)return text;
 }
@@ -2069,7 +2092,7 @@ function syncFailedActions(){
   failedActionList.append(node('strong','Recorded actions in this run'));
   const summary=recoverySummary(actions);
   failedActionList.append(node('p',summary));
-  const timing=testOrderNotice(actions.map(([id])=>operationRows.get(id).facts));
+  const timing=recoveryTiming(actions);
   if(timing)failedActionList.append(node('p',timing));
   appendRecordedActions(failedActionList,failedRun,actions);
   const copy=node('button','Copy recovery report'),run=failedRun;

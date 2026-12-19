@@ -1463,6 +1463,92 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
     return {};
 }
 
+// A draft is user-editable text. The recovery instruction may narrow the
+// current tool offer, but can never authorize a path or reuse an old result.
+class RecoveryInspection {
+    bool pending_=false;
+public:
+    void begin(std::string_view prompt){
+        pending_=prompt.starts_with("Continue the unfinished work from the interrupted turn. Check the current workspace first. ");
+    }
+    bool pending()const{return pending_;}
+
+    // A repeated recovery may have no receipts of its own. Only look back
+    // through copies of this task. Never use a model-supplied path as the
+    // lookup argument: the lookup is always a bounded root listing.
+    std::vector<std::string> targets(const ModelRequest& request)const{
+        using Json=nlohmann::json;
+        const auto& history=request.messages;
+        if(!pending_ || history.empty() || history.back().role!=MessageRole::user)return {};
+        const auto& prompt=history.back().content;
+        constexpr std::string_view divider="\n\nOriginal request\n";
+        const auto split=prompt.find(divider);
+        if(split==prompt.npos || prompt.size()>16384)return {};
+        const auto original=prompt.substr(split+divider.size());
+        if(original.empty() || original.find(divider)!=original.npos)return {};
+        constexpr std::string_view lead="Continue the unfinished work from the interrupted turn. Check the current workspace first. "
+            "Preserve existing changes and do not repeat completed actions. ";
+        if(!prompt.starts_with(lead))return {};
+        auto lower=prompt.substr(lead.size());
+        for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+        if(source_read_vetoed(lower))return {};
+        for(auto veto:{"do not ","don't ","don’t ","never ","without ","no listing","no directory",
+                       "no file","no access","ask first","plan first","before inspecting","before listing"})
+            if(lower.find(veto)!=lower.npos)return {};
+        if(lower.find("read only ")!=lower.npos || lower.find("only read ")!=lower.npos ||
+           lower.find("only inspect ")!=lower.npos)return {};
+        std::vector<std::string> names;
+        for(auto it=history.rbegin()+1;it!=history.rend();++it){
+            if(it->role==MessageRole::user){
+                if(it->content!=prompt && it->content!=original)return {};
+                if(!names.empty() || it->content==original)return names;
+            }
+            if(it->role!=MessageRole::assistant)continue;
+            for(const auto& call:it->tool_calls){
+                if(call.name!="create_file" && call.name!="edit_file")continue;
+                const auto args=Json::parse(call.arguments_json,nullptr,false);
+                if(args.contains("folder_id") || !args.contains("path") || !args["path"].is_string())continue;
+                const auto& name=args["path"].get_ref<const std::string&>();
+                if(name.empty() || name.size()>255 || name.front()=='.' ||
+                   name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=name.npos)continue;
+                if(std::ranges::find(names,name)==names.end())names.push_back(name);
+                if(names.size()>32)return {};
+            }
+        }
+        return {};
+    }
+    static nlohmann::json filter_listing(const nlohmann::json& page,const std::vector<std::string>& names){
+        using Json=nlohmann::json;
+        if(!page.contains("path") || page["path"]!="." || page.contains("error") || page.contains("skipped") ||
+           !page.contains("entries") || !page["entries"].is_array())return Json::object();
+        auto entries=Json::array();
+        for(const auto& item:page["entries"]){
+            if(!item.contains("kind") || item["kind"]!="file" || !item.contains("name") || !item["name"].is_string())continue;
+            const auto& name=item["name"].get_ref<const std::string&>();
+            if(std::ranges::find(names,name)!=names.end())entries.push_back({{"kind","file"},{"name",name}});
+        }
+        return {{"path","."},{"entries",std::move(entries)},{"truncated",true},{"previous_targets_only",true}};
+    }
+    void restrict_offer(ModelRequest& request)const{
+        if(!pending_)return;
+        std::erase_if(request.tools,[](const auto& tool){
+            return tool.name!="list_files" && tool.name!="read_file" && tool.name!="search_files";
+        });
+        request.messages.front().content+=
+            " The user asked to check the workspace before resuming. First inspect a relevant file or directory "
+            "with one permitted read-only tool. Earlier results may be stale. Do not repeat saved edits or "
+            "previously rejected file creations. Wait for the observation before proposing changes.";
+    }
+    void observe(std::string_view name,const nlohmann::json& result){
+        if(!pending_ || !result.is_object() || result.contains("error") || result.contains("skipped") ||
+           !result.contains("path") || !result.at("path").is_string())return;
+        if((name=="read_file" && result.contains("content") && result.at("content").is_string()) ||
+           (name=="list_files" && result.contains("entries") && result.at("entries").is_array()) ||
+           (name=="search_files" && result.contains("matches") && result.at("matches").is_array()))
+            pending_=false;
+    }
+};
+
 inline void restrict_source_inspection(ModelRequest& request){
     std::erase_if(request.tools,[](const auto& tool){
         return tool.name!="list_files" && tool.name!="read_file" && tool.name!="search_files";
