@@ -177,3 +177,54 @@ original tool message retained its 1,529-character payload without
 reported_tests, and the tracked-file digest remained unchanged.
 This verifies a follow-up in the existing session. The first failed
 turn is still failed and this does not qualify a clean project run.
+
+## Follow-up for individual failing tests
+
+Kept the same session, access mode, Mac, external Edge and provider.
+The old message had a 768-byte suffix starting halfway through test 25
+and could not supply all names. For a request to list failing tests,
+the POSIX history projection now checks simple CTest identifiers
+against both the numbered result rows and failure footer of a bound
+complete capture. Changed names, duplicate failed IDs or names, or
+partial lists suppress the additional list. The provider gets structured
+IDs and names. The original raw excerpt is unchanged. Limits are 64
+names, 160 bytes per name, 3,072 bytes combined and the existing 256 KiB
+stdout limit. This path covers truncated command previews.
+
+The isolated native build passed 60/60 in 35.92 s with
+`ctest --test-dir "$build" --output-on-failure -j4`. This includes
+legacy and current receipts, exception rows and conflicting footer data.
+xmind SHA-256 `f473c2c3c8c1badb951199d35981a75777519c5408fdb9493470450dc34e208b`.
+
+> Which tests failed in that saved CTest run? List every failing test ID and exact name, one per line. Use only the saved result. Do not run commands or change files.
+
+Run `d670c6aa6df34ea892d02ff4acdfd565` used a 600 s turn limit, 480 s
+stream deadline, 300 s to first output and 60 s idle. The independent
+expected pairs are the 20 failed sections of suite546.log above, cross-checked
+against Testing/Temporary/LastTestsFailed.log (SHA-256
+`dce370d3d5db70b85ab1791a87081aa337406c97054ee1bbe5dcc0e87558e49c`).
+
+This attempt failed with provider_protocol_error / chat_action_unavailable.
+It used 1,881 input, 329 output and zero cached tokens. No command
+executed. The diagnostic does not establish the precise rejected content.
+The existing prompt recognizer had left tools available for “Use only
+the saved result.” A complete directive of that form now selects
+answer-only mode. The contract also checks quoted examples, questions
+and references to files on disk.
+
+Repeated the identical request after a guarded restart on build
+`3cfc9e54873d70a6f0f66a857f6605573fea2c7dd004455b486fdce06701610f`.
+The isolated suite passed 60/60 in 35.83 s. A separate C++20 probe
+parsed the original 33,450-byte stdout through reported_tests::ctest
+and wrote each failing ID and name separated by a colon. The resulting
+20 lines matched LastTestsFailed.log byte for byte.
+
+Run `4b98442636794c03a0d6876aecd77acf` completed with one request,
+1,500 input, 234 output and 0 cached tokens. First token took 31,228 ms
+and the request took 70,299 ms. All 20 ID/name pairs in the stored answer
+matched the failed sections of the full log. After reloading Edge, the
+20 visible lines also matched LastTestsFailed.log in order after replacing
+the whitespace separator with a colon. Neither follow-up executed a tool.
+The workspace still had one operation and the original tracked-file digest.
+This verifies an explicit English request about saved results on macOS.
+The benchmark failures and the earlier rejected turn remain recorded.

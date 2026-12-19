@@ -63,7 +63,13 @@ inline Json vitest(View text){
 }
 // CTest includes skips in its percentage and excludes disabled cases from
 // its denominator. Reconcile the numbered rows before reporting either.
-inline Json ctest(View output){
+inline Json ctest(View output,Json* failures=nullptr){
+    // Optional, bounded list of simple identifiers. Cross-check every
+    // failure against its numbered row before publishing any names.
+    if(failures)*failures=nullptr;
+    bool collect=failures!=nullptr;
+    std::array<std::pair<int,View>,64> failed_rows;
+    std::size_t name_bytes=0;
     Counts counts;
     int rows=0,disabled=0,listedSkipped=0,listedFailed=0;
     enum class Stage { project, results, timing, done, skips, failures };
@@ -126,7 +132,20 @@ inline Json ctest(View output){
             else if(status.ends_with("***Skipped"))++counts.skipped;
             else if(status.ends_with("***Not Run (Disabled)")){++counts.skipped;++disabled;}
             else if(status.ends_with("***Failed")||status.ends_with("***Timeout")||
-                    status.ends_with("***Not Run")||status.ends_with("***Exception:"))++counts.failed;
+                    status.ends_with("***Not Run")||status.ends_with("***Exception:")){
+                if(collect){
+                    const auto description=trim(status.substr(colon+1));
+                    const auto name=description.substr(0,description.find_first_of(" \t"));
+                    const auto id=number(trim(line.substr(0,colon)));
+                    if(counts.failed>=64||name.empty()||name.size()>160||
+                       name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:+-")!=View::npos||
+                       (name_bytes+=name.size())>3072)collect=false;
+                    for(int j=0;collect&&j<counts.failed;++j)
+                        if(failed_rows[j].first==id||failed_rows[j].second==name)collect=false;
+                    if(collect)failed_rows[counts.failed]={id,name};
+                }
+                ++counts.failed;
+            }
             else return nullptr;
         }else if(stage==Stage::timing){
             constexpr View label="Total Test time (real) =";
@@ -140,13 +159,27 @@ inline Json ctest(View output){
             const auto dash=line.find(" - ");
             if(dash==line.npos||number(line.substr(0,dash))<1||!line.ends_with(')'))return nullptr;
             if(stage==Stage::skips&&(line.ends_with(" (Skipped)")||line.ends_with(" (Disabled)")))++listedSkipped;
-            else if(stage==Stage::failures)++listedFailed;
+            else if(stage==Stage::failures){
+                if(collect){
+                    const auto suffix=line.rfind(" (");
+                    if(listedFailed>=counts.failed||suffix==line.npos||suffix<=dash+3||
+                       failed_rows[listedFailed].first!=number(line.substr(0,dash))||
+                       failed_rows[listedFailed].second!=line.substr(dash+3,suffix-dash-3))collect=false;
+                }
+                ++listedFailed;
+            }
             else return nullptr;
         }
     }
     if(stage!=Stage::done&&stage!=Stage::skips&&stage!=Stage::failures)return nullptr;
     if(listedSkipped!=counts.skipped||listedFailed!=counts.failed)return nullptr;
-    return counts.summary("CTest");
+    auto summary=counts.summary("CTest");
+    if(collect&&listedFailed>0&&!summary.is_null()){
+        *failures=Json::array();
+        for(int j=0;j<listedFailed;++j)
+            failures->push_back({{"id",failed_rows[j].first},{"name",std::string(failed_rows[j].second)}});
+    }
+    return summary;
 }
 inline Json footer(View output){
     const auto original=output;

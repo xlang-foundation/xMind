@@ -62,6 +62,14 @@ void reported_tests_contract(){
         "The following tests FAILED:\n6 - isolation (Bus error)\n8 - shutdown (Subprocess aborted)\n";
     require(footer(crashes)==Json{{"runner","CTest"},{"total",2},{"passed",0},{"failed",2},{"skipped",0},{"todo",0}},
             "CTest exceptions hid the suite counts");
+    Json names;
+    require(ctest(crashes,&names)==footer(crashes)&&names.size()==2&&names[0]["name"]=="isolation"&&
+            names[1]["id"]==8,"verified CTest names missing");
+    for(const auto& replaced:{"8 - private","6 - shutdown","8 - shutdown extra"}){
+        auto bad=crashes;
+        bad.replace(bad.find("8 - shutdown"),12,replaced);
+        require(ctest(bad,&names)==footer(crashes)&&names.is_null(),"unmatched test name exposed");
+    }
     require(footer(crashes.substr(0,crashes.find("8 - shutdown"))).is_null(),"accepted incomplete CTest failure list");
     const std::string vitest_output=" ✓ file (462 tests)\n Test Files  16 passed | 1 skipped (17)\n"
         "  Tests  458 passed | 4 skipped (462)\n Start at  15:15:19\n Duration  458ms\n";
@@ -2080,7 +2088,7 @@ int main(int argc,char** argv){
     if(argc==2 && (std::string(argv[1])=="suite-output"||std::string(argv[1])=="large-suite-output")){
         if(std::string(argv[1])=="large-suite-output")std::cout<<std::string(34500,'x')<<"\n";
         std::cout<<"Test project build\n";
-        for(int n=1;n<=24;++n)std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<" ....***Failed 0.01 sec\n";
+        for(int n=1;n<=24;++n)std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<"_with_long_name ....***Failed 0.01 sec\n";
         std::cout<<"0% tests passed, 24 tests failed out of 24\nTotal Test time (real) = 0.24 sec\nThe following tests FAILED:\n";
         for(int n=1;n<=24;++n)std::cout<<n<<" - failure_case_"<<n<<"_with_long_name (Failed)\n";
         return 8;
@@ -2895,10 +2903,10 @@ int main(int argc,char** argv){
         begin("second","other");
         auto legacy=saved;
         legacy.erase("reported_tests");
-        auto historical=[&](const std::string& current,Json prior,std::string call_id="call"){
+        auto historical=[&](const std::string& current,Json prior,std::string call_id="call",std::string prompt="What failed?"){
             ModelRequest request;
             request.messages={{MessageRole::assistant,"",{{"call","run_command","{}"}}},
-                              {MessageRole::tool,prior.dump(),{},call_id},{MessageRole::user,"What failed?"}};
+                              {MessageRole::tool,prior.dump(),{},call_id},{MessageRole::user,prompt}};
             runner.restore_test_counts(store,current,request);
             return Json::parse(request.messages[1].content);
         };
@@ -2916,6 +2924,11 @@ int main(int argc,char** argv){
         store.complete_run("second",R"({"content":"isolated"})").get();
         begin("third","owner");
         require(historical("third",legacy)==saved,"prior suite totals lost");
+        for(const auto& prior:{saved,legacy}){
+            const auto named=historical("third",prior,"call","Which tests failed?");
+            require(named.at("failed_tests").size()==24 && named.at("failed_tests")[0]["name"]=="failure_case_1_with_long_name" &&
+                    named.at("stdout")==saved.at("stdout"),"historical failure list lost or expanded raw output");
+        }
         require(historical("third",legacy,"another")==legacy,"unbound prior receipt");
         auto altered=legacy;
         altered["stdout"]["tail"]="foreign";

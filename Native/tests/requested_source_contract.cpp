@@ -1226,7 +1226,12 @@ int main() {
             assert(wire.messages.front().content.find("Available tools")==std::string::npos);
         }
     }
-    for(auto prompt:{"Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
+    for(auto prompt:{"Which tests failed? Use only the saved result. Do not run commands or change files.",
+                     "Using only the previous results, what failed?", "Answer based only on this conversation."})
+        assert(turn_limits(prompt).answer_only);
+    for(auto prompt:{"Use only the saved result file in build.", "Use only the saved result?",
+                     "Explain 'Use only the saved result.'", "Use only the previous results from disk.",
+                     "Explain the phrase 'Without using tools, answer this.'", "Without using tools?",
                      "Explain 'No tools: just answer'.", "Did the run make no tool calls?",
                      "No tool calls failed.", "No tools installed: what next?",
                      "Answer without calling tools if possible.", "Read src/no-tools.ts.",

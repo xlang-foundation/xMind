@@ -622,12 +622,17 @@ static Json compiler_locations(const Json& result,const std::string& id){
     return locations;
 }
 
-// Older turns may contain only a short diagnostic tail. Add counts to
-// the provider copy of the latest prior command, never expand its text,
-// rewrite history or turn an earlier receipt into a current action.
+// Project earlier evidence without changing the original conversation.
+// Only a failure-list question can request additional identifier data.
+static bool wants_failure_names(std::string text){
+    for(auto& c:text)if(c>='A'&&c<='Z')c+='a'-'A';
+    const auto has=[&](std::string_view word){return text.find(word)!=text.npos;};
+    return has("fail")&&has("test")&&(has("which")||has("list")||has("name")||has("identif"));
+}
 void PosixValidation::restore_test_counts(PersistenceService& store,const std::string& run,ModelRequest& request) const {
     auto& messages=request.messages;
     if(messages.empty()||messages.back().role!=MessageRole::user)return;
+    const bool names=wants_failure_names(messages.back().content);
     for(auto i=messages.size()-1;i>1;--i){
         auto& receipt=messages[i-1];
         const auto& proposal=messages[i-2];
@@ -638,7 +643,7 @@ void PosixValidation::restore_test_counts(PersistenceService& store,const std::s
         if(call.id.empty()||receipt.tool_call_id!=call.id||receipt.content.size()>16384)return;
         try{
             auto prior=Json::parse(receipt.content);
-            if(prior.contains("reported_tests")||prior.at("truncated")!=true||
+            if((prior.contains("reported_tests")&&!names)||prior.at("truncated")!=true||
                prior.at("stdout").at("excerpt")!=true||prior.at("stdout").at("encoding")!="utf-8")return;
             const auto id=prior.at("operation_id").get<std::string>();
             const auto op=store.operation(id).get();
@@ -652,15 +657,23 @@ void PosixValidation::restore_test_counts(PersistenceService& store,const std::s
             const auto& out=prior.at("stdout");
             if(out.at("byte_count")!=result.at("stdout").at("byte_count"))return;
             std::size_t budget=262144;
+            std::string full;
             auto counts=reported_tests::from_saved(result,op.spec.run_id,id,budget,
                 [&](const std::string& key,std::size_t bytes){
                     auto page=store.read_process_output(key,"stdout",0,bytes).get();
                     const auto& tail=out.at("tail").get_ref<const std::string&>();
                     if(tail.empty()||!page.bytes.ends_with(tail)||out.at("offset")!=page.bytes.size()-tail.size())
                         page.bytes.clear();
+                    if(names)full=page.bytes;
                     return page;
                 });
             if(!counts.is_null()){
+                if(prior.contains("reported_tests")&&prior["reported_tests"]!=counts)return;
+                if(names&&counts.at("runner")=="CTest"){
+                    Json failed;
+                    if(reported_tests::ctest(full,&failed)==counts&&!failed.is_null())
+                        prior["failed_tests"]=std::move(failed);
+                }
                 prior["reported_tests"]=std::move(counts);
                 receipt.content=prior.dump();
             }

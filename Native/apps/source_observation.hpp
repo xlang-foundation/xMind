@@ -348,6 +348,13 @@ inline bool no_tools_clause(std::string_view text){
         instruction=modifier(instruction.substr(verb.size()));
         break;
     }
+    for(std::string_view prefix:{"use only ","using only ","from only ","based only on "}){
+        if(!instruction.starts_with(prefix))continue;
+        const auto source=instruction.substr(prefix.size());
+        if(source=="the saved result"||source=="the saved results"||
+           source=="the previous result"||source=="the previous results"||
+           source=="this conversation"||source=="the conversation history")return true;
+    }
     if(instruction=="without tools"||instruction=="without any tools"||
        instruction=="without using tools"||instruction=="without using any tools"||
        instruction=="without calling tools"||instruction=="without calling any tools"||

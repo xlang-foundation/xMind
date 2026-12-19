@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Saved CTest failure names in Edge — 2026-12-19
+
+[The original failure and follow-up](evidence/20261219-xlang3-ctest.md#follow-up-for-individual-failing-tests)
+showed that an explicit saved-result directive still allowed tool proposals.
+After enforcing answer-only mode and matching failure IDs to the original
+CTest rows, one CantorServe request returned all 20 IDs and names exactly.
+The result survived reload with no new operation. Native tests passed 60/60.
+
 ## xlang3 CTest progress in Edge — 2026-12-19
 
 [Live progress and failed reporting turn](evidence/20261219-xlang3-ctest.md)
