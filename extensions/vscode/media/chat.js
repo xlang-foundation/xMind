@@ -236,14 +236,21 @@ function tickTurn(){
   const quiet=now-turnUpdate;
   // Use the attempt start for first-token latency. Network signals and
   // replayed UI updates must not restart this clock or imply model output.
-  const pending=currentCall&&!currentCall.output&&!documentCall&&turnStage==='Waiting for first token…';
-  const waiting=recentProviderSample(now)
-    ?(pending?'First token pending for '+seconds(currentCall.start):'No reply update for '+seconds(turnUpdate))+
-      ' · '+providerSampleLabel(now)
-    :'No update for '+seconds(turnUpdate);
+  const pending=currentCall&&!currentCall.output&&turnConnection.hidden&&
+    !operationProgress&&!cancellingRun&&
+    ['Waiting for model…','Waiting for first token…','Waiting for complete reply…','Receiving complete reply…'].includes(turnStage);
+  const signal=recentProviderSample(now);
+  const quietLabel=quiet>=15000&&!operationProgress&&!cancellingRun;
+  let waiting=quietLabel?(signal?'No reply update for ':'No update for ')+seconds(turnUpdate):
+    'Last update '+seconds(turnUpdate)+' ago';
+  if(pending&&now-currentCall.start>=15000){
+    const wait=(documentCall?'Complete reply pending for ':'First token pending for ')+seconds(currentCall.start);
+    waiting=quietLabel&&(!signal||turnStage==='Waiting for model…')?wait+' · '+waiting:wait;
+  }
+  if(signal&&quietLabel)waiting+=' · '+providerSampleLabel(now);
   turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
     (currentCall?.retry?currentCall.retry+' · ':'')+
-    (quiet>=15000&&!operationProgress&&!cancellingRun?waiting:'Last update '+seconds(turnUpdate)+' ago');
+    waiting;
 }
 function resetTurn(){
   turnReview.hidden=true;

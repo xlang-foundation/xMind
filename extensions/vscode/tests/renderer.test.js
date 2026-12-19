@@ -5154,3 +5154,32 @@ test('live receipt keeps the last bound read through a model follow-up and clear
   r.send({type:'status',text:'completed'});assert.equal(result(),'');
  }finally{r.dom.window.close();}
 });
+
+test('chat clock uses the bound call start after joining a long first-output wait',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const run_id='rejoin',attempt_id='c'.repeat(32),clock=doc.getElementById('turn-clock');
+  const event=(seq,kind,data={})=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'running'}]});
+  event(1,'run.running',{started_ms:10000});
+  event(2,'budget.model_call.started',{attempt_id,at_ms:20000});
+  event(3,'model.http_first_body');
+  now+=1000;tick();
+  assert.equal(clock.textContent,'Elapsed 91s · First token pending for 81s');
+  event(4,'agent.provider_traffic',{attempt_id,at_ms:85000,sse_comment:true});
+  assert.doesNotMatch(clock.textContent,/Last update|signal received/);
+  event(5,'model.text',{pending:true});tick();
+  assert.match(clock.textContent,/Last update 0s ago/);
+  event(6,'budget.model_call.finished',{attempt_id});
+  const second='d'.repeat(32);
+  event(7,'budget.model_call.started',{attempt_id:second,at_ms:now});
+  event(8,'agent.model_call_limits',{attempt_id:second,response_format:'json',idle_ms:60000,
+    deadline_ms:300000,remaining_ms:400000,run_ms:600000});
+  now+=20000;event(9,'model.http_response',{status:200});tick();
+  assert.match(clock.textContent,/Complete reply pending for 20s/);
+  event(10,'model.tool_delta');tick();
+  assert.doesNotMatch(clock.textContent,/pending/);
+ }finally{win.close();}
+});

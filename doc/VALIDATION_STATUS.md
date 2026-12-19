@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Chat reconnect and first-output timeout — 2026-12-19
+
+[The live Edge recovery exercise](evidence/20261219-chat-reconnect.md)
+verified Stop, reload and a revised Vue request. CantorServe reached
+the first-output deadline. One retry using the saved read answered
+correctly after 8m 17s total. Request totals remained partial after
+restart. The revised chat clock uses the active attempt start during
+replay. All 651 browser and shared renderer cases and five targeted
+native contracts passed.
+
 ## Live file reads — 2026-12-19
 
 [The shared renderer and real Edge follow-up](evidence/20261219-live-file-read.md)
