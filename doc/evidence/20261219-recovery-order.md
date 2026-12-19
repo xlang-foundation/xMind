@@ -294,3 +294,19 @@ reported chat_action_field_ambiguous. After reload, Edge retained
 the unknown or ambiguous field diagnostic. The journal had no
 operations and the two C++ source hashes and tracked diff were unchanged.
 The corrected format did not deliver a usable proposal.
+
+## Withholding unvalidated JSON lists
+
+The synthetic /array-draft route splits a JSON array over four stream
+chunks, including separate whitespace and opening bracket. Before this
+fix native_chat_provider_contract failed with "Rejected array draft
+reached the event stream". The provider could emit command text to
+model.text before the recovery decoder rejected the array. The stream
+and decoder now share the same build-recovery predicate. The focused
+wire test verified pending progress without rejected text and delivery
+of the identical array exactly once for an ordinary JSON question.
+Historical records remain intact.
+
+Build `5a2c44ced971383981d68396b550fc4d167f739c355bc171d727f3947fcf1d99`
+passed 58/58 native tests in 92.04 s. After the idle restart, the
+server returned 200 on /ui/.

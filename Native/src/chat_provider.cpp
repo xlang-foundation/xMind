@@ -94,7 +94,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
-    cantorserve::PublicText display(manifest||navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty());
+    cantorserve::PublicText display(manifest||navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty(),
+        text_mode && guard_build_proposal(offered));
     ModelCompletion result;
     if(mode==Exchange::text_document||mode==Exchange::text_followup){
         auto document=nlohmann::json::parse(body);

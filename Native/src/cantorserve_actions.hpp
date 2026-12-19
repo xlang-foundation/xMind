@@ -116,10 +116,12 @@ inline bool imitates_receipt(std::string_view text){
 class PublicText {
     enum class Mode { prefix, answer, withheld };
     Mode mode;
+    bool withhold_arrays;
     std::string prefix;
     std::string_view marker=draft_progress::generic;
 public:
-    explicit PublicText(bool continuation):mode(continuation?Mode::withheld:Mode::prefix){}
+    explicit PublicText(bool continuation,bool guard_arrays=false):
+        mode(continuation?Mode::withheld:Mode::prefix),withhold_arrays(guard_arrays){}
     void observe(const ModelEvent& event,const ChatCompletionStream::Sink& sink){
         if(event.kind=="model.done" || event.kind=="model.finish" ||
            event.kind=="model.extension" || event.kind=="model.reasoning")return;
@@ -131,7 +133,7 @@ public:
                 std::string_view text(prefix);
                 text.remove_prefix(first);
                 bool possible=false;
-                if(text.starts_with('{'))mode=Mode::withheld;
+                if(text.starts_with('{') || (withhold_arrays && text.starts_with('[')))mode=Mode::withheld;
                 for(const auto& draft:draft_progress::markers){
                     if(text.starts_with(draft.prefix)){mode=Mode::withheld;marker=draft.payload;break;}
                     if(draft.prefix.starts_with(text))possible=true;
@@ -2763,6 +2765,16 @@ inline bool recovery_compile_task(std::string_view prompt){
     return task.find("build ")!=task.npos || task.find("compile ")!=task.npos;
 }
 
+// Use the same boundary for streaming and final validation. A command
+// array must not reach the journal while its shape is still undecided.
+inline bool guard_build_proposal(const ModelRequest& request){
+    if(request.answer_only || request.recovery_read ||
+       std::ranges::none_of(request.tools,[](const auto& t){return t.name=="run_command";}))return false;
+    const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
+        [](const auto& m){return m.role==MessageRole::user;});
+    return user!=request.messages.rend() && recovery_compile_task(user->content);
+}
+
 // An interrupted recovery may leave several identical user messages and
 // obsolete proposals. Compact only the wire copy before the history budget.
 // Keep every receipt, user constraint, and intervening turn in order.
@@ -4290,14 +4302,9 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
     }
     // A bare JSON payload cannot certify a build. Never convert guessed
     // argument lists (including shell chains) into executable calls.
-    if(!tagged && !source.answer_only && !source.recovery_read &&
-       (action.is_array() || (action.is_object() && !action.contains("tool") && !action.contains("arguments"))) &&
-       std::ranges::any_of(source.tools,[](const auto& t){return t.name=="run_command";})){
-        const auto user=std::find_if(source.messages.rbegin(),source.messages.rend(),
-            [](const auto& m){return m.role==MessageRole::user;});
-        if(user!=source.messages.rend() && recovery_compile_task(user->content))
-            throw InvalidProposal(Shape::command_envelope,false);
-    }
+    if(!tagged && (action.is_array() || (action.is_object() && !action.contains("tool") &&
+       !action.contains("arguments"))) && guard_build_proposal(source))
+        throw InvalidProposal(Shape::command_envelope,false);
     if (!action.is_object() || (!action.contains("tool") && !action.contains("arguments"))) return;
     // Only this mode guarantees a repair cannot dispatch a tool. Discard
     // the proposal before decoding arguments and use the existing retry cap.

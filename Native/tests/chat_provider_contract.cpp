@@ -1694,6 +1694,32 @@ int main(int argc,char** argv) {
             require(literal.tool_calls.size()==1&&nlohmann::json::parse(literal.tool_calls[0].arguments_json).at("arguments")==
                 nlohmann::json::array({"3","abc","4","once"}),"Lost a quoted literal argument");
         }
+        for(bool recovering:{true,false}){
+            auto fixture=config;
+            fixture.endpoint=base+"/array-draft";
+            auto input=request;
+            input.tools={{"run_command","run","{}"}};
+            input.messages={{MessageRole::system,"Require approval."},{MessageRole::user,recovering?
+                "Continue the unfinished work from the interrupted turn. Check the current workspace first. Preserve changes.\n\nOriginal request\nBuild the program and run tests.":
+                "Show me the JSON array."}};
+            std::string displayed;
+            bool rejected=false;
+            int signals=0;
+            auto sink=[&](const ModelEvent& event){
+                if(event.kind!="model.text")return;
+                const auto part=nlohmann::json::parse(event.json);
+                displayed+=part.at("text").get<std::string>();
+                if(part.value("pending",false))++signals;
+            };
+            try{
+                const auto result=cantorserve::detail::exchange(fixture,input,&secret,sink,{},cantorserve::detail::Exchange::text_stream);
+                require(result.tool_calls.empty() && result.content==displayed,"Changed JSON answer");
+            }catch(const cantorserve::InvalidProposal& error){
+                rejected=error.shape==cantorserve::InvalidProposal::Shape::command_envelope;
+            }
+            if(recovering)require(rejected && displayed.empty() && signals>0,"Rejected array draft reached the event stream");
+            else require(!rejected && displayed==R"(  ["private-command","x"])","JSON answer lost or duplicated");
+        }
         for(std::string route:{"/empty-then-command","/command-correction","/create-correction","/edit-correction"}){
             const bool reverse=route=="/empty-then-command";
             const bool create=route=="/create-correction",edit=route=="/edit-correction";
