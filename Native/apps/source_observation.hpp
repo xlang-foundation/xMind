@@ -1070,6 +1070,7 @@ inline std::optional<RequestedRange> consume_span(std::string_view& prompt,bool 
         if(prompt.starts_with('-'))prompt.remove_prefix(1);
         else if(prompt.starts_with("–"))prompt.remove_prefix("–"sv.size());
         else if(prompt.starts_with(" to "))prompt.remove_prefix(4);
+        else if(prompt.starts_with(" through "))prompt.remove_prefix(" through "sv.size());
         else return {};
         last=number();
         if(last<start||last-start>=200)return {};

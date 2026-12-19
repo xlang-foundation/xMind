@@ -1,5 +1,12 @@
 # xMind validation status
 
+## CMake source range before model dispatch — 2026-12-18
+
+[Mac xlang3 comparison](evidence/20261218-cmake-read-range.md) verified
+that the exact ten requested lines were read before the first model
+call. The new turn returned the correct line in one request. The earlier
+turn took three requests including a retry. All 58 native tests passed.
+
 ## Denial and corrected C++ build — 2026-12-18
 
 [Edge recovery in the Vue benchmark](evidence/20261218-interval-approval-recovery.md)

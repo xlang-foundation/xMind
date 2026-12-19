@@ -614,6 +614,19 @@ int main() {
             pages[1].path==pages[0].path && pages[1].offset==207 && pages[1].limit==26 &&
             pages[2].path=="src/名字 file.cpp" && pages[2].offset==7 && pages[2].limit==1);
         assert(requested_ranges("Read line 2 of a.js and lines 3 to 9 of b.ts.").size()==2);
+        assert(requested_source("Read CMakeLists.txt.")=="CMakeLists.txt");
+        assert(requested_source("Read `lib/CMakeLists.txt`")=="lib/CMakeLists.txt");
+        for(auto invalid:{"Read notes.txt","Read otherCMakeLists.txt","Read ../CMakeLists.txt",
+                          "Read CMakeLists.txt.bak","Read /CMakeLists.txt","Read CMakeLists.txt. No tools."})
+            assert(!requested_source(invalid));
+        const auto through=requested_ranges("Read lines 21 through 30 of CMakeLists.txt and quote the XLANG3_EMBEDDED option line, including its default. Do not edit anything.");
+        assert(through.size()==1 && through.front().path=="CMakeLists.txt" &&
+               through.front().offset==21 && through.front().limit==10);
+        for(auto invalid:{"Read lines 30 through 21 of CMakeLists.txt.",
+                          "Read lines 1 through 201 of CMakeLists.txt.",
+                          "Read lines 21 through 30 of ../outside.txt.",
+                          "Read lines 21 through 30 of CMakeLists.txt. Do not read files."})
+            assert(requested_ranges(invalid).empty());
         const auto grouped=requested_ranges("Read lines 110–130 and 207–220 of packages/reactivity/src/dep.ts. Fix the count.");
         assert(grouped.size()==2 && grouped[0].path=="packages/reactivity/src/dep.ts" &&
                grouped[1].path==grouped[0].path && grouped[0].offset==110 && grouped[0].limit==21 &&

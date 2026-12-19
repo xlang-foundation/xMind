@@ -156,8 +156,12 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
     using namespace std::literals;
     std::string_view required_module;
     const bool read=prompt.starts_with("Read ") || prompt.starts_with("read ");
-    if(read) prompt.remove_prefix(5);
-    else {
+    if(read){
+        prompt.remove_prefix(5);
+        std::string lower(prompt);
+        for(auto& c:lower)if(c>='A'&&c<='Z')c+='a'-'A';
+        if(source_read_vetoed(lower))return {};
+    }else {
         // Supply current source before the first proposed replacement. This
         // only selects a read through the normal workspace tool and policy.
         if(prompt.starts_with("Please ")||prompt.starts_with("please "))prompt.remove_prefix(7);
@@ -340,8 +344,14 @@ inline std::optional<std::string> requested_source(std::string_view prompt) {
         for (auto suffix : {".cpp"sv,".hpp"sv,".cc"sv,".c"sv,".h"sv,".js"sv,".mjs"sv,".cjs"sv,
                             ".ts"sv,".tsx"sv,".jsx"sv,".vue"sv,".html"sv,".css"sv,".py"sv,
                             ".sh"sv,".bash"sv,".zsh"sv,".ps1"sv,".bat"sv,".cmd"sv,
-                            ".go"sv,".rs"sv,".java"sv,".cs"sv,".swift"sv,".kt"sv,".x"sv,".mk"sv,".cmake"sv}) {
+                            ".go"sv,".rs"sv,".java"sv,".cs"sv,".swift"sv,".kt"sv,".x"sv,".mk"sv,".cmake"sv,".txt"sv}) {
             if (!candidate.substr(i).starts_with(suffix)) continue;
+            // CMake's project file is source. Keep arbitrary text files
+            // outside automatic context selection.
+            if(suffix==".txt"sv){
+                const auto stem=candidate.substr(0,i);
+                if(stem!="CMakeLists"sv&&!stem.ends_with("/CMakeLists"sv))continue;
+            }
             const auto n=i+suffix.size();
             if (n>4096) return {};
             if (quoted && n!=candidate.size()) continue;
