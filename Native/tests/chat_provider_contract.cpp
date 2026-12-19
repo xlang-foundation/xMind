@@ -991,6 +991,28 @@ int main(int argc,char** argv) {
                     const auto wire=cantorserve::text_actions(request);
                     const cantorserve::IncompleteAction empty("Empty text action response");
                     std::stop_source cancelled;cancelled.request_stop();
+                    auto allowed=request;
+                    allowed.retry_invalid_command=false;
+                    cantorserve::ActionRetry reverse;
+                    require(reverse.begin(empty,{}) && reverse.use_document(),"Empty stream expected a document");
+                    auto answer=allowed;
+                    answer.answer_only=true;
+                    auto pending=allowed;
+                    pending.unfinished_file="CREATE file.cpp\n";
+                    auto reading=allowed;
+                    reading.recovery_read=ModelRecoveryRead{"file.cpp",""};
+                    require(!reverse.begin(error,cancelled.get_token(),true,false,&allowed) &&
+                            !reverse.begin(error,{},true,false,&restricted) &&
+                            !reverse.begin(error,{},true,false,&answer) &&
+                            !reverse.begin(error,{},true,false,&pending) &&
+                            !reverse.begin(error,{},true,false,&reading) &&
+                            reverse.begin(error,{},true,false,&allowed) && !reverse.use_document() &&
+                            !reverse.retrying_edit() && !reverse.begin(empty,{},true,true,&allowed) &&
+                            !reverse.begin(error,{},true,false,&allowed),"Expected one authorized correction after empty stream");
+                    reverse.guide_format(allowed);
+                    require(allowed.retry_invalid_command && !allowed.retry_invalid_edit &&
+                            cantorserve::text_actions(allowed).messages.back().content.find(R"(ACTION {"tool":"run_command")")!=std::string::npos,
+                            "Lost command correction format after empty stream");
                     require(!repair.begin(empty,{})&&!repair.begin(empty,{},false,true)&&
                             !repair.begin(empty,cancelled.get_token(),true,true)&&!repair.begin(error,{},true,true),
                             "Unexpected retry of invalid, unsupported, cancelled or unconfirmed command");
@@ -1235,11 +1257,11 @@ int main(int argc,char** argv) {
                     require(reverse.begin(empty,{}) && reverse.use_document(),"Missing JSON retry");
                     std::stop_source cancelled;
                     cancelled.request_stop();
-                    require(!reverse.begin(error,cancelled.get_token(),true,false,true) &&
-                            !reverse.begin(error,{},true,false,false) &&
-                            reverse.begin(error,{},true,false,true) && !reverse.use_document() &&
-                            reverse.retrying_edit() && !reverse.begin(empty,{},true,true,true) &&
-                            !reverse.begin(error,{},true,false,true),"Unbounded reverse edit recovery");
+                    require(!reverse.begin(error,cancelled.get_token(),true,false,&edit) &&
+                            !reverse.begin(error,{},true,false) &&
+                            reverse.begin(error,{},true,false,&edit) && !reverse.use_document() &&
+                            reverse.retrying_edit() && !reverse.begin(empty,{},true,true,&edit) &&
+                            !reverse.begin(error,{},true,false,&edit),"Unbounded reverse edit recovery");
                     auto correction=edit;
                     correction.messages={{MessageRole::system,"base"}};
                     reverse.guide_format(correction);
@@ -1660,7 +1682,8 @@ int main(int argc,char** argv) {
             require(literal.tool_calls.size()==1&&nlohmann::json::parse(literal.tool_calls[0].arguments_json).at("arguments")==
                 nlohmann::json::array({"3","abc","4","once"}),"Lost a quoted literal argument");
         }
-        for(std::string route:{"/command-correction","/create-correction","/edit-correction"}){
+        for(std::string route:{"/empty-then-command","/command-correction","/create-correction","/edit-correction"}){
+            const bool reverse=route=="/empty-then-command";
             const bool create=route=="/create-correction",edit=route=="/edit-correction";
             auto fixture=config;
             fixture.endpoint=base+route;
@@ -1689,10 +1712,10 @@ int main(int argc,char** argv) {
             for(int i=0;i<2;++i){
                 retry.guide_format(input);
                 try{
-                    cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_stream);
+                    cantorserve::detail::exchange(fixture,input,&secret,sink,{},retry.use_document()?Exchange::text_document:Exchange::text_stream);
                     throw std::runtime_error("Accepted malformed or empty correction");
                 }catch(const cantorserve::IncompleteAction& error){
-                    if(i==1){
+                    if(i==1 && !reverse){
                         auto restricted=input;
                         restricted.tools.clear();
                         if(create||edit)require(!retry.correcting_proposal(restricted),"Lost write permission");
@@ -1706,14 +1729,14 @@ int main(int argc,char** argv) {
                         }
                         require(!retry.begin(error,{},false,true)&&!retry.begin(error,{},true,false),"Unconfirmed empty correction");
                     }
-                    require(retry.begin(error,{},true,retry.correcting_proposal(input)&&empty==1)&&
-                        retry.use_document()==(i==1),"Incorrect proposal recovery transport");
+                    require(retry.begin(error,{},true,retry.correcting_proposal(input)&&empty==1,&input)&&
+                        retry.use_document()==(reverse?i==0:i==1),"Incorrect proposal recovery transport");
                 }
             }
             input=original;
             retry.guide_format(input);
             require(!retry.begin(cantorserve::IncompleteAction("Empty text action response"),{},true,true),"Repeated fallback");
-            const auto reply=cantorserve::detail::exchange(fixture,input,&secret,sink,{},Exchange::text_document);
+            const auto reply=cantorserve::detail::exchange(fixture,input,&secret,sink,{},retry.use_document()?Exchange::text_document:Exchange::text_stream);
             if(edit){
                 require(usage==3&&invalid==1&&empty==1&&done==1&&reply.tool_calls.size()==1&&
                     reply.tool_calls.front().name=="edit_file"&&nlohmann::json::parse(reply.tool_calls.front().arguments_json)==

@@ -22,6 +22,24 @@ const server=createServer((request,response)=>{
         response.end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
         return;
       }
+      if(request.url==='/empty-then-command'){
+        const attempt=routes.filter(path=>path===request.url).length;
+        assert.equal(body.stream,attempt!==2);
+        assert.doesNotMatch(source,/rejected-private/);
+        const usage={prompt_tokens:20,completion_tokens:3,total_tokens:23};
+        if(attempt===2){
+          const message={role:'assistant',content:'RUN ["rejected-private",["bad"]]'};
+          response.writeHead(200,{'Content-Type':'application/json'});
+          response.end(JSON.stringify({choices:[{index:0,message,finish_reason:'stop'}],usage}));
+          return;
+        }
+        if(attempt===3)assert.match(body.messages.at(-1).content,/ACTION \{"tool":"run_command"/);
+        const delta={role:'assistant',content:attempt===1?'':'ACTION {"tool":"run_command","arguments":{"executable":"c++","arguments":["parser.cpp","-o","parser"]}}'};
+        response.writeHead(200,{'Content-Type':'text/event-stream'});
+        response.write('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\n');
+        response.end('data: '+JSON.stringify({choices:[],usage})+'\n\ndata: [DONE]\n\n');
+        return;
+      }
       if(request.url==='/command-correction'||request.url==='/create-correction'||request.url==='/edit-correction'){
         const edit=request.url==='/edit-correction';
         const create=request.url==='/create-correction';
@@ -304,6 +322,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/named-test','/named-test','/export-retry','/export-retry','/saved-retry','/saved-retry','/compiled-suite','/once-argument','/once-argument','/once-argument','/command-correction','/command-correction','/command-correction','/create-correction','/create-correction','/create-correction','/edit-correction','/edit-correction','/edit-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/named-test','/named-test','/export-retry','/export-retry','/saved-retry','/saved-retry','/compiled-suite','/once-argument','/once-argument','/once-argument','/empty-then-command','/empty-then-command','/empty-then-command','/command-correction','/command-correction','/command-correction','/create-correction','/create-correction','/create-correction','/edit-correction','/edit-correction','/edit-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

@@ -235,25 +235,36 @@ class ActionRetry {
     bool malformed_command=false;
     bool malformed_create=false;
     bool transport_fallback=false, empty_first=false;
+    static bool command_issue(const InvalidProposal* proposal){
+        return proposal && (proposal->shape==InvalidProposal::Shape::command_envelope ||
+            proposal->shape==InvalidProposal::Shape::command_arguments ||
+            proposal->shape==InvalidProposal::Shape::command_sequence);
+    }
     bool create_allowed(const ModelRequest& request)const{
         return malformed_create && !request.answer_only && !request.recovery_read && request.unfinished_file.empty() &&
             std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="create_file";});
     }
 public:
     bool begin(const IncompleteAction& error,std::stop_token cancel,bool allow_document=true,
-               bool empty_correction_stream=false,bool allow_edit_correction=false){
+               bool empty_correction_stream=false,const ModelRequest* correction=nullptr){
         if(cancel.stop_requested())return false;
         if(used){
-            // A document requested after an empty stream may be the first
-            // actual proposal. Give a rejected edit one guided correction.
-            if(document && empty_first && allow_edit_correction && !transport_fallback){
-                if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error)){
+            // A document after an empty stream can be the first actual
+            // proposal. Allow one format correction only for an offered tool.
+            if(document && empty_first && allow_document && !transport_fallback && correction &&
+               !correction->answer_only && !correction->recovery_read && correction->unfinished_file.empty()){
+                const auto offered=[&](std::string_view name){
+                    return std::ranges::any_of(correction->tools,[&](const auto& tool){return tool.name==name;});
+                };
+                if(const auto* edit=dynamic_cast<const RejectedEdit*>(&error);edit && offered("edit_file")){
                     edit_issue=edit->issue;
                     malformed_edit=true;
-                    document=false;
-                    transport_fallback=true;
-                    return true;
-                }
+                }else if(command_issue(dynamic_cast<const InvalidProposal*>(&error)) && offered("run_command")){
+                    malformed_command=true;
+                }else return false;
+                document=false;
+                transport_fallback=true;
+                return true;
             }
             // A rejected RUN, EDIT or CREATE can be followed by an explicitly
             // empty correction. Switch transport once without replaying it.
@@ -275,9 +286,7 @@ public:
         malformed_create=proposal && (proposal->shape==InvalidProposal::Shape::create_end||
             proposal->shape==InvalidProposal::Shape::create_sequence);
         missing_tool=proposal && proposal->shape==InvalidProposal::Shape::missing_tool;
-        malformed_command=proposal && (proposal->shape==InvalidProposal::Shape::command_envelope||
-            proposal->shape==InvalidProposal::Shape::command_arguments||
-            proposal->shape==InvalidProposal::Shape::command_sequence);
+        malformed_command=command_issue(proposal);
         document=allow_document && !document && (code=="empty" || code=="missing_plan");
         return true;
     }

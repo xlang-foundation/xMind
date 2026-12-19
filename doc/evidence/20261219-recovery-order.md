@@ -225,3 +225,30 @@ Build `c422a327253793b3eee070bd6c1ce272033f9d52a30615c1a2a3f256f1217460`
 passed 58/58 isolated native tests in 92.76 seconds and all 1,180
 browser and VS Code tests with zero skips. Restarted the idle Mac
 service and confirmed the local UI returned 200.
+
+## Correcting the first proposal after an empty stream
+
+On `c422a327` repeat the prompt, model, Default permissions and Edge
+workflow above. Run `59d1569da22e4a5c90e19c38e84af547` sent once.
+The input count fell from 3,476 to 2,296 on the initial request.
+Provider usage event 133746 reported 53 output tokens and 133747
+recorded empty text. Activity showed the document retry. Event 133756
+rejected malformed command arguments. No operation was created. After
+reload the UI correctly displayed Failed, 2 requests, 4,598 input,
+95 output, zero cache, 4,693 total and 1m 30.2s. This surfaced the
+failure accurately but left the work unfinished.
+
+Before the next change native_chat_provider_contract failed with
+"Expected one authorized correction after empty stream". Exercise the
+/empty-then-command synthetic route with native_chat_provider_contract.
+It sends an empty stream, a malformed document and a new valid streaming
+proposal. Expect usage on all three requests, one invalid diagnostic,
+one empty diagnostic, no rejected arguments replayed, one completed
+proposal and no additional fallback. The peer checks proposal decoding
+only. It does not execute anything. Cancellation, absent command tool,
+answer-only mode, a pending file and a restricted recovery read all
+suppress this extra correction.
+
+Mac build `28ed48d8c10b2c69c8e4a87e4331187e8e3e6492f7ece7f5a2878fc29122a5ff`
+passed the focused wire test and 58/58 isolated native tests in 92.21 s.
+Restarted the idle service and checked HTTP 200 on /ui/.
