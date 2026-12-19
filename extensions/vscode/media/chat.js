@@ -3571,7 +3571,7 @@ function submitPrompt(text,receipt){
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;rejectedDraft=false;
     if(!checkRun&&!checkQueue)checkReceipt=undefined;
-    pendingSend={ticket,checkRun,checkQueue,restored,queue:activeRun||sessionBusy,key:draftKey,prompt:text,files:(originalFiles??promptFiles).slice(),revision:draftRevision};
+    pendingSend={ticket,checkRun,checkQueue,restored,scrollTop:byId('scroll').scrollTop,queue:activeRun||sessionBusy,key:draftKey,prompt:text,files:(originalFiles??promptFiles).slice(),revision:draftRevision};
     refreshSendControl();
     try{api.postMessage({type:'send',ticket,expectedSession:renderedSession??null,prompt:text,files:pendingSend.files,...(checkRun?{checkRun}:{}),...(checkQueue?{checkQueue}:{})});}
     catch{finishSend({ticket});byId('status').textContent='Could not contact xMind. Your draft is kept.';}
@@ -4291,7 +4291,16 @@ window.addEventListener('message',event=>{
   else if(m.type==='submission-dispatched'&&globalThis.xMindView&&pendingSend&&pendingSend.ticket===m.ticket){
     if(!pendingSend.dispatched)pendingSend.dispatched={checkRun:m.checkRun,checkQueue:m.checkQueue};
   }
-  else if(m.type==='submission-result'){finishSend(m);}
+  else if(m.type==='submission-result'){
+    // Follow a new foreground Send even from expanded history. Keep the
+    // reader's position on a queue, receipt check or scroll during admission.
+    const submission=pendingSend;
+    const reveal=m.accepted===true&&submission&&submission.ticket===m.ticket&&
+      submission.key===draftKey&&!submission.queue&&!submission.checkRun&&!submission.checkQueue&&
+      !pendingSelection&&submission.revision===draftRevision&&submission.scrollTop===scroll.scrollTop;
+    finishSend(m);
+    if(reveal&&!follow&&!refreshPendingApprovals())scroll.scrollTop=scroll.scrollHeight;
+  }
   else if(m.type==='queued-input'){byId('status').textContent=m.item?.state==='claimed'?'Prompt already accepted.':m.item?.hold_reason?'Prompt on hold. Check the queue.':'Prompt saved. It will run after the active turn finishes.';}
   else if(m.type==='queued-input-cancelled'){
     if(!m.ticket||pendingInboxCancels.get(m.id)!==m.ticket||!m.session||m.session!==renderedSession)return;

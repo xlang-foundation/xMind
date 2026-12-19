@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Installed VS Code progress and cross-client Stop — 2026-12-19
+
+[The installed Mac sidebar and external Edge](evidence/20261219-installed-editor-progress.md)
+agreed on 33 turns and 109 requests. VS Code stopped a turn sent in Edge
+in 440 ms. A subsequent local Send from older history left progress
+outside the sidebar viewport. The revised package brought all four
+progress lines and the eventual reply into view. Both completed replies
+matched Vue production behavior. All 1,179 browser and extension tests
+passed. This exercise used an isolated profile and a read-only workload.
+
 ## CLI read timeout accounting — 2026-12-19
 
 [The rebuilt CLI, parent application store and external Edge](evidence/20261219-cli-read-retry.md)

@@ -5183,3 +5183,38 @@ test('chat clock uses the bound call start after joining a long first-output wai
   assert.doesNotMatch(clock.textContent,/pending/);
  }finally{win.close();}
 });
+
+test('accepted local Send follows live work from older history without displacing a newer selection',()=>{
+ const r=renderer(),doc=r.dom.window.document,scroll=doc.getElementById('scroll');
+ const prompt=doc.getElementById('prompt'),send=doc.getElementById('send');
+ let top=400;
+ Object.defineProperties(scroll,{scrollHeight:{value:1800},clientHeight:{value:300},
+   scrollTop:{get:()=>top,set:value=>{top=Math.min(1500,value);}}});
+ const submit=()=>{
+   const before=r.posted.length;prompt.value='Inspect source';prompt.dispatchEvent(new r.dom.window.Event('input'));send.click();
+   assert.ok(r.posted.length>before);const item=r.posted.at(-1);assert.equal(item.type,'send');return item.ticket;
+ };
+ const ack=(ticket,accepted)=>r.send({type:'submission-result',ticket,accepted});
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});
+  const first=submit();
+  ack('stale',true);assert.equal(top,400);
+  ack(first,false);assert.equal(top,400);
+  const second=submit();top=250;ack(second,true);assert.equal(top,250);
+  const third=submit();ack(third,true);assert.equal(top,1500);
+  top=300;
+  const editing=submit();
+  prompt.value='New draft';prompt.dispatchEvent(new r.dom.window.Event('input'));
+  ack(editing,true);assert.equal(top,300);assert.equal(prompt.value,'New draft');
+  const reviewing=submit();
+  r.send({type:'operations',operations:[{id:'pending-create',run_id:'older-run',tool:'create_file',
+    state:'awaiting_approval',expires_unix_ms:Date.now()+60000,
+    arguments_json:JSON.stringify({path:'example.ts',after_content:'export {}'}),result_json:'{}'}]});
+  assert.equal(doc.getElementById('approval-notice').hidden,false);
+  ack(reviewing,true);assert.equal(top,300);
+  r.send({type:'operations',operations:[]});
+  r.send({type:'runs',selected:'run',runs:[{id:'run',state:'running'}]});
+  r.send({type:'sessions',selected:'session',sessions:[{id:'session'}]});
+  const queued=submit();ack(queued,true);assert.equal(top,300);
+ }finally{r.dom.window.close();}
+});
