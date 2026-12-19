@@ -30,6 +30,6 @@ private:
 #if defined(_WIN32)
     std::unique_ptr<WorkspaceTools> workspace_;
 #endif
-    std::string workspace_id_,root_,authority_;
+    std::string workspace_id_,root_,authority_,prefix_;
 };
 }

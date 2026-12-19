@@ -2,7 +2,7 @@
 // No provider calls are required. Pass executable, modules, stdlib, UI,
 // workspace, packages and browser module directory, in that order. Optionally supply a second existing project root.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {rm,stat,writeFile} from 'node:fs/promises';
@@ -11,7 +11,7 @@ const [program,modules,stdlib,assets,root,packages,browser,secondary]=process.ar
 const fresh=()=>randomBytes(24).toString('hex');
 const db=resolve('model-'+fresh()+'.sqlite'),key=fresh(),token=fresh();
 const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
-let session,secondarySession,secondaryDb;
+let session,secondarySession,secondaryDb,consoleSession,otherSession;
 if(secondary){
  const info=await stat(secondary,{bigint:true});
  secondaryDb=db+'.posix-local-file-v1:'+info.dev+':'+info.ino+'.sqlite';
@@ -80,17 +80,48 @@ try{
     await web('/v1/sessions',{title:'Missing workspace'},undefined,409);
     assert.equal((await web('/v1/provider/profiles',undefined,second)).active,'local');
     const list=async id=>(await web('/ui/workspaces/sessions?workspace_id='+id)).sessions;
-    assert.equal((await list(second)).length,pass);
+    assert.equal((await list(second)).length,pass*2);
     if(!pass){
      secondarySession=(await web('/v1/sessions',{title:'Second workspace'},second,201)).id;
      await web('/v1/sessions/'+secondarySession+'/model',change('secondary-model',0),second);
     }
-    assert.equal((await list(second))[0].id,secondarySession);
+    assert.ok((await list(second)).some(row=>row.id===secondarySession));
     assert.ok(!(await list(first)).some(row=>row.id===secondarySession));
     assert.equal((await web('/v1/sessions/'+secondarySession+'/model',undefined,second)).selected.model_id,'secondary-model');
     await web('/ui/workspaces/select',{workspace_id:first});
     await web('/v1/sessions',{title:'Stale second tab'},second,409);
     assert.equal((await web('/v1/workspace',undefined,first)).workspace_id,first);
+    const cli=(workspace,args,denied=false)=>{
+     const r=spawnSync(program,['--port',port,'--workspace',workspace,...args],
+      {env,timeout:8000,encoding:'utf8'});
+     assert.ifError(r.error);
+     for(const value of [r.stdout,r.stderr])assert.ok(!value.includes(key)&&!value.includes(token));
+     if(denied){assert.ok(r.status>0);assert.equal(r.stdout,'');return;}
+     assert.equal(r.status,0,r.stderr);
+     return JSON.parse(r.stdout);
+    };
+    const caps=cli(secondary,['capabilities','--json']);
+    assert.equal(caps.workspace.workspace_id,second);
+    assert.equal(cli(root,['capabilities','--json']).workspace.workspace_id,first);
+    if(!pass)consoleSession=cli(secondary,['create-session','CLI secondary 雪']).id;
+    const temporary=cli(secondary,['create-session','Disposable CLI fixture']).id;
+    assert.ok(temporary&&temporary!==consoleSession&&temporary!==secondarySession);
+    assert.ok((await list(second)).some(row=>row.id===temporary));
+    assert.deepEqual(cli(secondary,['delete-session',temporary]),{deleted:true,session_id:temporary});
+    cli(process.cwd(),['create-session','Unregistered'],true);
+    const ids=rows=>rows.map(s=>s.id).sort();
+    assert.deepEqual(ids(cli(secondary,['sessions','--json'])),[secondarySession,consoleSession].sort());
+    assert.deepEqual(ids(await list(second)),[secondarySession,consoleSession].sort());
+    const primary=pass?[session,otherSession].sort():[session];
+    assert.deepEqual(ids(cli(root,['sessions','--json'])),primary);
+    assert.deepEqual(ids(await list(first)),primary);
+    assert.equal((await web('/v1/workspace',undefined,first)).workspace_id,first);
+    const mounted='/v1/console-workspaces/'+second+'/v1/sessions';
+    for(const [headers,status] of [[{},401],[{Authorization:'Bearer '+token,Origin:origin},403]]){
+     const r=await fetch('http://127.0.0.1:'+port+mounted,{headers,signal:AbortSignal.timeout(5000)});
+     assert.equal(r.status,status);await r.text();
+    }
+    await web(mounted,undefined,first,404);
     console.log('Workspace isolation and stale cookie/header checks passed',pass);
    }
    assert.deepEqual(await api('browser',{action:'status',session}),{connected:false});
@@ -104,6 +135,7 @@ try{
     await api(path,change('next',0));
     await api(path,change(null,0),409);
     const other=await api('sessions',{title:'Independent conversation'});
+    otherSession=other.id;
     assert.equal((await api('sessions/'+other.id+'/model')).selected,null);
    }
    const state=await api(path);

@@ -652,6 +652,22 @@ An explicit `--port` overrides the inherited port and keeps its existing
 scope rules. Supply `--workspace DIR` alongside it for workspace checks.
 Neither method starts a server. See the [Mac terminal check](evidence/20261216-console-environment.md).
 
+On macOS and Linux, a web host started with `--web-workspaces` also
+accepts CLI connections to its registered projects on the same API port.
+Use the project root for `--workspace`. Selecting a different project in
+the browser does not change the CLI target. Without workspace selection,
+an explicit port still addresses the primary project.
+
+For a secondary root, the client checks the primary workspace response
+for `X-XMind-Console-Workspaces: 1`, then verifies the registered directory
+identity, canonical path and backend authority before sending a command.
+An unknown directory is rejected. Reconnect explicitly after a backend
+restart. This route is for local authenticated API clients. Browser views
+still use their selected workspace and view credentials.
+
+See the [Mac CLI and Edge session check](evidence/20261219-console-workspaces.md)
+for an example comparing a completed turn with a failing CTest process.
+
 For explicit connection arguments, use the following commands.
 Supply the existing backend token through XMIND_AUTH_TOKEN in the child environment.
 Never include it in the arguments or diagnostic logs. These read-only calls accept

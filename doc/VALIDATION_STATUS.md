@@ -1,5 +1,14 @@
 # xMind validation status
 
+## CLI and browser workspace selection — 2026-12-19
+
+The [Mac multi-workspace check](evidence/20261219-console-workspaces.md)
+reopened the existing xlang3 session through Edge and the CLI. All 67
+turns and 27 operations were accessible under the correct workspace.
+The CLI reported the same exit 8 and 52/62 passes for the last CTest
+run. The isolated two-project fixture and all 60 Mac native tests passed.
+Windows and Linux evidence covers compilation of the affected units.
+
 ## Final test outcome in Edge — 2026-12-19
 
 The [repeated Mac Edge run](evidence/20261219-final-verification.md)

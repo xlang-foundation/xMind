@@ -125,6 +125,7 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
     const auto primary=workspace.execution_workspace();
     entries.try_emplace(primary.workspace_id,primary,persistence,server);
     register_posix_workspaces(entries,options,token,backend_port,profiles);
+    for(auto& [id,entry]:entries)if(entry.backend)server.mount_console_workspace(id,*entry.backend);
     EmbeddedWeb web(roots, {"xmind", "web"}, host);
     const std::string origin = "http://127.0.0.1:" + std::to_string(web.port());
     const std::string backend_host = "127.0.0.1:" + std::to_string(backend_port);

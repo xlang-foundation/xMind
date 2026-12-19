@@ -361,6 +361,9 @@ struct HttpServer::Impl {
         ~StreamLease(){if(acquired)active.fetch_sub(1);}
     };
     NativeRequestRouter server;
+#if !defined(_WIN32)
+    bool console_workspaces=false;
+#endif
     int port=-1;
     bool owner_admission_open()const{
 #if defined(_WIN32)
@@ -910,7 +913,7 @@ struct HttpServer::Impl {
             connection_request(request);
             return connection_handle(request)->operations(identifier(request.matches[2]),identifier(request.matches[3]));
         };
-        server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/runs/([A-Za-z0-9_-]+)/operations)",guard_errors([connection_operations](const Request& request,Response& response){
+        server.Get(R"(/v1/connection-bindings/([0-9a-f]{32})/sessions/([A-Za-z0-9_-]+)/runs/([A-Za-z0-9_-]+)/operations)",guard_errors([this,connection_operations](const Request& request,Response& response){
             auto page=connection_values::bound(connection_operations(request)->list());
             include_saved_counts(page.at("operations"),persistence);
             reply(response,page);
@@ -953,7 +956,7 @@ struct HttpServer::Impl {
             auto input=body(request,{"id","card_url","enabled","expected_agent_revision","bearer_token","clear_bearer"});
             if(!input.contains("enabled")||!input.at("enabled").is_boolean())throw std::invalid_argument("Missing or invalid enabled state");
             const auto revision=expected_agent_revision(input);std::optional<SecretBytes> bearer;bool clear=false;
-            if(input.contains("bearer_token")){if(!input.at("bearer_token").is_string())throw std::invalid_argument("Invalid A2A bearer credential");auto& value=input.at("bearer_token").get_ref<Json::string_t&>();if(value.empty()||value.size()>4096||std::any_of(value.begin(),value.end(),[](unsigned char c){return c<0x21||c>0x7e;}))throw std::invalid_argument("Invalid A2A bearer credential");const auto* bytes=reinterpret_cast<const std::uint8_t*>(value.data());bearer.emplace(std::span<const std::uint8_t>(bytes,value.size()));std::fill(value.begin(),value.end(),'\\0');}
+            if(input.contains("bearer_token")){if(!input.at("bearer_token").is_string())throw std::invalid_argument("Invalid A2A bearer credential");auto& value=input.at("bearer_token").get_ref<Json::string_t&>();if(value.empty()||value.size()>4096||std::any_of(value.begin(),value.end(),[](unsigned char c){return c<0x21||c>0x7e;}))throw std::invalid_argument("Invalid A2A bearer credential");const auto* bytes=reinterpret_cast<const std::uint8_t*>(value.data());bearer.emplace(std::span<const std::uint8_t>(bytes,value.size()));std::fill(value.begin(),value.end(),'\0');}
             if(input.contains("clear_bearer")){if(!input.at("clear_bearer").is_boolean())throw std::invalid_argument("Invalid clear_bearer flag");clear=input.at("clear_bearer").get<bool>();}
             const auto saved=remote_agents.register_agent(string_field(input,"id",64),string_field(input,"card_url",8192),input.at("enabled").get<bool>(),revision,std::move(bearer),clear);reply(response,{{"agent",encode_remote_agent(saved)}});
         }));
@@ -994,6 +997,9 @@ struct HttpServer::Impl {
         server.Get("/v1/workspace",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Workspace metadata does not accept query parameters");
             const auto actual=executor?executor->execution_workspace():ExecutionWorkspaceMetadata{};
+#if !defined(_WIN32)
+            if(console_workspaces)response.set_header("X-XMind-Console-Workspaces","1");
+#endif
             reply(response,connection_values::workspace(actual));
         }));
         server.Get("/v1/workspace/membership",guarded([this](const Request& request,Response& response){
@@ -2126,4 +2132,33 @@ std::function<void(httplib::Request&,httplib::Response&)> HttpServer::embedded_r
     return bound_requests();
 }
 std::function<bool()> HttpServer::bound_running(){return [state=impl_]{return !state->stopping.load();};}
+#if !defined(_WIN32)
+void HttpServer::mount_console_workspace(const std::string& id,HttpServer& workspace){
+    if(&workspace==this||impl_->port<1||workspace.impl_->port!=impl_->port||
+       !std::regex_match(id,std::regex("posix-local-file-v1:[0-9]+:[0-9]+"))||
+       !workspace.impl_->executor||workspace.impl_->executor->execution_workspace().workspace_id!=id)
+        throw std::invalid_argument("Invalid console workspace");
+    const auto prefix="/v1/console-workspaces/"+id;
+    const auto route=prefix+"/v1/.*";
+    // The outer socket authenticates before reading the body. The selected
+    // backend repeats admission on the original host, token and inner route.
+    const auto forward=[prefix,child=std::weak_ptr<Impl>(workspace.impl_)](const Request& req,Response& res){
+        const auto state=child.lock();
+        if(!state||state->stopping){reply(res,{{"detail","Workspace unavailable"}},503);return;}
+        if(!req.target.starts_with(prefix+"/v1/")){reply(res,{{"detail","Invalid workspace path"}},400);return;}
+        Request inner=req;
+        inner.path.erase(0,prefix.size());
+        inner.target.erase(0,prefix.size());
+        inner.matches={};
+        state->server.dispatch(inner,res);
+    };
+    // Register directly on the socket, outside NativeRequestRouter's
+    // in-process inventory. Browser selection remains cookie-bound.
+    httplib::Server& socket=impl_->server;
+    socket.Get(route,forward);
+    socket.Post(route,forward);
+    socket.Delete(route,forward);
+    impl_->console_workspaces=true;
+}
+#endif
 }

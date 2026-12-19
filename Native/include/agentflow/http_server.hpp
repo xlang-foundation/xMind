@@ -31,6 +31,10 @@ public:
     void stop();
     std::function<void(httplib::Request&,httplib::Response&)> bound_requests();
     std::function<void(httplib::Request&,httplib::Response&)> embedded_requests(int host_port);
+#if !defined(_WIN32)
+    // Configure before listen(). Mounted routes are never available to a bound browser view.
+    void mount_console_workspace(const std::string& id,HttpServer& workspace);
+#endif
     std::function<bool()> bound_running();
 private:
     struct Impl;

@@ -36,7 +36,9 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
     if(directory_identity(root_)!=workspace_id_)
         throw std::runtime_error("Selected console workspace changed; reconnect explicitly");
 #endif
-    const auto response=client_.Get("/v1/workspace",headers);
+    const auto response=client_.Get(prefix_+"/v1/workspace",headers);
+    if(response&&!prefix_.empty()&&response->status==404)
+        throw ConsoleScopeDenied("Selected console workspace is not registered; no command was sent");
     if(response&&(response->status==401||response->status==403))throw ConsoleScopeDenied("Backend access denied");
     if(!response||response->status!=200||response->body.size()>131072)
         throw std::runtime_error("Cannot verify the selected console workspace; no command was sent");
@@ -49,6 +51,15 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
             throw std::runtime_error("Duplicate workspace metadata field; no command was sent");
         return true;
     });
+#if !defined(_WIN32)
+    // Only the initial metadata lookup may choose a registered secondary.
+    // Subsequent requests remain pinned, even if the primary root changes.
+    if(prefix_.empty()&&authority_.empty()&&response->get_header_value("X-XMind-Console-Workspaces")=="1"&&
+       value.is_object()&&value.contains("workspace_id")&&value["workspace_id"]!=workspace_id_){
+        prefix_="/v1/console-workspaces/"+workspace_id_;
+        return verify(headers);
+    }
+#endif
     if(!value.is_object()||value.size()!=4||!value.contains("configured")||value.at("configured")!=true||
         !value.contains("workspace_id")||!value.at("workspace_id").is_string()||
         !value.contains("root")||!value.at("root").is_string()||
@@ -63,7 +74,7 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
         throw std::runtime_error("Backend workspace authority changed; reconnect explicitly. No command was sent");
 }
 httplib::Result ConsoleTransport::Get(const std::string& route,const httplib::Headers& headers){
-    verify(headers);return client_.Get(route,headers);
+    verify(headers);return client_.Get(prefix_+route,headers);
 }
 httplib::Result ConsoleTransport::Post(const std::string& route,const httplib::Headers& headers,const std::string& body,const std::string& content_type){
     verify(headers);
@@ -71,11 +82,11 @@ httplib::Result ConsoleTransport::Post(const std::string& route,const httplib::H
         (route.starts_with("/v1/sessions/")&&route.ends_with("/inbox")))){
         auto input=nlohmann::json::parse(body);if(!input.is_object())throw std::invalid_argument("Console run request must be an object");
         input["expected_workspace_id"]=workspace_id_;input["expected_workspace_authority_id"]=authority_;
-        return client_.Post(route,headers,input.dump(),content_type);
+        return client_.Post(prefix_+route,headers,input.dump(),content_type);
     }
-    return client_.Post(route,headers,body,content_type);
+    return client_.Post(prefix_+route,headers,body,content_type);
 }
 httplib::Result ConsoleTransport::Delete(const std::string& route,const httplib::Headers& headers){
-    verify(headers);return client_.Delete(route,headers);
+    verify(headers);return client_.Delete(prefix_+route,headers);
 }
 }
