@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Diagnostic retry after source reads — 2026-12-19
+
+[Edge recovery](evidence/20261219-ctest-followup.md#recovering-an-assessment-after-multiple-source-reads)
+returned an assessment after an empty stream. The suggested rename
+contradicted the loader. No edit or command ran. Edge verified the live
+countdown and matched 43 turns and 112 requests after reload. All 60 Mac
+native tests passed, including rejection of a tool on the restricted retry.
+
 ## Missing imports and bounded search — 2026-12-19
 
 [Mac Edge trials](evidence/20261219-ctest-followup.md#following-a-missing-import)

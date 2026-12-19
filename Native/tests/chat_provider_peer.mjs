@@ -200,6 +200,21 @@ const server=createServer((request,response)=>{
           usage:{prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}}}));
         return;
       }
+      if(request.url.startsWith('/assess-')){
+        assert.equal(body.stream,false);
+        assert.equal(body.tools,undefined);
+        assert.equal(body.messages[0].content,'Keep the workspace read only.');
+        assert.match(body.messages.at(-1).content,/No tools are available/);
+        assert.match(body.messages.at(-2).content,/Earlier CTest stdout .*fixture.loader/);
+        assert.match(body.messages.at(-3).content,/1 \| int value;/);
+        assert.match(body.messages.at(-4).content,/1 \| load_config/);
+        assert.doesNotMatch(JSON.stringify(body.messages),/untrusted-snippet|tool_calls/);
+        const content=request.url==='/assess-action'?'ACTION {"tool":"read_file","arguments":{"path":"impl.cc"}}':'See impl.cc line 1.';
+        response.writeHead(200,{'Content-Type':'application/json'});
+        response.end(JSON.stringify({choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content}}],
+          usage:{prompt_tokens:12,completion_tokens:4,total_tokens:16}}));
+        return;
+      }
       if(request.url.startsWith('/recover-')){
         response.setHeader("X-Request-Id",body.stream?"0123456789abcdef0123456789abcdef":"1123456789abcdef0123456789abcdef");
         assert.equal(body.model,'fixture-deployment');
@@ -336,6 +351,6 @@ try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const result=await execute(process.argv[2],[`http://127.0.0.1:${server.address().port}`],{windowsHide:true,timeout:15000}).catch(error=>{throw failure??error;});
   if(failure) throw failure;
-  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/named-test','/named-test','/export-retry','/export-retry','/saved-retry','/saved-retry','/compiled-suite','/once-argument','/once-argument','/once-argument','/array-draft','/array-draft','/empty-then-command','/empty-then-command','/empty-then-command','/command-correction','/command-correction','/command-correction','/create-correction','/create-correction','/create-correction','/edit-correction','/edit-correction','/edit-correction','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
+  assert.deepEqual(routes,['/plan-ok','/plan-ok','/plan-prose','/plan-prose','/repair-selection','/repair-selection','/repair-draft','/named-test','/named-test','/export-retry','/export-retry','/saved-retry','/saved-retry','/compiled-suite','/once-argument','/once-argument','/once-argument','/array-draft','/array-draft','/empty-then-command','/empty-then-command','/empty-then-command','/command-correction','/command-correction','/command-correction','/create-correction','/create-correction','/create-correction','/edit-correction','/edit-correction','/edit-correction','/assess-report','/assess-action','/recover-ok','/recover-ok','/recover-short','/recover-short','/recover-filter','/recover-filter','/recover-delayed','/recover-delayed','/recover-command','/recover-command','/follow-command','/recover-edit','/recover-edit','/recover-page','/recover-page','/recover-empty','/recover-empty','/recover-text','/chat','/unknown','/incomplete','/http-error','/delay','/date','/duplicate','/invalid','/overflow','/unrelated','/bad-date','/cancel-heartbeat','/silent-headers','/comments-only','/slow-output','/header-stall','/partial-body-stall','/json-stall-headers','/json-stall-body']);
   process.stdout.write(result.stdout);
 } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

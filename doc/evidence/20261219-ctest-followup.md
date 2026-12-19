@@ -234,3 +234,56 @@ SHA-256 inventory compared equal to the pre-trial inventory. After Edge
 reload the UI matched 42 turns, 106 requests, 16 retries, 16 failed
 turns and 3 cancellations. The six metered calls in the last turn each
 reported zero cached tokens. The aggregate is still a lower bound.
+
+## Recovering an assessment after multiple source reads
+
+The existing document retry for a scoped diagnostic can now request
+only a written assessment after the model saw a saved test failure
+and two non-overlapping source ranges or different paths. This preserves
+the current question, earlier hypotheses, trusted instructions and
+numbered reads while omitting search snippets. An isolated page, an
+unpaired receipt or missing diagnostic does not activate this fallback.
+The decoder receives the restricted request. A proposal cannot fall
+through to the original tool set. The retry count and deadlines are
+unchanged.
+
+Mac arm64 native build
+`4d7f532414131f96a0b6522285eba820d037409108f2d1a4ad7936f48bfeeacf`
+passed 60/60 tests in 38.01 seconds. After adding the provider HTTP
+fixtures, all 60 passed in 35.22 seconds. The peer inspected the
+non-streamed request for the saved failure and two numbered excerpts,
+without tool declarations, call history or untrusted search snippets.
+It returned a valid report and, in a separate case, a read request.
+Only the report was accepted.
+
+External headless Edge on this Mac submitted the same correction question
+under Default access on CantorServe gpt-oss-120b-4080x2 in the existing
+session. Run `2087e2ded08144ea9881715c10396614` reused the diagnostic
+and found the four code matches. Both CMakeLists.txt reads had the same
+file hash and showed lines 687–734 and 588–635. The stream reported 47
+completion tokens with empty content at sequence 7809.
+
+A second Edge connection opened the active session during request 6.
+Activity displayed 401 seconds elapsed, 128 seconds awaiting the complete
+reply, a 300-second call limit and about 172 seconds remaining. The
+empty-reply notice was visible and the connection did not duplicate
+the submission. The document retry returned 1,046 completion tokens on
+3,038 input tokens in 218,130 ms. The run completed at sequence 7823.
+There were zero command or edit operations and the pre-trial inventory
+of tracked file hashes still matched.
+
+**Recovery passed for this attempt. Diagnosis failed.** The response
+acknowledged that loader behavior had not been verified, yet recommended
+removing the .x3pkg suffix. The Apple branches in
+src/import/native_package_loader.cpp:128–129,146–147 include the existing
+name. No rename was applied. A correct diagnosis must account for both
+the build and the lookup paths. One successful recovery does not establish
+a stable recovery rate.
+
+Tools/check-edge-usage.mjs now checks the rendered failure or retry
+labels and empty stream or document details against the journal, plus
+provider timeout labels. After reloading the session in Edge it matched
+43 turns, 112 requests, 17 retries, 16 failed turns and 3 cancellations.
+Totals were at least 371,782 input and 12,418 output tokens. All six
+requests on this turn reported zero cached input. Incomplete reporting
+on older turns still makes the session total a lower bound.

@@ -1,5 +1,5 @@
 // For a trusted local benchmark with sequential calls, including stops and timeouts.
-// Pass an already connected Playwright Edge page. Read only timing and token
+// Pass an already connected Playwright Edge page. Read only outcome, timing and token
 // fields from the journal. Do not use browser API responses as ground truth.
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -26,6 +26,11 @@ function ledger(file,session){
       WHERE c.run_id=? AND e.kind='run.running'`);
     // Journal sequence numbers are shared across sessions.
     const previous=db.prepare('SELECT max(seq) seq FROM events WHERE run_id=? AND seq<?');
+    const emptyReply=db.prepare(`SELECT kind,json_extract(payload,'$.content_state') shape
+      FROM events WHERE run_id=? AND seq>? AND seq<? AND kind IN ('agent.empty_stream','agent.empty_document')`);
+    const outcome=db.prepare(`SELECT kind,json_extract(payload,'$.action_error') error,
+      json_extract(payload,'$.reason') reason,json_extract(payload,'$.rejected_attempt') rejected
+      FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 1`);
     const rejectedTiming=db.prepare(`SELECT json_extract(payload,'$.first_token_ms') first_ms
       FROM events WHERE run_id=? AND seq=(SELECT min(seq) FROM events WHERE run_id=? AND seq>?)
       AND kind IN ('agent.incomplete_action_retry','run.failed')
@@ -68,7 +73,27 @@ function ledger(file,session){
           assert.ok(cache===null||(Number.isSafeInteger(cache)&&cache>=0&&cache<=input));
         }
         const first=end.first_ms??rejectedTiming.get(id,id,end.seq,start.attempt)?.first_ms??null;
-        calls.push({input,output,cache,ms,first});
+        const empty=emptyReply.all(id,start.seq,end.seq);
+        assert.ok(empty.length<=1,'Ambiguous empty response');
+        const next=outcome.get(id,end.seq);
+        const labels=[];
+        if(next?.kind==='run.failed'&&next.reason==='provider_timeout')labels.push('Failed','Provider timeout');
+        if(empty.length&&next?.error==='empty'){
+          const {kind,shape}=empty[0];
+          const shapes=new Map([['empty','empty string'],['null','null content'],['missing','no content field'],
+            ['whitespace','whitespace only']]);
+          assert.ok(shapes.has(shape),'Unknown empty content state');
+          if(next.kind==='agent.incomplete_action_retry'){
+            assert.equal(next.rejected,start.attempt);
+            labels.push('Retried');
+          }else{
+            assert.equal(next.kind,'run.failed');
+            assert.equal(next.reason,'provider_incomplete_action');
+            labels.push('Failed');
+          }
+          labels.push((kind==='agent.empty_stream'?'Stream':'JSON response')+' returned '+shapes.get(shape));
+        }
+        calls.push({input,output,cache,ms,first,labels});
       }
       const times=clock.all(id);
       assert.equal(times.length,1,'Require a single execution interval');
@@ -142,8 +167,11 @@ export async function checkEdgeUsage(page,file,session){
       ['All',...cells(turn.calls)]],'Turn '+(index+1));
     const metadata=await detail.locator('.request-meta').allInnerTexts();
     assert.equal(metadata.length,turn.calls.length);
-    turn.calls.forEach((c,i)=>assert.ok(metadata[i].split(' · ').includes('TTFT '+duration(c.first)),
-      'First token timing for turn '+(index+1)+' request '+(i+1)));
+    turn.calls.forEach((c,i)=>{
+      const fields=metadata[i].split(' · ');
+      for(const field of ['TTFT '+duration(c.first),...c.labels])
+        assert.ok(fields.includes(field),'Turn '+(index+1)+' request '+(i+1)+' missing '+field);
+    });
   }
   return {...expected,modelMs,wallMs:wall};
 }

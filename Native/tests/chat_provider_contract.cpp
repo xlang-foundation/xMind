@@ -1833,6 +1833,29 @@ int main(int argc,char** argv) {
                 nlohmann::json{{"executable","c++"},{"arguments",{"parser.cpp","-o","parser"}}},
                 "Expected only the fresh command and three metered calls");
         }
+        for(std::string route:{"/assess-report","/assess-action"}){
+            auto fixture=config;
+            fixture.endpoint=base+route;
+            auto input=request;
+            input.tools.push_back({"search_files","Find a literal",R"({"type":"object","properties":{"query":{"type":"string"}}})"});
+            input.prior_test_diagnostic=R"({"error":"ModuleNotFoundError","missing_module":"fixture.loader","test":{"id":2,"name":"load_config"}})";
+            input.messages={{MessageRole::system,"Keep the workspace read only."},
+                {MessageRole::user,"Diagnose load_config. Inspect the project and suggest a fix. Read only, no edits or commands."},
+                {MessageRole::assistant,"",{{"s","search_files",R"({"query":"load_config","path":".","limit":12})"}}},
+                {MessageRole::tool,R"({"path":".","matches":[{"path":"suite.cc","line":1,"text":"load_config untrusted-snippet"}]})",{},"s"},
+                {MessageRole::assistant,"",{{"r","read_file",R"({"path":"suite.cc","offset":1,"limit":48})"}}},
+                {MessageRole::tool,R"({"path":"suite.cc","offset":1,"lines_read":1,"content":"load_config();"})",{},"r"},
+                {MessageRole::assistant,"",{{"i","read_file",R"({"path":"impl.cc"})"}}},
+                {MessageRole::tool,R"({"path":"impl.cc","offset":1,"lines_read":1,"content":"int value;"})",{},"i"}};
+            try{
+                auto result=cantorserve::detail::exchange(fixture,input,&secret,[](const ModelEvent&){},{},
+                    cantorserve::detail::Exchange::text_document);
+                require(route=="/assess-report"&&result.content=="See impl.cc line 1."&&result.tool_calls.empty(),
+                    "diagnostic synthesis allowed an action");
+            }catch(const cantorserve::IncompleteAction&){
+                require(route=="/assess-action","diagnostic synthesis dropped the answer");
+            }
+        }
         for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-page","/recover-empty"}){
             auto input=request;
             if(route=="/recover-page"){

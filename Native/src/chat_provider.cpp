@@ -179,7 +179,12 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             if(navigation)navigation->select(result,id.str());
             else if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);
             else if(!listed.empty())listed_read_proposals(result,listed,id.str(),compiler_read);
-            else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
+            else if(wire&&wire->answer_only&&!request.answer_only){
+                // The diagnostic fallback has a narrower contract than the
+                // original turn. Never decode it with the earlier tool set.
+                cantorserve::decode_action(result,*wire,id.str(),config.omit_plan_revision);
+                if(!result.tool_calls.empty())throw cantorserve::IncompleteAction("Invalid action line");
+            }else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
             if(manifest)check_manifest_reply(result);
             cantorserve::check_execution_limit(request,result);
             cantorserve::check_entry_edits(request,result);

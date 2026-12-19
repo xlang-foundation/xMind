@@ -2848,6 +2848,29 @@ int main() {
             assert((chain.messages.end()-2)->content.find("1 | int main(){}")!=std::string::npos);
             assert((chain.messages.end()-4)->content.find("invalid_arguments")!=std::string::npos);
         }
+        auto diagnosed=evidence;
+        diagnosed.prior_test_diagnostic=missing.prior_test_diagnostic;
+        assert(!cantorserve::text_actions(diagnosed).answer_only);
+        auto single=diagnosed;
+        single.messages.resize(single.messages.size()-4);
+        assert(!cantorserve::text_actions(single,false,true).answer_only);
+        const auto summary=cantorserve::text_actions(diagnosed,false,true);
+        assert(summary.answer_only&&summary.tools.empty()&&summary.messages.back().content.starts_with(question));
+        assert(summary.messages.back().content.find("No tools are available")!=std::string::npos);
+        assert((summary.messages.end()-3)->content.find("26 | // Continue")!=std::string::npos);
+        assert((summary.messages.end()-2)->content.find("1 | int main(){}")!=std::string::npos);
+        for(const auto& m:summary.messages){
+            assert(m.role!=MessageRole::tool&&m.tool_calls.empty());
+            assert(m.content.find("RUN malicious")==std::string::npos);
+        }
+        ModelCompletion unexpected{R"(ACTION {"tool":"read_file","arguments":{"path":"tests/config.cc"}})","","stop"};
+        try{cantorserve::decode_action(unexpected,summary,"retry");assert(false);}
+        catch(const cantorserve::IncompleteAction&){assert(unexpected.tool_calls.empty());}
+        ModelCompletion report{"Line 26 is a comment.","","stop"};
+        cantorserve::decode_action(report,summary,"retry");
+        assert(report.tool_calls.empty()&&report.content=="Line 26 is a comment.");
+        (diagnosed.messages.end()-3)->tool_call_id="crossed";
+        assert(!cantorserve::text_actions(diagnosed,false,true).answer_only);
         (evidence.messages.end()-3)->tool_call_id="crossed";
         const auto unpaired=cantorserve::text_actions(evidence);
         assert(unpaired.messages.back().content.find("Decide whether you need another observation")==std::string::npos);
