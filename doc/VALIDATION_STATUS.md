@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Native module diagnosis — 2026-12-19
+
+[The Edge rerun](evidence/20261219-ctest-artifacts.md#checking-the-observed-library-name-against-source)
+read the loader and recognized the skipped copy in two requests. It
+misidentified the destination. All 60 Mac tests passed and eight Windows
+and Linux cross-compilation checks passed. Target execution remains open.
+
 ## Local test lookup — 2026-12-19
 
 All 60 native tests passed on macOS. [The Edge follow-up](evidence/20261219-ctest-artifacts.md#local-lookup-before-model-dispatch)

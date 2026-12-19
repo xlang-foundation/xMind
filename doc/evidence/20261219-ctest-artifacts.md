@@ -134,3 +134,56 @@ from build/modules. CMakeLists.txt lines 600–619 guard the copy with
 lines 332–338 and 821–833 for the default roots relative to the runtime
 library. The layout mismatch remains a hypothesis pending a controlled
 fix and rerun. The read-only request did not authorize either.
+
+## Checking the observed library name against source
+
+Reused the same read-only prompt, checkout, session, access mode, model and
+external headless Edge on this Mac. Both incremental builds used the
+existing validation tree and `ctest -j3 --output-on-failure`.
+
+1. Build `691bc228c3d737607deba2f1b45623e1e996f0fed666dd32094a8f201697a31c`
+   passed 60 tests in 35.89 s. It labeled literal CMake output definitions
+   in search results and compared quoted suffixes on numbered source pages
+   with the current artifact listing. Run `469cf5d639ca44d1ac91d7f3e84e1912`
+   failed at event 9314. Both attempts to select the missing module
+   returned invalid actions. Neither was dispatched. Zero operations.
+2. Build `df9cc000a5b82bd6cd83cca2e44dc55a3d5ce6c6b87dad7eed32f6674e48ac4b`
+   passed 60 tests in 35.71 s. For an already authorized project inspection
+   the local lookup can now search for a missing module corroborated by a
+   visible library with one distinct compound suffix. It reads a unique
+   matching literal CMake definition and checks the returned page again
+   before searching for the complete suffix. These three additional
+   read-only calls use the same cancellation, workspace and deadline checks.
+   The model still chooses among consumer locations. Truncated definitions,
+   conflicting suffixes and changed source are covered by the contract.
+   A quoted suffix is a string match. Its presence alone establishes
+   neither active platform behavior nor an actual search root.
+
+Run `cd8fe8b702c1492d8796f46ef590ff42` restored CTest evidence at 9317.
+Edge Activity showed CMakeLists.txt lines 687–734 and 588–635. The three
+searches showed one, four and seven visible matches respectively. All
+were partial with 2,693 files and 14 skipped. The first model decision
+opened src/import/native_package_loader.cpp lines 112–159 (event 9351).
+An independent Edge tab recorded 185 timer samples over 16 seconds,
+maximum gap 1,393 ms.
+
+Edge observed completion at 21:50:23 UTC after about 309 seconds. Two
+provider receipts reported 7,785 input, 1,228 output and zero cached
+input tokens. The Edge audit matched 48 turns, 134 requests, 19 retries,
+18 failed turns and three cancellations. No operation was created and
+the tracked file hashes matched the earlier inventory.
+
+**Partial correction, accuracy still failed.** The answer abandoned the
+rename, correctly cited CMakeLists.txt lines 613–618 and identified the
+skipped copy. It conflated the output directory with the copy destination.
+The registration in build/CTestTestfile.cmake line 93 uses build/xlang3,
+also visible in build/build.ninja. Its adjacent modules directory is
+build/modules. The library is already in build/Release/modules. Reversing
+the guard would also disable the copy in nested builds. No proposed edit
+was applied or tested.
+
+Zig 0.15.2 cross-compiled chat_provider.cpp and requested_source_contract.cpp
+for x86_64-windows-gnu, x86_64-linux-gnu.2.35 and aarch64-linux-gnu.2.35,
+plus posix_agent.cpp for both Linux targets. The same C++20 flags as above
+produced two COFF and six ELF objects. All eight hashes rechecked. These
+checks do not qualify target linking or execution.

@@ -2817,10 +2817,83 @@ int main() {
         build_page.messages.push_back({MessageRole::assistant,"",literal.tool_calls});
         build_page.messages.push_back({MessageRole::tool,
             R"({"matches":[{"path":"lib/build.cmake","text":"OUTPUT_NAME \"fixture.loader.plugin\"","line":4}],"path":"."})",{},"id"});
+        {
+            for(int i=0;i<4;++i){
+                auto selection=build_page;
+                auto page=nlohmann::json::parse(selection.messages.back().content);
+                if(i==1)page["matches"][0]["text_truncated"]=true;
+                if(i==2)page["matches"][0]["path"]="test.cc";
+                if(i==3)page["matches"][0]["text"]="fixture.loader\nOUTPUT_NAME \"fixture.loader.plugin\"";
+                page["matches"].push_back({{"path","test.py"},{"line",5},{"text","import fixture.loader"}});
+                selection.messages.back().content=page.dump();
+                const auto menu=cantorserve::focus_diagnostic_hits(selection);
+                assert(menu&&menu->hits.size()==2);
+                const auto& prompt=selection.messages.back().content;
+                assert((prompt.find("CMake OUTPUT_NAME")!=prompt.npos)==(i==0));
+                assert(prompt.find("import fixture.loader")==prompt.npos);
+            }
+            auto check=evidence;
+            check.prior_test_diagnostic=R"({"error":"ModuleNotFoundError","missing_module":"fixture","test":{"id":9,"name":"parse_config_missing"}})";
+            check.test_artifact_observation=R"({"visible_outputs":[{"visible_module_files":["fixture.plugin.so","fixture.so","other.plugin.so","fixture.bad/dir.so"]}]})";
+            check.messages.push_back({MessageRole::assistant,"",{{"readLoader","read_file",R"({"path":"loader.cc","offset":19})"}}});
+            check.messages.push_back({MessageRole::tool,
+                R"({"path":"loader.cc","offset":19,"lines_read":2,"content":"// linux\nname + \".plugin.so\";\n"})",{},"readLoader"});
+            for(bool retry:{false,true}){
+                const auto report=cantorserve::text_actions(check,false,retry).messages.back().content;
+                assert(report.find(R"("import_plus_suffix":"fixture.plugin.so","line":20)")!=report.npos);
+                assert(report.find("other.plugin")==report.npos);
+                auto bad=check;
+                bad.messages.back().tool_call_id="wrong";
+                assert(cantorserve::text_actions(bad,false,retry).messages.back().content.find("import_plus_suffix")==report.npos);
+                bad=check;
+                bad.messages.back().content=R"({"path":"loader.cc","offset":19,"lines_read":1,"content":"name + \".so\";"})";
+                assert(cantorserve::text_actions(bad,false,retry).messages.back().content.find("No matching quoted")!=report.npos);
+            }
+        }
         build_page.messages.push_back({MessageRole::assistant,"",{{"pkg","read_file",
             R"({"path":"lib/build.cmake","offset":1,"limit":48})"}}});
         build_page.messages.push_back({MessageRole::tool,
             R"({"path":"lib/build.cmake","offset":1,"lines_read":4,"content":"a\nb\nc\n  OUTPUT_NAME \"fixture.loader.plugin\"\n"})",{},"pkg"});
+        {
+            for(int mode=0;mode<6;++mode){
+                auto input=build_page;
+                input.messages.resize(input.messages.size()-8);
+                input.prior_test_diagnostic=R"({"error":"ModuleNotFoundError","missing_module":"fixture","test":{"id":9,"name":"parse_config_missing"}})";
+                input.test_artifact_observation=R"({"visible_outputs":[{"visible_module_files":["fixture.plugin.so"]}]})";
+                if(mode==1)input.test_artifact_observation=R"({"visible_outputs":[{"visible_module_files":["other.plugin.so"]}]})";
+                if(mode==2)input.test_artifact_observation=R"({"visible_outputs":[{"visible_module_files":["fixture.one.so","fixture.two.so"]}]})";
+                int count=0;
+                cantorserve::DiagnosticLookup local;
+                local.inspect(input,[&](const std::string& name,const nlohmann::json& args){
+                    ++count;
+                    if(count==5){
+                        assert(name=="search_files"&&args.at("query")==".plugin.so");
+                        return std::pair{std::string("platform"),nlohmann::json::parse(
+                            R"({"path":".","matches":[{"path":"src/load.cc","line":30,"text":"name + \".plugin.so\""}]})")};
+                    }
+                    const auto index=input.messages.size()+2*(count-1);
+                    const auto& call=build_page.messages.at(index).tool_calls.at(0);
+                    assert(name==call.name);
+                    if(count==3)assert(args.at("query")=="fixture");
+                    auto result=nlohmann::json::parse(build_page.messages.at(index+1).content);
+                    if(count==3){
+                        result["matches"][0]["text"]="OUTPUT_NAME \"fixture.plugin\"";
+                        auto second=result["matches"][0];
+                        second["path"]="other.cmake";
+                        if(mode==3)result["matches"].push_back(second);
+                        if(mode==4)result["matches"][0]["text_truncated"]=true;
+                    }
+                    if(count==4&&mode!=5)result["content"]="a\nb\nc\n  OUTPUT_NAME \"fixture.plugin\"\n";
+                    return std::pair{call.id,result};
+                });
+                assert(count==(mode==0?5:mode<=2?2:mode<=4?3:4));
+                if(!mode){
+                    local.project(input);
+                    const auto choices=cantorserve::focus_diagnostic_hits(input);
+                    assert(choices&&choices->hits.size()==1&&choices->hits.front().first=="src/load.cc");
+                }
+            }
+        }
         for(auto invalid:{"# OUTPUT_NAME \"mod.plugin\"","OUTPUT_NAME \"other.plugin\"",
                           "OUTPUT_NAME \"mod.${suffix}\"","OUTPUT_NAME \"mod.foo/bar\"",
                           "OUTPUT_NAME \"mod.foo\"\nOUTPUT_NAME \"mod.bar\"","OUTPUT_NAME \"mod.foo\" RUN",
