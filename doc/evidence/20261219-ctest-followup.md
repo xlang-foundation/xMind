@@ -287,3 +287,54 @@ provider timeout labels. After reloading the session in Edge it matched
 Totals were at least 371,782 input and 12,418 output tokens. All six
 requests on this turn reported zero cached input. Incomplete reporting
 on older turns still makes the session total a lower bound.
+
+## Checking the consumer of a package suffix
+
+When a scoped diagnostic has a paired read of the missing module’s CMake
+output definition, xMind can offer a search for the literal suffix.
+The model must select that exact literal. The selection cannot name a
+different path, query, tool or action. The request is limited to 12 hits.
+The next selection asks for a consumer of the suffix. This handles
+literal quoted OUTPUT_NAME lines, without evaluating CMake expressions.
+The native contract uses a different fixture module and .plugin suffix.
+It covers invalid names, multiple suffixes, mismatched receipts and
+out-of-scope tools. Mac native build SHA-256
+`c0e30c485d85094b3cf319e919c5f158f388b7c633fcdb100d14266e5509c3a2`
+passed 60/60 in 35.62 seconds.
+
+Headless Microsoft Edge on macOS sent the same correction question
+through the local UI in Default access with the original GPT-OSS
+CantorServe selection. Run `ee6f3aa53a2648b28669610e17979df1` selected
+the test, the package and finally the .x3pkg literal. The fifth model
+decision returned three matches in CMakeLists.txt and nine in
+src/import/native_package_loader.cpp. The sixth decision read lines
+109–156 of that loader. Its recorded SHA-256 matched the checkout
+(`ca04a6e87e6c4123749b634bdc2770074fc6303052d62c6c022ade3e0d093781`).
+Both Apple candidate lists include .x3pkg.dylib. The Ninja Release rule
+still had an empty POST_BUILD and only the Release/modules copy existed.
+
+For the timer check, connect a second Edge page to the same session and
+select the running turn. Call checkEdgeActivityClock(page, file, session,
+run) from Tools/check-edge-usage.mjs during a pending model request.
+The helper samples the visible Activity tab for 15 seconds and compares
+the two clocks to SQLite run and attempt start times. It never submits a
+prompt. An exploratory measurement spanning requests 1 and 2 saw a
+maximum refresh interval of 1,557 ms. The checked run sampled the visible
+model timer 184 times from elapsed 91 to 106 seconds and the maximum
+turn refresh interval was 1,146 ms. Run counts were unchanged.
+
+**Retrieval passed. Diagnosis failed.** The model answered in seven
+requests with 22,503 input tokens, 931 output tokens and zero cached
+input. It claimed the loader appends the package suffix twice. The
+import at tests/native/curmodule_probe_import.py:5 uses the unsuffixed
+module name. The candidate at src/import/native_package_loader.cpp:147
+appends the suffix once. The response used Windows and Linux examples
+and did not account for the top-level copy condition. The proposed
+rename was not applied. This is a completed transport turn, not a
+successful repair. The next investigation needs direct comparison of
+runtime lookup roots and actual artifacts before considering an edit.
+
+No operation rows were recorded. All tracked checkout hashes matched the
+original inventory. After reload, checkEdgeUsage matched 44 turns,
+119 requests, 17 retries, 16 failures and 3 cancellations. Session totals
+were at least 394,285 input and 13,349 output tokens.

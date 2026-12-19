@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Checking the loader and the live timer — 2026-12-19
+
+[The Edge run](evidence/20261219-ctest-followup.md#checking-the-consumer-of-a-package-suffix)
+read the package definition and loader. The answer incorrectly claimed
+the suffix was appended twice. No rename was applied. The longest turn
+timer refresh gap in the repeatable 15-second sample was 1,146 ms. Edge
+matched 44 turns and 119 requests. All 60 native tests passed on macOS.
+
 ## Diagnostic retry after source reads — 2026-12-19
 
 [Edge recovery](evidence/20261219-ctest-followup.md#recovering-an-assessment-after-multiple-source-reads)

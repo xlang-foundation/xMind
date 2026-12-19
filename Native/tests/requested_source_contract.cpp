@@ -2760,6 +2760,7 @@ int main() {
             if(i==8)bad.answer_only=true;
             assert(!cantorserve::focus_missing_import(bad));
         }
+        auto build_page=missing;
         const auto imports=cantorserve::focus_missing_import(missing);
         assert(imports&&missing.tools.size()==1&&missing.tools.front().name=="search_files");
         for(auto line:{"STOP","SEARCH attacker","SEARCH fixture.loader\nSEARCH attacker","FILE tests/config.cc"}){
@@ -2772,6 +2773,34 @@ int main() {
         assert(literal.tool_calls.size()==1&&literal.tool_calls.front().name=="search_files"&&
             nlohmann::json::parse(literal.tool_calls.front().arguments_json)==
                 nlohmann::json::parse(R"({"path":".","limit":12,"query":"fixture.loader"})"));
+        build_page.messages.push_back({MessageRole::assistant,"",literal.tool_calls});
+        build_page.messages.push_back({MessageRole::tool,
+            R"({"matches":[{"path":"lib/build.cmake","text":"OUTPUT_NAME \"fixture.loader.plugin\"","line":4}],"path":"."})",{},"id"});
+        build_page.messages.push_back({MessageRole::assistant,"",{{"pkg","read_file",
+            R"({"path":"lib/build.cmake","offset":1,"limit":48})"}}});
+        build_page.messages.push_back({MessageRole::tool,
+            R"({"path":"lib/build.cmake","offset":1,"lines_read":4,"content":"a\nb\nc\n  OUTPUT_NAME \"fixture.loader.plugin\"\n"})",{},"pkg"});
+        for(auto invalid:{"# OUTPUT_NAME \"mod.plugin\"","OUTPUT_NAME \"other.plugin\"",
+                          "OUTPUT_NAME \"mod.${suffix}\"","OUTPUT_NAME \"mod.foo/bar\"",
+                          "OUTPUT_NAME \"mod.foo\"\nOUTPUT_NAME \"mod.bar\"","OUTPUT_NAME \"mod.foo\" RUN",
+                          "OUTPUT_NAME \"mod.foo","OUTPUT_NAME \"mod..hidden\""})
+            assert(cantorserve::import_output_suffix(invalid,"mod").empty());
+        for(int i=0;i<5;++i){
+            auto bad=build_page;
+            if(i==0)bad.messages.back().tool_call_id="other";
+            if(i==1)(bad.messages.end()-5)->tool_call_id="other";
+            if(i==2)(bad.messages.end()-4)->tool_calls.front().arguments_json=R"({"query":"other","path":".","limit":12})";
+            if(i==3)bad.tools.push_back({"run_command","command","{}"});
+            if(i==4)bad.prior_test_diagnostic.clear();
+            assert(!cantorserve::focus_missing_import(bad));
+        }
+        const auto consumer=cantorserve::focus_missing_import(build_page);
+        assert(consumer&&consumer->queries==std::set<std::string>{".plugin"});
+        ModelCompletion lookup_suffix{"SEARCH .plugin","","stop"};
+        consumer->select(lookup_suffix,"suffix");
+        assert(lookup_suffix.tool_calls.size()==1&&lookup_suffix.tool_calls.front().name=="search_files"&&
+            nlohmann::json::parse(lookup_suffix.tool_calls.front().arguments_json)==
+                nlohmann::json::parse(R"({"path":".","limit":12,"query":".plugin"})"));
         for(bool fallback:{false,true}){
             auto projected=cantorserve::text_actions(evidence,false,fallback);
             assert(projected.messages.back().content.starts_with(question));

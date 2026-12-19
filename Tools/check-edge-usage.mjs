@@ -175,3 +175,56 @@ export async function checkEdgeUsage(page,file,session){
   }
   return {...expected,modelMs,wallMs:wall};
 }
+
+// Sample while a foreground benchmark turn is awaiting provider output.
+// The caller owns the Edge page and the submission. Never send or retry here.
+export async function checkEdgeActivityClock(page,file,session,run){
+  assert.equal(await page.locator('#sessions').inputValue(),session);
+  assert.equal(await page.locator('#runs').inputValue(),run);
+  await page.locator('#details-activity').click();
+  const clock=page.locator('.activity-time');
+  await clock.waitFor({state:'visible'});
+  const samples=await clock.evaluate(async node=>{
+    const start=performance.now(),ticks=[];
+    for(;;){
+      const ms=performance.now()-start;
+      if(!node.isConnected||!node.getClientRects().length)throw Error('Activity timer disappeared');
+      const turn=node.innerText.match(/^Elapsed (\d+)s/);
+      const call=document.querySelector('#model-call-clock');
+      const model=call?.getClientRects().length&&call.innerText.match(/^Model call (\d+)s/);
+      const request=node.innerText.match(/Request (\d+)/);
+      if(!turn)throw Error('Missing elapsed time');
+      ticks.push({ms,at:Date.now(),elapsed:Number(turn[1]),model:model?Number(model[1]):null,
+                  request:request?Number(request[1]):null});
+      if(ms>=15000)return ticks;
+      await new Promise(resolve=>setTimeout(resolve,80));
+    }
+  });
+  assert.equal(await page.locator('#sessions').inputValue(),session);
+  assert.equal(await page.locator('#runs').inputValue(),run);
+  const db=new DatabaseSync(file,{readOnly:true});
+  try{
+    const rows=db.prepare(`SELECT kind,json_extract(payload,'$.started_ms') started,
+        json_extract(payload,'$.at_ms') at_ms FROM events WHERE run_id=?
+        AND kind IN ('run.running','budget.model_call.started') ORDER BY seq`).all(run);
+    const [turn,...calls]=rows;
+    assert.equal(turn?.kind,'run.running');
+    assert.ok(Number.isSafeInteger(turn.started));
+    assert.ok(calls.every(c=>c.kind==='budget.model_call.started'&&Number.isSafeInteger(c.at_ms)));
+    let lastTick=0,prior=-1,maxGap=0,modelSamples=0;
+    for(const sample of samples){
+      assert.ok(sample.elapsed>=prior,'Elapsed time went backwards');
+      assert.ok(Math.abs(sample.at-turn.started-1000*sample.elapsed)<=2000,'Turn clock drift');
+      maxGap=Math.max(maxGap,sample.ms-lastTick);
+      if(sample.elapsed!==prior){prior=sample.elapsed;lastTick=sample.ms;}
+      if(sample.model===null||sample.request===null)continue;
+      const call=calls[sample.request-1];
+      assert.ok(call,'Unknown model request');
+      assert.ok(Math.abs(sample.at-call.at_ms-1000*sample.model)<=2000,'Model clock drift');
+      modelSamples++;
+    }
+    assert.ok(modelSamples>0,'No visible model timer');
+    assert.ok(maxGap<=2000,'Elapsed time refresh exceeded two seconds');
+    return {maxGapMs:Math.ceil(maxGap),modelSamples,first:samples[0].elapsed,last:samples.at(-1).elapsed};
+  }finally{db.close()}
+}
