@@ -1476,7 +1476,7 @@ public:
     // A repeated recovery may have no receipts of its own. Only look back
     // through copies of this task. Never use a model-supplied path as the
     // lookup argument: the lookup is always a bounded root listing.
-    std::vector<std::string> targets(const ModelRequest& request)const{
+    std::vector<std::string> targets(const ModelRequest& request,bool saved_only=false)const{
         using Json=nlohmann::json;
         const auto& history=request.messages;
         if(!pending_ || history.empty() || history.back().role!=MessageRole::user)return {};
@@ -1498,10 +1498,12 @@ public:
         if(lower.find("read only ")!=lower.npos || lower.find("only read ")!=lower.npos ||
            lower.find("only inspect ")!=lower.npos)return {};
         std::vector<std::string> names;
+        std::size_t matched=0;
         for(auto it=history.rbegin()+1;it!=history.rend();++it){
             if(it->role==MessageRole::user){
-                if(it->content!=prompt && it->content!=original)return {};
-                if(!names.empty() || it->content==original)return names;
+                if(it->content!=prompt && it->content!=original)break;
+                matched=names.size();
+                if(it->content==original)break;
             }
             if(it->role!=MessageRole::assistant)continue;
             for(const auto& call:it->tool_calls){
@@ -1511,21 +1513,33 @@ public:
                 const auto& name=args["path"].get_ref<const std::string&>();
                 if(name.empty() || name.size()>255 || name.front()=='.' ||
                    name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=name.npos)continue;
+                if(saved_only){
+                    if(it->tool_calls.size()!=1 || call.id.empty())continue;
+                    const auto& reply=*it.base();
+                    if(reply.role!=MessageRole::tool || reply.tool_call_id!=call.id)continue;
+                    const auto result=Json::parse(reply.content,nullptr,false);
+                    if(!result.contains("path") || result["path"]!=name || result.contains("error") ||
+                       result.contains("folder_id") || result.contains("skipped") ||
+                       !result.contains("operation_id") || !result["operation_id"].is_string() || result["operation_id"]=="" ||
+                       !result.contains("content_sha256") || !result["content_sha256"].is_string())continue;
+                    const auto& hash=result["content_sha256"].get_ref<const std::string&>();
+                    if(hash.size()!=64 || hash.find_first_not_of("0123456789abcdef")!=hash.npos)continue;
+                }
                 if(std::ranges::find(names,name)==names.end())names.push_back(name);
                 if(names.size()>32)return {};
             }
         }
-        return {};
+        // The oldest proposals may belong to an unrelated or truncated turn.
+        names.resize(matched);
+        return names;
     }
-    static nlohmann::json filter_listing(const nlohmann::json& page,const std::vector<std::string>& names){
-        using Json=nlohmann::json;
-        if(!page.contains("path") || page["path"]!="." || page.contains("error") || page.contains("skipped") ||
-           !page.contains("entries") || !page["entries"].is_array())return Json::object();
-        auto entries=Json::array();
-        for(const auto& item:page["entries"]){
-            if(!item.contains("kind") || item["kind"]!="file" || !item.contains("name") || !item["name"].is_string())continue;
-            const auto& name=item["name"].get_ref<const std::string&>();
-            if(std::ranges::find(names,name)!=names.end())entries.push_back({{"kind","file"},{"name",name}});
+    // Filter the bounded native listing before the general 64-row display
+    // cap. Unrelated entries must neither hide a target nor reach the model.
+    static nlohmann::json filter_listing(const WorkspaceListing& listing,const std::vector<std::string>& names){
+        auto entries=nlohmann::json::array();
+        for(const auto& item:listing.entries){
+            if(item.kind=="file" && std::ranges::find(names,item.name)!=names.end())
+                entries.push_back({{"kind","file"},{"name",item.name}});
         }
         return {{"path","."},{"entries",std::move(entries)},{"truncated",true},{"previous_targets_only",true}};
     }

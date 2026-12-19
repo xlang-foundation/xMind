@@ -706,6 +706,18 @@ int main(int argc,char** argv) {
                 try{cantorserve::document_reply(bad.dump(),sink);throw std::runtime_error("native call accepted in text mode");}
                 catch(const ModelProtocolError&){}
             }
+            {
+                ModelRequest answer;
+                answer.answer_only=true;
+                ModelCompletion data{R"({"cmd":["example"]})","","stop"};
+                cantorserve::decode_action(data,answer,"data");
+                require(data.tool_calls.empty() && data.content==R"({"cmd":["example"]})","Changed JSON answer data");
+                answer.answer_only=false;
+                answer.tools={{"run_command","run","{}"}};
+                ModelCompletion record{R"({"cmd":["example"],"description":"sample"})","","stop"};
+                cantorserve::decode_action(record,answer,"record");
+                require(record.tool_calls.empty() && !record.content.empty(),"Rejected a non-command record");
+            }
             ModelRequest browser;
             browser.tools={{"browser_use","browse","{}"}};
             for(const auto& [draft,shape]:std::vector<std::pair<std::string,std::string>>{
@@ -946,6 +958,8 @@ int main(int argc,char** argv) {
             for(const auto& [bad,shape]:std::vector<std::pair<std::string,std::string>>{
                 {"RUN [\"PRIVATE\",[\"a\"]]","command_arguments"},
                 {"RUN [\"PRIVATE\"]\nextra","command_sequence"},
+                {R"({"cmd":["bash","-lc","apply_patch PRIVATE"]})","command_envelope"},
+                {R"({"cmd":["g++","PRIVATE"],"workdir":"."})","command_envelope"},
                 {"RUN [\"PRIVATE\"]\nRUN {}","command_arguments"}}){
                 ModelRequest request;
                 request.tools={{"run_command","run","{}"}};
@@ -1179,6 +1193,25 @@ int main(int argc,char** argv) {
                 const auto prompt=cantorserve::text_actions(multi).messages.back().content;
                 require(prompt.find("... alone on a line in both OLD and NEW")!=std::string::npos,
                         "Missing separated replacement guidance");
+            }
+            {
+                const std::string raw=R"({"path":"private.cpp","line_start":1,"line_end":400,"content":"PRIVATE"})";
+                auto recovery=edit;
+                recovery.messages={{MessageRole::user,"Continue the unfinished work from the interrupted turn. Check the current workspace first. Build and run tests."}};
+                ModelCompletion proposal{raw,"","stop"};
+                bool rejected=false;
+                try{cantorserve::decode_action(proposal,recovery,"literal");}
+                catch(const cantorserve::RejectedEdit& error){
+                    cantorserve::ActionRetry retry;
+                    rejected=nlohmann::json::parse(error.diagnostic(false).json)==
+                        nlohmann::json{{"shape","edit_file_object"},{"transport","stream"}} &&
+                        retry.begin(error,{}) && !retry.begin(error,{});
+                }
+                require(rejected && proposal.tool_calls.empty(),"Raw file proposal passed as completed recovery");
+                recovery.messages.back().content="Return the file as JSON.";
+                ModelCompletion data{raw,"","stop"};
+                cantorserve::decode_action(data,recovery,"literal");
+                require(data.content==raw && data.tool_calls.empty(),"Ordinary JSON answer was changed");
             }
             const std::string edit_block="EDIT cinema/名字 filter.mjs\nOLD\n  a()\n  b()\nNEW\n  a(1)\nEND_EDIT";
             for(const auto& [bad,shape]:std::vector<std::pair<std::string,std::string>>{

@@ -34,7 +34,9 @@ int main() {
                          {MessageRole::user,draft},{MessageRole::user,draft}};
         const auto names=guard.targets(replay);
         assert((names==std::vector<std::string>{"Makefile","sample.cpp"}));
-        const auto listed=Json::parse(R"({"path":".","entries":[{"kind":"file","name":"sample.cpp","extra":"PRIVATE"},{"kind":"file","name":"other.cpp"},{"kind":"file","name":"Makefile"}],"text":"SECRET"})");
+        WorkspaceListing listed;
+        for(int i=0;i<80;++i)listed.entries.push_back({"PRIVATE"+std::to_string(i),"file"});
+        listed.entries.insert(listed.entries.end(),{{"sample.cpp","file"},{"other.cpp","file"},{"Makefile","file"}});
         const auto filtered=RecoveryInspection::filter_listing(listed,names);
         assert(filtered["entries"].size()==2 && filtered.at("truncated")==true && filtered.at("previous_targets_only")==true);
         for(auto field:{"PRIVATE","SECRET","other.cpp"})assert(filtered.dump().find(field)==std::string::npos);
@@ -43,6 +45,98 @@ int main() {
             for(auto& msg:blocked.messages)if(msg.role==MessageRole::user)msg.content+=veto;
             assert(guard.targets(blocked).empty());
         }
+        auto resumed=replay;
+        resumed.messages.insert(resumed.messages.end()-1,{
+            {MessageRole::assistant,"",{{"tests","create_file",R"({"path":"sample_test.cpp"})"}}},
+            {MessageRole::tool,R"({"path":"sample_test.cpp"})",{},"tests"}});
+        assert((guard.targets(resumed)==std::vector<std::string>{"sample_test.cpp","Makefile","sample.cpp"}));
+        auto unrelated=resumed;
+        unrelated.messages[1].content="A separate task.";
+        assert((guard.targets(unrelated)==std::vector<std::string>{"sample_test.cpp"}));
+        auto files=listed;
+        files.entries.push_back({"sample_test.cpp","file"});
+        const auto menu=RecoveryInspection::filter_listing(files,guard.targets(resumed));
+        assert(menu.at("entries").size()==3);
+        assert(guard.targets(resumed,true).empty());
+        const auto saved=[](std::string path){
+            return Json{{"path",path},{"content_sha256",std::string(64,'a')},{"operation_id","saved"}}.dump();
+        };
+        resumed.messages[3].content=saved("sample.cpp");
+        resumed.messages[8].content=saved("sample_test.cpp");
+        auto pair=guard.targets(resumed,true);
+        assert((pair==std::vector<std::string>{"sample_test.cpp","sample.cpp"}));
+        assert(cantorserve::narrow_named_sources(pair,"Update sample and run tests."));
+        for(int kind=0;kind<6;++kind){
+            auto invalid=resumed;
+            auto& result=invalid.messages[8];
+            auto data=Json::parse(result.content);
+            if(kind==0)result.tool_call_id="wrong";
+            if(kind==1)data["skipped"]=true;
+            if(kind==2)data["folder_id"]="other";
+            if(kind==3)data["path"]="other.cpp";
+            if(kind==4)data["error"]=Json::object();
+            if(kind==5)data["content_sha256"]="bad";
+            result.content=data.dump();
+            assert(guard.targets(invalid,true)==std::vector<std::string>{"sample.cpp"});
+        }
+        auto fresh=resumed;
+        fresh.messages[2].tool_calls.front().arguments_json=R"({"path":"sample.cpp","old_text":"obsolete","new_text":"older"})";
+        fresh.messages.push_back({MessageRole::user,draft});
+        for(const auto& path:pair){
+            SourceObservation read{{path,"read_file",Json{{"path",path},{"limit",60}}.dump()},
+                Json{{"path",path},{"content","current "+path},{"offset",1},{"lines_read",1}}.dump()};
+            read.project(fresh);
+        }
+        SourceObservation list{{"listing","list_files",R"({"path":"."})"},menu.dump()};
+        list.project(fresh);
+        auto compact=fresh;
+        cantorserve::compact_recovery_history(compact);
+        assert(compact.messages.size()+1==fresh.messages.size());
+        assert(compact.messages[2].tool_calls.empty() && compact.messages[7].tool_calls.empty());
+        assert(compact.messages[3].content==saved("sample.cpp") && compact.messages[8].content==saved("sample_test.cpp"));
+        assert(compact.messages[4].tool_calls.size()==1 && compact.messages[5].content.find("target_exists")!=std::string::npos);
+        assert(fresh.messages[2].tool_calls.size()==1);
+        for(bool retry:{false,true}){
+            auto wire=cantorserve::text_actions(fresh,false,retry);
+            std::string transcript;
+            for(const auto& message:wire.messages)transcript+=message.content;
+            assert(transcript.find("current sample.cpp")!=std::string::npos);
+            assert(transcript.find("current sample_test.cpp")!=std::string::npos);
+            assert(transcript.find("obsolete")==std::string::npos);
+            assert(transcript.find("target_exists")!=std::string::npos);
+        }
+        auto archived=fresh;
+        archived.messages.insert(archived.messages.begin()+1,{
+            {MessageRole::user,R"({"cmd":["user instruction"]})"},
+            {MessageRole::assistant,R"({"cmd":["bash","-lc","PRIVATE PATCH"]})"}});
+        cantorserve::compact_recovery_history(archived);
+        assert(archived.messages[1].content.find("user instruction")!=std::string::npos);
+        assert(archived.messages[2].content.find("Unsupported command object")!=std::string::npos);
+        assert(archived.messages[2].content.find("PRIVATE")==std::string::npos);
+        auto build=fresh;
+        for(auto& msg:build.messages){
+            if(msg.role==MessageRole::tool && (msg.tool_call_id=="sample.cpp"||msg.tool_call_id=="sample_test.cpp")){
+                auto page=Json::parse(msg.content);
+                page["truncated_lines"]=Json::array();
+                page["has_more"]=false;
+                msg.content=page.dump();
+            }
+        }
+        auto& task=build.messages[build.messages.size()-7].content;
+        task+=" Build sample and run tests.";
+        for(bool retry:{false,true}){
+            const auto projected=cantorserve::text_actions(build,false,retry);
+            assert(projected.messages.back().content.find("propose just the compiler invocation")!=std::string::npos);
+            for(auto item:{"current sample.cpp","current sample_test.cpp","Build sample and run tests.","Partial listing"})
+                assert(projected.messages.back().content.find(item)!=std::string::npos);
+            for(const auto& msg:projected.messages)assert(!msg.content.starts_with("ACTION "));
+            assert((projected.messages.front().content.find("The previous reply was empty.")!=std::string::npos)==retry);
+        }
+        task+=" Do not compile yet.";
+        assert(cantorserve::text_actions(build).messages.back().content.find("propose just the compiler invocation")==std::string::npos);
+        fresh.messages.back().tool_call_id="other";
+        cantorserve::compact_recovery_history(fresh);
+        assert(fresh.messages[2].tool_calls.size()==1);
         auto amended=replay;
         amended.messages.back().content.insert(draft.find("1 file change"),"Do not list files. ");
         assert(guard.targets(amended).empty());

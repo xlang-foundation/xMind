@@ -95,3 +95,95 @@ the CLI entry point in the independent object was necessary because
 both generated files define main. The example printed 3A2B1C1A. These
 external checks do not count as xMind producing automated invalid-input
 tests, building, running or demonstrating the program.
+
+## Recovering a source and test across interrupted turns
+
+Repeat Edit prompt and Send once per build, leaving the prompt unchanged.
+Keep the prior failed runs. The first regression fixture failed when the
+most recent save hid the earlier source. Repeated identical follow-ups
+now include proposals back to the original task. Stop on a different
+user request. A second issue was filtering the display page instead of
+the native listing. In this workspace the two runpack files sorted after
+the first 64 entries. A fixture now places them after 80 unrelated files.
+
+| Run | Mac result |
+| --- | --- |
+| `71ffbcc195934479be63eeca24c130fe` | Model received 3,836 input tokens. Both replies empty. No commands. |
+| `e19cac8114b048a284b8e8bb0cf1baf4` | After filtering before the display cap, a read menu reduced first input to 1,745 tokens. Both replies still empty. |
+
+Replaced the read selection prompt with ordinary workspace reads only
+for a unique named source and matching test, both seen in the listing
+and backed by successful same-task saves. Unrelated, skipped, failed,
+cross-folder, incomplete and mismatched results cannot establish a pair.
+The read limit is 60 lines per file. File presence alone does not establish
+its current contents. The provider copy can omit superseded proposals
+and consecutive duplicate prompts while retaining their receipts.
+Run the requested-source contract for both transport formats, including
+a mismatched fresh read, and verify the original request remains intact.
+
+On binary `b8b07176c11fb51dde676a99fe8c6dd39bf15b27f4ad87de21865c1f4c9d6963`
+run `4c0c85890ab442e086e0f36e7208db9e` listed the root at 133392,
+read 17 lines of runpack_test.cpp at 133394 and 39 lines of runpack.cpp
+at 133396. The first model request started afterward. The suite passed
+58/58 in 92.24 s. The added projection assertions also passed separately.
+
+The first request returned empty text. The fallback returned 776 tokens
+but failed validation with trailing_content at 133416. No action from
+that response ran. After reload Edge showed the failure. Asking for a
+single build proposal after a complete source pair in
+`c7ccc9b11f5d4e02aa74f804bcafb06b` reduced the first prompt to 2,486
+tokens but both replies were empty (189 and 237 output tokens). The
+second suite passed 58/58 in 93.01 s.
+
+For the next attempt, consolidate the matching list and two fresh
+reads into a single untrusted data block followed by the original task
+on the provider copy. Keep the distinct Activity and journal receipts.
+Require matching call IDs, read scope, complete source and a request to
+build and test for this command prompt. The contract checks both pages,
+the task, the two transports and a user veto.
+
+## False completion from an unsupported command
+
+Run `0727827bf4ab415682ebba0d73973f86` on the consolidated wire format
+returned 1,346 output tokens for 2,271 input. It stored a bare JSON
+object with a cmd array as the final answer at 133567. This was a shell
+patch proposal. The run appeared completed after reload at 133568.
+There were zero operations and no patch ran. Keep that record intact.
+It is a failed benchmark regardless of its historical completion state.
+
+Adding bare cmd arrays to the malformed RUN regression table failed
+the provider contract before the decoder change. The corrected decoder
+rejects an unsupported command envelope when run_command is offered.
+It never extracts shell text or arguments for execution. Answer-only
+data and records with descriptive fields have separate tests. A local
+decoder-only replay of the recorded content at 133567 returned the
+command_envelope diagnostic, zero tool calls and one allowed correction.
+The journal retains the original. A later recovery with fresh source
+replaces such an assistant message on the model wire only. Both UI
+renderers show the reason without the rejected text. The browser and
+extension suite passed 1,180/1,180 with the linked environment.
+
+## A proposed file is not a completed build
+
+Edge run `fdb8cb157147459f9ae1f943b38cb8dd` listed the workspace and
+read both files before calling CantorServe. Event 133647 returned a
+JSON object containing path, line_start, line_end and content. Event
+133648 recorded completion without a write, build or test. There are
+zero operations for the run. The source, test, Makefile and unrelated
+workspace diff hashes were unchanged. Preserve this failed benchmark.
+
+The raw file regression in native_chat_provider_contract failed before
+the fix. During interrupted-turn recovery with edit_file offered, xMind
+now rejects bare path and content or old_text and new_text proposals.
+An ordinary request for JSON still returns the file object as data.
+Replay the content of 133567 and 133647 separately through decode_action
+using the recovery prefix and run_command and edit_file offered. Check
+the exception diagnostic, empty tool list and ActionRetry budget without
+a dispatcher. Observed command_envelope and edit_file_object respectively,
+zero calls and one correction each. No live completion is inferred.
+
+The isolated Mac build with SHA-256
+`22b1d7cbb305de831e1dc1b0c912f86ca3d468479f4e2f8743f09c9a849bf2dc`
+passed 58/58 native tests in 92.75 s. Browser and VS Code suites
+passed 1,180/1,180 with zero skips. After the idle restart the local
+UI returned HTTP 200. These checks do not qualify the whole working tree.

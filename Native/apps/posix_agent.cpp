@@ -195,7 +195,7 @@ class PosixAgent final : public RunExecutor {
     Json dispatch_tool(PosixEditVersions& versions, const std::string& operation, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const InstructionPrecondition& guidance, const std::string& binding,
               std::string_view suite, std::string* successor,PosixMcpServers::Connection* external,
-              std::string_view program) {
+              std::string_view program,const std::vector<std::string>& recovery_names) {
         try {
             // A longer coding turn must not lengthen an individual approval.
             const auto now=Clock::now();
@@ -291,6 +291,7 @@ class PosixAgent final : public RunExecutor {
                 // Resolve locally before the 64-entry display limit. Do not send
                 // unrelated directory entries to the provider.
                 if(!program.empty())return {{"candidate",program_source(listing,program)}};
+                if(path=="." && !recovery_names.empty())return RecoveryInspection::filter_listing(listing,recovery_names);
                 auto entries = Json::array();
                 const auto count = std::min<std::size_t>(listing.entries.size(), 64);
                 for (std::size_t i = 0; i < count; ++i)
@@ -387,7 +388,7 @@ class PosixAgent final : public RunExecutor {
     Json tool(PosixEditVersions& versions, const ModelToolCall& call, const std::string& run, Clock::time_point deadline,
               std::stop_token cancel, const InstructionPrecondition& guidance = {}, const std::string& binding={},
               std::string_view suite={}, std::string* successor=nullptr,PosixMcpServers::Connection* external=nullptr,
-              std::string_view program={}) {
+              std::string_view program={},const std::vector<std::string>& recovery_names={}) {
         const auto operation = operation_id();
         Json event{{"activity_id",operation},{"operation_id",operation},{"name",call.name}};
         auto args = Json::parse(call.arguments_json,nullptr,false);
@@ -424,7 +425,7 @@ class PosixAgent final : public RunExecutor {
             if (file) acquire(shared,deadline,cancel);
             else acquire(exclusive,deadline,cancel);
             if(guidance.verify)guidance.verify(cancel);
-            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,suite,successor,external,program);
+            return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,suite,successor,external,program,recovery_names);
         }();
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool server_failed = (call.name=="dev_server" || call.name=="browser_check") &&
@@ -853,10 +854,30 @@ class PosixAgent final : public RunExecutor {
                     const auto names=recovery_inspection.targets(request);
                     if(!names.empty()){
                         const ModelToolCall list{operation_id(),"list_files",R"({"path":"."})"};
-                        const auto page=RecoveryInspection::filter_listing(tool(versions,list,id,deadline,cancel,guidance),names);
-                        if(!page.empty()&&!page.at("entries").empty()){
+                        const auto page=tool(versions,list,id,deadline,cancel,guidance,{},{},nullptr,nullptr,{},names);
+                        if(page.contains("entries")&&!page.at("entries").empty()){
+                            auto paths=recovery_inspection.targets(request,true);
+                            const auto& task=request.messages.back().content;
+                            constexpr std::string_view divider="\n\nOriginal request\n";
+                            const auto split=task.rfind(divider);
+                            if(split!=task.npos && paths.size()==2 && std::ranges::any_of(request.tools,[](const auto& t){return t.name=="read_file";}) &&
+                               std::ranges::all_of(paths,[&](const auto& path){
+                                   return std::ranges::any_of(page.at("entries"),[&](const auto& item){return item.at("name")==path;});
+                               }) && cantorserve::narrow_named_sources(paths,task.substr(split+divider.size()))){
+                                for(const auto& path:paths){
+                                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                                    if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                                    const ModelToolCall read{operation_id(),"read_file",Json{{"path",path},{"limit",60}}.dump()};
+                                    const auto current=tool(versions,read,id,deadline,cancel,guidance);
+                                    if(current.contains("error")){
+                                        failure="requested_source_unavailable";
+                                        throw ToolFileError("Requested source unavailable");
+                                    }
+                                    source_pages.push_back({read,current.dump()});
+                                }
+                            }
                             recovery_inspection.observe(list.name,page);
-                            source_pages.push_back({list,page.dump()});
+                            source_pages.insert(source_pages.begin(),{list,page.dump()});
                         }
                     }
                 }
@@ -1106,6 +1127,13 @@ class PosixAgent final : public RunExecutor {
                     request.messages.front().content+=" The workspace check lists only existing files from earlier proposals. "
                         "It does not establish their contents or that other files are absent. Do not recreate listed files. "
                         "Inspect source as needed. Prefer direct build and test commands over creating new build files.";
+                if(source_pages.size()==3 && source_pages.front().read.name=="list_files" &&
+                   Json::parse(source_pages.front().result).contains("previous_targets_only") &&
+                   request.messages.back().tool_call_id==source_pages.back().read.id && offers("run_command"))
+                    request.messages.front().content+=" The source and test were just inspected. If a build is requested "
+                        "and permitted, propose one direct compiler invocation for review first. If both files define "
+                        "main, build separate executables. Keep the CLI entry point out of the test link. "
+                        "Do not infer test success from compilation.";
                 recovery_inspection.restrict_offer(request);
                 enum class Dispatch { accepted,rebuild,answer };
                 ChatProviderConfig provider;

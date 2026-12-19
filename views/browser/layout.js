@@ -330,6 +330,7 @@
   const rejectedProposalLabels=new Map([
     ['rebuild_required','xMind skipped the executable because its source changed. Rebuild before testing.'],
     ['build_failed','xMind skipped the executable because its build failed. Rebuild before testing.'],
+    ['command_envelope','The model returned an unsupported cmd object. No command in this proposal ran.'],
     ['command_arguments','The command lacked a valid list of program and argument strings. No command in this proposal ran.'],
     ['command_sequence','The command sequence was too long or included extra text. No command in this proposal ran.'],
     ['create_end','A new file lacked a complete block ending with END_CREATE. xMind skipped the entire proposal.'],
@@ -345,6 +346,7 @@
     ['edit_anchor_ambiguous','An OLD section matched more than once. xMind skipped the entire edit.'],
     ['edit_anchor_partial','An OLD section started or ended inside a line. xMind skipped the entire edit.'],
     ['edit_anchor_order','The proposed sections were adjacent, overlapping or out of order. xMind skipped the entire edit.'],
+    ['edit_file_object','The model returned raw file JSON. xMind did not apply it.'],
     ['edit_anchors','xMind could not verify all changes against the same file read. It skipped the entire edit.'],
     ['edit_block_limit','The proposal exceeded the edit block limit. xMind skipped the entire edit.'],
     ['edit_unchanged','The proposed replacement was identical to the original. xMind skipped this edit.'],
