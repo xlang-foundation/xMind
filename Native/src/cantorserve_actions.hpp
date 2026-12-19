@@ -1628,6 +1628,7 @@ class DiagnosticLookup {
     std::string question;
     std::vector<ModelMessage> observations;
 public:
+    bool inspected()const{return observations.size()>=4;}
     template<class Invoke>
     void inspect(const ModelRequest& request,Invoke invoke){
         if(!observations.empty()||request.prior_test_diagnostic.empty()||

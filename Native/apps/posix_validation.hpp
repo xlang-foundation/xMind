@@ -10,6 +10,7 @@
 #include <charconv>
 #include <iomanip>
 #include <sstream>
+#include <set>
 #include <vector>
 #include "nlohmann/json.hpp"
 
@@ -35,10 +36,68 @@ inline std::string ctest_build_directory(const nlohmann::json& op,const std::str
     return dir;
 }
 
+// Recognize only the simple, single-line form emitted by CTest. Never
+// evaluate a CMake expression or resolve a path supplied by this file.
+inline int ctest_registration_line(std::string_view content,std::string_view test){
+    if(test.empty()||test.size()>128||test.find_first_not_of(
+       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")!=test.npos)return 0;
+    const auto prefix="add_test(\""+std::string(test)+"\" ";
+    int line=0;
+    for(int number=1;!content.empty();++number){
+        const auto end=content.find('\n');
+        const auto row=content.substr(0,end);
+        if(row.starts_with(prefix)){
+            if(line||!row.ends_with(')'))return 0;
+            line=number;
+        }
+        if(end==content.npos)break;
+        content.remove_prefix(end+1);
+    }
+    return line;
+}
+
+struct CTestLayout {
+    std::string registration;
+    std::set<std::string> files;
+    void record(const std::string& dir,const std::string& path,const std::string& name){
+        if(path==dir&&name=="CTestTestfile.cmake")registration=path+"/"+name;
+        if(!name.empty()&&name.size()<=180&&name.front()!='.'&&name.find_first_not_of(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")==name.npos)
+            files.insert(path+"/"+name);
+    }
+    void enrich(std::string& artifacts,const std::string& root,const std::string& test,
+                const nlohmann::json& page)const{
+        using Json=nlohmann::json;
+        if(registration.empty()||root.empty()||!page.is_object()||page.contains("error")||
+           !page.contains("path")||page["path"]!=registration||!page.contains("lines_read")||
+           page["lines_read"]!=1||!page.contains("offset")||!page["offset"].is_number_integer()||
+           page["offset"]<1||!page.contains("content")||!page["content"].is_string())return;
+        const auto& text=page["content"].get_ref<const std::string&>();
+        const auto prefix="add_test(\""+test+"\" \""+root+"/";
+        if(!text.starts_with(prefix)||ctest_registration_line(text,test)!=1)return;
+        const auto end=text.find('"',prefix.size());
+        if(end==text.npos||end+1>=text.size()||(text[end+1]!=')'&&text[end+1]!=' '))return;
+        const auto executable=text.substr(prefix.size(),end-prefix.size());
+        if(!files.contains(executable))return;
+        auto layout=Json::parse(artifacts,nullptr,false);
+        if(!layout.is_object()||!layout.contains("visible_outputs")||!layout["visible_outputs"].is_array())return;
+        const auto parent=executable.substr(0,executable.rfind('/'));
+        Json adjacent=Json::array();
+        for(const auto& entry:layout["visible_outputs"]){
+            if(!entry.is_object()||!entry.contains("directory")||!entry["directory"].is_string())continue;
+            const auto& dir=entry["directory"].get_ref<const std::string&>();
+            if(dir.starts_with(parent+"/")&&dir.rfind('/')==parent.size())adjacent.push_back(dir);
+        }
+        layout["test_command"]={{"registration",registration},{"line",page["offset"]},
+            {"executable",executable},{"executable_directory",parent},{"listed_children",adjacent}};
+        artifacts=layout.dump();
+    }
+};
+
 // List existing, conventional CMake output directories only. Each lookup
 // passes through the regular list_files tool, including its Activity event.
 template<class List>
-std::string observe_test_artifacts(const std::string& dir,const std::string& diagnostic,List list){
+std::string observe_test_artifacts(const std::string& dir,const std::string& diagnostic,List list,CTestLayout* layout=nullptr){
     using Json=nlohmann::json;
     if(dir.empty()||diagnostic.empty())return {};
     const auto info=Json::parse(diagnostic,nullptr,false);
@@ -59,6 +118,7 @@ std::string observe_test_artifacts(const std::string& dir,const std::string& dia
             if(!entry.is_object()||!entry.contains("kind")||!entry.contains("name")||!entry["name"].is_string())continue;
             const auto& name=entry["name"].get_ref<const std::string&>();
             if(entry["kind"]=="directory"){children.push_back(name);continue;}
+            if(layout&&entry["kind"]=="file")layout->record(dir,path,name);
             if(entry["kind"]!="file"||name.size()>180||
                (!name.starts_with(module+".")&&!name.starts_with("lib"+module+"."))||
                name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=name.npos||

@@ -1,5 +1,13 @@
 # xMind validation status
 
+## CTest registration evidence — 2026-12-19
+
+[The Mac Edge check](evidence/20261219-ctest-artifacts.md#registered-test-executable-and-output-directories)
+verified the registered executable and both directories. The proposed
+fix assumed a different build configuration and failed independent review.
+All 60 Mac tests passed. Seven cross-compiled objects passed format and
+hash checks. Linux and Windows execution remains open.
+
 ## Native module diagnosis — 2026-12-19
 
 [The Edge rerun](evidence/20261219-ctest-artifacts.md#checking-the-observed-library-name-against-source)

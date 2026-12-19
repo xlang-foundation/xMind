@@ -187,3 +187,54 @@ for x86_64-windows-gnu, x86_64-linux-gnu.2.35 and aarch64-linux-gnu.2.35,
 plus posix_agent.cpp for both Linux targets. The same C++20 flags as above
 produced two COFF and six ELF objects. All eight hashes rechecked. These
 checks do not qualify target linking or execution.
+
+## Registered test executable and output directories
+
+A POSIX read-only inspection of actual build outputs can look up the
+named test in a CTestTestfile.cmake already visible at the validated
+CTest build root. The lookup uses the existing read_file path with one
+line of context. A unique, single-line generated registration must name
+a workspace absolute command matching a file already seen in the bounded
+directory listings. No command, argument or derived path is executed or
+opened. The model receives the relative registration and line number,
+relative executable path, parent and listed child directories. Arguments,
+unrelated names and the absolute workspace prefix stay local. A visible
+command file does not establish runtime search order or a successful load.
+
+The native command contract covers duplicate and absent registrations,
+mismatched names, foreign and traversal paths, absent files, crossed
+receipts and unrelated data. The macOS incremental validation build passed
+60 of 60 tests in 35.95 s with `ctest -j3 --output-on-failure`. SHA-256
+`8a75ebd721cd3d8c277f9550a18f53ba49944acdf0e536e7ec225480c143da99`.
+
+Run `cc0c8738e70445af9bec70eaf394b14c` repeated the same prompt in
+external headless Edge with the same session and model. Activity showed
+build/CTestTestfile.cmake line 93 (event 9838). The first model selection
+read src/import/native_package_loader.cpp lines 112–159 (event 9854).
+The receipt hashes matched the checkout independently. A second Edge tab
+sampled the timer 185 times from 23 to 39 seconds with maximum refresh
+interval 1,476 ms.
+
+Edge observed completion at 21:59:29 UTC after about 312 seconds. The
+provider reported 7,941 input, 1,340 output and zero cached input tokens
+across two calls. First token times were 59,525 and 202,564 ms. Edge
+matched the journal for 49 turns, 136 requests, 19 retries, 18 failed
+turns and three cancellations. Zero operations. The tracked checkout
+inventory still matched its initial hashes.
+
+**Accuracy failed.** The response located the executable and distinguished
+build/modules from build/Release/modules. It then assumed a multi-config
+build and suggested replacing the test command with a target expression.
+The generated registration already uses build/xlang3. CMakeCache.txt
+records Ninja and Release. In build/build.ninja, line 2635 links xlang3
+at the build root, line 3746 links the package in Release/modules and
+line 3753 sets its POST_BUILD to a no-op. There is no build/Release/xlang3.
+The proposed change does not address the skipped copy. The answer also
+moved the test registration by a line in its displayed patch. Preserve
+this as a failed recommendation even though the turn completed.
+
+Zig 0.15.2 compiled chat_provider.cpp on x86_64-windows-gnu and both
+Linux targets above, and posix_agent.cpp and posix_commands_contract.cpp
+on each Linux target. LLVM identified one x86-64 COFF, three x86-64 ELF
+and three AArch64 ELF objects. All seven hashes rechecked. This verifies
+compilation only. The registration lookup currently runs on POSIX.

@@ -68,6 +68,35 @@ void reported_tests_contract(){
             layout.at("visible_outputs").at(1).at("truncated")==true&&
             layout.at("visible_outputs").at(3).at("visible_module_files")==Json::array({"widget.plugin.so"})&&
             layout.dump().find("private")==std::string::npos,"bounded module list");
+        CTestLayout locations;
+        locations.record("out","out","CTestTestfile.cmake");
+        locations.record("out","out","app");
+        locations.record("out","out","private.txt");
+        const std::string registration="add_test(\"sample\" \"/project/out/app\" \"sensitive argument\")\n";
+        require(ctest_registration_line("# header\n"+registration,"sample")==2&&
+            !ctest_registration_line(registration+registration,"sample")&&
+            !ctest_registration_line(registration,"other"),"unique CTest registration");
+        Json page={{"path","out/CTestTestfile.cmake"},{"offset",2},{"lines_read",1},{"content",registration}};
+        for(int i=0;i<7;++i){
+            auto bad=page;
+            if(i==0)bad["path"]="out/other";
+            if(i==1)bad["lines_read"]=2;
+            if(i==2)bad["content"]="add_test(\"sample\" \"/foreign/out/app\")";
+            if(i==3)bad["content"]="add_test(\"sample\" \"/project/out/../app\")";
+            if(i==4)bad["content"]="add_test(\"sample\" \"/project/out/missing\")";
+            if(i==5)bad["content"]="add_test(\"other\" \"/project/out/app\")";
+            if(i==6)bad["error"]="read failed";
+            auto value=layout.dump();
+            locations.enrich(value,"/project","sample",bad);
+            require(value==layout.dump(),"invalid test command evidence");
+        }
+        auto value=layout.dump();
+        locations.enrich(value,"/project","sample",page);
+        const auto command=Json::parse(value).at("test_command");
+        require(command.at("executable")=="out/app"&&command.at("line")==2&&
+            command.at("executable_directory")=="out"&&command.at("listed_children")==Json::array({"out/modules","out/Release"})&&
+            value.find("/project")==value.npos&&value.find("sensitive")==value.npos&&
+            value.find("private")==value.npos,"registered executable without arguments or unrelated names");
     }
     using namespace reported_tests;
     const std::string project="Test project /tmp/work\r\n";

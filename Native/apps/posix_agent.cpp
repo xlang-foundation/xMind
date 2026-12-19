@@ -302,6 +302,10 @@ class PosixAgent final : public RunExecutor {
             if (call.name == "read_file") {
                 const auto snapshot=files_.snapshot_file(path,cancel);
                 int offset=args.value("offset",test_suite_offset(snapshot.content,suite));
+                if(!suite.empty()&&path.ends_with("/CTestTestfile.cmake")){
+                    offset=ctest_registration_line(snapshot.content,suite);
+                    if(!offset)return {{"error",{{"code","no_unique_ctest_registration"}}}};
+                }
                 if(args.contains("symbol")){
                     const auto line=declaration_line(snapshot.content,args.at("symbol").get_ref<const std::string&>());
                     if(!line)return {{"error",{{"code","no_unique_declaration_hint"},
@@ -634,6 +638,8 @@ class PosixAgent final : public RunExecutor {
             }
             CommandReplay command_replay(workspace_.root);
             std::string previous_diagnostic,artifact_observation;
+            CTestLayout test_layout;
+            std::string listed_test;
             cantorserve::DiagnosticLookup diagnostic_lookup;
             ReadProgress reads;
             OrderedReadEvidence ordered_reads;
@@ -752,12 +758,14 @@ class PosixAgent final : public RunExecutor {
                         for(auto& c:prompt)if(c>='A'&&c<='Z')c+='a'-'A';
                         if((prompt.find("actual build")!=prompt.npos||prompt.find("build output")!=prompt.npos)&&
                            prompt.find("no list")==prompt.npos&&prompt.find("no directory")==prompt.npos&&
-                           prompt.find("no artifact")==prompt.npos&&prompt.find("no build")==prompt.npos)
+                           prompt.find("no artifact")==prompt.npos&&prompt.find("no build")==prompt.npos){
+                            listed_test=test;
                             artifact_observation=observe_test_artifacts(build_dir,previous_diagnostic,[&](const auto& path){
                                 if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                                 const ModelToolCall list{operation_id(),"list_files",Json{{"path",path}}.dump()};
                                 return tool(versions,list,id,deadline,cancel,guidance);
-                            });
+                            },&test_layout);
+                        }
                     }
                 }
                 request.prior_test_diagnostic=previous_diagnostic;
@@ -1213,13 +1221,24 @@ class PosixAgent final : public RunExecutor {
                         "Do not infer test success from compilation.";
                 recovery_inspection.restrict_offer(request);
                 if(inspection_only&&!previous_diagnostic.empty()){
-                    if(initial_request&&source_pages.empty()&&!requested_page&&!policy.plan_first)
+                    if(initial_request&&source_pages.empty()&&!requested_page&&!policy.plan_first){
                         diagnostic_lookup.inspect(request,[&](const std::string& name,const Json& args){
                             if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
                             if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
                             ModelToolCall call{operation_id(),name,args.dump()};
                             return std::pair{call.id,tool(versions,call,id,deadline,cancel,guidance)};
                         });
+                        if(diagnostic_lookup.inspected()&&!test_layout.registration.empty()){
+                            if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                            if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                            const ModelToolCall read{operation_id(),"read_file",
+                                Json{{"path",test_layout.registration},{"limit",1}}.dump()};
+                            const auto page=tool(versions,read,id,deadline,cancel,guidance,{},listed_test);
+                            test_layout.enrich(artifact_observation,workspace_.root,listed_test,page);
+                            request.test_artifact_observation=artifact_observation;
+                            test_layout={};
+                        }
+                    }
                     diagnostic_lookup.project(request);
                 }
                 enum class Dispatch { accepted,rebuild,answer };
