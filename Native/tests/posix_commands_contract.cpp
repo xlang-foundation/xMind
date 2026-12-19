@@ -168,10 +168,15 @@ void reported_tests_contract(){
             CommandReplay followup;
             followup.observe_request(prompt);
             require(followup.awaiting_execution()&&!followup.execution_record().empty(),"follow-up lost execution requirement");
-            for(auto reply:{"Exit code: 0\nStdout: 4\nStderr: ","**Exit code:** 1","Exit code: **127**."})
+            for(auto reply:{"Exit code: 0\nStdout: 4\nStderr: ","**Exit code:** 1","Exit code: **127**.",
+                            "The execution exited with code **0**.","The command exited with status 1.",
+                            "It exited with code `0`.","The program returned exit code 2.",
+                            "Exit status: 0","The execution exited with code **0** (success)."})
                 require(followup.unsupported_execution(reply),"accepted invented exit code");
             for(auto reply:{"Exit code: unknown","Exit code: 0?","Exit code: 1 in the previous example.",
-                            "Exit code: 0 means success.","I need the executable path."})
+                            "Exit code: 0 means success.","I need the executable path.",
+                            "The execution exited with code 0 in the previous turn.",
+                            "The program returned exit code 1?","It exited with code 0 yesterday."})
                 require(!followup.unsupported_execution(reply),"rejected explanation or question");
         }
         CommandReplay tracked;
@@ -1548,6 +1553,53 @@ void command_replay_contract(){
             const auto reply=step(run,outcome("test",0));
             return launched==2 && reply.contains("error") && reply["error"]["code"]=="rebuild_required";
         };
+        {
+            auto resume=history;
+            resume.messages.insert(resume.messages.end()-1,{
+                {MessageRole::assistant,"",{fixed}},
+                {MessageRole::tool,outcome("rebuild",1).dump(),{},"compile"}});
+            const ModelToolCall direct{"direct","run_command",R"({"executable":"./example","arguments":[]})"};
+            auto after_rebuild=[&](const ModelRequest& request,bool blocked){
+                guard=CommandReplay{};
+                launched=0;
+                guard.restore_build_inputs(request);
+                require(guard.execution_record().empty(),"Restored exit counted in the new turn");
+                require(guard.guidance().find("compiler command failed")==std::string::npos,
+                        "Unrelated task inherited compiler failure instructions");
+                guard.observe_request("Run ./example. Report its exit code. Do not rebuild it or edit files.");
+                ModelRequest recovery;
+                recovery.tools={{"run_command","","{}"}};
+                require(guard.can_request_command(recovery)!=blocked,"Offered an unavailable stale command for recovery");
+                require((guard.guidance().find("older executable")!=std::string::npos)==blocked,
+                    "Target-specific failure evidence does not match saved compiler exit");
+                const auto result=step(direct,outcome("test",0));
+                if(blocked){
+                    require(launched==0&&result.contains("error")&&result["error"]["code"]=="build_failed",
+                            "Failed rebuild in a prior turn allowed an older binary");
+                    require(step(otherRun,outcome("other",0))==outcome("other",0),"Unrelated executable blocked on resume");
+                    step(fixed,outcome("fixed",0));
+                    require(step(direct,outcome("new",0))==outcome("new",0),"Successful rebuild did not restore execution");
+                }else require(launched==1&&result==outcome("test",0),"Rejected, missing or unpaired exit blocked execution");
+            };
+            after_rebuild(resume,true);
+            guard=CommandReplay("/work/repo");
+            guard.restore_build_inputs(resume);
+            launched=0;
+            const ModelToolCall absolute{"local","run_command",R"({"executable":"/work/repo/example","arguments":[]})"};
+            const ModelToolCall foreignPath{"other","run_command",R"({"executable":"/work/repo-copy/example","arguments":[]})"};
+            require(step(absolute,outcome("old",0)).at("error").at("code")=="build_failed"&&!launched,
+                "Absolute workspace executable lost failed build");
+            require(step(foreignPath,outcome("other",0))==outcome("other",0)&&launched==1,
+                "Another workspace inherited a failed build");
+            auto& saved=resume.messages[4];
+            saved.tool_call_id="foreign";after_rebuild(resume,false);
+            saved.tool_call_id="compile";
+            for(const auto& change:{Json{{"executed",false}},Json{{"skipped","repeat"}},Json{{"error","denied"}},
+                                    Json{{"process_tree_retired",false}},Json{{"exit_code",0}}}){
+                auto receipt=outcome("rebuild",1);receipt.update(change);saved.content=receipt.dump();
+                after_rebuild(resume,false);
+            }
+        }
         require(stale_after_save(history),"Earlier turn's stale binary reached approval after unrelated build");
         step(fixed,outcome("new",0));
         require(step(run,outcome("fresh",0))==outcome("fresh",0)&&launched==4,"Fresh rebuild blocked");
@@ -1571,20 +1623,20 @@ void command_replay_contract(){
         interrupted.messages.push_back({MessageRole::assistant,"",{program}});
         interrupted.messages.push_back({MessageRole::tool,outcome("other",0).dump(),{},"program"});
         interrupted.messages.push_back({MessageRole::user,"Run the tests."});
-        auto blocked_on_resume=[&](const ModelRequest& request){
+        auto blocked_on_resume=[&](const ModelRequest& request,std::string_view reason="rebuild_required"){
             guard=CommandReplay{};
             launched=0;
             guard.restore_build_inputs(request);
             require(guard.guidance().find("Rebuild")==std::string::npos,"Prior edit prompted unrelated work");
             const auto reply=step(run,outcome("resumed",0));
-            return launched==0 && reply.contains("error") && reply["error"]["code"]=="rebuild_required";
+            return launched==0 && reply.contains("error") && reply["error"]["code"]==reason;
         };
         require(blocked_on_resume(interrupted),"Interrupted save lost stale output on resume");
         auto resumed=interrupted;
         resumed.messages.insert(resumed.messages.end()-1,{
             {MessageRole::assistant,"",{fixed}},
             {MessageRole::tool,outcome("repaired",1).dump(),{},"compile"}});
-        require(blocked_on_resume(resumed),"Failed historical rebuild cleared stale output");
+        require(blocked_on_resume(resumed,"build_failed"),"Failed historical rebuild cleared stale output");
         resumed.messages[resumed.messages.size()-2].content=outcome("repaired",0).dump();
         require(!blocked_on_resume(resumed),"Historical rebuild did not refresh output");
         auto unpaired=interrupted;

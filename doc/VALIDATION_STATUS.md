@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Failed rebuild recovery — 2026-12-19
+
+[Edge and native tests](evidence/20261219-stale-executable.md) reproduced
+a false exit report after a failed compile. xMind now preserves failed
+builds across turns and rejected the unsupported answer on retest. A
+subsequent approved rebuild and run both exited 0. The saved answer
+matched after reload. All 58 isolated native checks passed on macOS.
+The live model did not attempt to launch the stale binary. That guard
+was exercised in the native contract.
+
 ## Browser and editor approvals — 2026-12-19
 
 [Shared approval tests and live Edge results](evidence/20261219-approval-scope.md)

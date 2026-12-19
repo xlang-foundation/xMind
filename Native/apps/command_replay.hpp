@@ -18,6 +18,7 @@ class CommandReplay {
     // in this user turn. Never infer permission or a command from file data.
     std::string test_package_;
     std::string no_argument_program_;
+    bool direct_invocation_=false;
     static std::string package_scope(std::string_view task){
         for(auto broad:{"all tests","all the tests","entire suite","full suite","whole suite","all packages"})
             if(task.find(broad)!=task.npos)return {};
@@ -123,18 +124,28 @@ class CommandReplay {
         bool historical_change=false;
     };
     std::map<std::string,Build> builds_;
-    static std::string relative(std::string_view path){
+    const Build* blocked_program() const {
+        if(!direct_invocation_||no_argument_program_.empty())return nullptr;
+        const auto found=builds_.find(no_argument_program_);
+        if(found==builds_.end()||(!found->second.failed&&!found->second.stale))return nullptr;
+        return &found->second;
+    }
+    std::string workspace_prefix_;
+    std::string relative(std::string_view path) const{
+        if(!workspace_prefix_.empty()&&path.starts_with(workspace_prefix_))
+            path.remove_prefix(workspace_prefix_.size());
         while(path.starts_with("./"))path.remove_prefix(2);
         if(path.empty() || path.starts_with('/') || path.starts_with('-') ||
            path.find("../")!=path.npos || path.find("/./")!=path.npos ||
            path.find("//")!=path.npos)return {};
         return std::string(path);
     }
-    void remember_build(std::string_view name,const Json& argv,bool failed){
+    void remember_build(std::string_view name,const Json& argv,bool failed,bool historical=false){
         if(name!="g++" && name!="clang++" && name!="c++" && name!="cc" &&
            name!="gcc" && name!="clang" && name!="rustc")return;
         Build build;
         build.failed=failed;
+        build.historical_change=historical;
         std::string output;
         for(std::size_t i=0;i<argv.size();++i){
             const auto& arg=argv[i].get_ref<const std::string&>();
@@ -402,6 +413,13 @@ class CommandReplay {
         }
     }
 public:
+    CommandReplay()=default;
+    explicit CommandReplay(std::string_view root){
+        if(root.starts_with('/')){
+            workspace_prefix_=root;
+            if(!root.ends_with('/'))workspace_prefix_+='/';
+        }
+    }
     // Recover dependencies and later invalidations in journal order, never
     // approvals or test evidence. A newer successful build replaces its target.
     void restore_build_inputs(const ModelRequest& request) {
@@ -426,10 +444,14 @@ public:
             }
             if(call.name!="run_command" || key(call).empty())continue;
             const auto result=Json::parse(receipt.content,nullptr,false);
-            if(exit_code(result)!=0)continue;
+            // Nonzero compiler exits must survive a new turn too. An
+            // existing executable may be left over from the previous build.
+            const auto code=exit_code(result);
+            if(!code||result.contains("skipped")||
+               (result.contains("executed")&&result.at("executed")!=true))continue;
             const auto args=Json::parse(call.arguments_json);
             const auto& exe=args.at("executable").get_ref<const std::string&>();
-            remember_build(std::string_view(exe).substr(exe.rfind('/')+1),args.at("arguments"),false);
+            remember_build(std::string_view(exe).substr(exe.rfind('/')+1),args.at("arguments"),*code!=0,true);
         }
     }
     // An empty provider reply does not invalidate a confirmed exit. Limit
@@ -453,6 +475,7 @@ public:
             (question.find("run the build")!=question.npos||question.find("run the production build")!=question.npos||
              question.find("run a production build")!=question.npos);
         command_requested_=command_requested_||verify_build_;
+        direct_invocation_=task.starts_with("run ./");
         no_argument_program_=literal_no_argument_program(question,command_instruction(prompt).substr(0,question.size()));
         test_package_=package_scope(question);
         if(command_instruction(prompt).substr(0,question.size()).find(test_package_)==prompt.npos)test_package_.clear();
@@ -475,7 +498,7 @@ public:
         return command_requested_ && !command_attempted_ && !finished_;
     }
     bool can_request_command(const ModelRequest& request) const {
-        return awaiting_execution() && (!edit_first_||file_changes_) && !request.answer_only &&
+        return awaiting_execution() && !blocked_program() && (!edit_first_||file_changes_) && !request.answer_only &&
             std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="run_command";});
     }
     void request_command(ModelRequest& request) const {
@@ -498,14 +521,25 @@ public:
         for(auto& ch:opening)if(ch>='A'&&ch<='Z')ch+='a'-'A';
         // Only a standalone numeric outcome. A definition, question or
         // reference to an earlier exit is not evidence of a new command.
-        if(opening.starts_with("exit code:")){
-            auto start=opening.find_first_not_of(" \t*`",10);
-            if(start==opening.npos)return false;
-            if(opening[start]=='-')++start;
-            auto end=opening.find_first_not_of("0123456789",start);
-            if(start>=opening.size()||end==start)return false;
-            auto next=opening.find_first_not_of(" \t*`.",end);
-            return next==opening.npos||opening[next]=='\r'||opening[next]=='\n';
+        auto outcome=std::string_view(opening);
+        for(std::string_view subject:{"the execution ","the program ","the command ","the process ","it "}){
+            if(!outcome.starts_with(subject))continue;
+            outcome.remove_prefix(subject.size());
+            break;
+        }
+        for(std::string_view prefix:{"exit code:","exit status:","exited with code ","exited with status ",
+                                     "exited with exit code ","returned exit code ","returned exit status "}){
+            if(!outcome.starts_with(prefix))continue;
+            auto start=outcome.find_first_not_of(" \t*`",prefix.size());
+            if(start==outcome.npos)return false;
+            if(outcome[start]=='-')++start;
+            const auto end=outcome.find_first_not_of("0123456789",start);
+            if(start>=outcome.size()||end==start)return false;
+            const auto next=outcome.find_first_not_of(" \t*`",end);
+            if(next==outcome.npos)return true;
+            const auto rest=outcome.substr(next);
+            return rest.starts_with('.')||rest.starts_with('\r')||rest.starts_with('\n')||
+                rest.starts_with("(success)")||rest.starts_with("(failure)");
         }
         for(std::string_view claim:{"the command has been executed","the command was executed",
             "the build has been executed","the build was executed","the build ran successfully",
@@ -643,7 +677,13 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
-        if(!no_argument_program_.empty())
+        if(const auto* blocked=blocked_program()){
+            info+=blocked->failed?
+                " The latest recorded build of the requested program failed. An older executable may remain.":
+                " The requested executable predates a source change.";
+            info+=" Do not launch this program until successfully rebuilt. If rebuilding is prohibited, "
+                "explain the block and say there is no new exit code. Do not reuse a previous exit.";
+        }else if(!no_argument_program_.empty())
             info+=" The literal program invocation ./"+no_argument_program_+
                 " has no arguments. For this executable use an empty arguments array. Never repeat the executable in arguments.";
         if(!test_package_.empty())
@@ -670,7 +710,7 @@ public:
                   "inspect the relevant implementation with a permitted read tool if available. "
                   "If you cannot verify the algorithm, report only observed behavior and state the uncertainty. "
                   "Do not rerun the program to guess.";
-        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.failed;}))
+        if(std::ranges::any_of(builds_,[](const auto& pair){return pair.second.failed&&!pair.second.historical_change;}))
             info+=" A compiler command failed. Its output path might still contain an older executable. "
                   "Inspect the compiler diagnostics and obtain a successful rebuild before testing that output. "
                   "When adding a missing header, retain the existing include lines in the replacement. "
@@ -788,11 +828,12 @@ public:
             if(!no_argument_program_.empty()&&relative(exe)==no_argument_program_&&!proposal.at("arguments").empty())
                 return {{"executed",false},{"error",{{"code","unexpected_arguments"},
                     {"message","No command ran. The requested program takes no arguments for this invocation. Propose it again with an empty arguments array."}}}};
+            const bool local=exe.starts_with("./")||(!workspace_prefix_.empty()&&exe.starts_with(workspace_prefix_));
             const auto found=builds_.find(relative(exe));
-            if(exe.starts_with("./") && found!=builds_.end() && found->second.failed)
+            if(local && found!=builds_.end() && found->second.failed)
                 return {{"executed",false},{"error",{{"code","build_failed"},
                     {"message","The compiler failed for this output. Rebuild successfully before testing. No command was launched."}}}};
-            if(exe.starts_with("./") && found!=builds_.end() && found->second.stale)
+            if(local && found!=builds_.end() && found->second.stale)
                 return {{"executed",false},{"error",{{"code","rebuild_required"},
                     {"message","This executable predates a source edit. Rebuild it before testing. No command was launched."}}}};
         }

@@ -630,7 +630,7 @@ class PosixAgent final : public RunExecutor {
                 (void)store_.transition(id,state,RunState::failed,R"({"reason":"desktop_status_unavailable"})").get();
                 return;
             }
-            CommandReplay command_replay;
+            CommandReplay command_replay(workspace_.root);
             ReadProgress reads;
             OrderedReadEvidence ordered_reads;
             RecoveryInspection recovery_inspection;
