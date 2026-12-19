@@ -154,3 +154,14 @@ whereas optional planning leaves the compiler and reader available.
 The subsequent isolated build 31cae8aa8cccab2cd7b5af1da9aabdbe5c792964471d0d590d2f6be39ce9926a
 passed 58/58 native tests in 92.33 seconds. It was not used for the two
 compiler results above.
+
+## Running the generated test suite
+
+In the same Edge turn, request 4 returned no usable text. Request 5
+proposed `./runpack_cli_test` without arguments. Verify the binary
+hash above and check that out.txt and err.txt are absent before allowing
+the command. Event 134200 recorded tool.failed, exit 134 and signal 6.
+The independent failure at line 22 is consistent with the helper
+omitting the argument when it is empty. Reproduce the distinction by
+running `./runpack ""` (exit 0 and one newline) and `./runpack` (exit 1
+and a diagnostic). The 190 independent checks above exercise both.

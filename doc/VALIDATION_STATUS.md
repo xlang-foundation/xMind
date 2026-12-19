@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Runpack compilation and test execution — 2026-12-19
+
+In [the Mac Edge session](evidence/20261219-compile-proposals.md),
+xMind compiled both C++ targets under Default access. The program
+passed 190 independent cases. The generated test suite exited 134
+after dropping an empty argument. Repair and rerun remain open.
+
 ## Command validation and follow-up history — 2026-12-19
 
 The [paired Edge follow-ups](evidence/20261219-recovery-order.md#a-normal-follow-up-after-repeated-recovery)
