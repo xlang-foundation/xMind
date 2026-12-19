@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Single-file repair in Edge — 2026-12-19
+
+[The xlang3 diagnostic and repair](evidence/20261219-scoped-repair.md)
+reproduced the driver abort with both interpreters. Fixed a missed
+single-file target and revised edit instructions after two rejected
+proposals. Edge approved one cleanup edit. Independent checks found
+only the intended file changed. All 60 native tests passed.
+
 ## Optimized xlang3 and command clocks — 2026-12-19
 
 [The optimized rebuild](evidence/20261219-xlang3-optimized.md#completed-release-build)

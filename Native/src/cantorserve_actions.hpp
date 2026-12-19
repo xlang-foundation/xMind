@@ -3818,7 +3818,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "-j sets parallelism only. Never expand a subset to the full suite. Keep explicit user arguments.";
     separate_user_turns(wire);
     if(named_compile || recovery_build)inline_edit_reads(wire,read_task,recovery_build);
-    else if(document_retry && focused_edit)inline_edit_reads(wire,read_task);
+    else if((document_retry || source.retry_invalid_edit) && focused_edit)inline_edit_reads(wire,read_task);
     // Compute this boundary before tool results are rendered as user messages.
     // Earlier proposals are evidence, not examples of the current edit format.
     std::size_t edit_turn=0;
@@ -4285,6 +4285,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "For insertions, anchor on a unique statement, not a closing delimiter. "
             "When changing an import and adding a test, consider placing the test next to that import if appropriate. "
             "Preserve tabs and backslashes. No JSON escaping or Markdown. ";
+        if(source.retry_invalid_edit || (!can_run&&!can_create&&named_edit.empty()))wire.messages.back().content+=
+            "For a local insertion, use one or two unique complete lines from the displayed file as OLD. "
+            "Repeat them in NEW with the insertion at the correct indentation. Leave surrounding code out of both sections. "
+            "Do not rewrite a whole function for a local fix. Put NEW on its own line even for an insertion. ";
         wire.messages.back().content+=(named_repair||named_edit=="public_addition"||source.retry_invalid_edit)
             ? "Use the smallest contiguous replacement. No ellipses. Never guess lines beyond this page.\n"
             : "For separate changes on this page only, put ... alone on a line in both OLD and NEW to keep unchanged lines between unique complete lines. Never start or end either section with it.\n";

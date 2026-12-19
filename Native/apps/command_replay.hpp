@@ -277,6 +277,7 @@ class CommandReplay {
         return end!=lead.npos&&(lead.ends_with(" and ")||std::string_view(".,;!").find(lead[end])!=lead.npos);
     }
     std::optional<int> latest_exit_;
+    std::optional<int> latest_signal_;
     bool saw_failure_ = false;
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
@@ -628,6 +629,8 @@ public:
         if(!finished_)detail="No command or validation exit was recorded in this turn.";
         else if(file_changes_&&!exit_after_write_)detail="No command or validation exit was recorded after the latest file change.";
         else if(!latest_exit_)detail="The latest command or validation attempt has no confirmed exit.";
+        else if(latest_signal_)detail="The launched process terminated on signal "+std::to_string(*latest_signal_)+
+            " (exit code "+std::to_string(*latest_exit_)+"). The cause is unconfirmed.";
         else if(*latest_exit_!=0)detail="The latest command or validation returned exit code "+std::to_string(*latest_exit_)+".";
         else if(!unresolved_.empty())detail=earlier_exits();
         else if(!launch_warnings_.empty())detail="A command returned exit code 0, but its stderr suggests a child program failed to launch. Verify the intended check ran.";
@@ -747,6 +750,10 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(latest_signal_&&(!file_changes_||exit_after_write_))
+            info+=" The recorded signal applies to the launched process. It does not establish that a child crashed "
+                  "or that a warning caused the failure. For a result request, briefly report the exit code, signal, "
+                  "observed output and any unknown cause. Do not invent code, a diagnosis or suggested edits.";
         if(const auto* blocked=blocked_program()){
             info+=blocked->failed?
                 " The latest recorded build of the requested program failed. An older executable may remain.":
@@ -950,6 +957,7 @@ public:
         if(call.name=="run_command" || call.name=="run_validation"){
             command_attempted_=true;
             latest_exit_.reset();
+            latest_signal_.reset();
             failed_without_arguments_=false;
             shell_test_=false;
             build_driver_=false;
@@ -972,6 +980,11 @@ public:
         const auto code = exit_code(result);
         if (!code) return result;
         latest_exit_=*code;
+        // A program can also explicitly exit 128+N. Require the actual
+        // signal from the native wait status before attributing it.
+        if(*code>128 && result.contains("termination_signal") && result.at("termination_signal").is_number_integer() &&
+           result.at("termination_signal")==*code-128)
+            latest_signal_=*code-128;
         if(*code==0){
             if(missing_program_hint(result))launch_warnings_.insert(id);
             else launch_warnings_.erase(id);

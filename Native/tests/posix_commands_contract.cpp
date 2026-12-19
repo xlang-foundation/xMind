@@ -389,6 +389,21 @@ void reported_tests_contract(){
             require(check.execution_record().find("no arguments")==std::string::npos &&
                     check.guidance().find("No option was passed")==std::string::npos,"stale invocation scope");
         }
+        {
+            auto result=done;
+            result["exit_code"]=134;
+            for(const Json signal:Json::array({6,9,6.0,"6",nullptr})){
+                CommandReplay check;
+                result["termination_signal"]=signal;
+                check.invoke(invoke,false,[&]{return result;},[](const auto&,bool){});
+                const bool confirmed=signal.is_number_integer()&&signal==6;
+                require((check.execution_record().find("signal 6 (exit code 134)")!=std::string::npos)==confirmed &&
+                        (check.guidance().find("a child crashed")!=std::string::npos)==confirmed,
+                        "signal and ordinary exit status confused");
+                check.invoke({"other","run_validation",R"({"profile_id":"check"})"},false,[&]{return done;},[](const auto&,bool){});
+                require(check.guidance().find("a child crashed")==std::string::npos,"stale signal guidance");
+            }
+        }
         send({"read","read_file","{}"},done);
         require(tracked.execution_record()==missing,"unrelated tool established execution");
         send(invoke,done);

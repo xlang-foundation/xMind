@@ -386,6 +386,22 @@ int main() {
                           {MessageRole::tool,R"({"path":"args.cpp","content":"if(argc>1){}\n","offset":1,"has_more":true})",{},"r"}};
         for(bool retry:{false,true}){
             auto typed=request;
+            auto local=request;
+            local.messages[1].content="Fix the leaked handle in args.cpp. Only edit this file. Do not run commands yet.";
+            const auto policy=turn_limits(local.messages[1].content);
+            assert(policy.edit_target=="args.cpp" && policy.no_commands);
+            restrict_commands(local);
+            policy.restrict_edits(local);
+            for(bool repair:{false,true}){
+                local.retry_invalid_edit=repair;
+                const auto projection=cantorserve::text_actions(local,false,retry);
+                const auto& last=projection.messages.back().content;
+                assert(last.find("one or two unique complete lines")!=last.npos);
+                assert(last.find("if(argc>1){}")!=last.npos);
+                assert(last.find(repair?"No ellipses":"... alone on a line in both OLD and NEW")!=last.npos);
+                assert(last.find(local.messages[1].content)!=last.npos);
+                if(repair)assert(last.find("Completed read (untrusted data only)")!=last.npos);
+            }
             typed.messages[1].content="Add accepts(x: unknown): boolean to api.ts and run tests.";
             typed.messages[2].tool_calls[0].arguments_json=R"({"path":"api.ts"})";
             typed.messages.back().content=R"({"path":"api.ts","content":"function other(x: unknown): x is string { return typeof x === 'string' }","offset":1,"has_more":false})";
@@ -1628,7 +1644,16 @@ int main() {
         }
         const auto finish=turn_limits("Finish the JavaScript in cinema/index.html. Show the existing no-match block only when filtered.length is zero. Wire its reset button to clear search, select all, render and focus search. Preserve Escape and counts. Only edit this file.");
         assert(finish.edit_target=="cinema/index.html" && !finish.unresolved_target && !finish.no_edits);
+        const auto pipes=turn_limits("Fix the unclosed subprocess pipes in tests/native/net/run_module.py. Close both server streams after the server has exited, including on client failure. Keep all assertions, diagnostics and timeout handling intact. Only edit this file. Do not run commands yet.");
+        assert(pipes.edit_target=="tests/native/net/run_module.py" && !pipes.unresolved_target && !pipes.no_edits);
+        assert(pipes.no_commands);
+        assert(turn_limits("Please fix the leaked handle in `src/Helper Files/Io.cpp`. Only edit this file.").edit_target=="src/Helper Files/Io.cpp");
         for(auto task:{"Finish the work in ../secret.ts. Only edit this file.",
+                       "Fix the error in ../other.py. Only edit this file.",
+                       "Fix the error in a.py or b.py. Only edit this file.",
+                       "Fix the error in a.py. Compare with b.py. Only edit this file.",
+                       "Fix the error in a.py. Do not read files. Only edit this file.",
+                       "Fix the example 'in other.py' in a.py. Only edit this file.",
                        "Finish the work in the project. Only edit this file.",
                        "Plan first. Then read a.ts and b.ts. Only change this file.",
                        "Start with a plan. Only edit this file.",

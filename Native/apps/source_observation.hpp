@@ -1057,6 +1057,21 @@ inline std::optional<std::string_view> scoped_file_opening(std::string_view prom
         if(token.find_first_of("./\\`'\"")!=token.npos)return target;
     }
     if(this_file&&(prompt.starts_with("In ")||prompt.starts_with("in ")))return prompt.substr(3);
+    // Resolve "Fix the ... in <path>. Only edit this file." only within
+    // the opening imperative. Let scoped_file_target reject a second path.
+    if(this_file&&(prompt.starts_with("Fix the ")||prompt.starts_with("fix the "))){
+        const auto object=prompt.substr(8);
+        const auto split=object.find(" in ");
+        if(!split||split>128)return {};
+        const auto description=object.substr(0,split);
+        if(description.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")!=description.npos)
+            return {};
+        std::string lower=" "+std::string(description)+" ";
+        for(auto& ch:lower)if(ch>='A'&&ch<='Z')ch+='a'-'A';
+        for(auto veto:{" not "," except "," without "," instead "," or "," and "," never "})
+            if(lower.find(veto)!=lower.npos)return {};
+        return object.substr(split+4);
+    }
     return {};
 }
 inline std::optional<std::string> scoped_file_target(std::string_view prompt,bool this_file){
