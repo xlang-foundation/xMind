@@ -3299,6 +3299,8 @@ function finishSend(message){
   }
   refreshSendControl();
 }
+const workspaceControl=globalThis.xMindView&&byId('workspace-control');
+const switchingWorkspace=()=>workspaceControl?.dataset.switching==='true';
 const refreshSendControl=()=>{
   // History can render before the selection ticket settles. Neither
   // recovery action can insert a draft while selection is pending.
@@ -3331,6 +3333,7 @@ const refreshSendControl=()=>{
       if(focused&&!disabled)control.focus({preventScroll:true});
     }
   };
+  if(switchingWorkspace())return show('Switching…','Waiting for the selected workspace',true);
   if(pendingCreation)return show('Creating…','Waiting for the new conversation',true);
   if(newShortcut(byId('prompt').value))return show('Create →',newDescription,!!(pendingSend||pendingSelection||byId('new').disabled));
   if(byId('prompt').value.trimEnd()==='/help')return show('Open →','Open command help without a model request',false);
@@ -3349,6 +3352,13 @@ const refreshSendControl=()=>{
   if(activeRun||sessionBusy)return show('Queue ↑','Queue this prompt after the active turn',!byId('sessions').value);
   show('Send ↑',!byId('workflow').value&&needsModelSelection()?'Choose a model in the sidebar footer':'Send · Enter',!canExecute());
 };
+if(workspaceControl){
+  const syncWorkspaceLock=()=>{
+    byId('prompt').readOnly=switchingWorkspace();
+    refreshSendControl();
+  };
+  new MutationObserver(syncWorkspaceLock).observe(workspaceControl,{attributes:true,attributeFilter:['data-switching']});
+}
 // A background read or another control's failure never acknowledges a write.
 function releaseFailedAction(action,text){
   const {type,root,plan_id,request}=action;
@@ -3477,7 +3487,7 @@ function updatePromptFiles(files,revision){
 }
 function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren();list.hidden=!promptFiles.length;for(const file of promptFiles){const item=node('span',file.path,'prompt-file');const remove=node('button','×');remove.type='button';remove.title='Remove '+file.path;remove.setAttribute('aria-label','Remove '+file.path);remove.onclick=()=>{promptFiles=promptFiles.filter(value=>value!==file);showPromptFiles();api.postMessage({type:'prompt-files-change',files:promptFiles});};item.append(remove);list.append(item);}}
 function send(){
-  if(pendingCreation)return;
+  if(pendingCreation||switchingWorkspace())return;
   const prompt=byId('prompt'),target=panelTarget(prompt.value);
   if(newShortcut(prompt.value)){
     if(pendingSend||pendingSelection||byId('new').disabled)return;

@@ -40,6 +40,67 @@ for(const detail of ['Browser view session is no longer active','Open this brows
   assert.equal(f.element('workspace-picker').value,'windows-local-file-v1:other');assert.equal(f.element('prompt').value,'go');assert.equal(f.sessionAuthorizations.length,2);assert.deepEqual(writes,[]);
  }finally{f.close();}
 });
+test('workspace switch locks the composer and a rejected switch restores live history',async()=>{
+ let rejectSwitch;
+ const f=await fixture({withChat:true,fetchReply(url){
+  if(url.pathname==='/ui/workspaces/select')return new Promise(resolve=>{
+   rejectSwitch=()=>resolve({ok:false,status:409,json:async()=>({detail:'Workspace is temporarily unavailable'})});
+  });
+ }});
+ try{
+  const w=f.window,prompt=f.element('prompt'),picker=f.element('workspace-picker');
+  const draft='Keep this in the original project';
+  prompt.value=draft;prompt.dispatchEvent(new w.Event('input'));
+  picker.value='windows-local-file-v1:other';picker.dispatchEvent(new w.Event('change'));
+  await until(()=>rejectSwitch);
+  assert.equal(prompt.readOnly,true);
+  assert.equal(f.element('send').disabled,true);
+  prompt.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  assert.ok(!f.posted.some(m=>m.type==='send'));
+  assert.ok(!f.requests.includes('/v1/runs'));
+  rejectSwitch();
+  await until(()=>f.element('workspace-control').dataset.switching==='false');
+  assert.equal(prompt.readOnly,false);
+  assert.equal(prompt.value,draft);
+  assert.equal(picker.value,'windows-local-file-v1:synthetic');
+  const prior=f.posted.filter(m=>m.type==='history').length;
+  w.xMindView.postMessage({type:'refresh'});
+  await until(()=>f.posted.filter(m=>m.type==='history').length>prior);
+ }finally{f.close();}
+});
+test('switch during an unresolved Send releases the new composer and preserves the original receipt',async()=>{
+ let release,id,writes=0;
+ const text='Check my branch';
+ const f=await fixture({withChat:true,fetchReply(url,init){
+  const ok=data=>({ok:true,status:200,json:async()=>data});
+  if(url.pathname==='/v1/models')return ok({models:['test']});
+  if(url.pathname==='/v1/health')return ok({agent_execution:true});
+  if(init.method==='POST'&&url.pathname==='/v1/runs'){
+   ++writes;id=JSON.parse(init.body).id;
+   return new Promise(resolve=>{release=()=>resolve(ok({id,session_id:'existing',state:'running'}));});
+  }
+ }});
+ try{
+  const change=async target=>{
+   const picker=f.element('workspace-picker');
+   picker.value=target;await picker.onchange();
+   assert.equal(picker.value,target);
+  };
+  await until(()=>!f.element('send').disabled);
+  f.element('prompt').value=text;f.element('send').click();
+  await until(()=>release);
+  await change('windows-local-file-v1:other');
+  assert.equal(f.element('prompt').value,'');
+  assert.equal(f.element('send').disabled,false);
+  release();
+  await change('windows-local-file-v1:synthetic');
+  assert.equal(f.element('prompt').value,text);
+  assert.match(f.element('send').textContent,/Check run/);
+  f.window.dispatchEvent(new f.window.Event('pagehide'));
+  assert.equal(JSON.parse(f.window.sessionStorage.getItem('xmind.view.reloadCheck.v1')).checkRun,id);
+  assert.equal(writes,1);
+ }finally{release?.();f.close();}
+});
 test('switching workspace from an open file preview returns the new workspace to its file tree',async()=>{
  const f=await fixture();
  try{await until(()=>f.element('workspace-files').querySelector('button[data-kind="file"]'));f.element('workspace-files').querySelector('button[data-kind="file"]').click();await until(()=>f.element('file-content').textContent==='Workspace preview content\n');f.element('workspace-canvas').dataset.preview='true';const picker=f.element('workspace-picker');picker.value='windows-local-file-v1:other';picker.dispatchEvent(new f.window.Event('change'));await until(()=>f.element('workspace-info').title.includes('Other')&&f.element('workspace-refresh').disabled===false);assert.equal(f.element('workspace-canvas').dataset.preview,'false');assert.equal(f.element('file-title').textContent,'Select a file');assert.ok(f.element('workspace-files').querySelector('button[data-kind="file"]'));}finally{f.close();}

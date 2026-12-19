@@ -384,7 +384,9 @@ class BackendClient {
       if(!current()){await clear();throw new Error('Connection changed before sending. Your draft is kept.');}
       try{
         const run=verify(await this.#admitConnection('runs',{...body,id},beforeDispatch));
-        await clear();return run;
+        // The old controller cannot deliver a late acknowledgement once
+        // ownership changes. Leave its ID for the returning view to check.
+        if(current()){await clear();return run;}
       }catch(error){
         await this.#checkRejection(error,dispatched,clear,false);
       }

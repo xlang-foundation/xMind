@@ -170,7 +170,7 @@
     list.replaceChildren();add.disabled=byId('add-workspace').disabled;
     const archived=new Set(JSON.parse(originalSessions.dataset.archivedSessionIds||'[]')),archiveCount=[...originalSessions.options].filter(item=>archived.has(item.value)).length;archiveToggle.hidden=originalSessions.dataset.archiveAvailable!=='true'||(!showArchived&&archiveCount===0);archiveToggle.textContent='Archived sessions ('+archiveCount+')';archiveToggle.setAttribute('aria-pressed',String(showArchived));
     const workspace=picker.selectedOptions[0],session=sourceWorkspaceId===active?originalSessions.selectedOptions[0]:undefined;
-    workspaceContext.textContent=workspace?.dataset.workspaceName||workspace?.textContent||'Workspace';workspaceContext.title=workspaceContext.textContent;workspaceContext.disabled=switching||byId('workspace-config-open').disabled;
+    workspaceContext.textContent=switching?'Switching workspace…':workspace?.dataset.workspaceName||workspace?.textContent||'Workspace';workspaceContext.title=workspaceContext.textContent;workspaceContext.disabled=switching||byId('workspace-config-open').disabled;
     sessionLabel.textContent=session?.dataset.sessionTitle||session?.textContent||'New session';sessionContext.title=sessionLabel.textContent;sessionContext.disabled=switching||byId('rename').disabled||byId('rename').hidden;
     for(const option of picker.options){
       const name=option.dataset.workspaceName||option.textContent;

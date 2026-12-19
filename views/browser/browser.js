@@ -1236,7 +1236,57 @@ else {
     addWorkspace.disabled=!ready||workspaceCanAdd!==true;
     addWorkspaceFolder.disabled=!ready||workspaceCanAdd!==true;
   }
-  picker.onchange=async()=>{const requested=picker.value;if(!controller||workspaceBusy||requested===selectedWorkspaceId)return;const previousWorkspaceId=selectedWorkspaceId;workspaceBusy=true;workspaceControl.dataset.switching='true';workspaceConfigError.textContent='Switching workspace…';picker.disabled=true;await closeBrowserTerminal('Workspace changed · terminal closed');const generation=++connectionGeneration;const signal=()=>browserTimeoutSignal(30000);try{const response=await browserFetch('/ui/workspaces/select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace_id:requested}),credentials:'same-origin',redirect:'error',signal:signal()});if(!response.ok){const failure=await response.json().catch(()=>({}));throw new Error(failure.detail||'Native workspace switch failed.');}const selected=await response.json();if(generation!==connectionGeneration)return;if(!selected.connected||selected.workspace?.workspace_id!==requested)throw new Error('The native host selected a different workspace.');controller?.dispose();controller=undefined;showRefreshNotice();resetObservedWorkspace();const signalNow=()=>generation===connectionGeneration?browserTimeoutSignal(15000):browserAbortedSignal();await activateWorkspace(generation,signalNow);workspaceConfigError.textContent='Workspace switched. The file explorer and agent now use this workspace.';}catch(error){if(generation===connectionGeneration){workspaceConfigError.textContent=error.message;post({type:'error',text:'Workspace switch failed · '+error.message});try{const catalogue=await workspaceCatalogue(signal());if(catalogue.selected_workspace_id!==previousWorkspaceId){controller?.dispose();controller=undefined;showRefreshNotice();resetObservedWorkspace();await activateWorkspace(generation,()=>browserTimeoutSignal(15000));}else showWorkspaceCatalogue(catalogue);}catch{picker.disabled=false;}}}finally{finishWorkspaceChange();}};
+  picker.onchange=async()=>{
+    const requested=picker.value;
+    if(!controller||workspaceBusy||requested===selectedWorkspaceId)return;
+    const previousWorkspaceId=selectedWorkspaceId;
+    workspaceBusy=true;workspaceControl.dataset.switching='true';
+    workspaceConfigError.textContent='Switching workspace…';picker.disabled=true;
+    // Once the selection changes, late acknowledgements are discarded.
+    // Preserve the dispatched ID in the old draft before losing that owner.
+    post({type:'submission-disconnected'});
+    const generation=++connectionGeneration,signal=()=>browserTimeoutSignal(30000);
+    const activationSignal=()=>generation===connectionGeneration?browserTimeoutSignal(15000):browserAbortedSignal();
+    try{
+      await closeBrowserTerminal('Workspace changed · terminal closed');
+      if(generation!==connectionGeneration)return;
+      const response=await browserFetch('/ui/workspaces/select',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace_id:requested}),
+        credentials:'same-origin',redirect:'error',signal:signal()
+      });
+      if(!response.ok){
+        const failure=await response.json().catch(()=>({}));
+        throw new Error(failure.detail||'Native workspace switch failed.');
+      }
+      const selected=await response.json();
+      if(generation!==connectionGeneration)return;
+      if(!selected.connected||selected.workspace?.workspace_id!==requested)
+        throw new Error('The native host selected a different workspace.');
+      controller.dispose();controller=undefined;showRefreshNotice();resetObservedWorkspace();
+      await activateWorkspace(generation,activationSignal);
+      if(generation===connectionGeneration)workspaceConfigError.textContent='Workspace switched. The file explorer and agent now use this workspace.';
+    }catch(error){
+      if(generation!==connectionGeneration)return;
+      workspaceConfigError.textContent=error.message;
+      post({type:'error',text:'Workspace switch failed · '+error.message});
+      // The old controller no longer owns this generation. Even a rejected
+      // switch must rebind its event stream before enabling Send again.
+      controller?.dispose();controller=undefined;showRefreshNotice();
+      try{
+        const catalogue=await workspaceCatalogue(signal());
+        if(generation!==connectionGeneration)return;
+        if(catalogue.selected_workspace_id!==previousWorkspaceId)resetObservedWorkspace();
+        await activateWorkspace(generation,activationSignal);
+      }catch(reconnectError){
+        if(generation!==connectionGeneration)return;
+        post({type:'capabilities',execution:false,models:[]});
+        element('connection-error').textContent=reconnectError.message;
+        if(!dialog.open)dialog.showModal();
+      }
+    }finally{
+      if(generation===connectionGeneration)finishWorkspaceChange();
+    }
+  };
   const nameInput=element('workspace-name'),nameSave=element('workspace-name-save'),nameStatus=element('workspace-name-status');
   nameInput.oninput=()=>{nameSave.disabled=workspaceBusy||!nameInput.value.trim()||nameInput.value.trim()===nameInput.dataset.expectedName;nameStatus.hidden=true;};
   element('workspace-name-form').onsubmit=async event=>{

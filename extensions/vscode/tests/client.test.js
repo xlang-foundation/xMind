@@ -1023,6 +1023,30 @@ test('overlapping Queue and Send calls on a single client cannot both dispatch',
  assert.equal(writes,1);assert.equal(store.records.size,0);
 });
 
+test('late run acknowledgement after a workspace switch leaves a read-only receipt for the returning tab',async()=>{
+ const store=submissionStore();let run,posts=0,active=true;
+ const open=()=>{
+  const client=new BackendClient('http://localhost:8123',()=>token,async(url,options)=>{
+   if(options.method==='POST'){
+    ++posts;
+    const {id,session_id}=JSON.parse(options.body);
+    run={id,session_id,state:'running',parent_id:'',node_id:'',graph_root:false};
+    active=false;
+   }
+   return Response.json(run);
+  });
+  client.bindTurnStore('workspace',{...store,current:()=>active});
+  return client;
+ };
+ await assert.rejects(open().run('saved','Review',undefined,undefined,undefined,[],undefined,true),
+  error=>error.code==='unconfirmed_run'&&error.admissionId===run.id);
+ assert.equal(store.records.size,1);
+ active=true;
+ assert.deepEqual(await open().recoverSubmittedTurn('saved','Review',[],undefined,run.id),run);
+ assert.equal(store.records.size,0);
+ assert.equal(posts,1);
+});
+
 test('a new loopback port reconciles a lost turn before queue or direct admission',async()=>{
  const store=submissionStore();let run,posts=0,ready=false;
  function open(port){

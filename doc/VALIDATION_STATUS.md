@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Workspace changes during Send — 2026-12-18
+
+[Mac Edge and live CantorServe](evidence/20261218-pending-workspace-switch.md)
+verified a rejected switch, a real delayed HTTP 202, a round trip through
+Vue and a reload during xlang3 execution. Check run found the original turn
+with one POST. The final token counts matched SQLite. All 747 targeted
+tests passed. The installed Edge browser ran headlessly.
+
 ## First draft recovery — 2026-12-18
 
 [Headless Edge on Mac](evidence/20261218-empty-workspace-draft.md) restored
@@ -19,7 +27,7 @@ The earlier natural Edge timeout remains recorded as a failure.
 [Vue and xlang3 verification](evidence/20261218-posix-workspaces.md) covers
 independent conversations, a shared provider, stale-tab rejection and a
 queued follow-up. Two live turns passed. The third timed out after a read.
-Switching during a pending turn still needs direct observation.
+The later pending-switch test above covers this case in headless Edge.
 
 ## Queued edits and workspace changes — 2026-12-18
 
