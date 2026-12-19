@@ -67,3 +67,28 @@ failed after reload. The recorded reason was provider_incomplete_action.
 There was no second command and no final assistant report. Counts above
 come from the independent checker. Recovery still needs to make saved
 test results accessible when model reporting fails.
+
+## Reading the saved ending after provider failure
+
+Reopened the same failed turn in external Edge with the same native service.
+Under Recorded actions, selected **Read saved stdout ending**. The bounded
+view opened at the bottom (3,078 px scrolled, 346 px visible, 3,424 px
+total). It contained the CTest line “68% tests passed, 20 tests failed
+out of 62” and all 20 names in Testing/Temporary/LastTestsFailed.log.
+The exit remained 8. Hid stdout and opened the stderr ending, which
+contained “Errors while running CTest”. Workspace totals stayed at 12
+runs and one operation. No test rerun or new model request was needed.
+
+The UI requests one final page of at most 65,536 bytes per click and
+shows up to 8,192 trailing display characters. Binary or undecodable
+pages use hex. Review still provides the paged capture. The original
+provider failure remains visible. This recovers recorded output, without
+generating an assistant answer or verifying arbitrary command claims.
+
+The shared renderer regression failed before the change. It checks
+nonzero offsets, mismatched runs, invalid pages, retry after read errors,
+control escaping, stale controls and exclusion from copied reports.
+The installed VS Code panel was not exercised for this change.
+
+- chat.js SHA-256 `7d40b6bc33daae86a10a5f61161eab2c2fa1c76881e7ece49fd2012c5e767b41`
+- chat.css SHA-256 `503ba5f9a4bcb43fd05b7d0764121ab4bd89afb62c36847eca03a67f9a9fc8de`

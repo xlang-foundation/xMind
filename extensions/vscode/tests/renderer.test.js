@@ -5288,3 +5288,33 @@ test('accepted local Send follows live work from older history without displacin
   const queued=submit();ack(queued,true);assert.equal(top,300);
  }finally{r.dom.window.close();}
 });
+
+test('failed turn reads a saved ending on demand without rerunning or copying output',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='run',base=processOutcomeFixture();
+ const result={...base,stdout:{...base.stdout,byte_count:70000},output_artifact:{operation_id:'fixture-command',stdout_bytes:70000,stderr_bytes:4,state:'complete'}};
+ const item={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify(result)};
+ try{
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_incomplete_action',action_error:'empty'}}});
+  r.send({type:'operations',operations:[item]});
+  const button=doc.querySelector('#failure-actions .saved-ending button'),before=r.posted.length;
+  assert.ok(button);button.click();button.click();
+  assert.equal(r.posted.length,before+1);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'process-output',id:item.id,channel:'stdout',after:4464});
+  const data=Buffer.alloc(65536,32);data.write('<script>private</script>\x1b',65536-25);
+  const page={operation_id:item.id,run_id,state:'complete',channel:'stdout',encoding:'hex',data:data.toString('hex'),offset:4464,total_bytes:70000,next_offset:70000,complete:true};
+  const send=change=>r.send({type:'process-output-page',id:item.id,channel:'stdout',page:{...page,...change}});
+  const box=doc.querySelector('#failure-actions .saved-ending');
+  for(const change of [{run_id:'other'},{offset:0},{complete:false}]){
+   send(change);assert.equal(button.disabled,false);assert.match(box.textContent,/Try again/);button.click();
+  }
+  r.send({type:'process-output-error',id:item.id,channel:'stdout',text:'private'});
+  assert.equal(button.disabled,false);button.click();
+  assert.doesNotMatch(box.textContent,/private/);
+  send({});assert.match(box.textContent,/private<\/script>\\u001b/);assert.equal(box.querySelector('script'),null);
+  doc.getElementById('copy-recovery-report').click();assert.doesNotMatch(r.posted.at(-1).text,/private/);
+  r.send({type:'operations',operations:[{...item,result_json:JSON.stringify({...result,output_artifact:{...result.output_artifact,state:'incomplete'}})}]});
+  assert.equal(doc.querySelector('#failure-actions .saved-ending'),null);
+  const n=r.posted.length;button.click();assert.equal(r.posted.length,n);
+ }finally{r.dom.window.close();}
+});

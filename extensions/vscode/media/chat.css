@@ -214,3 +214,4 @@ html,body{overflow-x:hidden}
 #editor-metrics .turn-usage{border-top:1px solid var(--vscode-panel-border);margin:0}
 #editor-metrics .turn-usage summary{padding:7px 0;justify-content:space-between}
 #editor-metrics .usage-table-wrap :is(th,td){padding:4px 2px}
+.saved-ending pre{max-height:36vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;margin:6px 0}.saved-ending{min-width:0;margin-top:6px}

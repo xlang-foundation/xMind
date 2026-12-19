@@ -990,16 +990,54 @@ function processArtifactWidget(section,result,channel,retained){
   const previous=node('button','Previous page'),next=node('button','Load full '+channel),nextPage=node('button','Next page');previous.disabled=true;nextPage.hidden=true;
   const request=after=>{if(box.dataset.busy==='true')return;box.dataset.busy='true';box.dataset.requested=String(after);status.textContent='Loading saved '+channel+' output…';api.postMessage({type:'process-output',id:result.operation_id,channel,after});};
   next.onclick=()=>request(0);previous.onclick=()=>request(Math.max(0,Number(box.dataset.offset||0)-65536));nextPage.onclick=()=>request(Number(box.dataset.next||0));
-  controls.append(previous,next,nextPage);box.append(status,pre,controls);section.append(box);processArtifactWidgets.set(key,{box,status,pre,previous,next,nextPage,total:bytes});
+  controls.append(previous,next,nextPage);box.append(status,pre,controls);section.append(box);processArtifactWidgets.set(key,{box,status,pre,previous,next,nextPage,total:bytes,request});
+}
+// Read the final page on demand. Never include output in copied reports.
+function savedEnding(row,id,runId,channel,total){
+  const box=node('div',undefined,'saved-ending'),button=node('button','Read saved '+channel+' ending');
+  const status=node('p','','inspection-note'),output=node('pre','');
+  button.type='button';status.setAttribute('role','status');output.hidden=true;
+  const selected=()=>button.isConnected&&failedRun===runId&&byId('runs').value===runId;
+  button.onclick=()=>{
+    const current=operationRows.get(id),widget=processArtifactWidgets.get(id+':'+channel);
+    if(!selected()||current?.runId!==runId||!widget||widget.total!==total||!current.section.contains(widget.box))return;
+    if(!output.hidden){
+      output.hidden=true;output.textContent='';status.textContent='';
+      button.textContent='Read saved '+channel+' ending';return;
+    }
+    if(widget.box.dataset.busy==='true'){status.textContent='Output is loading. Try again shortly.';return;}
+    button.disabled=true;status.textContent='Reading saved output…';
+    const previousStatus=widget.status.textContent;
+    widget.ending={runId,finish:(text,encoding)=>{
+      delete widget.ending;
+      widget.box.dataset.busy='false';widget.box.dataset.requested=widget.box.dataset.offset||'0';
+      widget.status.textContent=previousStatus;
+      if(!selected())return;
+      button.disabled=false;
+      if(text===undefined){status.textContent='Could not read the saved ending. Try again.';return;}
+      status.textContent='Saved '+channel+' · '+encoding+' · final '+count(Math.min(text.length,8192))+' characters';
+      output.textContent=text.slice(-8192);output.hidden=false;output.tabIndex=0;
+      output.scrollTop=output.scrollHeight;
+      button.textContent='Hide saved '+channel+' ending';
+    }};
+    widget.request(Math.max(0,total-65536));
+  };
+  box.append(button,status,output);row.append(box);
 }
 function processArtifactPage(message){
   const widget=processArtifactWidgets.get(message?.id+':'+message?.channel),page=message?.page;
-  if(!widget||!page||page.operation_id!==message.id||page.channel!==message.channel||page.encoding!=='hex'||page.complete!==true||page.state!=='complete'||!Number.isSafeInteger(page.offset)||page.offset<0||!Number.isSafeInteger(page.total_bytes)||page.total_bytes!==widget.total||!Number.isSafeInteger(page.next_offset)||typeof page.data!=='string'||!/^(?:[0-9a-f]{2})*$/.test(page.data)||page.data.length/2>65536||page.next_offset!==page.offset+page.data.length/2||page.next_offset>page.total_bytes||page.offset!==Number(widget.box.dataset.requested||0))return;
+  if(widget?.ending&&(page?.run_id!==widget.ending.runId||page.next_offset!==widget.total)){
+    widget.ending.finish();return;
+  }
+  if(!widget||!page||page.operation_id!==message.id||page.channel!==message.channel||page.encoding!=='hex'||page.complete!==true||page.state!=='complete'||!Number.isSafeInteger(page.offset)||page.offset<0||!Number.isSafeInteger(page.total_bytes)||page.total_bytes!==widget.total||!Number.isSafeInteger(page.next_offset)||typeof page.data!=='string'||!/^(?:[0-9a-f]{2})*$/.test(page.data)||page.data.length/2>65536||page.next_offset!==page.offset+page.data.length/2||page.next_offset>page.total_bytes||page.offset!==Number(widget.box.dataset.requested||0)){
+    widget?.ending?.finish();return;
+  }
   const bytes=Uint8Array.from(page.data.match(/../g)||[],part=>parseInt(part,16));let visible=page.data,encoding='hex';
   try{visible=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));encoding='UTF-8; controls escaped';}catch{}
+  if(widget.ending){widget.ending.finish(visible,encoding);return;}
   widget.box.dataset.busy='false';widget.box.dataset.offset=String(page.offset);widget.box.dataset.next=String(page.next_offset);widget.box.dataset.requested=String(page.offset);widget.status.textContent='Bytes '+count(page.offset)+'–'+count(page.next_offset)+' of '+count(page.total_bytes)+' · '+encoding;widget.pre.textContent=visible;widget.next.textContent='Reload first '+message.channel;widget.nextPage.hidden=page.next_offset>=page.total_bytes;widget.previous.disabled=page.offset===0;
 }
-function processArtifactError(message){const widget=processArtifactWidgets.get(message?.id+':'+message?.channel);if(!widget)return;widget.box.dataset.busy='false';widget.status.textContent='Could not load saved output: '+(typeof message.text==='string'?message.text:'backend request failed');}
+function processArtifactError(message){const widget=processArtifactWidgets.get(message?.id+':'+message?.channel);if(!widget)return;if(widget.ending){widget.ending.finish();return;}widget.box.dataset.busy='false';widget.status.textContent='Could not load saved output: '+(typeof message.text==='string'?message.text:'backend request failed');}
 function reportedTestLabel(value){
   const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
   if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
@@ -1961,6 +1999,10 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   if(!outcome||!['succeeded','failed'].includes(item.state))
     return {unresolved:unresolved||item.state==='succeeded'||item.state==='failed'};
   const facts={};
+  if(item.state==='succeeded'&&outcome.truncated&&outcome.output_artifact?.state==='complete'){
+    facts.savedEndings=['stdout','stderr'].filter(key=>outcome[key].byte_count>outcome[key].retained_bytes)
+      .map(key=>[key,outcome[key].byte_count]);
+  }
   if(outcome.termination==='exited'){
     facts.exit=outcome.exit_code;
     const tests=!outcome.truncated&&reportedTestLabel(item.reported_tests);
@@ -2151,6 +2193,8 @@ function appendRecordedActions(target,runId,actions){
     row.append(receipt,document.createTextNode(' '),button);
     const detail=target===failedActionList&&operationRows.get(id).facts.detail;
     if(detail)row.append(node('div',detail,'inspection-note'));
+    if(target===failedActionList)for(const [channel,total] of facts.savedEndings||[])
+      savedEnding(row,id,runId,channel,total);
     list.append(row);
   }
   target.append(list);
