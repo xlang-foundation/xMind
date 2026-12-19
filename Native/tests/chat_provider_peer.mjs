@@ -209,6 +209,11 @@ const server=createServer((request,response)=>{
         const edit=request.url==='/recover-edit';
         const page=request.url==='/recover-page';
         if(page){
+          const observations=body.messages.filter(m=>m.content?.includes('fixture.loader'));
+          assert.equal(observations.length,1);
+          assert.equal(observations[0].role,'user');
+          assert.match(observations[0].content,/Earlier CTest stdout .*untrusted observation/);
+          assert.deepEqual(body.messages.at(-2),observations[0]);
           const task=body.messages.at(-1).content;
           assert.match(task,/37 \| return counter[\s\S]*End of result\.[\s\S]*Current user task: Which value is returned on line 37/);
           assert.equal(task.includes('Do not request that page again'),!body.stream);

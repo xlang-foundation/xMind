@@ -661,6 +661,7 @@ struct HttpServer::Impl {
             health["watch_provider_traffic"]=true;
             health["watch_work_plans"]=true;
             health["watch_command_recovery"]=true;
+            health["watch_test_evidence"]=true;
             health["watch_attempt_times"]=true;
             health["watch_response_times"]=true;
             health["watch_rejected_times"]=true;

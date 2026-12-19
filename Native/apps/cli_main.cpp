@@ -3025,7 +3025,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                     health.value("watch_action_retries",false),health.value("watch_skipped_commands",false),
                     health.value("watch_call_limits",false),health.value("watch_command_recovery",false),
                     health.value("watch_skipped_edits",false),health.value("watch_provider_traffic",false),
-                    health.value("watch_work_plans",false));
+                    health.value("watch_work_plans",false),health.value("watch_test_evidence",false));
             // ConsoleTransport verifies the directory and owner on every
             // scoped request. Never copy roots, folder lists or credentials.
             if(!client.workspace_id().empty()&&health.value("application_inbox",false)){

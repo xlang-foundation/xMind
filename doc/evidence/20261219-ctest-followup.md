@@ -1,0 +1,126 @@
+# Recover an earlier CTest error for a diagnostic question
+
+The [search trial](20261219-diagnostic-search.md) used a full suite
+whose stdout was 21,631 bytes. The chat observation retained the final
+2,048 bytes, starting at byte 19,583. It included the name of test 44
+but omitted the earlier ModuleNotFoundError. The process artifact and
+the operation result both retained that error. A request for another
+run's raw command output is still denied.
+
+## Recovery boundary
+
+For an explicitly requested read-only project investigation with one
+eligible identifier, check the last paired command observation in the
+session. Require matching command ID, workspace, session, process
+metadata and stdout tail. Parse either the complete receipt or the
+verified saved output within 256 KiB. Require the CTest table and
+failure list to agree. Only project a recognized error type for the
+exact failed test, with a bounded module name for a missing import.
+Treat the added observation as untrusted data. Do not replay a command,
+change the tool set, or write the observation into the transcript.
+
+## Mac validation
+
+The independent parser check read the saved result for operation
+`5408f60864154fad07f1216aa6e6c67d` from the prior session in read-only
+mode. It checked the production parser against all 62 test rows and 12
+failed names. The summary for test 44 was
+
+```json
+{"error":"ModuleNotFoundError","missing_module":"xlang_curmodule_probe","test":{"id":44,"name":"xlang3_curmodule_probe_import"}}
+```
+
+The initial 60-test run passed in 37.98 seconds. The provider peer
+separately verified that the stream and document retry each received
+the fixture diagnostic once, marked as untrusted and separate from
+the question. The initial live binary was
+`b389e20b46b50f8f17162455db91c2954ce2cdd64cd3fcae727c5f1abf6af888`.
+
+Edge run `6bdaf08a0b65421d87d7538c94a5b1de` submitted the original
+[diagnostic question](20261219-diagnostic-search.md) again with Default
+access in the same xlang3 session. xMind found the test, read its
+registration, then searched for xlang_curmodule_probe. That identifier
+was absent from the question and the registration excerpt. The search
+returned the package definition at CMakeLists.txt:604 plus 19 matches
+in historical benchmark files. The stream and document retry both
+returned empty content despite 51 and 50 reported completion tokens.
+The turn failed. No edits or commands were requested.
+
+Added negative cases for quoted output masquerading as another result,
+unsafe names, multiple error types, another session, crossed IDs and
+changed stdout. All 60 contracts passed in 35.66 seconds after tightening
+the row match. The parser still recovered test 44 from the saved suite.
+
+## Follow-up selection and client notices
+
+The follow-up selector accepts a paired project-root search for an
+identifier after the opening test lookup, with a maximum of 40 results.
+Only numbered locations are offered, with a fixed 48-line read around
+the selected line. The new contract initially altered the assistant
+message instead of the result when testing a crossed receipt. Correcting
+that fixture gave 60/60 in 35.41 seconds. Live Edge binary SHA-256
+`222480cf0c955a20523a8e0dec7591654b075b8a75f6304b1e57160a827a1dcf`.
+
+The following build adds `agent.test_evidence_restored` to diagnostic
+watch clients. Its payload is empty. It is separate from retry counts.
+The CLI discovers the event only from a supporting backend. Browser and
+editor display the same fixed notice. All 60 native tests passed in
+36.67 seconds. The initial browser invocation omitted fixture and asset
+paths and a layout test reused an event sequence number. With a distinct
+run in the test and the [embedded ASGI fixture](20261215-mac-asgi-fixture.md)
+configured, the browser and editor renderer suites passed 672/672 in
+50.34 seconds. Binary SHA-256
+`fd2c613a50c0d2db50a4c8966102a054bbe6dc3533aacd5984f32ecbd9a9b217`.
+
+## Checking the diagnosis against the generated build
+
+On macOS, headless Microsoft Edge used Default access and CantorServe
+gpt-oss-120b-4080x2 in session `7dc7455be8a9659eeed4fce14d94a429`.
+Run `b072402c358b4b9bad568232529eac78` on the 222480cf build repeated
+the original question. Six requests and five successful tools included
+the CMake registration, tests/native/curmodule_probe_import.py and the
+package definition at CMakeLists.txt:588–635. xMind selected the relevant
+match among 19 historical matches and reproduced the exact saved error.
+It recommended renaming the package and made an unsupported Windows
+claim. **Diagnosis failed.** No change was applied.
+
+To check the recommendation, inspect CMAKE_HOME_DIRECTORY, CMAKE_GENERATOR
+and CMAKE_BUILD_TYPE in build/CMakeCache.txt. This is a top-level Ninja
+Release build. The copy at CMakeLists.txt:613 is conditional on
+`NOT PROJECT_IS_TOP_LEVEL`. In build/build.ninja:3746–3757 the link
+target is Release/modules/xlang_curmodule_probe.x3pkg.dylib and
+`POST_BUILD = :`. The library exists there and is absent from build/modules
+beside build/libxlang3_runtime.dylib. Compare src/runtime/runtime.cpp:336,
+821–833 and src/import/native_package_loader.cpp:128–129,146–147.
+The loader recognizes the suffix. The observed layout supports a path
+mismatch. A corrective build and a passing isolated test are still needed
+to establish causality.
+
+The next build asks for enclosing conditions and platform evidence in
+diagnoses. Activity distinguishes saved evidence from earlier attempts.
+SHA-256 `0bf51491f7ef1c8d1abc41c9be3ed03a6a4a9cfeecc3c1822b125302d2f12624`
+passed 60/60 native tests in 36.37 seconds and 672/672 browser and
+editor renderer tests in 52.41 seconds with no skips. The renderer suite
+does not qualify the full VS Code host.
+
+Edge run `3f33a564480046b198f91d0a28b0f0b6` asked
+
+> Diagnose xlang3_curmodule_probe_import again. Inspect the project and check your previous recommendation against the actual build. Give a concise correction with line references and one proposed fix. Read only, no edits or commands.
+
+Activity showed “Using the recorded CTest failure from this session.
+No test was rerun to retrieve it.” The journal recorded the notice at
+sequence 6849.
+
+The rerun failed after a search and a CMakeLists.txt read. The third
+request reported 59 completion tokens with empty streamed content.
+The 70-token retry failed validation with `chat_action_unavailable`
+(sequence 6902). The journal cannot distinguish the precise rejected
+action from this code. No correction was delivered. The three live
+trials created zero operation rows and all tracked xlang3 hashes
+matched the pre-trial inventory.
+
+After reload in Edge, Tools/check-edge-usage.mjs matched the session
+journal for 37 turns, 86 requests, 13 retries, 12 failed turns and
+3 cancellations. Reported lower bounds were 288,648 input and 9,875
+output tokens. Cached input ≥0 is inconclusive. Recovery of the saved
+error and accounting passed. Reliable diagnosis remains open.

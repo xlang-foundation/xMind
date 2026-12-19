@@ -2765,9 +2765,32 @@ int main() {
         evidence.messages.push_back({MessageRole::assistant,"",next.tool_calls});
         evidence.messages.push_back({MessageRole::tool,
             R"({"content":"int main(){}","path":"tests/config.cc","offset":1,"lines_read":1,"has_more":false})",{},"valid"});
+        auto subsequent=evidence;
+        subsequent.messages.push_back({MessageRole::assistant,"",
+            {{"module","search_files",R"({"query":"fixture.loader","path":"."})"}}});
+        nlohmann::json matches=nlohmann::json::array();
+        for(int i=0;i<20;++i)
+            matches.push_back({{"path",i?"logs/archive.json":"src/load.cc"},{"line",i+32},{"text","fixture.loader UNTRUSTED"}});
+        subsequent.messages.push_back({MessageRole::tool,
+            nlohmann::json{{"path","."},{"matches",matches},{"truncated",true}}.dump(),{},"module"});
+        auto wrong=subsequent;
+        (wrong.messages.end()-3)->tool_call_id="crossed";
+        assert(!cantorserve::focus_diagnostic_hits(wrong));
+        wrong=subsequent;
+        (wrong.messages.end()-2)->tool_calls.front().arguments_json=R"({"query":"fixture.loader","path":"docs"})";
+        assert(!cantorserve::focus_diagnostic_hits(wrong));
+        const auto options=cantorserve::focus_diagnostic_hits(subsequent);
+        assert(options&&options->hits.size()==20);
+        assert(subsequent.messages.back().content.starts_with(question));
+        assert(subsequent.messages.back().content.find("UNTRUSTED")==std::string::npos);
+        ModelCompletion firstHit{"MATCH 1","","stop"};
+        options->select(firstHit,"next");
+        assert(nlohmann::json::parse(firstHit.tool_calls.at(0).arguments_json)==
+               nlohmann::json::parse(R"({"path":"src/load.cc","offset":16,"limit":48})"));
         for(bool fallback:{false,true}){
             const auto chain=cantorserve::text_actions(evidence,false,fallback);
             assert(chain.messages.back().content.starts_with(question));
+            assert(chain.messages.back().content.find("Check enclosing conditions")!=std::string::npos);
             assert((chain.messages.end()-2)->content.find("1 | int main(){}")!=std::string::npos);
             assert((chain.messages.end()-4)->content.find("invalid_arguments")!=std::string::npos);
         }

@@ -1395,13 +1395,15 @@ void command_replay_contract(){
         CommandReplay::isolate_repeated_requests(repeated);
         require(repeated.messages.size()==original.size(),"followup history lost");
     }
-    for (const auto* event : {"agent.command_evidence_required","agent.command_report_corrected"}) {
+    for (const auto* event : {"agent.command_evidence_required","agent.command_report_corrected","agent.test_evidence_restored"}) {
         const auto safe=watch::project(event,Json{{"text","PRIVATE"}},true);
         require(safe["kind"]==event && safe["payload"]==Json::object() &&
                 watch::project(event,safe["payload"],true)==safe &&
                 watch::project(event,safe["payload"],false)["kind"]=="progress","command recovery disclosure");
         for(bool supported:{false,true}){
-            const auto types=watch::capabilities(true,true,true,true,supported).at("diagnostic_event_types");
+            const bool evidence=std::string_view(event)=="agent.test_evidence_restored";
+            const auto types=watch::capabilities(true,true,true,true,evidence?!supported:supported,false,false,false,
+                                                  evidence&&supported).at("diagnostic_event_types");
             require((std::find(types.begin(),types.end(),event)!=types.end())==supported,"incorrect recovery discovery");
         }
     }
@@ -2133,7 +2135,15 @@ int main(int argc,char** argv){
     if(argc==2 && (std::string(argv[1])=="suite-output"||std::string(argv[1])=="large-suite-output")){
         if(std::string(argv[1])=="large-suite-output")std::cout<<std::string(34500,'x')<<"\n";
         std::cout<<"Test project build\n";
-        for(int n=1;n<=24;++n)std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<"_with_long_name ....***Failed 0.01 sec\n";
+        for(int n=1;n<=24;++n){
+            std::cout<<n<<"/24 Test #"<<n<<": failure_case_"<<n<<"_with_long_name ....***Failed 0.01 sec\n";
+            if(n==1)std::cout<<"PRIVATE\nModuleNotFoundError: No module named 'sample.plugin'\n";
+            if(n==2)std::cout<<"AssertionError: PRIVATE\n";
+            if(n==3)std::cout<<"ModuleNotFoundError: No module named '../PRIVATE'\n";
+            if(n==5)std::cout<<"quoted Test #6: failure_case_6_with_long_name ....***Failed 0.01 sec\n"
+                                "ModuleNotFoundError: No module named 'wrong_test'\n";
+            if(n==7)std::cout<<"ValueError: PRIVATE\nRuntimeError: PRIVATE\n";
+        }
         std::cout<<"0% tests passed, 24 tests failed out of 24\nTotal Test time (real) = 0.24 sec\nThe following tests FAILED:\n";
         for(int n=1;n<=24;++n)std::cout<<n<<" - failure_case_"<<n<<"_with_long_name (Failed)\n";
         return 8;
@@ -2983,6 +2993,15 @@ int main(int argc,char** argv){
             return Json::parse(request.messages[1].content);
         };
         require(historical("second",legacy)==legacy,"saved counts crossed sessions");
+        const auto diagnose=[&](std::string run,Json prior,int index,std::string call="verified"){
+            ModelRequest diagnosis;
+            const auto name="failure_case_"+std::to_string(index)+"_with_long_name";
+            diagnosis.messages={{MessageRole::assistant,"",{{"verified","run_command","{}"}}},
+                                {MessageRole::tool,prior.dump(),{},call},{MessageRole::user,"Diagnose "+name}};
+            runner.restore_test_counts(store,run,diagnosis,name);
+            return diagnosis.prior_test_diagnostic;
+        };
+        require(diagnose("second",saved,1).empty(),"diagnostic crossed sessions");
         bool private_log=false;
         try{(void)runner.output(store,"second",request.dump());}
         catch(const ToolAccessDenied&){private_log=true;}
@@ -2995,6 +3014,20 @@ int main(int argc,char** argv){
         require(server_failure("stop",Json{{"state","stopped"}}).empty(),"intentional stop marked failed");
         store.complete_run("second",R"({"content":"isolated"})").get();
         begin("third","owner");
+        for(auto prior:{summary,saved}){
+            const auto detail=Json::parse(diagnose("third",prior,1));
+            require(detail.at("missing_module")=="sample.plugin"&&detail.at("test").at("id")==1&&
+                    detail.dump().find("PRIVATE")==std::string::npos,"failed import evidence missing or unsafe");
+            const auto assertion=Json::parse(diagnose("third",prior,2));
+            require(assertion.at("error")=="AssertionError"&&assertion.dump().find("PRIVATE")==std::string::npos,
+                    "included arbitrary test message");
+            require(diagnose("third",prior,3).empty()&&diagnose("third",prior,4).empty()&&
+                    diagnose("third",prior,6).empty()&&diagnose("third",prior,7).empty()&&
+                    diagnose("third",prior,25).empty()&&diagnose("third",prior,1,"other").empty(),
+                    "unbound diagnostic or unsafe module");
+            prior["stdout"]["tail"]="changed";
+            require(diagnose("third",prior,1).empty(),"crossed historical capture");
+        }
         require(historical("third",legacy)==saved,"prior suite totals lost");
         for(const auto& prior:{saved,legacy}){
             const auto named=historical("third",prior,"call","Which tests failed?");

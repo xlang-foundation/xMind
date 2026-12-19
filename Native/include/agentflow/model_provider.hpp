@@ -54,6 +54,9 @@ struct ModelRequest {
     bool retry_invalid_edit=false;
     // Backend-observed indices for a single, approval-bound search selection.
     std::vector<int> browser_result_indices;
+    // Ephemeral, allowlisted facts from a prior test receipt in this session.
+    // Never part of tool selection, stored messages or execution authority.
+    std::string prior_test_diagnostic;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

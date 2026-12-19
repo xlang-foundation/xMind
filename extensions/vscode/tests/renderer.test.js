@@ -4068,6 +4068,9 @@ test('editor explains recovery on the selected CLI turn and ignores stale and fo
   select(run);emit('agent.incomplete_action_retry',1,other);
   const notice=doc.getElementById('turn-recovery');
   assert.ok(notice?.hidden);
+  emit('agent.test_evidence_restored',1);
+  assert.match(notice.textContent,/recorded CTest failure/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
   emit('agent.incomplete_action_retry',2);
   assert.equal(notice.hidden,false);assert.match(notice.textContent,/Incomplete reply skipped/);
   emit('budget.model_call.started',3);select(run,'completed');

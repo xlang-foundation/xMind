@@ -152,6 +152,7 @@ const rejectedProposalLabels=new Map([
   ['receipt','The model supplied an unverified tool result. xMind ignored it.']
 ]);
 const recoveryLabels=new Map([
+  ['agent.test_evidence_restored','Using the recorded CTest failure from this session. No test was rerun to retrieve it.'],
   ['agent.invalid_proposal','xMind skipped an invalid proposal.'],
   ['agent.read_answer_retry','Model timed out after reading a file. Retrying the answer with tools disabled.'],
   ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],

@@ -1836,6 +1836,7 @@ int main(int argc,char** argv) {
         for(std::string route:{"/recover-ok","/recover-short","/recover-filter","/recover-delayed","/recover-command","/recover-edit","/recover-page","/recover-empty"}){
             auto input=request;
             if(route=="/recover-page"){
+                input.prior_test_diagnostic=R"({"error":"ModuleNotFoundError","missing_module":"fixture.loader","test":{"id":2,"name":"load_config"}})";
                 input.messages.back().content="Which value is returned on line 37? Read-only.";
                 input.messages.push_back({MessageRole::assistant,"",{{"page1","read_file",R"({"path":"src/value.ts","offset":37,"limit":1})"}}});
                 input.messages.push_back({MessageRole::tool,R"({"path":"src/value.ts","offset":37,"lines_read":1,"content":"return counter","has_more":true,"next_offset":38})",{},"page1"});

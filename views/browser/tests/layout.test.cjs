@@ -430,6 +430,10 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
   const emit=(seq,kind,run_id='app_one',type='event')=>send({type,event:{seq,run_id,kind,data:{text:'PRIVATE'}}});
   const note=doc.querySelector('.activity-recovery');
+  select('evidence');emit(1,'agent.test_evidence_restored','evidence');
+  emit(2,'tool.started','evidence');
+  assert.match(note.textContent,/recorded CTest failure/);
+  assert.doesNotMatch(note.textContent,/PRIVATE|Earlier attempt/);
   select('app_one');emit(1,'agent.incomplete_action_retry','other');emit(2,'agent.provider_context_retry','app_one','owned-event');
   assert.equal(note.hidden,true);
   emit(3,'agent.incomplete_action_retry');emit(4,'budget.model_call.started');

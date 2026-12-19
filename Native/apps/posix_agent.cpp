@@ -633,6 +633,7 @@ class PosixAgent final : public RunExecutor {
                 return;
             }
             CommandReplay command_replay(workspace_.root);
+            std::string previous_diagnostic;
             ReadProgress reads;
             OrderedReadEvidence ordered_reads;
             RecoveryInspection recovery_inspection;
@@ -729,7 +730,22 @@ class PosixAgent final : public RunExecutor {
                     }
                     request.messages.push_back(std::move(projected));
                 }
-                if(turn==0 && validation_)validation_->restore_test_counts(store_,id,request);
+                if(turn==0 && validation_){
+                    std::string test;
+                    if(inspection_only&&!external&&worker_key.empty()&&!answer_only&&!policy.requires_browser()&&
+                       !policy.attachment_review&&attachment_context.empty()&&!policy.plan_first&&
+                       cantorserve::text_action_route(captured.provider,request)){
+                        auto opening=request;
+                        restrict_source_inspection(opening);
+                        if(auto menu=cantorserve::focus_diagnostic_search(opening);menu&&menu->queries.size()==1)
+                            test=*menu->queries.begin();
+                    }
+                    validation_->restore_test_counts(store_,id,request,test);
+                    previous_diagnostic=request.prior_test_diagnostic;
+                    if(!previous_diagnostic.empty())
+                        (void)store_.append_event(id,"agent.test_evidence_restored","{}").get();
+                }
+                request.prior_test_diagnostic=previous_diagnostic;
                 if(turn==0 && commands_)command_replay.restore_build_inputs(request);
                 protect_server_history(request);
                 if(policy.attachment_review)isolate_attachment_review(request);

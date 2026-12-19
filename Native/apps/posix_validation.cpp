@@ -655,7 +655,55 @@ static bool wants_failure_names(std::string text){
     const auto has=[&](std::string_view word){return text.find(word)!=text.npos;};
     return has("fail")&&has("test")&&(has("which")||has("list")||has("name")||has("identif"));
 }
-void PosixValidation::restore_test_counts(PersistenceService& store,const std::string& run,ModelRequest& request) const {
+// The full CTest table and failure footer must already agree. Only expose a
+// known error class and, for a missing import, its bounded module identifier.
+// Never copy arbitrary exception messages, traceback paths or adjacent tests.
+static std::string failure_diagnostic(std::string_view output,const Json& failed,std::string_view target){
+    using reported_tests::trim;
+    if(target.empty()||!failed.is_array())return {};
+    const auto entry=std::ranges::find_if(failed,[&](const auto& row){return row.at("name")==target;});
+    if(entry==failed.end())return {};
+    const auto marker="#"+entry->at("id").dump()+": "+std::string(target)+" ";
+    bool project=false,inside=false;
+    Json facts=nullptr;
+    while(!output.empty()){
+        const auto end=output.find('\n');
+        auto line=trim(output.substr(0,end));
+        output=end==output.npos?std::string_view{}:output.substr(end+1);
+        if(!project){project=line.starts_with("Test project ");continue;}
+        const auto test=line.find(" Test ");
+        if(!inside){
+            // A test may print a quoted row. Match only a numbered row
+            // consumed by the table parser, never a fragment of its output.
+            if(test==line.npos||line.find('/')>=test)continue;
+            const auto row=trim(line.substr(test+6));
+            if(row.starts_with(marker)&&row.find("***Failed")!=row.npos)inside=true;
+            continue;
+        }
+        if(line.starts_with("Start ")||test!=line.npos||line.find("% tests passed")!=line.npos)break;
+        constexpr std::string_view missing="ModuleNotFoundError: No module named '";
+        if(line.starts_with(missing)&&line.ends_with('\'')&&line.size()>missing.size()+1){
+            const auto name=line.substr(missing.size(),line.size()-missing.size()-1);
+            if(name.size()>128||name.front()=='.'||name.ends_with('.')||name.find("..")!=name.npos||
+               name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.")!=name.npos)return {};
+            if(!facts.is_null())return {};
+            facts={{"error","ModuleNotFoundError"},{"missing_module",name}};
+        }else for(std::string_view kind:{"AssertionError","ImportError","TypeError","ValueError","RuntimeError",
+                                        "FileNotFoundError","AttributeError","KeyError","IndexError","StopIteration"}){
+            if(line!=kind&&!line.starts_with(std::string(kind)+":"))continue;
+            if(!facts.is_null())return {};
+            facts={{"error",kind}};
+            break;
+        }
+    }
+    if(facts.is_null())return {};
+    facts["test"]=*entry;
+    return facts.dump();
+}
+
+void PosixValidation::restore_test_counts(PersistenceService& store,const std::string& run,ModelRequest& request,
+                                         std::string_view diagnostic_test) const {
+    request.prior_test_diagnostic.clear();
     auto& messages=request.messages;
     if(messages.empty()||messages.back().role!=MessageRole::user)return;
     const bool names=wants_failure_names(messages.back().content);
@@ -669,7 +717,7 @@ void PosixValidation::restore_test_counts(PersistenceService& store,const std::s
         if(call.id.empty()||receipt.tool_call_id!=call.id||receipt.content.size()>16384)return;
         try{
             auto prior=Json::parse(receipt.content);
-            if((prior.contains("reported_tests")&&!names)||prior.at("truncated")!=true||
+            if((prior.contains("reported_tests")&&!names&&diagnostic_test.empty())||
                prior.at("stdout").at("excerpt")!=true||prior.at("stdout").at("encoding")!="utf-8")return;
             const auto id=prior.at("operation_id").get<std::string>();
             const auto op=store.operation(id).get();
@@ -684,21 +732,30 @@ void PosixValidation::restore_test_counts(PersistenceService& store,const std::s
             if(out.at("byte_count")!=result.at("stdout").at("byte_count"))return;
             std::size_t budget=262144;
             std::string full;
-            auto counts=reported_tests::from_saved(result,op.spec.run_id,id,budget,
+            auto counts=reported_tests::from_result(result,id);
+            if(!counts.is_null()){
+                const auto& bytes=result.at("stdout").at("data").get_ref<const std::string&>();
+                const auto& tail=out.at("tail").get_ref<const std::string&>();
+                if(bytes.size()>budget||tail.empty()||!bytes.ends_with(tail)||
+                   out.at("offset")!=bytes.size()-tail.size())return;
+                if(names||!diagnostic_test.empty())full=bytes;
+            }else counts=reported_tests::from_saved(result,op.spec.run_id,id,budget,
                 [&](const std::string& key,std::size_t bytes){
                     auto page=store.read_process_output(key,"stdout",0,bytes).get();
                     const auto& tail=out.at("tail").get_ref<const std::string&>();
                     if(tail.empty()||!page.bytes.ends_with(tail)||out.at("offset")!=page.bytes.size()-tail.size())
                         page.bytes.clear();
-                    if(names)full=page.bytes;
+                    if(names||!diagnostic_test.empty())full=page.bytes;
                     return page;
                 });
             if(!counts.is_null()){
                 if(prior.contains("reported_tests")&&prior["reported_tests"]!=counts)return;
-                if(names&&counts.at("runner")=="CTest"){
+                if((names||!diagnostic_test.empty())&&counts.at("runner")=="CTest"){
                     Json failed;
-                    if(reported_tests::ctest(full,&failed)==counts&&!failed.is_null())
-                        prior["failed_tests"]=std::move(failed);
+                    if(reported_tests::ctest(full,&failed)==counts&&!failed.is_null()){
+                        request.prior_test_diagnostic=failure_diagnostic(full,failed,diagnostic_test);
+                        if(names)prior["failed_tests"]=std::move(failed);
+                    }
                 }
                 prior["reported_tests"]=std::move(counts);
                 receipt.content=prior.dump();

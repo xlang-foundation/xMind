@@ -399,7 +399,7 @@
     },
     {
       "properties": {
-        "kind": { "enum": ["agent.command_evidence_required", "agent.command_report_corrected"] },
+        "kind": { "enum": ["agent.command_evidence_required", "agent.command_report_corrected", "agent.test_evidence_restored"] },
         "payload": { "type": "object", "additionalProperties": false }
       }
     },

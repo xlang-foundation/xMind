@@ -361,6 +361,7 @@
     ['receipt','The model supplied an unverified tool result. xMind ignored it.']
   ]);
   const recoveryReasons=new Map([
+    ['agent.test_evidence_restored','Using the recorded CTest failure from this session. No test was rerun to retrieve it.'],
     ['agent.invalid_proposal','xMind skipped an invalid proposal.'],
     ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
     ['agent.provider_context_retry','The provider rejected the input length. xMind retried with less context.'],
@@ -940,7 +941,8 @@
     if(!child&&(!late||replay)&&Number.isSafeInteger(event.seq)&&event.seq>recoverySequence&&
        (kind==='tool.started'||kind==='operation.awaiting_approval'||kind==='run.completed')){
       recoverySequence=event.seq;
-      if(!recoveryNote.hidden&&!recoveryNote.textContent.startsWith('Earlier attempt · '))
+      if(!recoveryNote.hidden&&recoveryNote.textContent!==recoveryReasons.get('agent.test_evidence_restored')&&
+         !recoveryNote.textContent.startsWith('Earlier attempt · '))
         recoveryNote.textContent='Earlier attempt · '+recoveryNote.textContent;
     }
     if(replay&&kind.startsWith('run.')&&terminalPhase(kind.slice(4)))terminalSnapshot=undefined;

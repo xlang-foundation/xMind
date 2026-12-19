@@ -106,7 +106,7 @@ try{
   assert.equal(caps.watch.max_cursor,Number.MAX_SAFE_INTEGER);
   assert.deepEqual([...caps.watch.event_types,...caps.watch.diagnostic_event_types].sort(),kinds.sort());
   assert.deepEqual([...caps.watch.diagnostic_event_types].sort(),[
-    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','agent.provider_traffic','agent.read_answer_retry','agent.work_plan','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
+    'agent.command_evidence_required','agent.command_repeat_skipped','agent.command_report_corrected','agent.edit_repeat_skipped','agent.incomplete_action_retry','agent.model_call_limits','agent.provider_traffic','agent.read_answer_retry','agent.test_evidence_restored','agent.work_plan','budget.model_call.interrupted','worker.model.provider_error','worker.model.request_timeout'
   ]);
   invoke(['watch','selected','--after','0','--jsonl','--diagnostics','--diagnostics'],2);
   invoke(['watch','no-such-run','--after','0','--jsonl','--stop-on-input','--diagnostics'],1);

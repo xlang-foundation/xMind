@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Restoring a saved CTest failure — 2026-12-19
+
+[CTest follow-up](evidence/20261219-ctest-followup.md) recovered the
+missing module from a prior run without rerunning a command. Edge showed
+the reuse notice in Activity. The first completed diagnosis recommended
+a rename unsupported by the generated build. The retry on the next turn
+failed action validation. Edge matched 37 turns and 86 requests. All
+60 native and 672 browser and renderer tests passed on macOS.
+
 ## Read-only diagnosis by test name — 2026-12-19
 
 [Edge diagnostic trials](evidence/20261219-diagnostic-search.md) progressed
