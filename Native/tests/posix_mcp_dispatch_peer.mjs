@@ -2,6 +2,7 @@
 // Keep one built-in compatibility case. Other cases use the peer’s own contract.
 import {appendFileSync,readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
+import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {basename} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -64,6 +65,14 @@ for await(const line of createInterface({input:process.stdin})){
         continue;
       }
       appendFileSync(marker,(external?params.arguments.body+' ': '')+id+'\n');
+      if(mode==='inherited-write'){
+        // The effect is durable but no acknowledgement reaches the caller.
+        // A helper that inherited stdout must not keep the request alive.
+        const helper=spawn(process.execPath,['-e','setTimeout(()=>{},7000)'],
+          {stdio:['ignore','inherit','ignore']});
+        helper.once('spawn',()=>process.exit(23));
+        continue;
+      }
       if(mode==='complete'||mode==='stable')reply(id,{resultType:'complete',content:[],structuredContent:{written:true}});
       else if(mode==='peer-error')reply(id,{resultType:'complete',isError:true,content:[{type:'text',text:'PRIVATE'}]});
       else if(mode==='invalid-output')reply(id,{resultType:'complete',content:[],structuredContent:{written:'PRIVATE'}});

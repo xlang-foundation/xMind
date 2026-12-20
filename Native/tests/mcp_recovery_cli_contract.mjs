@@ -10,7 +10,7 @@ import editor from '../../extensions/vscode/client.js';
 
 const [bin,sdk]=process.argv.slice(2);
 const binary=process.argv[4]||join(bin,'xmind');
-const modules=join(sdk,'modules'),stdlib=join(sdk,'lib/python3.14');
+const modules=process.argv[5]||join(sdk,'modules'),stdlib=process.argv[6]||join(sdk,'lib/python3.14');
 const peer=fileURLToPath(new URL('./posix_mcp_dispatch_peer.mjs',import.meta.url));
 const ack='--acknowledge-possible-side-effects';
 const note='Observed the recorded marker and reviewed possible external effects.';
@@ -110,6 +110,6 @@ for(const surface of ['direct','chat','client']){
       fixture.stdin.write('done\n');
     }
     assert.deepEqual(await closed,[0,null]);
-    assert.deepEqual(modes,['peer-error','disconnect','process']);
+    assert.deepEqual(modes,['peer-error','disconnect','inherited-write','process']);
   }finally{fixture.stdin.end();await closed;}
 }

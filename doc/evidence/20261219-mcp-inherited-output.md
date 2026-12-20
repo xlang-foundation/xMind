@@ -54,3 +54,53 @@ Mac restart preserved the database table digests.
 | mcpdispatch956.cpio | 31314155e1b762fb2699756788e3fa1b765522a31a5a488d7954e227483d0906 |
 | Mac xmind | c609a9910c3086f104e0f79d89b71cfd9b1b9bc5e9b075d7bedeb8e5387cf415 |
 | Linux xmind | f16b1212ef1a2f550dc665df6b54bd43b4e602cde34752d1f81ee8fc62011a74 |
+
+## Lost acknowledgement after an approved write
+
+The independent stdio peer now includes an inherited-write case. Denial
+leaves the marker unchanged. Approval appends one record with the
+dispatch request ID. The server exits with code 23 before replying
+while a helper retains stdout for up to seven seconds.
+
+Both ARM64 targets observed the uncertain operation before the three
+second test limit. Closing and reopening the persistence owner preserved
+the original failed run and the unconfirmed write. A new session with a
+newly negotiated peer and another approval could not dispatch the write
+again. The retry was cancelled. The marker still held one record and
+the original outcome was unchanged. Reconciliation as an acknowledged
+peer error was rejected because there was no reply.
+
+The recovery harness separately starts a native HTTP owner on each
+journal and checks all four cases through three clients.
+
+| Client | Peer reported error | Disconnect | Write then exit | Retired process |
+| --- | --- | --- | --- | --- |
+| Direct CLI | Acknowledged once | Held | Held | Acknowledged once |
+| Interactive chat | Acknowledged once | Held | Held | Acknowledged once |
+| VS Code backend client | Acknowledged once | Held | Held | Acknowledged once |
+
+Held means the original uncertain operation was unchanged with no
+reconciliation event. All 12 result lines agreed between macOS and
+Linux after line-ending normalization. The editor check uses the real
+client module without launching a graphical editor. The marker is a
+local test effect. These checks do not exercise live inference.
+
+After the Mac build above run
+
+```sh
+node Native/tests/mcp_recovery_cli_contract.mjs "$build/Native" "$sdk"
+```
+
+For Linux regenerate the journal VM and init using the current checkout,
+then run Tools/check-linux-web.zsh with --contracts. The new mcp_recovery
+guest uses loopback, the local Node executable, xMind, its native dispatch
+fixture and the editor client. The first guest lacked the extension
+package manifest, so Node inherited the Vue root module type and failed
+to import the CommonJS client. The image now includes that manifest.
+
+The targeted run reused edge-20261220T021450Z-46938.cpio with updated
+init, VM, runtime and peer. It ran the contract archive preparation and
+the mcp_dispatch and mcp_recovery scenarios. Both guest exits were zero.
+The remaining web scenarios were not repeated in this run. Compare
+mcp959.test and mcprec961.mcp_recovery.serial. The SHA-256 of
+mcprec961.tests.cpio was 47afe5e1a8d390f341503d13fabc9c381f6ffc2d0c51ff769d557ff3a9dbdd53.

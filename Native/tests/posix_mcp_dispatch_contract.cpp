@@ -70,9 +70,9 @@ struct Temporary {
         return result;
     }
 };
-void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** argv,const std::string& mode,bool defer_recovery=false){
-    Temporary marker(argv[1]);
-    std::ofstream(marker.path)<<"fixture\n";
+void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** argv,const std::string& mode,
+              const Temporary& marker,bool defer_recovery=false,bool restarted=false){
+    if(!restarted)std::ofstream(marker.path)<<"fixture\n";
     if(mode=="configured"){
         Json setting={{"transport","stdio"},{"id","fixture"},{"enabled",true},{"revision",7},
             {"executable",argv[4]},{"working_directory",argv[1]},{"arguments",{argv[5],"stable",marker.path,"{}"}}};
@@ -222,7 +222,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
             (std::chrono::system_clock::now()+10s).time_since_epoch()).count();
         auto job=std::async(std::launch::async,[&]{
-            return target.invoke(id,"run",tools[0].name,arguments,
+            return target.invoke(id,restarted?"new-run":"run",tools[0].name,arguments,
                 expiry,Clock::now()+(mode=="timeout"?1s:5s),cancel.get_token());
         });
         bool decided=false;
@@ -260,6 +260,37 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         }
         return job.get();
     };
+    if(mode=="inherited-write"){
+        if(!restarted){
+            try{invoke("denied",OperationDecision::deny,registry);throw std::runtime_error("denied write accepted");}
+            catch(const PermissionDenied&){}
+            require(marker.lines().size()==1,"denied effect reached peer");
+            const auto start=Clock::now();
+            try{invoke(mode,OperationDecision::allow,registry);throw std::runtime_error("missing acknowledgement accepted");}
+            catch(const McpEffectUncertain&){}
+            require(Clock::now()-start<3s&&client.status().exit_code==23,"lost reply waited for deadline or lost peer status");
+        }
+        const auto saved=store.operation(mode).get();
+        const auto record=Json::parse(saved.result_json);
+        require(saved.state==OperationState::uncertain&&record.at("reason")=="mcp_dispatch_outcome_unknown"&&
+            !record.contains("response_json"),"missing reply lost quarantine");
+        const auto lines=marker.lines();
+        require(lines==std::vector<std::string>{"fixture","record "+record.at("request_id").get<std::string>()},
+            "write count or dispatch identity changed");
+        if(!restarted)return;
+        try{
+            store.reconcile_acknowledged_mcp_error(mode,"local-owner","The peer exited before replying.").get();
+            throw std::runtime_error("lost acknowledgement treated as peer error");
+        }catch(const Conflict&){}
+        try{invoke("retry",OperationDecision::allow,registry);throw std::runtime_error("repeat write accepted");}
+        catch(const WorkspaceEffectUncertain&){}
+        client.shutdown();
+        require(client.status().exit_code==0&&marker.lines()==lines&&
+            store.operation("retry").get().state==OperationState::cancelled&&
+            store.operation(mode).get().result_json==saved.result_json,"restart changed an uncertain write");
+        std::cout<<"Lost MCP write receipt survived owner restart and fresh approval without replay\n";
+        return;
+    }
     if(mode=="changed"||mode=="notify"||mode=="drift"||mode=="silent-schema"||mode=="duplicate"){
         try{invoke(mode,OperationDecision::allow,registry);throw std::runtime_error("changed catalogue accepted");}
         catch(const McpCatalogueChanged&){}
@@ -360,10 +391,11 @@ int main(int argc,char** argv){
     if(argc!=6&&!recovery)return 2;
     try{
         std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","silent-schema","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
-        if(recovery)modes={"peer-error","disconnect","process"};
-        else modes.insert(modes.end(),{"form-accept","form-no","form-decline","form-cancel"});
+        if(recovery)modes={"peer-error","disconnect","inherited-write","process"};
+        else modes.insert(modes.end(),{"form-accept","form-no","form-decline","form-cancel","inherited-write"});
         for(const auto& mode:modes){
             Temporary journal(argv[1]);
+            Temporary marker(argv[1]);
             const auto lock=journal.path+".backend-lock";
             {
                 PersistenceService store(journal.path,{argv[2],argv[3]});
@@ -383,9 +415,18 @@ int main(int argc,char** argv){
                     store.finish_process_output(mode,"run",true).get();
                     store.finish_operation(mode,OperationState::uncertain,
                         R"({"termination":"timed_out","process_tree_retired":true,"output_artifact":{"operation_id":"process","state":"complete","stdout_bytes":0,"stderr_bytes":0}})").get();
-                }else exercise(store,workspace,argv,mode,recovery);
+                }else exercise(store,workspace,argv,mode,marker,recovery);
                 if(recovery&&mode!="peer-error")
                     store.transition("run",RunState::running,RunState::failed).get();
+            }
+            if(mode=="inherited-write"){
+                PersistenceService reopened(journal.path,{argv[2],argv[3]});
+                require(reopened.run("run").get().state==RunState::failed,"interrupted run resumed");
+                PosixWorkspaceFiles workspace(argv[1]);
+                reopened.create_session("new-session","MCP recovery").get();
+                reopened.start_prompt_run("new-run","new-session",R"({"content":"retry fixture"})").get();
+                reopened.transition("new-run",RunState::queued,RunState::running).get();
+                exercise(reopened,workspace,argv,mode,marker,false,true);
             }
             if(recovery){
                 std::cout<<Json{{"mode",mode},{"db",journal.path}}.dump()<<std::endl;

@@ -74,6 +74,14 @@ int main(int argc,char** argv) {
                     perror("Vue build");_exit(127);
                 }
             }
+            if(!std::strcmp(argv[i],"/mcp_recovery")){
+                if(!start_loopback() || chdir("/tmp") ||
+                   link("/mcp_dispatch","xmind_posix_mcp_dispatch_contract"))_exit(126);
+                setenv("HOME","/tmp",1);
+                execl("/node","/node","/Native/tests/mcp_recovery_cli_contract.mjs","/tmp","/",
+                      "/xmind","/","/stdlib",static_cast<char*>(nullptr));
+                perror("MCP recovery");_exit(127);
+            }
             if(!std::strcmp(argv[i],"/edit_skip") || !std::strcmp(argv[i],"/session_model") ||
                !std::strcmp(argv[i],"/application_cli")){
                 if(!start_loopback() || mkdir("/tmp/vue-benchmark",0700) ||
