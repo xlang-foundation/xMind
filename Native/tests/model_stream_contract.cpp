@@ -30,6 +30,9 @@ int main() {
     try {
         require(model_protocol_diagnostic(ModelProtocolError("Model output token limit reached before completing the agent turn"))=="model_output_limit","A truncated agent turn must have a clear, provider-safe diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Invalid or unavailable text action"))=="chat_action_unavailable","Missing text action diagnostic");
+        for(const auto* message:{"Provider requested a tool outside this request","Model requested an unavailable tool"})
+            require(model_protocol_diagnostic(ModelProtocolError(message))=="chat_action_unavailable","Missing denied tool diagnostic");
+        require(model_protocol_diagnostic(ModelProtocolError("Provider requested a tool outside this request: private detail"))=="model_response_invalid","Tool errors must match exactly");
         require(model_protocol_diagnostic(ModelProtocolError("Unexpected action fields"))=="chat_action_fields_invalid","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Unknown or ambiguous action field"))=="chat_action_field_ambiguous","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Unexpected argument vector"))=="chat_action_arguments_invalid","Missing text action diagnostic");

@@ -185,3 +185,39 @@ All four recorded HOSTILE PAGE ISOLATION AND RECOVERY PASS. Both
 Linux guests exited successfully. All 24 Linux inputs and 22 inputs
 per Mac run matched after the tests. The Mac benchmark Git state
 matched before and after each run. Both temporary files were removed.
+
+## Unavailable tool diagnostics
+
+The original Mac refusal journals recorded `model_response_invalid`.
+The runtime now classifies the provider's out-of-scope tool error and
+the agent's unavailable tool error as `chat_action_unavailable`. The
+existing UI explains that xMind discarded the response and asks the
+user to check earlier tool results. Unexpected messages, including a
+known string with appended private detail, retain the generic code.
+
+The Mac model stream contract passed with both new cases. The revised
+browser test requires the message to be visible before and after reload
+and checks the saved code on both failed turns. All tool-start and
+recovery assertions above still apply. These are incremental builds.
+Mac manifest b1394 verified 67 inputs and Linux linux1397 verified 133.
+
+| Runtime | Browser mode | Session |
+| --- | --- | --- |
+| Mac 1395 | Managed Edge | c78268787bdb9f15f79e5e30ebc6cf5f |
+| Mac 1396 | Existing Edge | 00d9f7f0b682ab0c2904f5d396ea4f4b |
+| Linux 1398 | Managed Chromium | 886c3b8da6c8c1167ba04f8769ca4c26 |
+| Linux 1398 | Existing Chromium | c8258777fba27f7d047855cc105c72e1 |
+
+All four passed with the same seven-turn request counts as above.
+The focused VS Code renderer test for stream failures passed.
+After verifying both Mac workspace databases had no active work,
+the local service was restarted with the new build. Edge 159.0.4402.72
+loaded the service. CantorServe catalogue discovery returned HTTP 504
+after 30.474 seconds. The timeout was visible, the model stayed
+selected and Send remained enabled (availability1399.result).
+
+| Build | SHA-256 |
+| --- | --- |
+| Mac deployed | `2f72ea2a12f1968a503e47ac03ac3eca42e0cfe5f9688049847151ab98697792` |
+| Mac test runtime | `d738a9c1e71350152a3e145dad879e30201211e35aebb367bb9c2faed8e34aa4` |
+| Linux ARM64 | `1d89573ff0043313a009d9c7ca30a1c8856f68ecd41921a0b03d9319b599ab46` |

@@ -183,7 +183,9 @@ export async function browserFixture(chromium,attached,linux,workspace){
       assert.equal(starts.all(turns[6].id).length,0);
       for(const turn of turns.slice(3,5)){
         const denied=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turn.id);
-        assert.equal(JSON.parse(denied.payload).reason,"provider_protocol_error");
+        const detail=JSON.parse(denied.payload);
+        assert.equal(detail.reason,"provider_protocol_error");
+        assert.equal(detail.protocol_error_code,"chat_action_unavailable");
       }
       assert.equal(regressions(readFileSync(path,"utf8")),0);
       const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[6].id);
@@ -288,10 +290,10 @@ export async function browserFixture(chromium,attached,linux,workspace){
             console.log("BROWSER APPROVED",action,id);
           }
           if(answers[i]===null){
-            const failure=p.locator("#run-failure").getByText(/Selected run failed/i);
-            await failure.waitFor({state:"attached"});
+            const failure=p.locator("#run-failure").getByText(/The model requested an unavailable action/);
+            await failure.waitFor();
             await p.reload();
-            await failure.waitFor({state:"attached"});
+            await failure.waitFor();
             continue;
           }
           const answer=p.getByText(answers[i],{exact:true}).first();

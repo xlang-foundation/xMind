@@ -117,6 +117,8 @@ std::string_view model_protocol_diagnostic(const ModelProtocolError& error) {
         {"Chat provider reported an unavailable model","chat_model_unavailable"},
         {"Chat provider reported a context limit","chat_context_limit"},
         {"Invalid or unavailable text action","chat_action_unavailable"},
+        {"Provider requested a tool outside this request","chat_action_unavailable"},
+        {"Model requested an unavailable tool","chat_action_unavailable"},
         {"Unexpected action fields","chat_action_fields_invalid"},
         {"Unknown or ambiguous action field","chat_action_field_ambiguous"},
         {"Unexpected argument vector","chat_action_arguments_invalid"},
