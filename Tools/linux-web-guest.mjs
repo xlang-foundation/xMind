@@ -112,11 +112,15 @@ async function restart() {
 }
 try {
   await ready();
-  const bridge = channel(process.stdin, process.stdout, true, !!live);
+  const audit = vue && existsSync("/linux-receipt-fault.mjs")
+    ? await (await import("./linux-receipt-fault.mjs")).receiptFault()
+    : null;
+  const bridge = channel(process.stdin, process.stdout, true, !!live, !!audit);
   const relay = live && (await live.listen(bridge));
   process.stdout.write("ready\n");
   try {
     await bridge.read(undefined, vue && existsSync("/check-vue-recovery.mjs") ? restart : undefined);
+    audit?.();
   } finally {
     relay?.close();
     bridge.stop();

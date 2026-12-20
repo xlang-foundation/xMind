@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Linux lost replies in Edge — 2026-12-19
+
+[Send and Queue recovery](evidence/20261219-linux-edge-receipt.md) preserved
+both drafts until confirmation. SQLite showed two completed turns and one
+command after four interrupted replies. The stricter duplicate submission
+counter passed two Mac fixture tests and awaits live replay.
+
 ## Local Send timing on Mac and Linux — 2026-12-19
 
 [Thirty consecutive status commands per backend](evidence/20261219-mac-linux-send.md)

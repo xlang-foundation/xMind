@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt]'
   exit 2
 }
 tools=${0:A:h}
@@ -45,6 +45,9 @@ if [[ ${6:-} == --recovery ]]; then
 elif [[ ${6:-} == --send ]]; then
   extra=(check-vue-send.mjs)
   audit=SEND
+elif [[ ${6:-} == --receipt ]]; then
+  extra=(check-vue-receipt.mjs linux-receipt-fault.mjs)
+  audit=RECEIPT
 fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
   -s ',^linux-xmind$,xmind,' "$tag.init" "$tag.files" linux-xmind \

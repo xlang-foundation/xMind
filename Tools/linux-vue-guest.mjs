@@ -60,7 +60,7 @@ if(live){
   const {restarted}=await import('./linux-web-guest.mjs');
   assert.equal(digest(),before);
   log('VUE SOURCE unchanged',before);
-  const audit=['recovery','send'].find(name=>existsSync('/check-vue-'+name+'.mjs'));
+  const audit=['recovery','send','receipt'].find(name=>existsSync('/check-vue-'+name+'.mjs'));
   if(audit){
     const {DatabaseSync}=await import('node:sqlite');
     const file='/tmp/state.sqlite';

@@ -2,7 +2,7 @@
 // accepts no destination from the wire. It only connects to its UI port.
 import { createInterface } from "node:readline";
 import { connect } from "node:net";
-export function channel(input, output, guest = false, liveBuild = false) {
+export function channel(input, output, guest = false, liveBuild = false, receiptFault = false) {
   const sockets = new Map();
   const lines = createInterface({ input });
   function add(id, socket) {
@@ -59,7 +59,7 @@ export function channel(input, output, guest = false, liveBuild = false) {
         ) {
           add(id, connect(443, "serve.cantorai.com"));
         } else if (guest && id > 0 && data === "open" && !sockets.has(id)) {
-          add(id, connect(56385, "127.0.0.1"));
+          add(id, connect(receiptFault ? 56386 : 56385, "127.0.0.1"));
         } else if (data === "close") {
           sockets.get(id)?.end();
           sockets.delete(id);
