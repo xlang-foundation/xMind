@@ -9,9 +9,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {basename,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-const [exe,sdk,ui,web,workspace,dir]=process.argv.slice(2);
+const [exe,sdk,ui,web,workspace,dir,mode]=process.argv.slice(2);
 assert.equal(basename(exe),'xmind-stall-only');
 assert.equal(process.platform,'darwin');
+assert.ok(mode===undefined||mode==='--stop-stall');
+const port=mode?'56386':'56385';
 process.umask(0o077);
 const file=join(dir,'stall-'+process.pid+'.sqlite');
 const key=file+'.key';
@@ -41,7 +43,7 @@ writeFileSync(key,randomBytes(64),{flag:'wx',mode:0o600});
 const child=spawn(exe,['serve','--workspace',workspace,'--db',file,
   '--modules',sdk+'/modules','--stdlib',sdk+'/lib/python3.14','--web-assets',ui,
   '--web-module-dir',web,'--web-packages',sdk+'/lib/worldsense-site-packages',
-  '--web-provider-base','https://serve.cantorai.com/v1','--port','0','--web-port','56385'],{env:{...process.env,XMIND_AUTH_TOKEN:randomBytes(32).toString('hex'),
+  '--port','0','--web-port',port],{env:{...process.env,XMIND_AUTH_TOKEN:randomBytes(32).toString('hex'),
   XMIND_CREDENTIAL_KEY_FILE:key},stdio:['ignore','pipe','inherit']});
 const done=once(child,'close');
 const stop=()=>child.kill();
@@ -53,9 +55,9 @@ try{
   child.stdout.on('data',chunk=>{
     if(stall)return;
     log+=chunk;
-    if(log.includes('http://127.0.0.1:56385/ui/')){
+    if(log.includes('http://127.0.0.1:'+port+'/ui/')){
       stall=providerStall(file);
-      console.log('MAC STALL READY',process.pid,'http://127.0.0.1:56385/ui/');
+      console.log('MAC STALL READY',process.pid,'http://127.0.0.1:'+port+'/ui/');
     }
   });
   await done;
@@ -65,7 +67,7 @@ try{
   const rows=db.prepare('SELECT DISTINCT session_id FROM runs').all();
   db.close();
   assert.equal(rows.length,1);
-  execFileSync(process.execPath,[fileURLToPath(new URL('./check-vue-timeout.mjs',import.meta.url)),
+  execFileSync(process.execPath,[fileURLToPath(new URL(mode?'./check-vue-stop-stall.mjs':'./check-vue-timeout.mjs',import.meta.url)),
     file,rows[0].session_id,workspace,'--stall'],{stdio:'inherit'});
   console.log('MAC STALL PASS',rows[0].session_id);
 }finally{

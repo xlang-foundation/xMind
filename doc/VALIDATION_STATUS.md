@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Stop during network inactivity — 2026-12-19
+
+[Edge on Mac and Linux](evidence/20261219-stop-stall.md) acknowledged Stop
+in 388 ms and 434 ms respectively. Both queued follow-ups survived reload
+and completed once. The interrupted requests were never retried. These
+are single observations of local acknowledgement.
+
 ## Read-only CantorServe startup — 2026-12-19
 
 [Mac and Linux Edge checks](evidence/20261219-readonly-provider.md) verified

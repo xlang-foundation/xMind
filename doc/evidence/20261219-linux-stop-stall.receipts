@@ -1,0 +1,11 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND d9b1e2cc30e38e59aadd2a40bf75dc82b8e9d3abf87342f6300ddfcadbbfeac8
+VUE STALL withholding downstream after HTTP 200
+VUE STALL client closed after ms 25826
+VUE STALL withheld frames 3
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE STOP-STALL {"session":"294f450682c26279c0707fbfdc19282c","runs":[{"id":"e8fca1fee91840538ffa2701f39dce6f","state":"cancelled"},{"id":"9d37b4b43acad1b28001853767394081","state":"completed"}],"queued":"inbox_ba92447c3b49485fb2b1c6cd468cefaa","reads":1,"digest":"ec07c33b85f392eaedbb0126bd8bd186ecb775b25a2f6f0f950504277ec96427","turns":[{"state":"cancelled","calls":[{"input":652,"output":43,"cache":0,"ms":20776,"first":18992,"labels":[]},{"input":null,"output":null,"cache":null,"ms":26394,"first":null,"labels":[]}],"elapsed":47181,"retries":0},{"state":"completed","calls":[{"input":1168,"output":53,"cache":0,"ms":66590,"first":62981,"labels":[]}],"elapsed":66593,"retries":0}]}
+VUE STOP-STALL PASS 294f450682c26279c0707fbfdc19282c
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS

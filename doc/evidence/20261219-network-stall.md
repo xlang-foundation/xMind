@@ -56,8 +56,9 @@ Never distribute it. Its SHA-256 was
 `1c4dc36f3375d2c7a3e92fdf95bbc30a15864ed61a346dc0365938e7ba538639`.
 The installed service on 56384 remained separate. The first read-only
 launch omitted --web-provider-base and showed a disabled OpenAI selector.
-It stopped before credential setup. The harness now passes the explicit
-CantorServe URL. This result does not verify automatic provider selection.
+It stopped before credential setup. The original harness then passed the explicit
+CantorServe URL. The [read-only startup fix](20261219-readonly-provider.md)
+subsequently removed the need for this override.
 
 Open http://127.0.0.1:56385/ui/ in Edge, configure a temporary key, submit
 the same prompt and inspect the expanded metrics. Reload to verify the
