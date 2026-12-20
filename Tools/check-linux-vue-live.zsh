@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt || $6 == --timeout ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt|--timeout]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt || $6 == --timeout || $6 == --stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt|--timeout|--stall]'
   exit 2
 }
 tools=${0:A:h}
@@ -53,8 +53,9 @@ elif [[ ${6:-} == --send ]]; then
 elif [[ ${6:-} == --receipt ]]; then
   extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)
   audit=RECEIPT
-elif [[ ${6:-} == --timeout ]]; then
+elif [[ ${6:-} == --timeout || ${6:-} == --stall ]]; then
   extra=(check-vue-timeout.mjs check-edge-usage.mjs)
+  if [[ ${6:-} == --stall ]]; then extra+=(provider-stall.mjs); fi
   audit=TIMEOUT
 fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Network idle recovery on Mac and Linux — 2026-12-19
+
+[Live CantorServe connections](evidence/20261219-network-stall.md) stalled
+after HTTP 200. Both clients detected the idle timeout, read the file
+only once and recovered with one retry. Linux used the normal binary.
+Mac used a test build with loopback routing for the provider connection.
+
 ## Linux timeout recovery in Edge — 2026-12-19
 
 [The isolated Linux replay](evidence/20261219-linux-timeout.md) read the

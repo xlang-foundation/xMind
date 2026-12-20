@@ -115,12 +115,16 @@ try {
   const audit = vue && existsSync("/linux-receipt-fault.mjs")
     ? await (await import("./linux-receipt-fault.mjs")).receiptFault()
     : null;
-  const bridge = channel(process.stdin, process.stdout, true, !!live, !!audit);
+  const stall = vue && existsSync("/provider-stall.mjs")
+    ? (await import("./provider-stall.mjs")).providerStall("/tmp/state.sqlite")
+    : null;
+  const bridge = channel(process.stdin, process.stdout, true, !!live, !!audit, stall);
   const relay = live && (await live.listen(bridge));
   process.stdout.write("ready\n");
   try {
     await bridge.read(undefined, vue && existsSync("/check-vue-recovery.mjs") ? restart : undefined);
     audit?.();
+    stall?.audit();
   } finally {
     relay?.close();
     bridge.stop();

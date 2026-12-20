@@ -1,7 +1,7 @@
 // Read-only audit for the isolated live timeout peer. No model text is logged.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ledger} from './check-edge-usage.mjs';
@@ -33,7 +33,17 @@ try {
   assert.ok(start.activity_id&&start.activity_id===end.activity_id);
   assert.equal(end.data.content_sha256,digest);
   const timeout=one('agent.read_answer_retry');
-  assert.equal(timeout.timeout_kind,'deadline');
+  const stall=process.argv[5]==='--stall'||existsSync('/provider-stall.mjs');
+  if(stall){
+    assert.equal(timeout.idle_ms,60000);
+    assert.ok(timeout.elapsed_ms>=timeout.idle_ms&&timeout.elapsed_ms<timeout.deadline_ms);
+    const between=events.slice(events.findIndex(e=>e.kind==='tool.completed')+1,
+      events.findIndex(e=>e.kind==='agent.read_answer_retry'));
+    assert.deepEqual(between.filter(e=>e.kind==='model.http_response').map(e=>JSON.parse(e.payload).status),[200]);
+    assert.ok(!between.some(e=>e.kind==='model.text'));
+    console.log('VUE STALL idle limit and elapsed ms',timeout.idle_ms,timeout.elapsed_ms);
+  }
+  assert.equal(timeout.timeout_kind,stall?'idle':'deadline');
   assert.equal(timeout.phase,'response_body');
   assert.equal(timeout.received_output,false);
   const answer=one('conversation.assistant').content;

@@ -1,0 +1,8 @@
+VUE STALL withholding downstream after HTTP 200
+VUE STALL client closed after ms 49987
+VUE STALL withheld frames 21
+VUE TIMEOUT TRACE 68410ab4cd1a4c6ab8d5686962b0bfa7 run.queued,run.running,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,agent.provider_traffic,model.usage,model.finish,model.done,budget.model_call.finished,tool.started,tool.completed,conversation.tool_turn,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,budget.model_call.finished,agent.read_answer_retry,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,agent.provider_traffic,model.usage,model.finish,model.done,budget.model_call.finished,conversation.assistant,run.completed
+VUE STALL idle limit and elapsed ms 60000 60700
+VUE TIMEOUT USAGE {"state":"completed","calls":[{"input":652,"output":43,"cache":0,"ms":19567,"first":15147,"labels":[]},{"input":null,"output":null,"cache":null,"ms":60701,"first":null,"labels":[]},{"input":766,"output":58,"cache":0,"ms":21431,"first":17539,"labels":[]}],"elapsed":101719,"retries":1}
+VUE TIMEOUT SOURCE ec07c33b85f392eaedbb0126bd8bd186ecb775b25a2f6f0f950504277ec96427
+MAC STALL PASS 5cce03f42c25f6c28fecced47d3eb2cd

@@ -2,11 +2,12 @@
 // accepts no destination from the wire. It only connects to its UI port.
 import { createInterface } from "node:readline";
 import { connect } from "node:net";
-export function channel(input, output, guest = false, liveBuild = false, receiptFault = false) {
+export function channel(input, output, guest = false, liveBuild = false, receiptFault = false, stall = null) {
   const sockets = new Map();
   const lines = createInterface({ input });
   function add(id, socket) {
     sockets.set(id, socket);
+    if (guest && id < 0) stall?.accept(id);
     socket.on("data", (chunk) => {
       if (!output.write(id + " " + chunk.toString("base64") + "\n")) {
         socket.pause();
@@ -15,6 +16,7 @@ export function channel(input, output, guest = false, liveBuild = false, receipt
     });
     socket.on("error", () => socket.destroy());
     socket.on("close", () => {
+      if (guest && id < 0) stall?.close(id);
       if (sockets.delete(id)) output.write(id + " close\n");
     });
     if (!guest && id > 0) output.write(id + " open\n");
@@ -49,6 +51,7 @@ export function channel(input, output, guest = false, liveBuild = false, receipt
           !data
         )
           throw Error("Invalid guest frame");
+        if (guest && id < 0 && sockets.has(id) && stall?.hold(id)) continue;
         // Only the explicit live fixture relays TLS. The peer cannot choose a destination.
         if (
           liveBuild &&

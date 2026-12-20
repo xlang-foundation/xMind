@@ -1,0 +1,14 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND 77811633500e8d0549ab3538fd4c4c2b1e009f7f3450a86e4ea0a4585e21e5cb
+VUE STALL withholding downstream after HTTP 200
+VUE STALL client closed after ms 60012
+VUE STALL withheld frames 19
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE TIMEOUT TRACE a1ae0c1c5bc34de492c0ab15d22c66ae run.queued,run.running,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,agent.provider_traffic,model.usage,model.finish,model.done,budget.model_call.finished,tool.started,tool.completed,conversation.tool_turn,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,budget.model_call.finished,agent.read_answer_retry,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,agent.provider_traffic,model.usage,model.finish,model.done,budget.model_call.finished,conversation.assistant,run.completed
+VUE STALL idle limit and elapsed ms 60000 60850
+VUE TIMEOUT USAGE {"state":"completed","calls":[{"input":652,"output":43,"cache":0,"ms":20406,"first":16299,"labels":[]},{"input":null,"output":null,"cache":null,"ms":60852,"first":null,"labels":[]},{"input":760,"output":58,"cache":0,"ms":19779,"first":15565,"labels":[]}],"elapsed":101049,"retries":1}
+VUE TIMEOUT SOURCE ec07c33b85f392eaedbb0126bd8bd186ecb775b25a2f6f0f950504277ec96427
+VUE TIMEOUT PASS 8151921af27e4257ef79df37abde8337
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS
