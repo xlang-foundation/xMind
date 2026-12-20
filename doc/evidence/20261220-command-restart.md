@@ -259,3 +259,28 @@ The 0.1.166 editor suite passed all 564 tests on Linux ARM64 and all
 564 on emulated Linux x64, with zero skipped on either target. The
 macOS ARM64 and both Linux VSIX packages were built. Installation
 in a clean editor remains unverified for this build.
+
+## Review controls after a refresh
+
+Command, worker and MCP review now check the current operation card,
+selection and acknowledgment again before sending a reconciliation.
+Submitting clears the checkbox. A subsequent note edit alone cannot
+authorize a second submission. The shared renderer tests exercise
+detached cards, changed notes and repeated clicks. All 1,273 browser
+and editor tests passed with no skips (`suites1318.log`).
+
+The separate native crash-command checks used a controlled model and
+external Edge on macOS. The verifier matched the journal and Edge
+receipts for both targets. Both command processes stopped on each
+target, the operation remained uncertain after restart, and xMind
+prevented replay and a subsequent write. This scenario verifies the
+blocked state. It does not exercise release of a quarantine in Edge.
+
+| Runtime | Local log stem | Interrupted operation |
+| --- | --- | --- |
+| macOS | switch1319 | 385145658d194fc09a79dbebde7d1938 |
+| Linux ARM64 guest | switch1320.handoff-crash-command | 61894d61a540c44d4fddf90c06450a26 |
+
+The Mac service served the tested chat script with SHA-256
+`e110e6d1c2b3035c81404f4a6c3afa2a4f3b0ab91efc09100c81fb6668ff23fb`.
+Edge 159.0.4402.72 passed the post-restart smoke test (`mac1321.result`).

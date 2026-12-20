@@ -2970,6 +2970,31 @@ function finishBlockerReview(){
   }
   revealOperation(item);
 }
+function addEffectReview(section,item,type,noteLabel,acknowledgment,title){
+  const note=node('textarea'),check=node('input'),label=node('label',acknowledgment),review=node('button',title);
+  note.rows=2;
+  note.maxLength=1024;
+  note.placeholder='What did you inspect? Enter 16 to 1,024 bytes on one line.';
+  note.setAttribute('aria-label',noteLabel);
+  check.type='checkbox';
+  label.prepend(check);
+  const update=()=>{
+    const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;
+    review.disabled=!check.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);
+  };
+  note.oninput=check.onchange=update;
+  update();
+  review.onclick=()=>{
+    if(!review.isConnected||operationRows.get(item.id)?.section!==section||
+       review.disabled||pendingSelection||switchingWorkspace())return;
+    update();
+    if(review.disabled)return;
+    check.checked=false;
+    update();
+    api.postMessage({type,id:item.id,note:note.value.trim()});
+  };
+  section.append(note,label,review);
+}
 function operations(items){
   currentOperations=items;
   const container=byId('operations'),ids=new Set(items.map(item=>item.id)),sections=[];
@@ -3191,11 +3216,8 @@ function operations(items){
       // Only the validated outcome for this operation and profile can justify review.
       if(outcome?.output_artifact?.state==='complete'){
         section.append(node('p','Inspect the workspace and the saved command output before releasing the quarantine. This records that you accept possible side effects; it does not claim the command had none.','inspection-note'));
-        const note=node('textarea');note.rows=2;note.maxLength=1024;note.placeholder='What did you inspect?';note.setAttribute('aria-label','Process reconciliation note');section.append(note);
-        const acknowledge=node('input');acknowledge.type='checkbox';const label=node('label','I inspected the workspace and accept possible command side effects.');label.prepend(acknowledge);section.append(label);
-        const reconcile=node('button','Acknowledge and release workspace quarantine');reconcile.disabled=true;
-        const update=()=>{const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;reconcile.disabled=!acknowledge.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);};acknowledge.onchange=update;note.oninput=update;
-        reconcile.onclick=()=>{reconcile.disabled=true;api.postMessage({type:'reconcile-process',id:item.id,note:note.value.trim()});};section.append(reconcile);
+        addEffectReview(section,item,'reconcile-process','Process reconciliation note',
+          'I inspected the workspace and accept possible command side effects.','Acknowledge and release workspace quarantine');
       }
     }
     if(item.tool==='xlang3_tool'&&item.state==='uncertain'&&reviewable){
@@ -3204,28 +3226,8 @@ function operations(items){
       if(plan?.execution==='worker'&&receipt?.operation_id===item.id&&
          receipt?.reason==='trusted_callable_effect_uncertain'&&receipt.worker_group_retired===true){
         section.append(node('p','The worker group stopped. Check files and external services before releasing the workspace. Review keeps the operation failed and never repeats it.','inspection-note'));
-        const note=node('textarea');
-        note.rows=2;
-        note.maxLength=1024;
-        note.placeholder='What did you inspect? Enter 16 to 1,024 bytes on one line.';
-        note.setAttribute('aria-label','Worker review note');
-        const check=node('input');
-        check.type='checkbox';
-        const label=node('label','I reviewed the worker and accept possible side effects.');
-        label.prepend(check);
-        const review=node('button','Record worker review');
-        review.disabled=true;
-        const update=()=>{
-          const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;
-          review.disabled=!check.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);
-        };
-        note.oninput=check.onchange=update;
-        review.onclick=()=>{
-          if(!section.isConnected||operationRows.get(item.id)?.section!==section||review.disabled)return;
-          review.disabled=true;
-          api.postMessage({type:'reconcile-worker',id:item.id,note:note.value.trim()});
-        };
-        section.append(note,label,review);
+        addEffectReview(section,item,'reconcile-worker','Worker review note',
+          'I reviewed the worker and accept possible side effects.','Record worker review');
       }else section.append(node('p','Worker shutdown is unconfirmed. This workspace remains blocked.'));
     }
     if(item.tool==='mcp_tool'&&item.state==='uncertain'){
@@ -3234,19 +3236,8 @@ function operations(items){
         if(receipt.response_redacted===true)section.append(node('p','The tool reported an error. Its reply content was withheld.','inspection-note'));
         else{const detail=node('details');detail.append(node('summary','Tool error'),node('pre',JSON.stringify(reply.result.content,null,2)));section.append(detail);}
         section.append(node('p','Review the recorded tool error and any external side effects. Resolving this error keeps the failed call in history and does not repeat it.','inspection-note'));
-        const note=node('textarea');note.rows=2;note.maxLength=1024;note.placeholder='What did you inspect?';note.setAttribute('aria-label','MCP error review note');section.append(note);
-        const acknowledge=node('input');acknowledge.type='checkbox';const label=node('label','I reviewed this tool error and accept possible external side effects.');label.prepend(acknowledge);section.append(label);
-        const reconcile=node('button','Resolve recorded MCP error');reconcile.disabled=true;
-        const update=()=>{const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;reconcile.disabled=!acknowledge.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);};acknowledge.onchange=update;note.oninput=update;
-        reconcile.onclick=()=>{
-          if(!reconcile.isConnected||operationRows.get(item.id)?.section!==section||reconcile.disabled||pendingSelection||switchingWorkspace())return;
-          update();
-          if(reconcile.disabled)return;
-          acknowledge.checked=false;
-          update();
-          api.postMessage({type:'reconcile-mcp-error',id:item.id,note:note.value.trim()});
-        };
-        section.append(reconcile);
+        addEffectReview(section,item,'reconcile-mcp-error','MCP error review note',
+          'I reviewed this tool error and accept possible external side effects.','Resolve recorded MCP error');
       }else{
         section.append(node('p','No verified tool error was recorded. The tool may have changed external data. Check the target before retrying.','inspection-note'));
         if(receipt?.reason==='mcp_dispatch_outcome_unknown'&&typeof receipt.request_id==='string'&&/^xmind-[0-9a-f]{32}-[1-9][0-9]{0,15}$/.test(receipt.request_id)){

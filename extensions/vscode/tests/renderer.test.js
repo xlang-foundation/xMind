@@ -6241,3 +6241,27 @@ test('restart drafts preserve pending plan labels and exclude unresolved or prev
   history(amended);prompt.value='';button().click();assert.ok(prompt.value.endsWith(amended));
  }finally{r.dom.window.close();}
 });
+
+test('command and worker reviews reject stale cards and require fresh confirmation after submission',()=>{
+ for(const operation of [timedOutProcess(),{
+   id:'op',run_id:'run',tool:'xlang3_tool',state:'uncertain',expires_unix_ms:Date.now()+60000,
+   arguments_json:JSON.stringify({alias:'xlang_transform',module:'fixture',function:'transform',execution:'worker',
+     source_sha256:'a'.repeat(64),code_root:'/opt/tools',arguments:{}}),
+   result_json:JSON.stringify({reason:'trusted_callable_effect_uncertain',operation_id:'op',worker_group_retired:true})
+ }]){
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+   const show=operations=>r.send({type:'operations',operations});
+   const count=()=>r.posted.filter(m=>m.type.startsWith('reconcile-')).length;
+   show([operation]);
+   const row=doc.querySelector('#operations .operation'),note=row.querySelector('textarea'),ack=row.querySelector('input[type=checkbox]');
+   const button=[...row.querySelectorAll('button')].find(b=>/release workspace quarantine|Record worker review/.test(b.textContent));
+   const confirm=()=>{note.value='Checked the workspace and saved output.';ack.checked=true;ack.onchange();};
+   confirm();ack.checked=false;button.click();assert.equal(count(),0);
+   confirm();note.value='short';button.click();assert.equal(count(),0);
+   confirm();button.click();note.oninput();button.click();
+   assert.equal(count(),1);assert.equal(ack.checked,false);
+   confirm();show([]);show([operation]);button.click();assert.equal(count(),1);
+  }finally{r.dom.window.close();}
+ }
+});
