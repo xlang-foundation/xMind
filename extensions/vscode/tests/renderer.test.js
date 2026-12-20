@@ -2787,6 +2787,34 @@ test('failed HTTP requests show recorded attempt time only for matching ordered 
   replay({at_ms:start});assert.match(failure(),/Model request took 0\.00s/);
  }finally{r.dom.window.close();}
 });
+test('support references come only from the ordered final provider header',()=>{
+ const r=renderer(),run_id='1'.repeat(32),attempt_id='2'.repeat(32),id='a'.repeat(32);
+ const emit=(seq,kind,data)=>r.send({type:'event',event:{run_id,seq,kind,data}});
+ function failed(request_id,additional,status=503){
+  r.send({type:'reset-run'});
+  emit(1,'budget.model_call.started',{attempt_id,at_ms:1000});
+  emit(2,'model.http_response',{status:503,request_id});
+  if(additional)emit(3,...additional);
+  emit(4,'budget.model_call.finished',{attempt_id,at_ms:1100,was_started:true});
+  emit(5,'run.failed',{reason:'provider_http_error',status,request_id:id});
+  const card=r.dom.window.document.getElementById('run-failure');
+  const diagnostics=card.querySelector('details pre');
+  if(diagnostics)assert.equal(diagnostics.parentElement.open,false);
+  return card.textContent;
+ }
+ try{
+  for(const ref of [id,'req_'+id,'ABCDEF12-abcd-1234-5678-abcdef123456'])
+   assert.ok(failed(ref).includes('Provider request ID: '+ref));
+  for(const ref of [undefined,null,[id],id+'x','Bearer '+id,'<script>',id+'\n'])
+   assert.doesNotMatch(failed(ref),/Provider request ID/);
+  assert.doesNotMatch(failed(id,null,429),/Provider request ID/);
+  assert.doesNotMatch(failed(id,['model.http_response',{status:503}]),/Provider request ID/);
+  assert.doesNotMatch(failed(id,['budget.model_call.started',{attempt_id:'3'.repeat(32),at_ms:1050}]),/Provider request ID/);
+  const worker=['worker.model.provider_error',{attempt_id,generation:'4'.repeat(32),status:503,code:'model_unavailable',request_id:'b'.repeat(32)}];
+  assert.ok(failed(id,worker).includes('Provider request ID: '+id));
+  assert.doesNotMatch(failed(undefined,worker),/Provider request ID/);
+ }finally{r.dom.window.close();}
+});
 test('worker provider HTTP observations do not cross runs, newer responses or history resets',()=>{
  const r=renderer(),doc=r.dom.window.document,first='1'.repeat(32),second='2'.repeat(32),missing='3'.repeat(32);
  const response=(run_id,status)=>r.send({type:'event',event:{run_id,kind:'model.http_response',data:{status}}});

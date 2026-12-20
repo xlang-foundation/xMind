@@ -106,7 +106,7 @@ export async function outage(){
     calls++;
     if(retryTime){
       req.resume();
-      res.writeHead(503,{'Content-Type':'application/json','Retry-After':'120'});
+      res.writeHead(503,{'Content-Type':'application/json','Retry-After':'120','X-Request-ID':'123456789abcdef0123456789abcdef0'});
       res.end('{"error":{"code":"model_unavailable","message":"Private fixture diagnostic"}}');
       return;
     }

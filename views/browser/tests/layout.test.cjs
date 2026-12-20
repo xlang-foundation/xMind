@@ -115,6 +115,35 @@ test('browser layout keeps workspace conversations on the left and offers hideab
  }finally{dom.window.close();}
 });
 
+test('failure review stays visible on narrow screens while approvals open Activity',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'});
+ const win=dom.window,doc=win.document,el=id=>doc.getElementById(id);
+ try{
+  const overlay=new win.EventTarget();
+  overlay.matches=true;
+  win.matchMedia=query=>query==='(max-width:850px)'?overlay:undefined;
+  win.xMindView={postMessage(){}};
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const hidden=value=>{
+   assert.equal(el('context-inspector').hidden,value);
+   assert.equal(el('details-divider').hidden,value);
+   assert.equal(el('details-toggle').getAttribute('aria-expanded'),String(!value));
+  };
+  hidden(true);
+  el('failure-review').click();hidden(true);
+  el('approval-review').click();hidden(false);
+  assert.equal(el('inspector-activity').hidden,false);
+  el('failure-review').click();hidden(true);
+  overlay.matches=false;
+  el('failure-review').click();hidden(false);
+  el('details-activity').focus();
+  overlay.matches=true;
+  overlay.dispatchEvent(Object.assign(new win.Event('change'),{matches:true}));
+  hidden(true);
+  assert.equal(doc.activeElement,el('details-toggle'));
+  el('details-toggle').click();hidden(false);
+ }finally{win.close();}
+});
 test('inspector separates Changes, opens file previews with Back, and remembers the chosen tab',async()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

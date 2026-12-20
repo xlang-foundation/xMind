@@ -710,7 +710,13 @@ function appendRunActivity(event){
         :seq&&binding.attempt===previous?.attempt&&(!dispatch||!previous?.generation||matches)?previous?.startedMs:undefined;
       const responseSeq=event.kind==='model.http_response'?seq:
         !started&&!dispatch&&fact?.status===previous?.status?previous?.responseSeq:undefined;
-      modelRequestFacts.set(event.run_id,{...binding,seq:seq??previous?.seq,...fact,startedMs,responseSeq});
+      // Only the native response header can supply a support reference.
+      // Keep it through a matching worker diagnostic, never a new response.
+      const id=detail?.request_id;
+      const providerRequestId=event.kind==='model.http_response'
+        ?(status>=400&&typeof id==='string'&&/^(?:(?:req_)?[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.test(id)?id:undefined)
+        :responseSeq?previous?.providerRequestId:undefined;
+      modelRequestFacts.set(event.run_id,{...binding,seq:seq??previous?.seq,...fact,startedMs,responseSeq,providerRequestId});
       if(modelRequestFacts.size>64)modelRequestFacts.delete(modelRequestFacts.keys().next().value);
     }
   }
@@ -2622,6 +2628,7 @@ function runFailure(data,runId,seq){
       ['Parameter','provider_error_param',['model','messages','tools','tool_choice','n','stream','stream_options','stream_options.include_usage','max_completion_tokens','max_tokens','temperature','top_p','reasoning_effort','response_format','input','instructions','max_output_tokens']]
     ],lines=[];
     for(const [label,key,allowed] of fields)if(allowed.includes(data[key]))lines.push(label+': '+data[key]);
+    if(timing&&observed.providerRequestId)lines.push('Provider request ID: '+observed.providerRequestId);
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
   if(selectedRead&&selectedRead.run===runId&&selected===runId&&Number.isSafeInteger(seq)&&selectedRead.seq<seq&&

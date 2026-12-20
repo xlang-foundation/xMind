@@ -173,3 +173,41 @@ built without changing the user's VS Code installation.
 | darwin-arm64 | e311319518f475af0d3646dc574b1af464c45313a53297a693124216fe618808 |
 | linux-arm64 | 63824a803d44c5bb5ae349fda6c27c9687ffe6cf8e3d21917b64725e21f74578 |
 | linux-x64 | 2ae4d29818d8b617e8eabeea1caab68de2016539b3cc68f803d5bdc798b0e237 |
+
+## Provider request identification and narrow-screen review
+
+The Mac discovery recheck (models1117) received one HTTP 504 after
+30,066 ms. Only the saved model remained visible. This does not rule
+out other models. The earlier [Vue failure](20261220-platform-gates.md#latest-vue-availability-check)
+was HTTP 503 during inference.
+
+Open that session, select **Review failure**, then expand **Recorded
+provider diagnostics**. The provider request ID must match the final
+HTTP receipt. Only a correctly sequenced and timed failed attempt can
+contribute an ID. A new attempt or a replacement header discards the old
+value. Worker diagnostic and failure payloads cannot supply the ID.
+The shared renderer accepts the native transport's hexadecimal, req_
+and UUID formats. It leaves the compact notice unchanged.
+
+On the Mac, Edge 159.0.4402.72 first verified the saved response at
+1,420 px. After reloading at 390 px the sidebar covered the review button.
+Closing it and clicking the button reopened it over the diagnostic.
+The browser now starts with the overlay closed on narrow screens.
+Review keeps the failure in view. Approval still reveals Activity.
+With the service restarted while idle, both widths showed the exact
+journal ID with no horizontal overflow (668 and 216 px available,
+respectively). No prompt was resubmitted.
+
+For Linux ARM64, repeat the retry-time case of
+`Tools/check-linux-web.zsh --contracts` with the current renderer and
+layout. The local TLS peer supplies a fixed request ID, a private error
+message and a 120-second Retry-After. In the first narrow run the harness
+opened Metrics before clicking History, obscuring that control. The
+harness now inspects History before opening Metrics. Edge on Mac verified
+live and reloaded diagnostics, History and Metrics against the guest.
+Session `36308855a40b8e9b6b4c0ea3dced00aa` recorded one inference call.
+This controlled check does not establish live provider availability.
+
+The first Mac suite invocation omitted the asset and runtime paths.
+With the embedded xlang3 configuration above, all 1,264 browser and
+editor tests passed with zero skipped (suites1121).

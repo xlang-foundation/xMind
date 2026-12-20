@@ -108,11 +108,30 @@
   const panelNames=['files','changes','activity','metrics'];
   const choose=name=>{selected=panelNames.includes(name)?name:'files';for(const panel of [files,changes,activity,metricsPanel])panel.hidden=panel.id!=='inspector-'+selected;if(selected==='activity')byId('run-activity').open=true;for(const button of tabs.children){button.setAttribute('aria-selected',String(button.dataset.panel===selected));button.tabIndex=button.dataset.panel===selected?0:-1;}inspector.hidden=false;rightDivider.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.title='Hide right sidebar';savePreference('details.tab',selected);};
   for(const [name,label] of [['files','Files'],['changes','Changes'],['activity','Activity'],['metrics','Metrics']]){const tab=make('button',label);tab.type='button';tab.id='details-'+name;tab.dataset.panel=name;tab.setAttribute('role','tab');tab.setAttribute('aria-controls','inspector-'+name);tab.onclick=()=>choose(name);tab.onkeydown=event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const index=panelNames.indexOf(name),next=event.key==='Home'?'files':event.key==='End'?panelNames.at(-1):panelNames[(index+(event.key==='ArrowRight'?1:panelNames.length-1))%panelNames.length];choose(next);byId('details-'+next).focus();}};tabs.append(tab);}
-  controls.append(tabs,terminalButton,close);close.onclick=()=>{inspector.hidden=true;rightDivider.hidden=true;toggle.setAttribute('aria-expanded','false');toggle.title='Show right sidebar';toggle.focus();};toggle.onclick=()=>{if(inspector.hidden)choose(selected);else close.click();};
+  controls.append(tabs,terminalButton,close);
+  const overlay=window.matchMedia?.('(max-width:850px)');
+  const hideInspector=()=>{
+    inspector.hidden=true;rightDivider.hidden=true;
+    toggle.setAttribute('aria-expanded','false');toggle.title='Show right sidebar';
+  };
+  close.onclick=()=>{hideInspector();toggle.focus();};
+  toggle.onclick=()=>{if(inspector.hidden)choose(selected);else close.click();};
   choose(preference('details.tab','files'));
+  if(overlay?.matches)hideInspector();
+  overlay?.addEventListener('change',event=>{
+    if(event.matches&&!inspector.hidden){
+      const focused=inspector.contains(document.activeElement);
+      hideInspector();
+      if(focused)toggle.focus();
+    }
+  });
   // Approval review reveals its actual controls even when details were hidden.
   byId('approval-review').addEventListener('click',()=>choose('activity'));
-  byId('failure-review').addEventListener('click',()=>choose('activity'));
+  // Failure details live in the conversation. An overlay would cover them.
+  byId('failure-review').addEventListener('click',()=>{
+    if(overlay?.matches)hideInspector();
+    else choose('activity');
+  });
   document.addEventListener('keydown',event=>{if(['Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))navigation.classList.add('keyboard-navigation');},{capture:true});
   document.addEventListener('pointerdown',()=>navigation.classList.remove('keyboard-navigation'),{capture:true});
   const originalSessions=byId('sessions');originalSessions.classList.add('navigation-source');

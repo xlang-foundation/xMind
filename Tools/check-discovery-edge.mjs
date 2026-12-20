@@ -126,7 +126,10 @@ export async function checkRetryTime(port) {
     const session = page.locator("#sessions");
     let saved, hint;
     for (const reload of [false, true]) {
-      if (reload) await page.reload();
+      if (reload) {
+        await page.setViewportSize({width:390,height:850});
+        await page.reload();
+      }
       const failure = page.locator("#run-failure");
       await failure.getByText(/Retry after/).waitFor();
       const observed = Date.now();
@@ -135,13 +138,24 @@ export async function checkRetryTime(port) {
       const summary = await notice.innerText();
       assert.match(summary, /^Model unavailable · HTTP 503 · Request [0-9.]+s$/);
       assert.ok((await failure.innerText()).includes("Model request took " + summary.split("Request ")[1]));
+      await page.locator("#failure-review").click();
+      if (reload) assert.ok(await page.locator("#context-inspector").isHidden());
+      const diagnostics=failure.locator("details").filter({hasText:"Recorded provider diagnostics"});
+      await diagnostics.locator("summary").click();
+      const reference=await diagnostics.locator("pre").innerText();
+      assert.match(reference,/^Provider request ID: 123456789abcdef0123456789abcdef0$/m);
+      assert.doesNotMatch(reference,/Private fixture/);
+      console.log("EDGE REQUEST ID PASS",reload?"reload":"live");
       console.log("EDGE FAILURE NOTICE",reload?"reload":"live",summary);
       const current = await session.inputValue();
       assert.ok(current);
       if (reload) assert.equal(current, saved);
       saved = current;
-      await page.locator("#details-metrics").click();
       for (const panel of ["#history", "#inspector-metrics"]) {
+        if (panel === "#inspector-metrics") {
+          if (reload) await page.locator("#details-toggle").click();
+          await page.locator("#details-metrics").click();
+        }
         const row = page.locator(panel + " .request-meta").filter({hasText: "HTTP 503"});
         await row.waitFor({state:"attached"});
         const disclosure = row.locator("xpath=ancestor::details[1]");
