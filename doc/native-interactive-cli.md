@@ -1097,7 +1097,7 @@ For per-request dispatch limits, pass `limits: true` alongside
 `features.usage_limits` first and rejects an unsupported request.
 Omitting the option keeps the original JSON shape.
 
-For HTTP failure details after a reconnect, check
+For HTTP and stream failure details after a reconnect, check
 `features.usage_diagnostics` and use
 `xmind --workspace DIR usage SESSION --diagnostics --json` or pass
 `diagnostics: true` to `readSessionUsage`. This works with `--limits`
@@ -1110,6 +1110,12 @@ and `--timing`. The default snapshot omits these fields.
 - `retry_at_ms` is an optional absolute Unix time in milliseconds for
   429 or 503. Reopening the session does not reset it or schedule a retry.
   Check earlier effects before submitting work again.
+- `protocol_error_code` can identify a known provider stream failure on
+  the final failed request of a `provider_protocol_error` turn. For example,
+  `chat_stream_error` means the stream reported an error. It does not
+  establish a quota failure. A stream may fail after HTTP 200. Use the
+  current [usage schema](session-usage-v1.schema.json) when validating
+  diagnostic reports. The CLI omits unrecognized codes and provider text.
 
 The feature indicates that the CLI can project recorded fields. Older
 backends or histories may lack some or all of them. Absence cannot

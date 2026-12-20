@@ -3395,6 +3395,8 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                 }
                 if(reason=="provider_timeout"){
                     project_timeout(safe);
+                }else if(reason=="provider_protocol_error" && safe.contains("protocol_error_code")){
+                    call["protocol_error_code"]=safe.at("protocol_error_code");
                 }else if(reason=="provider_http_error" && safe.contains("status")){
                     call["http_status"]=safe.at("status");
                     if(safe.contains("provider_error_code"))call["provider_error_code"]=safe.at("provider_error_code");

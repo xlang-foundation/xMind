@@ -1031,6 +1031,13 @@ if(process.platform!=='win32'){
    if(scenario==='sessionUsageLimits')rows[0].requests[1].limits={deadline_ms:900,idle_ms:500,remaining_ms:1800000,run_ms:1800000};
    rows[0].failure_reason='repeated_read';
    rows[1].failure_reason=scenario==='sessionUsageIncomplete'?token:'provider_timeout';
+   if(scenario.startsWith('sessionUsageProtocol')){
+    const request={kind:'attempt',status:'failed',failure:'provider_protocol_error',protocol_error_code:'chat_stream_error',message:token};
+    rows[1].failure_reason='provider_protocol_error';
+    rows[1].requests=[{...request},request];
+    if(scenario==='sessionUsageProtocolPrivate')request.protocol_error_code=token;
+    if(scenario==='sessionUsageProtocolStale')rows[1].failure_reason='provider_http_error';
+   }
    if(scenario.startsWith('sessionUsageHttp')){
     const request={kind:'attempt',status:'failed',failure:'provider_http_error',http_status:429,
      provider_error_code:'concurrency_limit_exceeded',retry_at_ms:1900000000000,body:token,headers:token};
@@ -1413,6 +1420,22 @@ if(process.platform!=='win32'){
    }
   }
   console.log('Scoped usage HTTP diagnostics passed');
+  for(const suffix of ['','Private','Stale']){
+   scenario='sessionUsageProtocol'+suffix;calls=[];
+   const report=await readSessionUsage(diagnosticClient,session_id);
+   const base={kind:'attempt',status:'failed',failure:'provider_protocol_error'};
+   assert.deepEqual(report.turns[1].requests,[base,suffix?base:{...base,protocol_error_code:'chat_stream_error'}]);
+   assert.ok(!JSON.stringify(report).includes(token));
+   assert.deepEqual((await readSessionUsage({...diagnosticClient,diagnostics:false},session_id)).turns[1].requests,[base,base]);
+   assert.ok(calls.every(call=>call.startsWith('GET ')));
+   if(validateUsage&&!suffix){
+    const last=report.turns[1].requests[1];
+    assert.ok(validateUsage(report));
+    last.protocol_error_code=token;assert.equal(validateUsage(report),false);
+    last.protocol_error_code='chat_stream_error';last.failure='provider_timeout';assert.equal(validateUsage(report),false);
+   }
+  }
+  console.log('Scoped usage protocol diagnostics passed');
   scenario='sessionUsageEmpty';calls=[];
   const emptyUsage=await readSessionUsage(diagnosticClient,session_id);
   assert.deepEqual(emptyUsage.turns[0].requests.map(r=>r.content_state),['empty',undefined]);

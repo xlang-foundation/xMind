@@ -272,6 +272,10 @@
     "request": {
       "type": "object",
       "dependencies": {
+        "protocol_error_code": {
+          "required": ["failure"],
+          "properties": {"failure":{"const":"provider_protocol_error"}, "status":{"const":"failed"}}
+        },
         "http_status": {
           "required": ["failure"],
           "properties": {"failure":{"const":"provider_http_error"}, "status":{"const":"failed"}}
@@ -379,6 +383,15 @@
         "idle_ms": {"$ref": "#/definitions/count"},
         "received_output": {"type": "boolean"},
         "http_status": {"type":"integer","minimum":400,"maximum":599},
+        "protocol_error_code": {
+          "enum": [
+            "chat_provider_error_event", "chat_event_invalid", "chat_stream_error",
+            "chat_tool_truncated", "chat_tool_invalid", "chat_action_unavailable",
+            "chat_action_fields_invalid", "chat_action_field_ambiguous", "chat_action_arguments_invalid",
+            "chat_upstream_protocol_error", "chat_rate_limit", "chat_quota_exhausted", "chat_concurrency_limit",
+            "chat_authentication", "chat_model_unavailable", "chat_context_limit"
+          ]
+        },
         "provider_error_code": {"type":"string"},
         "retry_at_ms": {"type":"integer","minimum":0,"maximum":253402300799999},
         "failure": {

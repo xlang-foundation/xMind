@@ -84,7 +84,7 @@ inline bool one_of(const Json& value,std::initializer_list<std::string_view> opt
     return std::find(options.begin(),options.end(),text)!=options.end();
 }
 // Never forward arbitrary server fields, text, provider payloads or tool output.
-inline Json request_row(const Json& raw,bool include_limits,bool diagnostics,bool terminal_http_failure){
+inline Json request_row(const Json& raw,bool include_limits,bool diagnostics,bool terminal_failure){
     require(one_of(raw.at("kind"),{"tool","reply","retry","attempt"}));
     require(one_of(raw.at("status"),{"retried","completed","running","continued","unconfirmed","interrupted","failed"}));
     Json row={{"kind",raw.at("kind")},{"status",raw.at("status")}};
@@ -118,7 +118,13 @@ inline Json request_row(const Json& raw,bool include_limits,bool diagnostics,boo
         if(raw.contains("received_output")&&raw.at("received_output").is_boolean())
             row["received_output"]=raw.at("received_output");
     }
-    if(terminal_http_failure && row.at("status")=="failed" && row.value("failure","")=="provider_http_error" &&
+    if(terminal_failure && row.at("status")=="failed" && row.value("failure","")=="provider_protocol_error" &&
+       raw.contains("protocol_error_code")){
+        const Json event={{"reason","provider_protocol_error"},{"protocol_error_code",raw.at("protocol_error_code")}};
+        const auto safe=watch_protocol::project("run.failed",event,true).at("payload");
+        if(safe.contains("protocol_error_code"))row["protocol_error_code"]=safe.at("protocol_error_code");
+    }
+    if(terminal_failure && row.at("status")=="failed" && row.value("failure","")=="provider_http_error" &&
        raw.contains("http_status")){
         // Share the watch allowlist and status/code pairing even for a remote backend.
         Json event={{"reason","provider_http_error"},{"status",raw.at("http_status")}};
@@ -159,10 +165,10 @@ inline Json project(const Json& source,const std::string& session,const std::str
         turn.elapsed.add(t,"elapsed_ms");
         Json rows=Json::array();
         const auto& calls=t.at("requests");
-        const bool http_failure=diagnostics && t.at("state")=="failed" &&
-            t.contains("failure_reason") && t.at("failure_reason")=="provider_http_error";
         for(const auto& call:calls){
-            auto row=request_row(call,include_limits,diagnostics,http_failure && rows.size()+1==calls.size());
+            const bool terminal_failure=diagnostics && t.at("state")=="failed" && rows.size()+1==calls.size() &&
+                t.contains("failure_reason") && call.contains("failure") && t.at("failure_reason")==call.at("failure");
+            auto row=request_row(call,include_limits,diagnostics,terminal_failure);
             turn.add(row);
             all.add(row);
             if(timing){

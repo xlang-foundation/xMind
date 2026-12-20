@@ -472,6 +472,7 @@ int main(int argc,char** argv) {
                 }
                 if(intervening)store.append_event(id,"tool.started",R"({"name":"read_file"})");
                 auto failure=nlohmann::json{{"reason",reason},{"message","PRIVATE"},{"phase","response_headers"},
+                        {"protocol_error_code",id=="private-stream"?"PRIVATE":"chat_stream_error"},
                         {"action_error",id=="unsafe-category"?"PRIVATE":"invalid_action"},
                         {"response_format","json"},{"timeout_kind","idle"},{"idle_ms",60000},{"deadline_ms",300000},
                         {"received_output",false},{"status",429},{"provider_error_code","insufficient_quota"},{"retry_at_ms",1900000000000LL},
@@ -487,6 +488,10 @@ int main(int argc,char** argv) {
                     !requests[0].contains("ttft") && !requests[1].contains("cache") &&
                     requests.dump().find("PRIVATE")==std::string::npos,"Keep retry and partial counts without provider text");
                 require(!requests[0].contains("action_error"),"Failure attributed to original retry");
+                require(!requests[0].contains("protocol_error_code"),"Stream error attached to an earlier attempt");
+                if(reason=="provider_protocol_error" && !intervening && id!="private-stream")
+                    require(requests[1].value("protocol_error_code","")=="chat_stream_error","Lost stream error in turn metrics");
+                else require(!requests[1].contains("protocol_error_code"),"Untrusted or mismatched stream diagnostic");
                 if(reason=="provider_incomplete_action" && !intervening && id!="stale-timing" && id!="unsafe-category")
                     require(requests[1].value("action_error","")=="invalid_action","Missing final failure category");
                 else require(!requests[1].contains("action_error"),"Untrusted or mismatched failure category");
@@ -496,6 +501,8 @@ int main(int argc,char** argv) {
                 return requests.at(1);
             };
             failed("legacy-category","provider_incomplete_action");
+            failed("private-stream","provider_protocol_error");
+            failed("later-stream","provider_protocol_error",true);
             failed("unsafe-category","provider_incomplete_action");
             failed("stale-timing","provider_incomplete_action");
             failed("late-timing","provider_incomplete_action",true);

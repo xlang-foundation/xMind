@@ -1257,6 +1257,21 @@ const requestStates=new Map([['retried','Retried'],['completed','Completed'],['r
   ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted'],['failed','Failed']]);
 const requestFailures=new Map([['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
   ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
+const streamFailureLabels=new Map([
+  ['chat_provider_error_event','Provider error event'],['chat_event_invalid','Invalid stream event'],
+  ['chat_stream_error','Provider stream error'],['chat_tool_truncated','Truncated tool call'],
+  ['chat_tool_invalid','Invalid tool call'],['chat_action_unavailable','Unavailable action'],
+  ['chat_action_fields_invalid','Unexpected action fields'],['chat_action_field_ambiguous','Ambiguous action field'],
+  ['chat_action_arguments_invalid','Invalid action arguments'],['chat_upstream_protocol_error','Upstream protocol error'],
+  ['chat_rate_limit','Rate limit'],['chat_quota_exhausted','Quota exhausted'],
+  ['chat_concurrency_limit','Concurrency limit'],['chat_authentication','Authentication failed'],
+  ['chat_model_unavailable','Model unavailable'],['chat_context_limit','Context limit']
+]);
+function requestFailureLabel(request){
+  if(request.status==='failed'&&request.failure==='provider_protocol_error')
+    return streamFailureLabels.get(request.protocol_error_code)||requestFailures.get(request.failure);
+  return requestFailures.get(request.failure);
+}
 function validRequestLimits(limits){
   if(!limits)return false;
   const {idle_ms,deadline_ms,remaining_ms,run_ms}=limits;
@@ -1370,7 +1385,7 @@ function requestMetadata(r,i,sidebar){
   const status=requestStates.get(r.status)??(r.kind==='retry'?'Retried':'Status —');
   const failure=r.status==='failed'&&r.failure==='provider_incomplete_action'&&retryErrors.has(r.action_error)
     ?retryErrors.get(r.action_error)
-    :(r.status==='failed'||(r.status==='continued'&&r.failure==='provider_timeout'))&&requestFailures.get(r.failure);
+    :(r.status==='failed'||(r.status==='continued'&&r.failure==='provider_timeout'))&&requestFailureLabel(r);
   const text='#'+(i+1)+' · '+status+requestRetryDetails(r)+(failure?' · '+failure:'')+' · '+label+(sidebar?' · TTFT '+duration(r.ttft):'');
   const split=validCount(r.uncached)||validCount(r.cache_write)
     ?' · Uncached '+count(r.uncached)+' · Cache write '+count(r.cache_write)+' · Cache read '+count(r.cache):'';
@@ -1442,6 +1457,8 @@ const turnStopLabels=new Map([
 function stopExplanation(turn){
   if(turn.state!=='failed')return;
   const last=turn.requests.at(-1);
+  if(turn.failure_reason==='provider_protocol_error'&&last?.status==='failed'&&last.failure===turn.failure_reason)
+    return chatStreamMessages.get(last.protocol_error_code)||turnStopLabels.get(turn.failure_reason);
   if(turn.failure_reason==='provider_incomplete_action'&&last?.status==='failed'&&last.failure===turn.failure_reason){
     if(last.action_error==='empty')return 'The model returned an empty final reply.';
     if(last.action_error==='invalid_action')return 'The final proposal was malformed. xMind skipped it.';
@@ -1570,7 +1587,7 @@ function renderUsageGaps(panel,turns,open,reveal){
     const fields=missing.map(key=>key==='input'&&request.input_partial?'complete input':key);
     if(request.input_partial&&validCount(request.input))fields.unshift('complete input');
     const label=missing.length===3&&!validCount(request.total)?'No token counts':'Missing '+fields.join(', ');
-    const failure=request.status==='failed'&&requestFailures.get(request.failure);
+    const failure=request.status==='failed'&&requestFailureLabel(request);
     const state=failure||(turn.state==='cancelled'&&request.status==='unconfirmed'?'Cancelled turn':requestStates.get(request.status));
     gaps.push(requestJump(reveal,turn,index,label+(state?' · '+state:'')));
   });

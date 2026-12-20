@@ -4157,6 +4157,23 @@ test('confirmed provider failures retain usage and expose only recognized reason
  }finally{r.dom.window.close();}
 });
 
+test('stream failure metrics identify the provider signal without exposing raw details',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [code,text] of [['chat_stream_error','Provider stream error'],
+     ['chat_quota_exhausted','Quota exhausted'],['PRIVATE','Invalid provider response']]){
+   const failure='provider_protocol_error';
+   const requests=[{kind:'attempt',status:'failed',failure,protocol_error_code:code,message:'PRIVATE',ms:163536}];
+   r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
+     turnMetrics:[{first:1,last:1,state:'failed',failure_reason:failure,requests}]});
+   for(const root of [doc.querySelector('#editor-metrics > #inspector-metrics'),doc.getElementById('history')]){
+    assert.ok(root.querySelector('.request-meta').textContent.includes(text),text);
+    assert.doesNotMatch(root.textContent,/PRIVATE/);
+   }
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('a stale edit stops the batch without claiming previous changes were undone',()=>{
  const r=renderer();
  try{

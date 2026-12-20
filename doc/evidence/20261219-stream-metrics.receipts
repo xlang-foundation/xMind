@@ -1,0 +1,46 @@
+macOS 26.7.3 arm64
+d7cac81d445dd75f78755f28a93fbd803dd129c387c79125c4737cb926be3e29  .native-source-179/build/Native/xmind
+e619ff8f342ade1338208ddcb012f703878627a279581c56ad5c1a0c1e626f0c  ui/chat.js
+ 1/60 Test #57: xlang_repository_contract .....................   Passed    0.67 sec
+17/60 Test #10: native_application_cli_contract ...............   Passed   38.54 sec
+100% tests passed out of 60
+Total Test time (real) =  43.08 sec
+ℹ tests 1209
+ℹ suites 0
+ℹ pass 1209
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 56216.396292
+Both workspace journal snapshots matched across the idle restart.
+Mac session a8395563338fa276726da1473b0c58e9
+Edge · No token counts · Provider stream error · Turn 30 / #1
+Edge · No token counts · Provider HTTP error · Turn 31 / #1
+Edge · 31 turns · 5 requests · 2 failed turns · ≥3596 input · ≥134 output · ≥0 cache · 297.1s model · 310.4s total
+{"diagnostics":false,"turns":31,"stream":"provider_protocol_error","http":"provider_http_error","schema":"pass"}
+{"diagnostics":true,"turns":31,"stream":"provider_protocol_error","code":"chat_stream_error","http":"provider_http_error","status":503,"schema":"pass"}
+Linux 6.12.115-0-virt aarch64
+5e51e69279ce3ef341671d6a764bc8fae98a50f81290f145053e91419b554d40  protocol843.cpio
+6e754ab14cc194691e1629596568238d62b2166880fb083fec7272a0e42208a3  linux-commands
+211a75b2a396e7762cb6e1f574e895b711b81b9df25b1363f047b496c1beb5dd  linux-xmind
+b53c64188eebb1b1089442e12998dc85aab3092f267a6e117d533a76a9fcf1fc  linux-repository
+execute failed: database or disk is full
+XMIND WAIT /repository status=256
+XMIND GUEST FAIL
+5867e56402de820584a9ba49cc83cd457e4dda1796fd22a07bf812e741c2ba4c  protocol844.cpio
+b53c64188eebb1b1089442e12998dc85aab3092f267a6e117d533a76a9fcf1fc  linux-repository
+XMIND WAIT /repository status=0
+XMIND WAIT /commands status=0
+XMIND WAIT /owner_loss status=0
+XMIND WAIT /server_owner_loss status=0
+XMIND WAIT /removal_before status=0
+XMIND WAIT /removal_rollback status=0
+XMIND WAIT /removal_collision status=0
+XMIND WAIT /removal_modified status=0
+XMIND WAIT /removal_missing status=0
+XMIND WAIT /edit_skip status=0
+XMIND WAIT /session_model status=0
+Scoped usage HTTP diagnostics passed
+Scoped usage protocol diagnostics passed
+XMIND WAIT /application_cli status=0

@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Provider stream failures in Metrics — 2026-12-19
+
+[Saved Edge session and scoped CLI replay](evidence/20261219-stream-metrics.md)
+distinguished a provider stream error from the subsequent HTTP 503.
+All 60 Mac native tests and 1,209 browser and editor tests passed.
+Linux passed 12 scenarios including a repository rerun in the smaller
+journal guest. The live Mac mixed trial still needs a clean pass.
+
+
 ## Mixed Edge restart and fresh reads — 2026-12-19
 
 [Two paired trials](evidence/20261219-mixed-restart.md) exposed and
