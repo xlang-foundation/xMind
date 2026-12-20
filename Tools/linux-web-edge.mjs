@@ -92,8 +92,9 @@ if (driver === "--mac") {
   try {
     const { promise, resolve } = Promise.withResolvers();
     const conflict = ["handoff-delete", "handoff-recreate", "handoff-restore", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit", "handoff-crash-command", "handoff-stop-command"].includes(mode) ? mode.slice(8) : undefined;
+    const empty=mode==="handoff-empty"||mode==="handoff-empty-short";
     const changed = Promise.withResolvers();
-    const reader = bridge.read(resolve, undefined, conflict || mode==="handoff-http-write" || mode==="handoff-server-crash" || mode==="handoff-context-restart" ? changed.resolve : undefined);
+    const reader = bridge.read(resolve, undefined, empty || conflict || mode==="handoff-http-write" || mode==="handoff-server-crash" || mode==="handoff-context-restart" ? changed.resolve : undefined);
     await Promise.race([
       promise,
       reader.then(() => {
@@ -113,7 +114,13 @@ if (driver === "--mac") {
     };
     const changeBranch=mode==="handoff-checkout"||mode==="handoff-worktree";
     const changeOrigin=mode==="handoff-origin";
-    if (mode==="handoff-switch"||mode==="handoff-guidance"||mode==="handoff-nested"||changeBranch||changeOrigin) {
+    if(empty){
+      const {emptyEdge}=await import("./empty-reply-handoff.mjs");
+      await emptyEdge(chromium,56385,mode==="handoff-empty-short",async()=>{
+        vm.stdin.write("review-empty\n");
+        await changed.promise;
+      });
+    } else if (mode==="handoff-switch"||mode==="handoff-guidance"||mode==="handoff-nested"||changeBranch||changeOrigin) {
       const {switchEdge}=await import("./workspace-switch-edge.mjs");
       await switchEdge(chromium,56385,mode!=="handoff-switch",mode==="handoff-nested"||changeBranch||changeOrigin,changeBranch,changeOrigin);
     } else if(mode==="handoff-browser-managed"||mode==="handoff-browser-existing"){

@@ -9,7 +9,7 @@ const path = require('node:path');
 const installed=process.env.XMIND_TEST_RENDERER_ROOT;
 const entry=path.join(installed?fs.realpathSync(installed):path.resolve(__dirname,'..'),'extension.js');
 const requireExtension=require('node:module').createRequire(entry);
-const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = requireExtension('./client');
+const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,reconcileTerminal,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = requireExtension('./client');
 const {planFixture,inputMessage,nestedWaitPlanFixture}=require('./plan-fixture');
 
 function harness(options={}) {
@@ -130,6 +130,11 @@ function harness(options={}) {
     else if(options.runs && /^\/v1\/runs\/[^/]+(?:\/operations|\/events)?$/.test(target.pathname)) {
       const id=target.pathname.split('/')[3],run=options.runs.find(item=>item.id===id);assert.ok(run,'Host must request only selected-session runs');
       data=target.pathname.endsWith('/operations')?(options.operationsByRun?.[id]||[]):target.pathname.endsWith('/events')?(target.search==='?after=0'?[{seq:1,kind:'run.'+run.state,data:{}}]:[]):run;
+      if(options.finishDuringStatus){
+        if(data===run)options.runs=[{...run,state:'failed'}];
+        if(target.pathname.endsWith('/events')&&target.search==='?after=1'&&run.state==='failed')
+          data=[{seq:2,run_id:id,kind:'run.failed',data:{reason:'provider_incomplete_action'}}];
+      }
     }
     else if(target.pathname==='/v1/runs/finished/cancel'){
       assert.equal(requestOptions.method,'POST');
@@ -220,7 +225,7 @@ function harness(options={}) {
     dispose(){languageServerEditorCalls.push({type:'dispose'});}
   }
   let intervalID=0;
-  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:requireExtension('./client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
+  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:requireExtension('./client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,reconcileTerminal,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
   const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?(options.backendUrl??'http://localhost:8765'):key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
@@ -421,6 +426,17 @@ test('sidebar streams model/process deltas without metadata reads and reconciles
   await feed.options.onEvent({seq:++seq,run_id:'finished',kind:'tool.completed',data:{name:'read_file',data:{content:'Synthetic durable result'}}});
   const tasks=h.scheduledTasks.filter(task=>task.delay===100);assert.equal(tasks.length,initialTasks+1,'Durable changes share one pending reconciliation');tasks.at(-1).callback();await until(()=>h.requests.length>initialReads);await new Promise(resolve=>setImmediate(resolve));
   assert.equal(h.streams.length,1);assert.equal(feed.options.signal.aborted,false);assert.ok(!h.requests.includes('/v1/runs'));assert.ok(!h.requests.some(route=>/\/(?:cancel|decision)$/.test(route)));assert.deepEqual(h.errors,[]);
+ }finally{view.close();}
+});
+
+test('sidebar drains a failure first observed in the session run list',async()=>{
+ const h=harness({runs:[{id:'finished',session_id:'saved',state:'running'}],finishDuringStatus:true});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  await until(()=>view.posted.some(m=>m.type==='event'&&m.event.kind==='run.failed'));
+  assert.equal(view.posted.filter(m=>m.type==='event'&&m.event.kind==='run.failed').length,1);
+  assert.equal(view.posted.findLast(m=>m.type==='status').text,'failed');
  }finally{view.close();}
 });
 

@@ -1700,3 +1700,22 @@ test('discard before dispatch suppresses a queued provider lookup and removes it
   assert.equal(calls,0);
  }finally{view.dispose();}
 });
+
+for(const owned of [false,true])test('browser drains a failure first visible in the session run list, owned='+owned,async()=>{
+ const active={id:'root',session_id:'session',state:'running',parent_id:'',graph_root:false};
+ const terminal={...active,state:'failed'},posted=[];
+ let settled=false;
+ const events=async(id,cursor)=>settled&&!cursor?[{seq:1,run_id:id,kind:'run.failed',data:{reason:'provider_incomplete_action'}}]:[];
+ const client={status:async()=>settled?terminal:active,events,treeEvents:events,ownedChildren:async()=>[],
+  operations:async()=>[],history:async()=>[],runs:async()=>{settled=true;return [terminal];}};
+ const view=new BrowserController(client,m=>posted.push(m));
+ view.session='session';view.runId='root';view.runs=[active];view.health={owned_child_observation:owned};
+ try{
+  await view.poll();
+  assert.equal(posted.findLast(m=>m.type==='status')?.text,'failed');
+  assert.equal(posted.findLast(m=>m.type==='transcript')?.preserveLive,false);
+  assert.equal(posted.filter(m=>m.type==='event'&&m.event.kind==='run.failed').length,1);
+  await view.poll();
+  assert.equal(posted.filter(m=>m.type==='event'&&m.event.kind==='run.failed').length,1);
+ }finally{view.dispose();}
+});

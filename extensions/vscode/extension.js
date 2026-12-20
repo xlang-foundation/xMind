@@ -2,7 +2,7 @@
 const vscode = require('vscode');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { copyToClipboard,actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
+const { copyToClipboard,actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,reconcileTerminal,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('./client');
 const { html } = require('./webview');
 const { editReview } = require('./edit-review');
 const {patchReview,canRestoreFileOperation}=require('./patch-review');
@@ -333,9 +333,11 @@ async function activate(context) {
     graphSnapshot=root;graphChildren=owned;graphPaths=snapshot.paths;graphOwners=new Map([[root.run.id,root],...snapshot.graphs.map(value=>[value.record.run.id,value.record])]);
     post({type:'graph',record:root,children,graphs:snapshot.graphs,treeInput:health?.graph_tree_human_input===true,histories:Object.fromEntries([...childHistory].filter(([child])=>owned.has(child)).map(([child,value])=>[child,value.history]))});
     for(const event of events){if(event.seq<=cursor)continue;post({type:event.run_id===id?'event':'graph-event',event,node_id:snapshot.paths.get(event.run_id)?.join('/')});cursor=event.seq;}
-    publishOperations(operations);post({type:'status',text:root.run.state});await readMcpInputs(id,version);if(version!==generation||!panel)return;
-    sessionRuns=await client.runs(sessionId);if(version!==generation || !panel)return;presentRuns();
-    if(['completed','failed','cancelled'].includes(root.run.state)){
+    publishOperations(operations);await readMcpInputs(id,version);if(version!==generation||!panel)return;
+    const runs=await client.runs(sessionId);if(version!==generation || !panel)return;
+    const latest=reconcileTerminal(root.run,runs,sessionId);
+    sessionRuns=runs;presentRuns();post({type:'status',text:latest.state});
+    if(['completed','failed','cancelled'].includes(latest.state)){
       const finalEvents=await client.graphEvents(id,cursor);if(version!==generation || !panel)return;
       for(const event of finalEvents){if(event.seq<=cursor)continue;if(event.run_id!==id&&!owned.has(event.run_id))throw new Error('Final event does not belong to the observed graph.');post({type:event.run_id===id?'event':'graph-event',event,node_id:snapshot.paths.get(event.run_id)?.join('/')});cursor=event.seq;}
       const history=await historyPager.refresh();if(version!==generation || !panel)return;post({type:'transcript',...history});
@@ -367,10 +369,11 @@ async function activate(context) {
         if (version !== generation) return;
         post({ type:'transcript',...history,preserveLive:true });
       }
-      const run = await client.status(id);
+      let run = await client.status(id);
       if (version !== generation) return;
       const runs=await client.runs(sessionId);
       if(version!==generation) return;
+      run=reconcileTerminal(run,runs,sessionId);
       sessionRuns=runs;presentRuns();
       post({ type: 'status', text: run.state });
       const operations = await client.operations(id,sessionId);
@@ -414,9 +417,11 @@ async function activate(context) {
     let snapshot=await observeOwnedRun(client,run,sessionId,cursor);if(version!==generation||!panel)return;publish(snapshot);
     run=await client.status(id);if(version!==generation||!panel)return;
     validRoot(run);
+    const runs=await client.runs(sessionId);if(version!==generation||!panel)return;
+    run=reconcileTerminal(run,runs,sessionId);
     if(['completed','failed','cancelled'].includes(run.state)){snapshot=await observeOwnedRun(client,run,sessionId,cursor);if(version!==generation||!panel)return;publish(snapshot);await refreshGitChangesSnapshot().catch(()=>{});}
     await readPlan(id,version);if(version!==generation||!panel)return;await readMcpInputs(id,version);if(version!==generation||!panel)return;
-    const history=await historyPager.refresh(),runs=await client.runs(sessionId);if(version!==generation||!panel)return;
+    const history=await historyPager.refresh();if(version!==generation||!panel)return;
     sessionRuns=runs;presentRuns();post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(run.state)});post({type:'status',text:run.state});if(health?.session_inbox_dispatch===true)await refreshInbox(client,sessionId,version);
     pendingTreeEvents=!snapshot.caughtUp;
   }

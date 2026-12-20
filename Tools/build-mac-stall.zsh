@@ -3,7 +3,7 @@
 # Keep TLS verification, the original request URL and all timeouts intact.
 set -euo pipefail
 umask 077
-[[ ( $# == 1 || ( $# == 2 && $2 == --handoff ) ) && $(uname -s) == Darwin ]]
+[[ ( $# == 1 || ( $# == 2 && ( $2 == --handoff || $2 == --empty ) ) ) && $(uname -s) == Darwin ]]
 cd "$1"
 src=${PWD:h}/Native/src
 [[ -f $src/curl_provider_transport.cpp ]]
@@ -11,7 +11,18 @@ graph=$(ninja -t commands Native/xmind)
 line=$(print -r -- "$graph" | grep ' -c .*/curl_provider_transport.cpp$')
 link=$(print -r -- "$graph" | tail -1)
 [[ $link == ': && '*" -o Native/xmind "*' && :' ]]
-if [[ ${2:-} == --handoff ]]; then
+if [[ ${2:-} == --empty ]];then
+  target=Native/xmind-empty-only
+  sed '/set(CURLOPT_PROXY, "");/a\
+    const char* ca = std::getenv("XMIND_HANDOFF_CA");\
+    if (!ca || !*ca || !request.url.starts_with("https://serve.cantorai.com/v1/")) throw TransportError("Expected empty fixture");\
+    Headers relay;\
+    relay.add("serve.cantorai.com:443:127.0.0.1:56387");\
+    set(CURLOPT_CONNECT_TO,relay.get());\
+    set(CURLOPT_CAINFO,ca);
+' "$src/curl_provider_transport.cpp" >"$target.cpp"
+  [[ $(grep -c 'set(CURLOPT_CONNECT_TO,' "$target.cpp") == 1 ]]
+elif [[ ${2:-} == --handoff ]]; then
   target=Native/xmind-handoff-only
   sed '/set(CURLOPT_PROXY, "");/a\
     const char* ca = std::getenv("XMIND_HANDOFF_CA");\

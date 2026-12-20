@@ -10,9 +10,10 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
+const empty=conflict==="empty"||conflict==="empty-short";
+assert.ok([undefined,"empty","empty-short", "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
 assert.equal(process.platform, "darwin");
-assert.equal(basename(program), "xmind-handoff-only");
+assert.equal(basename(program), empty?"xmind-empty-only":"xmind-handoff-only");
 process.umask(0o077);
 const dir = process.cwd(), root = join(dir, "vue-benchmark");
 assert.equal(realpathSync(root), root);
@@ -26,7 +27,7 @@ const db = prefix + ".sqlite", ca = prefix + ".crt", secret = prefix + ".key";
 const pem = execFileSync(process.env.OPENSSL || "openssl", [
   "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
   "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-addext",
-  "subjectAltName=IP:127.0.0.1", "-keyout", "/dev/stdout", "-out", "/dev/stdout",
+  empty?"subjectAltName=DNS:serve.cantorai.com":"subjectAltName=IP:127.0.0.1", "-keyout", "/dev/stdout", "-out", "/dev/stdout",
 ], { encoding: "utf8" });
 const tls = { key: pem.match(/-----BEGIN PRIVATE KEY-----[^]+?-----END PRIVATE KEY-----/)[0],
   cert: pem.match(/-----BEGIN CERTIFICATE-----[^]+?-----END CERTIFICATE-----/)[0] };
@@ -64,7 +65,7 @@ try {
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
   if(conflict?.startsWith("browser-"))browserTest=await (await import("./browser-handoff.mjs")).browserFixture(chromium,conflict==="browser-existing",undefined,{root,files});
-  fixture = await handoff(root, {editor,browserTest,queueStop:conflict==="queue-stop",sourceTest:conflict==="source",server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {empty:empty?conflict:null,editor,browserTest,queueStop:conflict==="queue-stop",sourceTest:conflict==="source",server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -95,7 +96,10 @@ try {
     }
     throw Error("UI restart timed out");
   };
-  if(browserTest){
+  if(empty){
+    const {emptyEdge}=await import("./empty-reply-handoff.mjs");
+    await emptyEdge(chromium,port,conflict==="empty-short",()=>fixture.changeDuringReview("empty"));
+  } else if(browserTest){
     await browserTest.drive(port);
   } else if(switching){
     const {switchEdge}=await import("./workspace-switch-edge.mjs");

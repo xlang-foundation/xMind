@@ -7,6 +7,7 @@ const validateEditInspection=typeof module!=='undefined'&&module.exports?require
 const canRestoreFileOperation=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/patch-review').canRestoreFileOperation:globalThis.XMindPatchReview.canRestoreFileOperation;
 const ProfileController=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').ProviderProfileController:globalThis.XMindBackend.ProviderProfileController;
 const observeGraphTree=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').observeGraphTree:globalThis.XMindBackend.observeGraphTree;
+const reconcileTerminal=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').reconcileTerminal:globalThis.XMindBackend.reconcileTerminal;
 const observeOwnedRun=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').observeOwnedRun:globalThis.XMindBackend.observeOwnedRun;
 const validatePlanObservation=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').validatePlanObservation:globalThis.XMindBackend.validatePlanObservation;
 const validatePlanInputText=typeof module!=='undefined'&&module.exports?require('../../extensions/vscode/client').validatePlanInputText:globalThis.XMindBackend.validatePlanInputText;
@@ -457,13 +458,15 @@ class BrowserController {
     if(run.graph_root){const events=await this.client.graphEvents(id,this.cursor),snapshot=await this.graphSnapshot(id,version);if(!snapshot)return;
       for(const event of events){if(event.seq<=this.cursor)continue;if(event.run_id!==id&&!this.children.has(event.run_id))throw new Error('Unowned graph event');this.post({type:event.run_id===id?'event':'graph-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')});this.cursor=event.seq;}
     }else{const events=await this.client.events(id,this.cursor),operations=await this.client.operations(id,this.session);if(!this.observing(id,version))return;for(const event of events){if(event.seq<=this.cursor)continue;if(event.run_id!==id)throw new Error('Unowned run event');this.post({type:'event',event});this.cursor=event.seq;}this.publishOperations(operations);}
-    const latest=await this.client.status(id);if(!this.observing(id,version))return;
+    let latest=await this.client.status(id);if(!this.observing(id,version))return;
+    const runs=await this.client.runs(this.session);if(!this.observing(id,version))return;
+    latest=reconcileTerminal(latest,runs,this.session);
     if(['completed','failed','cancelled'].includes(latest.state)){
       const final=run.graph_root?await this.client.graphEvents(id,this.cursor):await this.client.events(id,this.cursor);if(!this.observing(id,version))return;
       if(run.graph_root&&!await this.graphSnapshot(id,version))return;
       for(const event of final){if(event.seq<=this.cursor)continue;if(event.run_id!==id&&!this.children.has(event.run_id))throw new Error('Unowned final event');this.post({type:event.run_id===id?'event':'graph-event',event,node_id:this.graphPaths.get(event.run_id)?.join('/')??this.children.get(event.run_id)?.node_id});this.cursor=event.seq;}
     }
-    await this.refreshMcpInputs(id,version);if(!this.observing(id,version))return;const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.observing(id,version))return;this.runs=runs;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(latest.state)});this.post({type:'status',text:latest.state});await this.refreshInbox();if(this.observing(id,version)&&!this.busy())await this.drainInbox(version);
+    await this.refreshMcpInputs(id,version);if(!this.observing(id,version))return;const history=await this.readHistory(this.session);if(!this.observing(id,version))return;this.runs=runs;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(latest.state)});this.post({type:'status',text:latest.state});await this.refreshInbox();if(this.observing(id,version)&&!this.busy())await this.drainInbox(version);
   }catch(error){if(error.status===409&&this.observing(id,version)){this.graph=undefined;this.post({type:'graph-clear'});}if(this.observing(id,version))this.post({type:'error',text:error.message});}finally{if(this.observing(id,version)){if(!this.busy())await this.readSkills();await this.readContext(true).catch(error=>{if(this.observing(id,version))this.post({type:'error',text:error.message});});}}}
   async graphSnapshot(id,version){
     const root=await this.client.graph(id);if(root.run.id!==id||root.run.session_id!==this.session)throw new Error('Graph observation changed');
@@ -482,9 +485,11 @@ class BrowserController {
     let snapshot=await observeOwnedRun(this.client,run,this.session,this.cursor);if(!this.observing(id,version))return;publish(snapshot);
     run=await this.client.status(id);if(!this.observing(id,version))return;
     validRoot(run);
+    const runs=await this.client.runs(this.session);if(!this.observing(id,version))return;
+    run=reconcileTerminal(run,runs,this.session);
     if(['completed','failed','cancelled'].includes(run.state)){snapshot=await observeOwnedRun(this.client,run,this.session,this.cursor);if(!this.observing(id,version))return;publish(snapshot);}
     await this.readPlan(id,version);if(!this.observing(id,version))return;await this.refreshMcpInputs(id,version);if(!this.observing(id,version))return;
-    const history=await this.readHistory(this.session),runs=await this.client.runs(this.session);if(!this.observing(id,version))return;
+    const history=await this.readHistory(this.session);if(!this.observing(id,version))return;
     this.runs=runs;this.pendingTreeEvents=!snapshot.caughtUp;this.present();this.post({type:'transcript',...history,preserveLive:['queued','running','paused'].includes(run.state)});this.post({type:'status',text:run.state});await this.refreshInbox();if(!this.busy())await this.drainInbox(version);
     this.watch();
   }

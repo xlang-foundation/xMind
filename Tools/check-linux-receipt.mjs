@@ -19,7 +19,11 @@ export function receipt(log, scenario, mode, result) {
     "XMIND WAIT /" + scenario + " status=0",
     "XMIND GUEST PASS"
   ]);
-  if (mode === "handoff-http-write") {
+  if(mode==="handoff-empty"||mode==="handoff-empty-short"){
+    const journal=unique(log,"EMPTY JOURNAL PASS ");
+    assert.equal(unique(result,"EMPTY EDGE PASS "),journal);
+    assert.equal(journal.split(" ")[0],mode.endsWith("-short")?"short":"success");
+  } else if (mode === "handoff-http-write") {
     const journal = JSON.parse(unique(log, "HTTP WRITE JOURNAL PASS "));
     const ui = unique(result, "HTTP WRITE EDGE PASS ");
     assert.match(ui, /^\d+(?:\.\d+)+ xmind-[a-f0-9]{32}-[1-9]\d*$/);

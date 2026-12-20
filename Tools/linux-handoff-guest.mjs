@@ -92,6 +92,9 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 }
 
 export async function handoff(root, local, program = local?.program ?? "/xmind", editor=local?.editor) {
+  const empty=local?local.empty:existsSync("/empty-reply-handoff.mjs")?
+    (existsSync("/empty-short")?"empty-short":"empty"):null;
+  if(empty)return (await import("./empty-reply-handoff.mjs")).emptyFixture(root,local,program,empty==="empty-short");
   const linuxBrowser=!local&&existsSync("/browser-mode")?JSON.parse(readFileSync("/browser-mode","utf8")):null;
   const browserTest=linuxBrowser?await (await import("./browser-handoff.mjs")).browserFixture(null,linuxBrowser.attached,linuxBrowser,{root}):local?.browserTest;
   const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
