@@ -106,3 +106,55 @@ cd0abe9e96dfcf2f3ba88b8c18e47f5faae401fe8db51536e1cc40251335a605.
 
 This verifies cancellation during permission review. Cancellation
 during a running process or live generation needs separate evidence.
+
+## Stop during a streamed tool proposal
+
+Repeat the guidance scenario with `EDGE_TEST_SWITCH_STOP=stream`.
+The primary workspace has a pending file approval and queued prompt.
+In the secondary workspace the TLS peer flushes HTTP 200 headers,
+waits 120 ms and writes a syntactically complete create_file tool
+delta. It never sends a finish frame. Click Stop when Edge shows
+Preparing tools and hold the HTTP 202 reply across workspace selection.
+
+The peer must observe disconnection before the next model request.
+The cancelled journal must contain model.tool_delta and one cancellation,
+with no executed or proposed operation, assistant answer or tool turn.
+Verify the primary workspace's pending approval and draft as above.
+Return to the secondary session, ask a fresh arithmetic question and
+reload. Verify neither the provisional contents nor the first project's
+answer entered the new conversation. Expand both requests in Edge and
+compare their measurements with CLI usage in the secondary workspace.
+
+Mac trial 1228 showed a real model delta but no first-token time in
+either client. The POSIX owner now records elapsed and first-token
+time for a cancelled stream with observed output using the existing
+attempt timing receipt. It leaves the provider outcome unconfirmed.
+
+| Backend | Cancelled run | CLI first output / request | Edge after reload |
+| --- | --- | --- | --- |
+| Mac 1230 | 1c9ce062b20f47a791046ba6529db6eb | 123 / 283 ms | 0.12 / 0.28 s |
+| Linux ARM64 1231 | 3478c032bae0419ab0610b1c4d99a712 | 123 / 225 ms | 0.12 / 0.23 s |
+
+Both interrupted attempts showed unavailable input, output, cache and
+total. Both fresh replies showed 105 input, 10 output, 20 cached and
+115 total tokens from the controlled peer. Its socket closed without a
+finished response at 282 ms on Mac and 225 ms on Linux, measured from
+before the header write. These are single observations. They do not
+establish when a remote provider stops computation or billing.
+The original approval Stop scenario passed again on both (1232–1233).
+
+The first manifest comparison (1234) detected the replacement of the
+Mac test executable. Verification (1235) checked its preserved original
+against its original hash and the replacement against the run manifest.
+All 3,109 entries and 43 additional checks matched. Edge 159.0.4402.72
+on Mac verified startup after the idle service restart.
+
+| Binary | SHA-256 |
+| --- | --- |
+| Mac test owner | 23dad051701c4f40e0c3a52d572d9b95546518021321e9aebc99de80aa9a02d2 |
+| Mac service | 8e930e8d024be6b3f7c4f5f0db506be8c9046b3d89b568ebee3d1f9577763cca |
+| Linux ARM64 | 25c2911c0ae528f21751b692f2c6b5d54bbdf2518442d8065536dc0aee19ea2f |
+
+Live Edge check 1236 returned HTTP 504 from model discovery after
+30.427 seconds. Send stayed enabled with the selected model unchanged.
+Live cancellation with this build remains unverified.

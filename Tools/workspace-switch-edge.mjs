@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 export async function switchEdge(chromium, port, guidance=false, nested=false, changeBranch=false, changeOrigin=false) {
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   const release=Promise.withResolvers(), resumeRead=Promise.withResolvers();
-  const stopAcross=guidance&&!nested&&process.env.EDGE_TEST_SWITCH_STOP==="1";
+  const stream=guidance&&!nested&&process.env.EDGE_TEST_SWITCH_STOP==="stream";
+  const stopAcross=stream||guidance&&!nested&&process.env.EDGE_TEST_SWITCH_STOP==="1";
   const stopped=Promise.withResolvers(),releaseStop=Promise.withResolvers();
   const stopPaths=[];
   let stoppedRun,stoppedSession,oldStop;
@@ -82,10 +83,15 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
     if(guidance){
       await q("prompt").fill("Create clamp.cjs as a secondary policy example. Leave other files unchanged.");
       await q("send").click();
-      await review();
-      await allow.waitFor();
       const proposal=allow.locator("xpath=ancestor::section[@data-operation-id]");
-      assert.match(await proposal.locator(".guidance-binding").textContent(),/AGENTS\.md/);
+      if(stream){
+        await p.waitForFunction(()=>document.querySelector("#turn-progress-text").textContent.includes("Preparing tools"));
+        assert.equal(await allow.count(),0);
+      }else{
+        await review();
+        await allow.waitFor();
+        assert.match(await proposal.locator(".guidance-binding").textContent(),/AGENTS\.md/);
+      }
       if(stopAcross){
         stoppedRun=await q("runs").inputValue();
         stoppedSession=await q("sessions").inputValue();
@@ -204,6 +210,34 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
       assert.equal(await allow.count(),0);
       assert.ok(await q("cancel").isHidden());
       assert.equal(stopPaths.length,1);
+      if(stream){
+        const cancelled=q("history").locator(".usage-toggle").filter({hasText:/Cancelled/});
+        await cancelled.waitFor();
+        await q("prompt").fill("What is two plus three? Answer in words without using tools.");
+        await q("send").click();
+        const answer=p.getByText("Two plus three is five.",{exact:true});
+        await answer.first().waitFor();
+        const next=await q("runs").inputValue();
+        assert.ok(next&&next!==stoppedRun);
+        await p.reload();
+        await answer.first().waitFor();
+        await cancelled.waitFor();
+        assert.equal(await q("sessions").inputValue(),stoppedSession);
+        assert.equal(await q("runs").inputValue(),next);
+        assert.doesNotMatch(await q("history").innerText(),/STREAM_SENTINEL|Created clamp\.cjs\./);
+        const usage=q("history").locator(".turn-usage");
+        assert.equal(await usage.count(),2);
+        const rows=[];
+        for(const details of await usage.all()){
+          if(!await details.evaluate(el=>el.open))await details.locator("summary").click();
+          rows.push(await details.locator("tbody td").allInnerTexts());
+        }
+        assert.deepEqual(rows[0].slice(0,4),["—","—","—","—"]);
+        assert.match(rows[0][4],/^\d+\.\d+s$/);
+        assert.deepEqual(rows[1].slice(0,4),["105","10","20","115"]);
+        console.log("EDGE STREAM USAGE",JSON.stringify(rows));
+        console.log("EDGE STREAM STOP PASS",JSON.stringify({stoppedRun,next}));
+      }
       console.log("EDGE SWITCH STOP PASS",JSON.stringify({run,stoppedRun,stoppedSession}));
     }
     if(routeFailure)throw routeFailure;

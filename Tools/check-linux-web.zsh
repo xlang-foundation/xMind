@@ -98,6 +98,8 @@ if [[ ${7:-} == --contracts ]]; then
           print -r -- "$mode" > "$tag.switch"
           if [[ $mode == handoff-guidance && ${EDGE_TEST_SWITCH_STOP:-} == 1 ]];then
             print -r -- handoff-stop > "$tag.switch"
+          elif [[ $mode == handoff-guidance && ${EDGE_TEST_SWITCH_STOP:-} == stream ]];then
+            print -r -- handoff-stream > "$tag.switch"
           fi
           marker=("$tag.switch")
         fi

@@ -125,7 +125,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const changeOrigin=mode==="handoff-origin";
   const checkoutConflict=changeBranch||changeOrigin;
   const nested=local?local.nested:checkoutConflict||mode==="handoff-nested";
-  const stopAcross=local?local.guidance&&!local.nested&&process.env.EDGE_TEST_SWITCH_STOP==="1":mode==="handoff-stop";
+  const stopStream=local?local.guidance&&!local.nested&&process.env.EDGE_TEST_SWITCH_STOP==="stream":mode==="handoff-stream";
+  let disconnected;
+  const stopAcross=stopStream||(local?local.guidance&&!local.nested&&process.env.EDGE_TEST_SWITCH_STOP==="1":mode==="handoff-stop");
   const guidance=local?local.guidance:nested||mode==="handoff-guidance"||stopAcross;
   const relative=nested?"packages/shared/clamp.cjs":"clamp.cjs";
   const instructions=nested?"packages/AGENTS.md":"AGENTS.md";
@@ -261,13 +263,19 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (!nested && step === 9) testsReported(1, 0);
     if (step === 10) testsReported(6, 0);
     if(guidance){
-      assert.ok(step<=(nested?9:4));
+      assert.ok(step<=(nested?9:stopStream?5:4));
       const guide=readFileSync(root+"/xlang3/AGENTS.md","utf8");
       const messages=body.messages.map(m=>m.content??"").join("\n");
       const hasGuide=text=>messages.includes(JSON.stringify(text).slice(1,-1));
-      assert.equal(hasGuide(guide),step===2,"Secondary instructions crossed workspace boundary");
+      const follow=stopStream&&step===5;
+      assert.equal(hasGuide(guide),step===2||follow,"Secondary instructions crossed workspace boundary");
+      if(stopStream&&step>=3){
+        assert.ok(disconnected,"The interrupted stream remained open");
+        assert.doesNotMatch(JSON.stringify(body.messages),/STREAM_SENTINEL/);
+        if(follow)assert.match(messages,/two plus three/);
+      }
       if(nested&&(step===4||step===8))observed("repository_instructions_required");
-      assert.equal(hasGuide(added),nested?[4,5,8,9].includes(step):step>=3,"Incorrect primary instruction snapshot");
+      assert.equal(hasGuide(added),nested?[4,5,8,9].includes(step):step>=3&&!follow,"Incorrect primary instruction snapshot");
       if(nested){
         const checkout=expectedCheckout(step===1);
         assert.equal(messages.includes(checkout.revision),step!==2);
@@ -342,7 +350,23 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
-    const delta = stopCommand&&step>=5 ? (step===5?tests("clamp.test.cjs"):{content:"Five tests passed after review."}):
+    if(stopStream&&step===2){
+      const started=performance.now();
+      res.once("close",()=>{
+        disconnected={elapsed:Math.ceil(performance.now()-started),finished:res.writableFinished};
+        console.error("STREAM DISCONNECTED",JSON.stringify(disconnected));
+      });
+      // A syntactically complete proposal is still provisional before the
+      // finish frame. Keep the stream open until the native client stops.
+      res.writeHead(200,{"Content-Type":"text/event-stream"});
+      res.flushHeaders();
+      await new Promise(resolve=>setTimeout(resolve,120));
+      const delta=call("create_file",{path:"clamp.cjs",content:"// STREAM_SENTINEL\n"});
+      res.write("data: "+JSON.stringify({choices:[{index:0,delta,finish_reason:null}]})+"\n\n");
+      return;
+    }
+    const delta = stopStream&&step===5 ? {content:"Two plus three is five."}:
+      stopCommand&&step>=5 ? (step===5?tests("clamp.test.cjs"):{content:"Five tests passed after review."}):
       resume&&step>=3 ? (step===3?call("read_file",{path:relative}):
       denyResume?call("edit_file",{path:relative,old_text:original,new_text:replacement}):
       {content:"Confirmed the clamp export without rewriting it."}) : nested&&step>=6 ? [
@@ -768,7 +792,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         try{
           if(guidance){
             const expectedFailure=checkoutConflict?"git_checkout_changed":"repository_guidance_changed";
-            assert.equal(calls,nested?9:4);
+            assert.equal(calls,nested?9:stopStream?5:4);
             if(changeOrigin){
               for(const {payload} of db.prepare("SELECT payload FROM events").all())
                 assert.doesNotMatch(payload,/example\.invalid\/fixture|replaced-origin/);
@@ -844,6 +868,29 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
               const edit=[parent,["packages/shared/AGENTS.md",leaf]];
               const restore=[["AGENTS.md",restoreRoot],...edit];
               verify(db,primaryId,[[],[parent],...(nested?[edit,restore,restore]:[])]);
+              if(stopStream){
+                assert.equal(disconnected.finished,false);
+                const turns=other.prepare("select id,session_id,state from runs order by rowid").all();
+                assert.deepEqual(turns.map(r=>r.state),["cancelled","completed"]);
+                assert.equal(turns[0].session_id,turns[1].session_id);
+                for(const table of ["operations","session_inbox"])
+                  assert.equal(other.prepare("select count(*) n from "+table).get().n,0);
+                const events=other.prepare("select kind from events where run_id=? order by seq").all(turns[0].id).map(e=>e.kind);
+                assert.ok(events.includes("model.tool_delta"));
+                assert.equal(events.filter(k=>k==="run.cancelled").length,1);
+                assert.ok(!events.some(k=>["conversation.tool_turn","conversation.assistant","tool.started"].includes(k)));
+                const [usage]=await cli(["--workspace",root+"/xlang3","usage",turns[0].session_id,"--diagnostics","--json"]);
+                assert.deepEqual(usage.turns.map(t=>[t.run_id,t.state,t.requests.length]),turns.map(t=>[t.id,t.state,1]));
+                const [attempt,reply]=usage.turns.map(t=>t.requests[0]);
+                assert.equal(attempt.status,"unconfirmed");
+                assert.ok(Number.isSafeInteger(attempt.ttft)&&attempt.ttft>=100&&attempt.ttft<=attempt.ms);
+                const keys=["input","output","cache","total"];
+                assert.ok(keys.every(k=>attempt[k]===undefined));
+                assert.deepEqual(keys.map(k=>reply[k]),[105,10,20,115]);
+                console.error("STREAM TIMING",attempt.ttft,attempt.ms);
+                console.error("STREAM JOURNAL PASS",JSON.stringify({turns,disconnected,calls}));
+                return;
+              }
               verify(other,secondary,[[["AGENTS.md",readFileSync(root+"/xlang3/AGENTS.md","utf8")]]]);
               assert.deepEqual(other.prepare("SELECT state FROM operations").all().map(o=>o.state),[stopAcross?"cancelled":"denied"]);
               assert.deepEqual(other.prepare("SELECT state FROM runs").all().map(o=>o.state),["cancelled"]);

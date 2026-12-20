@@ -1580,7 +1580,14 @@ class PosixAgent final : public RunExecutor {
                             {"max_input_tokens",*input_limit},{"rejected_attempt",attempt}}.dump()).get();
                         return Dispatch::rebuild;
                     } catch (...) {
-                        (void)store_.finish_model_call(id, id, attempt).get();
+                        // A stopped stream can have measurable output without a
+                        // committed reply. Keep only its clock, never partial tools.
+                        if(first_token && cancel.stop_requested()){
+                            const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
+                            (void)store_.finish_rejected_model_call(id,attempt,{elapsed,first_token}).get();
+                        }else{
+                            (void)store_.finish_model_call(id, id, attempt).get();
+                        }
                         throw;
                     }
                     return Dispatch::accepted;
