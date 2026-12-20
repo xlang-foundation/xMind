@@ -947,6 +947,15 @@ if(process.platform!=='win32'){
      workspace_id,workspace_revision:1},202);
    }
   }
+  if(scenario==='failedServerWatch'){
+   assert.equal(req.method,'GET');
+   if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:'failed',graph_root:false,parent_id:''});
+   if(req.url==='/v1/sessions/'+session_id+'/history')return send([]);
+   if(req.url.startsWith('/v1/runs/'+run_id+'/events?after='))
+    return send(req.url.endsWith('=0')?[{seq:1,run_id,kind:'run.failed',data:{
+     reason:'no_server_in_session',port:5179,message:token
+    }}]:[]);
+  }
   if(scenario==='humanWatch'||scenario==='literalControls'||scenario.startsWith('chatScope')){
    assert.equal(req.method,'GET');
    if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true,
@@ -1353,6 +1362,19 @@ if(process.platform!=='win32'){
    assert.equal(calls.filter(call=>call.startsWith('GET /v1/sessions/'+session_id+'/inbox/')).length,0);
    assert.equal(err.match(/Cannot send \/\/server/g)?.length,2);
    assert.match(err,/Detached from run/);
+  }
+  {
+   scenario='failedServerWatch';calls=[];
+   const child=spawn(program,['--port',String(backend.address().port),'watch',run_id],
+    {env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['ignore','pipe','pipe'],timeout:5000});
+   let out='',err='';
+   child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+   const [code]=await once(child,'close');
+   assert.equal(code,1);
+   assert.equal(out,'');
+   assert.ok(calls.every(c=>c.startsWith('GET ')));
+   assert.ok(!err.includes(token));
+   assert.match(err,/does not own a server on port 5179.*\/server start 5179 \/path PROGRAM/);
   }
   {
    scenario='humanWatch';calls=[];

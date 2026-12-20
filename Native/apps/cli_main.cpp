@@ -165,6 +165,38 @@ std::string human_protocol_failure(const nlohmann::json& safe){
     return "The provider returned an invalid response.";
 }
 
+// Human output only. The watch schema supplies the reason but omits local
+// connection details. Never copy backend text or command arguments here.
+std::string human_server_failure(std::string_view reason,const nlohmann::json& data){
+    const auto bounded=[&](const char* field,int low,int high)->std::string{
+        const auto value=data.find(field);
+        if(value==data.end()||!value->is_number_integer()||*value<low||*value>high)return {};
+        return std::to_string(value->get<int>());
+    };
+    const auto port=bounded("port",1024,65535);
+    const auto target=port.empty()?"the requested port":"port "+port;
+    const auto argument=port.empty()?"PORT":port;
+    const auto status="/server status "+argument;
+    if(reason=="no_server_in_session")
+        return "This conversation does not own a server on "+target+
+            ". If another conversation started it, check there. To start one here, use /server start "+argument+" /path PROGRAM [ARGS...]";
+    if(reason=="already_started_use_status")return "This server is already running. Use "+status+" to inspect it.";
+    if(reason=="server_not_ready")return "The server on "+target+" is not ready. Check "+status+" before restarting it.";
+    if(reason=="server_stop_unconfirmed")return "The stop request was not confirmed. Check "+status+" before starting another server.";
+    if(reason=="server_browser_disabled")return "No browser check is available. Use "+status+" to check the server.";
+    if(reason=="port_in_use")return "Another process is using "+target+". Choose an unused port.";
+    if(reason=="server_http_error"){
+        const auto code=bounded("status",100,599);
+        return "The local server on "+target+" returned "+(code.empty()?"an unsuccessful response":"HTTP "+code)+". Check the requested path.";
+    }
+    if(reason=="server_exited")return "The server on "+target+" exited unexpectedly. Review its command output.";
+    if(reason=="server_command_restricted")return "This request conflicts with command restrictions in the prompt. No action ran.";
+    if(reason=="server_commands_disabled")return "Local server commands are disabled. Start the backend with --web-commands approved to use /server.";
+    if(reason=="server_invalid_command")return "Invalid /server command. Use /server for syntax and a port from 1024 to 65535. No action ran.";
+    if(reason=="server_request_failed")return "The local server request failed. Inspect the recorded operation before retrying.";
+    if(reason=="invalid_page_path")return "Use a local path beginning with a single slash and no query or fragment.";
+    return {};
+}
 std::string human_provider_failure(const nlohmann::json& safe){
     using namespace std::chrono;
     const int status=safe.at("status").get<int>();
@@ -1531,7 +1563,10 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                         detail=human_protocol_failure(safe)+" Review earlier actions before retrying.";
                     else if(reason=="provider_http_error"&&safe.contains("status"))
                         detail=human_provider_failure(safe);
-                    else if(!reason.empty())detail=reason+".";
+                    else if(!reason.empty()){
+                        detail=human_server_failure(reason,data);
+                        if(detail.empty())detail=reason+".";
+                    }
                     if(owner==run)root_failure=std::move(detail);
                     else std::cerr<<"\nChild run failed. "<<detail<<'\n';
                 }

@@ -124,6 +124,31 @@ export async function verifyCliUsagePresentation(binary) {
       assert.match(result.stderr,message);
       assert.doesNotMatch(result.stderr,/private-provider-body|\x1b/);
     }
+    for(const [reason,port,status,message] of [
+      ['no_server_in_session',5179,null,/does not own a server on port 5179.*\/server start 5179 \/path PROGRAM/],
+      ['already_started_use_status',1024,null,/already running.*\/server status 1024/],
+      ['server_not_ready',65535,null,/not ready.*\/server status 65535/],
+      ['server_stop_unconfirmed',5179,null,/not confirmed.*\/server status 5179/],
+      ['server_browser_disabled',5179,null,/browser check.*\/server status 5179/],
+      ['port_in_use',5179,null,/port 5179.*unused port/],
+      ['server_http_error',5179,404,/port 5179.*HTTP 404.*path/],
+      ['server_http_error',secret,secret,/requested port.*unsuccessful response/],
+      ['server_http_error',65536,600,/requested port.*unsuccessful response/],
+      ['server_exited',5179,null,/port 5179.*exited.*output/],
+      ['server_command_restricted',null,null,/restrictions.*No action ran/],
+      ['server_commands_disabled',null,null,/disabled.*--web-commands approved/],
+      ['server_invalid_command',null,null,/1024 to 65535/],
+      ['server_request_failed',null,null,/recorded operation/],
+      ['invalid_page_path',null,null,/single slash/],
+      ...[secret,1023,65536,-1,5179.3,'5179',1e30,{},null].map(port=>
+        ['server_not_ready',port,null,/requested port.*\/server status PORT/])
+    ]){
+      set([['run.failed',{reason,port,status,message:secret}]],'failed');
+      result=await invoke();
+      assert.equal(result.code,1);assert.equal(result.stdout,'');
+      assert.match(result.stderr,message);
+      assert.doesNotMatch(result.stderr,/private-provider-body|\x1b/);
+    }
     for(const [action_error,content_state,message] of [
       ['empty','empty',/empty string/],['empty','null',/null content/],
       ['empty','missing',/omitted the content field/],['empty','whitespace',/only whitespace/],

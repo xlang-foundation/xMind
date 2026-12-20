@@ -436,6 +436,17 @@ Double-quoted arguments must end at a token boundary. Use `watch` with
 | `server_command_restricted` | Review conflicting turn instructions such as “No tools.” Command execution was skipped. |
 | `server_browser_disabled` | Use status for an HTTP readiness check or configure the browser peer. |
 | `server_commands_disabled` | Check whether the runtime allows local server commands. |
+| `no_server_in_session` | Check the conversation that launched the server, if any. A stopped server needs a new start. |
+| `port_in_use` | Choose an unused port and update both the command and its listening address. |
+| `already_started_use_status`, `server_not_ready`, `server_stop_unconfirmed` | Check status in the same session before launching another process. |
+| `invalid_page_path`, `server_http_error` | Check the readiness path. Use a single leading slash and omit queries and fragments. |
+| `server_exited`, `server_request_failed` | Inspect the recorded process output and operation before retrying. |
+
+Human `watch` output includes the recorded port in recovery commands such
+as `/server status 5179`. Replace `PORT` with the intended port if the
+record lacked a valid one. Watching an old failure only replays its recorded
+outcome. It does not probe the port or start a server. The application
+JSONL protocol continues to report the reason without the local port.
 
 A malformed request fails before tool dispatch. The agent masks the original command in subsequent
 model history. The local transcript still records it, so keep secrets out of
