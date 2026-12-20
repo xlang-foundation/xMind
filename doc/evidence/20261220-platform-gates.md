@@ -24,6 +24,10 @@ backend or a Linux desktop.
 
 ## Qualification tracks
 
+The [ISSN exercise](20261220-issn.md) verified a live stale-build refusal,
+a corrected build and a duplicate skip. The agent needed follow-up and
+the demonstration request timed out, so this is a failed C++ attempt.
+
 The [Vue build](20261219-linux-vue-live.md) needed assistance. The
 [C++ trial](20261219-linux-cpp-build.md) began with existing files. The
 [xlang3 run](20261219-xlang3-optimized.md) continued an existing checkout.

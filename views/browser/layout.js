@@ -391,8 +391,8 @@
     ['agent.command_report_corrected','The reply mentioned a skipped command that xMind could not confirm. Check the recorded results in Activity.'],
     ['agent.command_repeat_skipped','Skipped a duplicate command. Review the earlier result in Activity.']
   ]);
-  let recoverySequence=0;
-  const clearRecovery=()=>{recoverySequence=0;recoveryNote.hidden=true;recoveryNote.textContent='';};
+  let recoverySequence=0,pendingActionReason;
+  const clearRecovery=()=>{recoverySequence=0;pendingActionReason=undefined;recoveryNote.hidden=true;recoveryNote.textContent='';};
   const activityRows=new Map(),seenEvents=new Set();let activityRun,activityPhase='Ready',activityStage='',activityCounter=0,activityApprovals=0,outputFrame;
   // Keep ticking metadata outside the live region so screen readers announce phase changes only.
   const clockLine=make('div',undefined,'activity-time');
@@ -1122,6 +1122,7 @@
       return;
     }
     if(!child && kind==='budget.model_call.started'){
+      pendingActionReason=undefined;
       formatAttempt=typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)?data.attempt_id:undefined;
       liveAttempt=formatAttempt;finishedAttempt=undefined;
       awaitingSince=liveAttempt&&event.run_id===activityRun&&Number.isSafeInteger(data.at_ms)&&
@@ -1135,7 +1136,13 @@
         recoverySequence=event.seq;
       }
       if(kind==='agent.incomplete_action_retry')nextDocument=data.retry_format==='json';
+      // A model-call finish can separate the rejection from its retry.
+      // Keep only the local label and consume it at most once.
+      const reason=pendingActionReason;
+      pendingActionReason=undefined;
       if(kind==='agent.invalid_proposal'){
+        if(['missing_tool','non_object','syntax','trailing_content','receipt'].includes(data.shape))
+          pendingActionReason=rejectedProposalLabels.get(data.shape);
         recoveryNote.textContent=rejectedProposalLabels.get(data.shape)||recoveryReasons.get(kind);
         recoveryNote.hidden=false;return;
       }
@@ -1147,7 +1154,8 @@
         kind==='agent.incomplete_action_retry'&&data.action_error==='empty'&&data.retry_format==='json'
         ?'The provider returned no usable reply text. It can report output tokens even when the reply is empty. xMind skipped that attempt and requested a complete reply.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_action'
-        ?'The model used an invalid action format. xMind did not run that proposal and requested a correction.':
+        ?(reason&&reason===recoveryNote.textContent?reason+' xMind requested a correction.':
+          'The model used an invalid action format. xMind did not run that proposal and requested a correction.'):
         kind==='agent.incomplete_action_retry'&&data.action_error==='missing_plan'
         ?'The model did not submit the required plan. xMind requested a plan before starting work.':
         kind==='agent.incomplete_action_retry'&&data.action_error==='invalid_block'

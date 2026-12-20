@@ -464,6 +464,21 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
   const emit=(seq,kind,run_id='app_one',type='event')=>send({type,event:{seq,run_id,kind,data:{text:'PRIVATE'}}});
   const note=doc.querySelector('.activity-recovery');
+  for(const [shape,reason] of [['missing_tool',/omitted the tool name/],['non_object',/JSON object/],
+      ['syntax',/malformed JSON/],['trailing_content',/extra content/],['receipt',/unverified tool result/]]){
+    const id='correction_'+shape;
+    select(id);
+    const event=(seq,kind,data)=>send({type:'event',event:{seq,run_id:id,kind,data:{...data,text:'PRIVATE'}}});
+    event(1,'agent.invalid_proposal',{shape});
+    event(2,'budget.model_call.finished',{});
+    event(3,'agent.incomplete_action_retry',{action_error:'invalid_action'});
+    assert.match(note.textContent,reason);
+    assert.match(note.textContent,/correction/i);
+    assert.doesNotMatch(note.textContent,/PRIVATE/);
+    event(4,'budget.model_call.started',{});
+    event(5,'agent.incomplete_action_retry',{action_error:'invalid_action'});
+    assert.match(note.textContent,/invalid action format/);
+  }
   select('evidence');emit(1,'agent.test_evidence_restored','evidence');
   emit(2,'tool.started','evidence');
   assert.match(note.textContent,/recorded CTest failure/);
