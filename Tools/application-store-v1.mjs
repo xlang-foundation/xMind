@@ -6,6 +6,22 @@ import {followTurn, readQueuedTurn, readTurnOutcomes} from './application-client
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const terminalCodes = new Map([['run.completed', 0], ['run.failed', 1], ['run.cancelled', 130]]);
+// Match the native watch projection even for old or inconsistent receipts.
+const providerCodes = new Map([
+  [400, ['context_length_exceeded']], [401, ['invalid_api_key']], [404, ['model_not_found']],
+  [429, ['rate_limit_exceeded','concurrency_limit_exceeded','insufficient_quota']],
+  [501, ['unsupported_capability']], [503, ['model_unavailable']]
+]);
+function recordHttpFailure(request, {status, provider_error_code, retry_at_ms}) {
+  if (!Number.isInteger(status) || status < 400 || status > 599) return;
+  request.http_status = status;
+  if (providerCodes.get(status)?.includes(provider_error_code))
+    request.provider_error_code = provider_error_code;
+  if ((status === 429 || status === 503) && Number.isSafeInteger(retry_at_ms) &&
+      retry_at_ms >= 0 && retry_at_ms <= 253402300799999)
+    request.retry_at_ms = retry_at_ms;
+}
+
 const actionErrors = new Set(['empty','output_limit','invalid_action','invalid_sequence','missing_field','missing_plan','invalid_block','invalid_edit']);
 
 // db implements the synchronous DatabaseSync interface. Use autocommit so
@@ -272,6 +288,11 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
                    ['provider_timeout','provider_http_error','provider_protocol_error','provider_incomplete_action'].includes(payload.reason)) {
           previous.status = 'failed';
           previous.failure = payload.reason;
+          if (payload.reason === 'provider_http_error') recordHttpFailure(previous, payload);
+          // Only the watch schema's enumerated stream code belongs here.
+          // Stream failure can follow successful HTTP response headers.
+          if (payload.reason === 'provider_protocol_error' && typeof payload.protocol_error_code === 'string')
+            previous.protocol_error_code = payload.protocol_error_code;
           if (payload.reason === 'provider_incomplete_action' && actionErrors.has(payload.action_error) &&
               (!Object.hasOwn(payload, 'rejected_attempt') || payload.rejected_attempt === previous.attempt_id)) {
             previous.action_error = payload.action_error;

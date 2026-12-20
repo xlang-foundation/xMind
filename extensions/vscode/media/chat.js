@@ -1363,6 +1363,11 @@ function requestLimits(limits){
 function failedHttpRequest(r){
   return r?.status==='failed'&&r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599;
 }
+function providerRetryTime(status,code,time){
+  if((status!==429&&status!==503)||code==='insufficient_quota'||
+     !Number.isSafeInteger(time)||time<=0||time>253402300799999)return '';
+  return new Date(Math.ceil(time/1000)*1000).toLocaleString();
+}
 function requestFailureDetails(r){
   if(r.status!=='failed'&&!(r.status==='continued'&&r.failure==='provider_timeout'))return '';
   if(failedHttpRequest(r)){
@@ -1374,7 +1379,8 @@ function requestFailureDetails(r){
       r.http_status===401&&r.provider_error_code==='invalid_api_key'?' · Invalid API key':
       r.http_status===404&&r.provider_error_code==='model_not_found'?' · Model not found':
       r.http_status===501&&r.provider_error_code==='unsupported_capability'?' · Unsupported capability':'';
-    return ' · HTTP '+r.http_status+code;
+    const retry=providerRetryTime(r.http_status,r.provider_error_code,r.retry_at_ms);
+    return ' · HTTP '+r.http_status+code+(retry?' · Retry after '+retry+' (local time)':'');
   }
   if(r.failure!=='provider_timeout')return '';
   const fields=[];
@@ -2571,12 +2577,8 @@ function runFailure(data,runId,seq){
       const utc=new Date(end).toISOString().replace('T',' ').replace('Z',' UTC');
       card.append(node('p','Model request took '+duration(elapsed)+' · Finished '+utc,'inspection-note'));
     }
-    const retry=data.retry_at_ms;
-    if((status===429||status===503)&&data.provider_error_code!=='insufficient_quota'&&
-        Number.isSafeInteger(retry)&&retry>0&&retry<=253402300799999){
-      const earliest=new Date(Math.ceil(retry/1000)*1000);
-      card.append(node('p','Retry after '+earliest.toLocaleString()+' (local time), as requested by the provider. No automatic retry is scheduled.'));
-    }
+    const retry=providerRetryTime(status,data.provider_error_code,data.retry_at_ms);
+    if(retry)card.append(node('p','Retry after '+retry+' (local time), as requested by the provider. No automatic retry is scheduled.'));
     const fields=[
       ['Type','provider_error_type',['invalid_request_error','authentication_error','permission_error','rate_limit_error','server_error','insufficient_quota']],
       ['Code','provider_error_code',['unsupported_parameter','unsupported_value','invalid_value','missing_required_parameter','model_not_found','model_unavailable','unsupported_capability','invalid_api_key','insufficient_quota','context_length_exceeded','rate_limit_exceeded',...(status===429?['concurrency_limit_exceeded']:[]),'NOT_FOUND','PERMISSION_DENIED','INVALID_ARGUMENT','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','UNAVAILABLE','DEADLINE_EXCEEDED']],

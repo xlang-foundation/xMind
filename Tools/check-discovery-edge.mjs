@@ -77,3 +77,60 @@ export async function checkDiscovery(port, controlled) {
   }
 }
 if (process.argv[2] === "--mac-discovery") await checkDiscovery(56384, false);
+
+// Guest TLS fixture only. It responds 503 with a 120-second Retry-After.
+export async function checkRetryTime(port) {
+  const browser = await chromium.launch({
+    channel: "msedge", headless: true, args: ["--use-mock-keychain"],
+  });
+  try {
+    const page = await browser.newPage({viewport: {width: 1520, height: 920}});
+    page.setDefaultTimeout(12000);
+    await page.goto("http://127.0.0.1:" + port + "/ui/");
+    await page.locator("#prompt").fill("Describe this project without changing files.");
+    const started = Date.now();
+    await page.locator("#send").click();
+    const session = page.locator("#sessions");
+    let saved, hint;
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      const failure = page.locator("#run-failure");
+      await failure.getByText(/Retry after/).waitFor();
+      const observed = Date.now();
+      const current = await session.inputValue();
+      assert.ok(current);
+      if (reload) assert.equal(current, saved);
+      saved = current;
+      await page.locator("#details-metrics").click();
+      for (const panel of ["#history", "#inspector-metrics"]) {
+        const row = page.locator(panel + " .request-meta").filter({hasText: "HTTP 503"});
+        await row.waitFor({state:"attached"});
+        const disclosure = row.locator("xpath=ancestor::details[1]");
+        if (!(await disclosure.evaluate((element) => element.open)))
+          await disclosure.locator(":scope > summary").click();
+        await row.waitFor({state:"visible"});
+        const text = await row.innerText();
+        assert.match(text, /HTTP 503 · Model unavailable · Retry after/);
+        const match = text.match(/Retry after .*?\(local time\)/);
+        assert.ok(match);
+        // Account for guest clock granularity and upward second rounding.
+        if (!hint) {
+          const expected = await page.evaluate(([start, end]) => {
+            const values = [];
+            for (let t = Math.floor(start / 1000) - 2; t <= Math.ceil(end / 1000) + 2; t++)
+              values.push("Retry after " + new Date((t + 120) * 1000).toLocaleString() + " (local time)");
+            return values;
+          }, [started, observed]);
+          assert.ok(expected.includes(match[0]), "Retry-After was not 120 seconds");
+          hint = match[0];
+        }
+        assert.equal(match[0],hint);
+        assert.ok((await failure.innerText()).includes(hint));
+        assert.doesNotMatch(text,/Private fixture/);
+      }
+    }
+    console.log("EDGE RETRY TIME PASS",browser.version(),saved,hint);
+  } finally {
+    await browser.close();
+  }
+}

@@ -3046,6 +3046,20 @@ test('request details distinguish timeout evidence and partial cache coverage ac
    show({failure:'provider_http_error',http_status:status,provider_error_code:code});
    for(const root of roots)assert.ok(root.textContent.includes('HTTP '+status+' · '+label));
   }
+  const retry=1900000000001,local=new Date(1900000001000).toLocaleString();
+  for(const http_status of [429,503]){
+   show({failure:'provider_http_error',http_status,retry_at_ms:retry});
+   for(const root of roots){
+    const rows=root.querySelectorAll('.request-meta');
+    assert.ok(rows[2].textContent.includes('Retry after '+local+' (local time)'));
+    assert.doesNotMatch(rows[0].textContent+rows[1].textContent,/Retry after/);
+   }
+  }
+  for(const fields of [{http_status:401},{provider_error_code:'insufficient_quota',http_status:429},
+    {retry_at_ms:'PRIVATE'},{retry_at_ms:0},{retry_at_ms:253402300800000},{retry_at_ms:1.5}]){
+   show({failure:'provider_http_error',http_status:503,retry_at_ms:retry,...fields});
+   for(const root of roots)assert.doesNotMatch(root.textContent,/Retry after|Invalid Date|PRIVATE/);
+  }
   show({failure:'provider_http_error',http_status:503,provider_error_code:'insufficient_quota'});
   for(const root of roots)assert.doesNotMatch(root.textContent,/Quota exhausted|Model unavailable/);
   show({failure:'provider_timeout',phase:'PRIVATE',response_format:'PRIVATE',received_output:'false',idle_ms:60000});

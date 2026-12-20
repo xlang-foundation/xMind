@@ -1251,7 +1251,8 @@ if(process.platform!=='win32'){
    assert.equal(req.url,'/v1/runs/'+run_id+'/event-page?after='+after);
    if(after&&scenario.endsWith('Drop'))return res.destroy();
    const timeout=scenario.startsWith('retryDiskTimeout');
-   const fail=timeout||scenario.startsWith('retryDiskFail');
+   const http=scenario.startsWith('retryDiskHttp');
+   const fail=http||timeout||scenario.startsWith('retryDiskProtocol')||scenario.startsWith('retryDiskFail');
    const edit=scenario.startsWith('retryDiskEdit');
    const attempt_id=(after?'2':'1').repeat(32);
    const usage={prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}};
@@ -1262,6 +1263,17 @@ if(process.platform!=='win32'){
    ];
    if(!after)events.push(['agent.incomplete_action_retry',{rejected_attempt:attempt_id,
     action_error:edit?'invalid_edit':scenario.startsWith('retryDiskPlan')?'missing_plan':'empty',retry_format:edit||scenario.startsWith('retryDiskStream')?'stream':'json'}]);
+   else if(scenario.startsWith('retryDiskProtocol')){
+    events.push(['run.failed',{reason:'provider_protocol_error',protocol_error_code:scenario==='retryDiskProtocol'?'chat_stream_error':token,
+     status:503,provider_error_code:'model_unavailable',retry_at_ms:1900000000000,body:token}]);
+   }
+   else if(http){
+    events.splice(1,1); // The failed HTTP request has no token receipt.
+    const failure=scenario==='retryDiskHttpLimit'?limited:{reason:'provider_http_error',status:503,
+     provider_error_code:scenario==='retryDiskHttpMismatch'?'insufficient_quota':'model_unavailable',
+     retry_at_ms:scenario==='retryDiskHttpMismatch'?'30000':1900000000001};
+    events.push(['run.failed',{...failure,body:token}]);
+   }
    else if(timeout)events.push(['run.failed',{reason:'provider_timeout',timeout_kind:'idle',phase:'response_body',
     response_format:'json',idle_ms:1000,deadline_ms:30000,elapsed_ms:1490,received_output:true,first_token_ms:420,private:token}]);
    else if(fail)events.push(['run.failed',{reason:'provider_incomplete_action',
@@ -1798,7 +1810,7 @@ if(process.platform!=='win32'){
        assert.equal(writes,0);
        assert.throws(()=>open().state(request_id),/Unknown request/);
       }
-      for(const name of ['retryDiskSuccess','retryDiskFail','retryDiskFailEmpty','retryDiskFailMalformed','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
+      for(const name of ['retryDiskProtocol','retryDiskProtocolMalformed','retryDiskHttpLimit','retryDiskHttpUnavailable','retryDiskHttpMismatch','retryDiskSuccess','retryDiskFail','retryDiskFailEmpty','retryDiskFailMalformed','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
        const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
        let disk;
        const reopenHost=()=>{
@@ -1807,7 +1819,8 @@ if(process.platform!=='win32'){
         return applicationStore(disk,{backend:'fixture',caller:'parent',workspace:root,validate:connection.validate});
        };
        try{
-        const timeout=name==='retryDiskTimeout',fail=timeout||name.startsWith('retryDiskFail'),edit=name==='retryDiskEdit';
+        const http=name.startsWith('retryDiskHttp'),protocol=name.startsWith('retryDiskProtocol'),timeout=name==='retryDiskTimeout';
+        const fail=protocol||http||timeout||name.startsWith('retryDiskFail'),edit=name==='retryDiskEdit';
         scenario=name+'Drop';calls=[];writes=0;
         const lost=await reopenHost().start({...connection,diagnostics:true},input);
         assert.equal(lost.code,5);
@@ -1829,7 +1842,23 @@ if(process.platform!=='win32'){
         assert.deepEqual(saved.requests[0],before.requests[0]);
         assert.deepEqual(saved.requests.map(r=>r.attempt_id),['1'.repeat(32),'2'.repeat(32)]);
         assert.deepEqual(saved.requests.map(r=>[r.status,r.elapsed_ms]),[['retried',3500],[fail?'failed':'finished',fail?1500:1483]]);
-        if(timeout){
+        if(protocol){
+         const row=saved.requests[1];
+         assert.equal(row.failure,'provider_protocol_error');
+         assert.equal(row.protocol_error_code,name==='retryDiskProtocol'?'chat_stream_error':undefined);
+         for(const key of ['http_status','provider_error_code','retry_at_ms'])assert.ok(!Object.hasOwn(row,key));
+         assert.ok(!JSON.stringify(host.events(request_id)).includes(token));
+        }else if(http){
+         const row=saved.requests[1],limited=name==='retryDiskHttpLimit',bad=name==='retryDiskHttpMismatch';
+         assert.equal(row.failure,'provider_http_error');
+         assert.equal(row.http_status,limited?429:503);
+         assert.equal(row.provider_error_code,bad?undefined:limited?'rate_limit_exceeded':'model_unavailable');
+         assert.equal(row.retry_at_ms,bad?undefined:limited?1900000000000:1900000000001);
+         assert.equal(row.input,undefined);
+         assert.equal(row.output,undefined);
+         assert.equal(row.cache,undefined);
+         assert.ok(!JSON.stringify(host.events(request_id)).includes(token));
+        }else if(timeout){
          const row=saved.requests[1];
          assert.equal(row.failure,'provider_timeout');
          assert.equal(row.phase,'response_body');
@@ -1849,7 +1878,7 @@ if(process.platform!=='win32'){
         assert.equal(saved.model_ms,fail?5000:4983);
         assert.equal(saved.requests[1].first_token_ms,timeout?420:fail?undefined:1200);
         assert.equal(saved.recorded_retries,1);
-        assert.deepEqual(saved.totals,{input:24,output:8,cache:12,total:32});
+        assert.deepEqual(saved.totals,http?{input:12,output:4,cache:6,total:16,input_partial:true,output_partial:true,cache_partial:true,total_partial:true}:{input:24,output:8,cache:12,total:32});
         assert.equal(saved.terminal,fail?'run.failed':'run.completed');
         const history=host.events(request_id);
         assert.deepEqual(history.filter(e=>e.kind.startsWith('run.')).map(e=>e.kind),[saved.terminal]);

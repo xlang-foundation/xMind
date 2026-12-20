@@ -82,10 +82,10 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue handoff;do
-      if [[ $mode == catalogue ]];then
+    for mode in catalogue retry-time handoff;do
+      if [[ $mode != handoff ]];then
         peer=receipt-outage.mjs
-        touch "$tag.catalogue-check"
+        print -r -- "$mode" > "$tag.catalogue-check"
         marker=("$tag.catalogue-check")
       else
         peer=linux-handoff-guest.mjs
@@ -97,6 +97,8 @@ if [[ ${7:-} == --contracts ]]; then
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
+    grep -F "EDGE RETRY TIME PASS" "$tag.retry-time.result"
+    grep -F "LINUX RETRY TIME PASS 1 inference call" "$tag.retry-time.console"
     grep -F "EDGE HANDOFF PASS" "$tag.handoff.result"
     grep -F "HANDOFF PASS 2 turns 4 requests 5 tests" "$tag.handoff.console"
     node "$tools/handoff-edge.mjs" --verify "$tag.handoff.console" "$tag.handoff.result"

@@ -102,6 +102,9 @@ if (driver === "--mac") {
     if (mode==="handoff") {
       const {handoffEdge}=await import("./handoff-edge.mjs");
       await handoffEdge(chromium);
+    } else if (mode==="retry-time") {
+      const { checkRetryTime } = await import("./check-discovery-edge.mjs");
+      await checkRetryTime(56385);
     } else if (mode==="catalogue") {
       const { checkDiscovery } = await import("./check-discovery-edge.mjs");
       await checkDiscovery(56385,true);

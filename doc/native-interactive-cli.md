@@ -1064,6 +1064,13 @@ include `failure_reason`. A completed provider request can be followed
 by a rejected edit, so inspect the turn separately from individual requests.
 The field is absent for a failure without a reported reason.
 
+If a provider failure immediately follows a finished request, the offline
+request record can include `http_status`, `provider_error_code` and
+`retry_at_ms` for HTTP errors, or `protocol_error_code` for stream errors.
+A retry time is an absolute Unix timestamp in milliseconds. It does not
+schedule another submission. Missing token receipts keep the turn totals
+partial. See the [replay and Edge checks](evidence/20261220-provider-request-replay.md).
+
 ```js
 const snapshot = store.usage(request_id);
 const {seq, terminal, requests, totals, recorded_retries, model_ms, model_ms_partial} = snapshot;

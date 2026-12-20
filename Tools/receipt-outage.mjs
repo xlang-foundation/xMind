@@ -48,6 +48,7 @@ export async function outage(){
   const key=randomBytes(32).toString('hex');
   let calls=0,port;
   const catalogueCheck=existsSync('/catalogue-check');
+  const retryTime=catalogueCheck&&readFileSync('/catalogue-check','utf8').trim()==='retry-time';
   const retry=existsSync('/check-restored-usage.mjs');
   const slowCatalogue=existsSync('/slow-catalogue');
   const refetch=slowCatalogue&&readFileSync('/slow-catalogue','utf8').trim()==='--cleared-refetch';
@@ -57,7 +58,7 @@ export async function outage(){
 
     if(req.method==='GET'&&req.url==='/v1/models'){
       req.resume();
-      if(catalogueCheck){
+      if(catalogueCheck&&!retryTime){
         assert.equal(req.headers.authorization,'Bearer '+key);
         if(++catalogues%2===1){
           // Allow Settings to join the startup request before the upstream refusal.
@@ -92,6 +93,12 @@ export async function outage(){
     assert.equal(req.url,'/v1/chat/completions');
     assert.ok(req.headers.authorization==='Bearer '+key);
     calls++;
+    if(retryTime){
+      req.resume();
+      res.writeHead(503,{'Content-Type':'application/json','Retry-After':'120'});
+      res.end('{"error":{"code":"model_unavailable","message":"Private fixture diagnostic"}}');
+      return;
+    }
     if(retry&&calls===2){
       let body='';
       req.setEncoding('utf8');
@@ -141,6 +148,12 @@ export async function outage(){
       throw Error('Missing native port');
     },
     async close(){
+      if(retryTime){
+        peer.close();peer.closeAllConnections();
+        assert.equal(calls,1);
+        console.error('LINUX RETRY TIME PASS 1 inference call');
+        return;
+      }
       if(catalogueCheck){
         assert.equal(catalogues,2);
         assert.equal(calls,0);
