@@ -189,6 +189,10 @@ class BackendClient {
        Number.isSafeInteger(data.retry_at_ms)&&data.retry_at_ms>0&&data.retry_at_ms<=253402300799999)
       error.retryAtMs=data.retry_at_ms;
     if(status===409&&data?.code==='provider_key_unavailable')error.code=data.code;
+    // Older native runtimes expose this conflict through a fixed detail.
+    if(status===409&&(data?.code==='provider_discovery_busy'||
+       (!data?.code&&data?.detail==='Model discovery already in progress for this profile')))
+      error.code='provider_discovery_busy';
     // Native RunBusy has exactly one field. Other 503 responses may follow
     // a committed write and must keep their identity for reconciliation.
     if(status===503&&data?.detail==='Agent queue is full'&&Object.keys(data).length===1)
@@ -2399,7 +2403,7 @@ class ProviderProfileController {
         // Another xMind view can update provider metadata while this page is
         // open. Saved-key discovery is read-only, so refresh once and retry
         // only while the selected profile identity and route are unchanged.
-        if(error.status===409&&savedCredential&&error.code!=='provider_key_unavailable'){
+        if(error.status===409&&savedCredential&&error.code!=='provider_key_unavailable'&&error.code!=='provider_discovery_busy'){
           const active=captured.active;
           const refreshed=await this.refresh();if(!this.current(epoch))return true;if(!refreshed)throw error;
           const latest=this.state.profiles.find(value=>value.id===id);
@@ -2455,7 +2459,8 @@ class ProviderProfileController {
         // A local timeout and an upstream HTTP 504 have different causes.
         const refusal=error.code!=='insufficient_quota'&&[429,502,503,504].includes(error.providerStatus)
           ?{providerStatus:error.providerStatus}:undefined;
-        this.post({type:'settings-state',busy:false,text,...(activeLookup?{activeLookup,timedOut,...refusal,...wait}:{})});
+        const loading=error.code==='provider_discovery_busy'?{lookupBusy:true}:undefined;
+        this.post({type:'settings-state',busy:false,text,...(activeLookup?{activeLookup,timedOut,...loading,...refusal,...wait}:{})});
         this.post({type:'status',text:wait||error.code==='provider_key_unavailable'?text:`Model discovery failed: ${error.message} Open Settings to retry.`});
       }
       throw error;

@@ -366,6 +366,27 @@ test('a provider retry deadline suppresses automatic and early manual model look
  }
 });
 
+test('a busy model lookup stays manual and does not trigger revision recovery',async()=>{
+ const {BackendClient}=require('../client');
+ for(const data of [{detail:'Model discovery already in progress for this profile'},{code:'provider_discovery_busy'}]){
+  let calls=0;
+  const posted=[],error=BackendClient.responseError(409,data);
+  const owner=new ProviderProfileController({providerProfiles:async()=>registry(),
+   discoverProfileModels:async()=>{if(++calls===1)throw error;return {models:[{id:'recovered'}]};}
+  },m=>posted.push(m));
+  try{
+   await assert.rejects(owner.discover(),e=>e===error);
+   assert.equal(calls,1);
+   const result=posted.find(m=>m.type==='settings-state'&&!m.busy&&m.activeLookup);
+   assert.equal(result.lookupBusy,true);
+   let restored=false;
+   await owner.retrySavedList(result.activeLookup,()=>{restored=true;});
+   assert.equal(calls,2);
+   assert.ok(restored);
+  }finally{owner.dispose();}
+ }
+});
+
 test('catalogue retry without a deadline excludes credentials and exhausted quota',async()=>{
  const {BackendClient}=require('../client');
  for(const [status,quota,expected] of [[429,false,429],[504,false,504],[401,false],[429,true],[503,true]]){

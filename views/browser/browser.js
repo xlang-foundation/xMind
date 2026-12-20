@@ -66,6 +66,7 @@ const operationFields=['id','run_id','workspace_id','tool','arguments_json','res
 class BrowserController {
   discoverSavedModels(){
     if(this.savedModelDiscovery?.generation===this.generation)return;
+    this.discoveryGeneration=this.generation;
     const entry={generation:this.generation};this.savedModelDiscovery=entry;
     entry.promise=this.discover().catch(()=>{}).finally(()=>{if(this.savedModelDiscovery===entry)this.savedModelDiscovery=undefined;});
   }
@@ -172,7 +173,9 @@ class BrowserController {
     else{this.publishSessions(sessions);onReady?.();}
     if(this.disposed)return;this.scheduleSessionRefresh();
     if(!this.session){this.post({type:'status',text:this.health.agent_execution?'Ready':'Backend connected · open Settings to configure a model'});await this.readSkills();}
-    if(this.health?.provider_profile_admission!==false)this.discoverSavedModels();
+    // select() can finish a fast lookup before startup finishes reading
+    // history. Do not issue a second request for that same selection.
+    if(this.health?.provider_profile_admission!==false&&this.discoveryGeneration!==this.generation)this.discoverSavedModels();
   }
   async select(id,preferred,{sessions,onReady,profilesObserved=false,inspect=false}={}){this.stop();const version=this.generation;this.session=id;this.sessionModel=undefined;this.runId=undefined;this.children.clear();this.graphPaths.clear();this.graphOwners.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'reset-run',...(inspect?{loadingRun:true}:{})});
     let presented=false;

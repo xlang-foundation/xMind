@@ -210,3 +210,48 @@ The isolated Mac install emitted Node DEP0169 during installation.
 Both packages verified the same client digest
 `e0b27c8e39f7fd4ebffdf2fa04c2c96f7e3c6a06cd6ca68a8fc70047637cf6f2`.
 The Linux x64 package was built only. No Windows install was tested.
+
+## Concurrent lookups in three Edge tabs
+
+In live1715 the Vue session change and reload produced six local
+catalogue HTTP 409 responses. In three1716 the first page joined an
+existing lookup and received HTTP 504. Two additional pages received
+the native busy conflict. Each issued four model list requests within
+1.5 seconds of its first conflict, with no retry button visible.
+These are requests to the local runtime. They do not count model calls.
+
+The native runtime allows one additional waiter on a saved profile
+lookup. When there are no more slots the client now distinguishes that
+specific conflict from a stale profile revision. It offers a manual
+retry instead of refreshing metadata and resubmitting. Startup also
+remembers when session selection already attempted discovery, even
+if it finished before the rest of startup.
+
+Run the same handoff-discovery scenario as above. After the first chat
+response, open two more isolated Edge pages on the same runtime. One
+joins the first request. The third must show the busy notice and retry
+button, preserve the model, and leave Send enabled. Both extra pages
+must issue exactly one lookup through the original deadline. Close
+them and finish the refusal, recovery and double-click checks above.
+
+Trial retry1717 lost the assertion to a pending page response during
+cleanup. Trial retry1718 preserved the failure on the original UI.
+The expected 409 arrived but no notice appeared. The updated browser
+and editor suites passed 1,286 tests without skips (suites1719).
+
+| ARM64 backend | Trial | Session | Local timeout | Send p95 |
+| --- | --- | --- | ---: | ---: |
+| Mac | retry1720 | 584534487303856fe8c1f31abb4cc81b | 30,070 ms | 69 ms |
+| Linux guest | switch1721 | af698c9b54a673b0e704d31a84574d52 | 30,048 ms | 122 ms |
+
+The native backends used a controlled peer. Both completed 32 turns
+in one session with no duplicate admissions. Both used headless
+Edge 159.0.4402.72 on Mac. These runs cover the browser client.
+The previously packaged 0.1.172 editor predates the busy notice.
+
+On the running Mac service, three1722 opened three isolated Edge
+pages with the saved CantorServe profile. The first two received
+local 504 responses three milliseconds apart at the shared deadline.
+The third received 409 and issued only one request over the same
+1.5-second observation window as three1716. Retry and Send were
+enabled, and the selected model stayed unchanged. No chat was sent.

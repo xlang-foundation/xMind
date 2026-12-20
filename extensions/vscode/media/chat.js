@@ -4719,7 +4719,8 @@ function showCatalogueIssue(lookup){
     api.postMessage({type:'retry-model-list',lookup:{id:lookup.id,route:lookup.route,revision:lookup.revision}});
   };
   open.onclick=()=>openSettings();
-  const reason=lookup.providerStatus?'Model list unavailable (HTTP '+lookup.providerStatus+').'+
+  const reason=lookup.lookupBusy?'The model list is already loading in another request. Retry in a moment.':
+    lookup.providerStatus?'Model list unavailable (HTTP '+lookup.providerStatus+').'+
     (deadline?' Retry after '+deadline+' (local time).':''):'Model list timed out.';
   catalogueNotice.append(reason+' Your selected model is unchanged. ',retry,' ',open);
 }
@@ -5168,7 +5169,8 @@ window.addEventListener('message',event=>{
   else if(m.type==='settings-state'){
     if(!m.busy&&currentLookup(m.activeLookup)){
       const wait=providerRetryTime(m.providerStatus,undefined,m.retryAtMs);
-      showCatalogueIssue(wait||[429,502,503,504].includes(m.providerStatus)?
+      showCatalogueIssue(m.lookupBusy===true?{...m.activeLookup,lookupBusy:true}:
+        wait||[429,502,503,504].includes(m.providerStatus)?
         {...m.activeLookup,providerStatus:m.providerStatus,retryAtMs:wait?m.retryAtMs:undefined}:
         m.timedOut?m.activeLookup:undefined);
     }

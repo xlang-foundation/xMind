@@ -35,6 +35,18 @@ each supported release platform.
 
 ## Latest Vue availability check
 
+In live1715, Mac Edge submitted a read-only root package question in
+session `c387ba4b49e6971ef88c8bd1b46c46fc`. Run
+`069861d1997f4af6b5741f15ab335edb` recorded one read and zero effect
+operations. CantorServe request `8d2f8ac1946948c68c7eff1817f03e60`
+returned 503. The recorded model interval was 31,583 ms. The clock
+survived reload. No answer was available for the dependent follow-up.
+The tracked diff and working tree status matched the starting state.
+[Three-tab recovery](20261220-send-during-discovery.md#concurrent-lookups-in-three-edge-tabs)
+addresses a separate local 409 during concurrent model discovery.
+
+### Previous report
+
 [Edge on Mac](20261220-provider-report.md) preserved the activity clock
 across reload. CantorServe returned HTTP 503 after 30,205 ms. The copied
 diagnostics matched the journal. This leaves live generation open.

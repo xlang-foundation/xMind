@@ -111,7 +111,38 @@ export async function discoverySendEdge(chromium,port){
     await send(0);
     assert.deepEqual(statuses,[]);
     console.log("CHAT DURING DISCOVERY",Date.now()-began,"ms");
+    // One second view can join the live lookup. Further views must
+    // surface the busy response without replaying a revision refresh.
+    const openView=async()=>{
+      const tab=await browser.newPage({viewport:{width:1520,height:920}});
+      const requests=[];
+      tab.on("request",r=>{
+        if(r.method()==="POST"&&new URL(r.url()).pathname.endsWith("/provider/profiles/models"))requests.push(r);
+      });
+      const response=tab.waitForResponse(lookup,{timeout:38000});
+      // A failed assertion may close the browser before the joined
+      // lookup settles. Keep the original failure visible in that case.
+      response.catch(()=>{});
+      const started=tab.waitForRequest(r=>new URL(r.url()).pathname.endsWith("/provider/profiles/models"));
+      await tab.goto("http://127.0.0.1:"+port+"/ui/");
+      await started;
+      return {tab,requests,response};
+    };
+    const joined=await openView(),extra=await openView();
+    const conflict=await extra.response;
+    assert.equal(conflict.status(),409);
+    assert.equal((await conflict.json()).detail,"Model discovery already in progress for this profile");
+    const busy=extra.tab.locator("#catalogue-timeout");
+    await busy.filter({hasText:"already loading"}).waitFor({timeout:5000});
+    assert.ok(await busy.getByRole("button",{name:"Retry model list"}).isEnabled());
+    assert.ok(await extra.tab.locator("#send").isEnabled());
+    assert.equal(await extra.tab.locator("#model").inputValue(),model);
     await page.waitForResponse(lookup,{timeout:35000});
+    assert.equal((await joined.response).status(),504);
+    assert.equal(joined.requests.length,1);
+    assert.equal(extra.requests.length,1);
+    await extra.tab.close();await joined.tab.close();
+    console.log("SHARED LOOKUP BUSY PASS");
     const elapsed=Date.now()-began;
     assert.deepEqual(statuses,[504]);
     assert.ok(elapsed>=28000);
