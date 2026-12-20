@@ -3753,6 +3753,37 @@ int main() {
         const auto receipt=cantorserve::Json{{"path","app.cpp"},{"operation_id","op"},
             {"content_sha256",std::string(64,'a')}};
         build.messages.push_back({MessageRole::tool,receipt.dump(),{},"write"});
+        {
+            auto single=build;
+            single.messages[2].content="Build a small C++17 validator in app.cpp with built-in tests. Compile it as app, run its tests and demonstrate a valid input.";
+            single.tools.back().description="local command restriction";
+            const auto focused=[](const ModelRequest& input){
+                const auto wire=cantorserve::text_actions(input,false,true);
+                return wire.messages.front().content.find("newly saved source")!=std::string::npos;
+            };
+            assert(focused(single));
+            const auto wire=cantorserve::text_actions(single,false,true);
+            assert(wire.messages.front().content.find("local command restriction")!=std::string::npos);
+            assert(wire.messages.front().content.find("edit_file")==std::string::npos);
+            assert(wire.messages.back().content.find("RUN [")!=std::string::npos);
+            assert(wire.messages.back().content.find("ACTION")==std::string::npos);
+            assert(wire.messages.back().content.find(receipt.dump())!=std::string::npos);
+            assert(std::ranges::any_of(wire.messages,[&](const auto& m){
+                return m.role==MessageRole::user && m.content==single.messages[2].content;
+            }));
+            auto changed=single;
+            changed.messages.back().tool_call_id="other";
+            assert(!focused(changed));
+            changed=single;
+            changed.messages[2].content+=" Ask before compiling.";
+            assert(!focused(changed));
+            changed=single;
+            changed.tools.pop_back();
+            assert(!focused(changed));
+            changed=single;
+            changed.messages[3].tool_calls[0].arguments_json=R"({"path":"app.cpp","folder_id":"other","content":"int main(){}"})";
+            assert(!focused(changed));
+        }
         const auto first=cantorserve::text_actions(build);
         const auto retry=cantorserve::text_actions(build,false,true);
         const auto& saved=first.messages.back().content;
