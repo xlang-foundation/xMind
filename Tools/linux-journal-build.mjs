@@ -39,7 +39,7 @@ rule link
 function compile(file, flags = '', base = xlang) {
   assert.match(file,/^[A-Za-z0-9_./+-]+\.c(pp)?$/);
   assert.ok(!file.includes('..'));
-  const out = prefix + '-' + file.replaceAll('/','_') + '.o';
+  const out = prefix + (flags.includes('-DXMIND_UNIFIED_EXECUTABLE') ? '-unified-' : '-') + file.replaceAll('/','_') + '.o';
   const rule = file.endsWith('.cpp') ? 'cpp' : 'cc';
   lines.push(`build ${out}: ${rule} ${base}/${file}\n  extra = ${flags}`);
   return out;
@@ -48,9 +48,22 @@ function link(target, objects, flags = '') {
   lines.push(`build ${target}: link ${objects.join(' ')}\n  extra = ${flags}`);
 }
 
+// Avoid the enormous unoptimized interpreter frame on nested imports.
+// Lower only this translation unit with scalar replacement, without the
+// expensive loop optimizer. This is a behavioral validation build.
+const llvm = process.env.XMIND_GUEST_LLVM;
+if (llvm) {
+  assert.match(llvm,/^\/[a-zA-Z0-9_./+-]+$/);
+  lines.push(`rule scalar
+  command = ${llvm}/opt -passes=sroa,early-cse,simplifycfg $in -o $out.bc && ${llvm}/llc -O0 -filetype=obj -relocation-model=pic $out.bc -o $out`);
+}
 const objects = [...runtime,'modules/ctypes/ctypes_ffi.cpp'].map(file => {
-  // LLVM's cross-target optimizer spends minutes in LICM and GVN on the
-  // interpreter loop. This guest checks behavior, never performance.
+  if (llvm && file.endsWith('/xlang_vm_loop.cpp')) {
+    const bc = compile(file,'-DXLANG3_BUILD_SHARED -Xclang -disable-llvm-passes -flto=thin');
+    const obj = prefix+'-scalar-loop.o';
+    lines.push('build '+obj+': scalar '+bc);
+    return obj;
+  }
   const extra = file.endsWith('/xlang_vm_loop.cpp') ? ' -O0' : '';
   return compile(file,'-DXLANG3_BUILD_SHARED'+extra);
 });
@@ -99,4 +112,32 @@ link('linux-xmind_server',[http('apps/server_main.cpp'),...handlers,...yaml,...c
 const cli = ['apps/cli_main.cpp','src/console_transport.cpp'].map(http);
 const secrets = common.filter(f=>/_(local_auth|secret_protection|linux_secret_protection)\.cpp\.o$/.test(f));
 link('linux-xmind_cli',[...cli,...secrets,'libcrypto.so.3'],'-fexperimental-library -Wl,--gc-sections');
+
+// Exercise the combined POSIX entry point with the same runtime and journal.
+const entry = [
+  'xmind_main','cli_main','server_main','schema_worker_main','posix_web',
+  'posix_agent','posix_provider_setup','posix_validation'
+].map(name => compile('Native/apps/'+name+'.cpp',httpFlags+' -DXMIND_UNIFIED_EXECUTABLE',app));
+const agent = [
+  'skill_context','provider_profiles','provider_catalogue','agent_worker','xlang_python',
+  'xlang_authoring_program','xlang_python_config','xmind_ipc_runtime','chat_provider',
+  'gemini_provider','responses_context_transport'
+].map(name => http('src/'+name+'.cpp'));
+link('linux-xmind',[...entry,...agent,cli[1],...dispatch,...handlers,...yaml,...common,'libcurl.so.4'],
+  '-fexperimental-library -Wl,--gc-sections');
+const webModules = [];
+function webModule(name, files, libs=[], options='') {
+  const target = name+'.x3pkg.so';
+  link(target,[...files.map(f=>compile('modules/'+f+'.cpp',options)),...libs],'-shared -Wl,-Bsymbolic');
+  webModules.push(target);
+}
+webModule('xlang_json',['json/main','json/json_package','json/json_convert']);
+webModule('xlang__ssl',['net/ssl_module'],['libssl.so.3','libcrypto.so.3']);
+webModule('xlang__hashlib',['hashlib/hashlib_module'],['libcrypto.so.3']);
+webModule('xlang__blake2',['hashlib/blake2_module']);
+webModule('pydantic_core._pydantic_core',['pydantic_core/pydantic_core_module'],
+  ['regex-cargo-target/aarch64-unknown-linux-gnu/release/libxlang3_pydantic_regex_bridge.a'],
+  `-DXLANG3_PYDANTIC_CORE_VERSION='"2.50.1"'`);
+lines.push('build linux-web-modules: phony '+webModules.join(' '));
+lines.push("default linux-sqlite linux-repository linux-persistence_service linux-mcp_dispatch linux-xmind_server linux-xmind_cli");
 fs.writeFileSync('linux-journal.ninja',lines.join('\n')+'\n');

@@ -1,0 +1,52 @@
+// Test-only stream multiplexing over a dedicated virtio console. The guest
+// accepts no destination from the wire. It only connects to its UI port.
+import { createInterface } from "node:readline";
+import { connect } from "node:net";
+export function channel(input, output, guest = false) {
+  const sockets = new Map();
+  const lines = createInterface({ input });
+  function add(id, socket) {
+    sockets.set(id, socket);
+    socket.on("data", (chunk) => {
+      if (!output.write(id + " " + chunk.toString("base64") + "\n")) {
+        socket.pause();
+        output.once("drain", () => socket.resume());
+      }
+    });
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => {
+      if (sockets.delete(id)) output.write(id + " close\n");
+    });
+    if (!guest) output.write(id + " open\n");
+  }
+  function stop() {
+    lines.close();
+    for (const socket of sockets.values()) socket.destroy();
+    sockets.clear();
+  }
+  let count = 0;
+  return {
+    accept: (socket) => add(++count, socket),
+    stop,
+    async read(ready) {
+      for await (const line of lines) {
+        if (line === "stop" && guest) break;
+        if (line === "ready" && !guest) {
+          ready();
+          continue;
+        }
+        const [key, data] = line.split(" ");
+        const id = Number(key);
+        if (!Number.isSafeInteger(id) || id <= 0 || !data)
+          throw Error("Invalid guest frame");
+        if (guest && data === "open" && !sockets.has(id)) {
+          add(id, connect(56385, "127.0.0.1"));
+        } else if (data === "close") {
+          sockets.get(id)?.end();
+          sockets.delete(id);
+        } else sockets.get(id)?.write(Buffer.from(data, "base64"));
+      }
+      stop();
+    },
+  };
+}

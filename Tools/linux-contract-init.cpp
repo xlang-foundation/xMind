@@ -14,6 +14,7 @@
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <termios.h>
 
 static void poweroff(bool passed) {
     std::puts(passed ? "XMIND GUEST PASS" : "XMIND GUEST FAIL");
@@ -59,9 +60,17 @@ int main(int argc,char** argv) {
         std::printf("XMIND START %s\n",argv[i]);
         auto pid=fork();
         if(pid==0){
-            if((std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
+            if((std::strcmp(argv[i],"/web_ui")==0 || std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
                !start_loopback()){perror("loopback");_exit(126);}
-            if(std::strcmp(argv[i],"/mcp_client")==0)
+            if(std::strcmp(argv[i],"/web_ui")==0){
+                int channel=open("/dev/hvc1",O_RDWR|O_NOCTTY);
+                termios raw{};
+                if(channel<0||tcgetattr(channel,&raw)){perror("guest channel");_exit(126);}
+                cfmakeraw(&raw);
+                if(tcsetattr(channel,TCSANOW,&raw)||dup2(channel,0)<0||dup2(channel,1)<0)_exit(126);
+                close(channel);
+                execl("/node","/node","/linux-web-guest.mjs",static_cast<char*>(nullptr));
+            } else if(std::strcmp(argv[i],"/mcp_client")==0)
                 execl(argv[i],argv[i],"/node","/peer.mjs","/tmp",static_cast<char*>(nullptr));
             else if(std::strcmp(argv[i],"/mcp_dispatch")==0)
                 execl(argv[i],argv[i],"/tmp","/","/tmp","/node","/dispatch.mjs",static_cast<char*>(nullptr));

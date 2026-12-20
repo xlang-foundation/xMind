@@ -23,12 +23,19 @@ loader.initialRamdiskURL = URL(fileURLWithPath: args[2])
 loader.commandLine = "console=hvc0 panic=-1 rdinit=/init -- " + names.map { "/" + $0 }.joined(separator: " ")
 let config = VZVirtualMachineConfiguration()
 config.cpuCount = 2
-config.memorySize = (names.contains("mcp_dispatch") ? 1280 : 768) * 1024 * 1024
+config.memorySize = (names.contains("web_ui") ? 1792 : names.contains("mcp_dispatch") ? 1280 : 768) * 1024 * 1024
 config.bootLoader = loader
 config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 let port = VZVirtioConsoleDeviceSerialPortConfiguration()
 port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: .standardOutput)
-config.serialPorts = [port]
+if names.contains("web_ui") {
+    port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: .standardError)
+    let channel = VZVirtioConsoleDeviceSerialPortConfiguration()
+    channel.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: .standardInput, fileHandleForWriting: .standardOutput)
+    config.serialPorts = [port,channel]
+} else {
+    config.serialPorts = [port]
+}
 do { try config.validate() } catch { fail(error) }
 let guest = Guest()
 let vm = VZVirtualMachine(configuration: config)

@@ -1,0 +1,102 @@
+// External Edge is on macOS. The server and embedded xlang3 run on Linux.
+import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { channel } from "./linux-web-channel.mjs";
+import assert from "node:assert/strict";
+const { chromium } = createRequire(process.cwd() + "/package.json")(
+  "playwright-core",
+);
+const [driver, image, archive] = process.argv.slice(2);
+async function exercise(port, workspace) {
+  const browser = await chromium.launch({
+    channel: "msedge",
+    headless: true,
+    args: ["--use-mock-keychain"],
+  });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    const required = new Set([
+      "/ui/session",
+      "/v1/health",
+      "/ui/workspaces",
+      "/v1/workspace",
+      "/v1/sessions",
+    ]);
+    page.setDefaultTimeout(10000);
+    page.on("response", (r) => {
+      const route = new URL(r.url()).pathname;
+      if (r.status() === 200) required.delete(route);
+      if (r.status() >= 500) errors.push("HTTP " + r.status());
+      if (route === "/v1/graphs")
+        console.log("Graph catalogue HTTP", r.status());
+    });
+    page.on("requestfailed", (r) =>
+      console.error("FAILED", r.failure().errorText),
+    );
+    page.on("pageerror", (e) => console.error(e.message.slice(0, 90)));
+    page.on("pageerror", (err) => errors.push(err.name));
+    const response = await page.goto(`http://127.0.0.1:${port}/ui/`);
+    assert.equal(response.status(), 200);
+    await page.waitForFunction(
+      (root) => document.querySelector("#workspace-label")?.title === root,
+      workspace,
+    );
+    assert.equal(await page.locator("#connection").isVisible(), false);
+    await page.locator("#prompt").fill("UI smoke");
+    assert.equal(await page.locator("#prompt").inputValue(), "UI smoke");
+    await page.locator("#current-workspace").click();
+    await page
+      .locator("#workspace-config-dialog")
+      .waitFor({ state: "visible" });
+    await page.locator("#workspace-config-close").click();
+    for (const tab of ["activity", "metrics"]) {
+      await page.locator("#details-" + tab).click();
+      await page.locator("#inspector-" + tab).waitFor({ state: "visible" });
+    }
+    assert.deepEqual([...required], []);
+    assert.deepEqual(errors, []);
+    console.log(
+      "EDGE PASS",
+      browser.version(),
+      port,
+      "session, workspace, composer, Activity and Metrics",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+if (driver === "--mac") {
+  await exercise(56384, image);
+} else {
+  const vm = spawn(driver, [image, archive, "web_ui"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const exited = once(vm, "exit");
+  vm.stdin.on("error", (error) => {
+    if (error.code !== "EPIPE") throw error;
+  });
+  const bridge = channel(vm.stdout, vm.stdin);
+  const server = createServer(bridge.accept);
+
+  try {
+    const { promise, resolve } = Promise.withResolvers();
+    const reader = bridge.read(resolve);
+    await Promise.race([
+      promise,
+      reader.then(() => {
+        throw Error("Guest exited before ready");
+      }),
+    ]);
+    server.listen(56385, "127.0.0.1");
+    await once(server, "listening");
+    await exercise(56385, "/tmp/vue-benchmark");
+  } finally {
+    server.close();
+    if (vm.exitCode === null) vm.stdin.write("stop\n");
+    const [code] = await exited;
+    assert.equal(code, 0);
+  }
+}

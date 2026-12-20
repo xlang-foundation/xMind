@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Linux and Mac Edge checks — 2026-12-19
+
+[External Edge on this Mac](evidence/20261219-linux-mac-edge.md)
+passed session, workspace, composer, Activity and Metrics checks with
+both the Mac server and the unified Linux ARM64 server. The Mac suite
+passed 60/60. All five Linux journal contracts passed again. Linux
+model execution and a native Linux desktop remain open.
+
 ## Linux ARM64 database, server and CLI — 2026-12-19
 
 [Linux journal verification](evidence/20261219-linux-arm64-journal.md)

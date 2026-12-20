@@ -1,0 +1,61 @@
+#!/bin/zsh
+# Extend a verified journal image in the same trusted validation directory.
+setopt extendedglob
+set -euo pipefail
+umask 077
+[[ $# == 6 && $2 == journal-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-web.zsh directory journal-stem Image SDK-bin xlang3-source platform-data-deb'
+  exit 2
+}
+tools=${0:A:h}
+root=${tools:h}
+d=${1:A}
+base=$2
+image=${3:A}
+sdk=${4:A}
+xlang=${5:A}
+deb=${6:A}
+cd "$d"
+tag="edge-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+print "Evidence in $d/$tag.*"
+shasum -a256 -c "$base.boot"
+grep -qx 'XMIND GUEST PASS' "$base.receipts"
+grep -q ': scalar ' linux-journal.ninja
+print "ee66670649107e2efe319a436c9b9caf84b093d471f73577d54292e5c081b80b  $image" | shasum -a256 -c -
+print "4618ff25facca4d288d362783ea02d1c5819f3c6a4b34775122f96e4f7a83f83  $deb" | shasum -a256 -c -
+# Use only platform constants from the Debian archive. No guest interpreter
+# executable or host native packages are imported into the web image.
+config=_sysconfigdata__linux_aarch64-linux-gnu.py
+tar -xOf "$deb" data.tar.xz | tar -xOf - "./usr/lib/python3.14/$config" >"$tag.$config"
+export CARGO_TARGET_DIR="$d/regex-cargo-target"
+RUSTC_BOOTSTRAP=1 cargo build --manifest-path "$xlang/modules/pydantic_core/rust_regex/Cargo.toml" \
+  -Zbuild-std=std,panic_unwind --release --locked --target aarch64-unknown-linux-gnu
+ninja -f linux-journal.ninja -j 3 linux-xmind linux-web-modules
+# The host workspace and databases stay outside the guest.
+export COPYFILE_DISABLE=1
+(
+  cd "$sdk/lib"
+  print worldsense-site-packages
+  find python3.14 worldsense-site-packages/{annotated_doc,annotated_types,anyio,click,fastapi,h11,idna,pydantic,pydantic_core,python_multipart,starlette,typing_extensions.py,typing_inspection,uvicorn} \
+    \( -name __pycache__ -o -name test -o -name tests -o -name site-packages \) -prune -o \
+    \( -type d -o -type f -name '*.py' \) -print | LC_ALL=C sort
+) >"$tag.list"
+tar --format=newc -cf "$tag.add" --no-recursion -s ',^linux-xmind$,xmind,' \
+  -s ',^browser,web,' -s ',^vue-benchmark/,,' \
+  linux-xmind xlang_{json,_ssl,_hashlib,_blake2}.x3pkg.so pydantic_core._pydantic_core.x3pkg.so \
+  ui ui/{browser,chat,layout,xterm}.css ui/{browser,chat,client,layout,marked,patch-review,purify,terminal,xterm-fit,xterm}.js ui/index.html vue-benchmark/package.json \
+  -C "$tools" linux-web-guest.mjs linux-web-channel.mjs -C "$root/views" browser browser/xmind_web.py browser/xmind_web_routes.json
+(cd "$sdk/lib";tar --format=newc -cf "$d/$tag.std" --no-recursion -s ',^python3.14,stdlib,' -s ',^worldsense-site-packages,packages,' -T "$d/$tag.list")
+tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
+cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
+tar -tf "$tag.extra" | grep -qx "stdlib/$config"
+shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
+  "$tools"/linux-web-*.mjs "$tools/check-linux-web.zsh" >"$tag.inputs"
+node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
+  2>"$tag.console" | tee "$tag.result"
+! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
+tr -d '\r' <"$tag.console" | grep '^XMIND ' | tee "$tag.receipts"
+printf '%s\n' 'XMIND KERNEL Linux 6.12.115-0-virt aarch64' 'XMIND START /web_ui' \
+  'XMIND WAIT /web_ui status=0' 'XMIND GUEST PASS' | cmp - "$tag.receipts"
+grep -q '^EDGE PASS ' "$tag.result"
+shasum -a256 -c "$tag.inputs"
