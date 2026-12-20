@@ -104,6 +104,12 @@ export async function checkRetryTime(port) {
       const failure = page.locator("#run-failure");
       await failure.getByText(/Retry after/).waitFor();
       const observed = Date.now();
+      const notice = page.locator("#failure-notice [role=status]");
+      await notice.waitFor();
+      const summary = await notice.innerText();
+      assert.match(summary, /^Model unavailable · HTTP 503 · Request [0-9.]+s$/);
+      assert.ok((await failure.innerText()).includes("Model request took " + summary.split("Request ")[1]));
+      console.log("EDGE FAILURE NOTICE",reload?"reload":"live",summary);
       const current = await session.inputValue();
       assert.ok(current);
       if (reload) assert.equal(current, saved);

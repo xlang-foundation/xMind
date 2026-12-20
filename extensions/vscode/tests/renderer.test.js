@@ -1259,6 +1259,25 @@ for(const order of ['failure-first','operations-first'])test('failed run shows o
  }finally{r.dom.window.close();}
 });
 
+test('pinned failure summary uses safe status labels and replaces stale causes',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const show=data=>{
+  r.send({type:'event',event:{kind:'run.failed',data}});
+  return doc.querySelector('#failure-notice [role=status]').textContent;
+ };
+ try{
+  const http=(status,provider_error_code)=>show({reason:'provider_http_error',status,provider_error_code,message:'private'});
+  assert.equal(http(503,'model_unavailable'),'Model unavailable · HTTP 503');
+  assert.equal(http(503,'private'),'Service unavailable · HTTP 503');
+  assert.equal(http(429,'insufficient_quota'),'Quota exhausted · HTTP 429');
+  assert.equal(http(429,'concurrency_limit_exceeded'),'Concurrency limit · HTTP 429');
+  assert.equal(http(403,'invalid_api_key'),'Provider error · HTTP 403');
+  assert.equal(http('503 private','private'),'Selected run failed');
+  assert.equal(show({reason:'provider_timeout'}),'Model request timed out');
+  assert.equal(show({reason:'process_effect_uncertain'}),'Command outcome unknown');
+  assert.equal(show({reason:'private'}),'Selected run failed');
+ }finally{r.dom.window.close();}
+});
 test('failure review stays outside transcript scrolling and navigates without replay',()=>{
  const r=renderer(),doc=r.dom.window.document,initialPosts=r.posted.length;
  try{
@@ -2628,8 +2647,11 @@ test('failed HTTP requests show recorded attempt time only for matching ordered 
  try{
   replay();
   assert.match(failure(),/Model request took 30\.10s · Finished 2026-12-19 00:00:30\.101 UTC/);
+  const notice=()=>r.dom.window.document.querySelector('#failure-notice span').textContent;
+  assert.equal(notice(),'Service unavailable · HTTP 503 · Request 30.10s');
   assert.doesNotMatch(failure(),/private-provider-id/);
   assert.doesNotMatch(failure(429),/Model request took/);
+  assert.equal(notice(),'Provider error · HTTP 429');
   assert.doesNotMatch(failure(503,2),/Model request took/);
   event(6,'budget.model_call.started',{attempt_id:'c'.repeat(32),at_ms:start+40000});
   assert.doesNotMatch(failure(503,7),/Model request took/);

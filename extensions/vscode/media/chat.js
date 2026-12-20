@@ -1368,19 +1368,22 @@ function providerRetryTime(status,code,time){
      !Number.isSafeInteger(time)||time<=0||time>253402300799999)return '';
   return new Date(Math.ceil(time/1000)*1000).toLocaleString();
 }
+function providerHttpLabel(status,code){
+  return status===429&&code==='insufficient_quota'?'Quota exhausted':
+    status===429&&code==='concurrency_limit_exceeded'?'Concurrency limit':
+    status===429&&code==='rate_limit_exceeded'?'Rate limited':
+    status===503&&code==='model_unavailable'?'Model unavailable':
+    status===400&&code==='context_length_exceeded'?'Context limit':
+    status===401&&code==='invalid_api_key'?'Invalid API key':
+    status===404&&code==='model_not_found'?'Model not found':
+    status===501&&code==='unsupported_capability'?'Unsupported capability':'';
+}
 function requestFailureDetails(r){
   if(r.status!=='failed'&&!(r.status==='continued'&&r.failure==='provider_timeout'))return '';
   if(failedHttpRequest(r)){
-    const code=r.http_status===429&&r.provider_error_code==='insufficient_quota'?' · Quota exhausted':
-      r.http_status===429&&r.provider_error_code==='concurrency_limit_exceeded'?' · Concurrency limit':
-      r.http_status===429&&r.provider_error_code==='rate_limit_exceeded'?' · Rate limited':
-      r.http_status===503&&r.provider_error_code==='model_unavailable'?' · Model unavailable':
-      r.http_status===400&&r.provider_error_code==='context_length_exceeded'?' · Context limit':
-      r.http_status===401&&r.provider_error_code==='invalid_api_key'?' · Invalid API key':
-      r.http_status===404&&r.provider_error_code==='model_not_found'?' · Model not found':
-      r.http_status===501&&r.provider_error_code==='unsupported_capability'?' · Unsupported capability':'';
+    const code=providerHttpLabel(r.http_status,r.provider_error_code);
     const retry=providerRetryTime(r.http_status,r.provider_error_code,r.retry_at_ms);
-    return ' · HTTP '+r.http_status+code+(retry?' · Retry after '+retry+' (local time)':'');
+    return ' · HTTP '+r.http_status+(code?' · '+code:'')+(retry?' · Retry after '+retry+' (local time)':'');
   }
   if(r.failure!=='provider_timeout')return '';
   const fields=[];
@@ -2427,12 +2430,30 @@ function incompleteReplyMessage(code,state){
 function browserDispatchMessage(){
   return turnStopLabels.get('browser_dispatch_blocked')+' Check earlier actions in Activity and confirm the tab in Settings → Browser use before retrying.';
 }
+function failureSummary(data,timing){
+  const status=data?.status;
+  if(data?.reason==='provider_http_error'&&Number.isInteger(status)&&status>=400&&status<=599){
+    const label=providerHttpLabel(status,data.provider_error_code)||
+      (status===503?'Service unavailable':'Provider error');
+    return label+' · HTTP '+status+(timing?' · Request '+duration(timing.elapsed):'');
+  }
+  switch(data?.reason){
+    case 'provider_timeout':return 'Model request timed out';
+    case 'provider_transport_error':return 'Provider connection failed';
+    case 'provider_incomplete_action':return 'Incomplete model reply';
+    case 'agent_timeout':case 'deadline':return 'Run time limit reached';
+    case 'process_timeout_uncertain':return 'Command timed out · Check changes';
+    case 'process_effect_uncertain':return 'Command outcome unknown';
+    case 'file_version_conflict':return 'File version conflict';
+    case 'server_restart':return 'Run interrupted by restart';
+    default:return 'Selected run failed';
+  }
+}
 function runFailure(data,runId,seq){
   const selected=byId('runs').value;
   if(selected&&runId&&selected!==runId)return;
   clearPromptLookup();failedRun=runId;failedActionKey=undefined;
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
-  byId('failure-notice').hidden=false;
   card.append(node('h4','Selected run failed'));
   if(data?.reason==='provider_timeout'&&['idle','deadline'].includes(data.timeout_kind)){
     const note=node('p');note.id='turn-deadline-note';note.hidden=true;
@@ -2447,6 +2468,13 @@ function runFailure(data,runId,seq){
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
   const status=data?.status;
+  // Show only the final request's verified duration. Older replies can share its status.
+  const timing=data?.reason==='provider_http_error'&&observed?.status===status&&status>=400&&
+    Number.isSafeInteger(seq)&&seq>observed?.seq?observed.timing:undefined;
+  const notice=byId('failure-notice'),label=notice.querySelector('span');
+  label.setAttribute('role','status');
+  label.textContent=failureSummary(data,timing);
+  notice.hidden=false;
   const protocolFailure=data?.reason==='model_protocol_error'||data?.reason==='provider_protocol_error';
   const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
   card.append(node('p',localServerFailure(data)??(data?.reason==='provider_incomplete_action'
@@ -2573,8 +2601,8 @@ function runFailure(data,runId,seq){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }
   if(data?.reason==='provider_http_error'){
-    if(observed?.timing&&observed.status===status&&status>=400&&Number.isSafeInteger(seq)&&seq>observed.seq){
-      const {elapsed,end}=observed.timing;
+    if(timing){
+      const {elapsed,end}=timing;
       const utc=new Date(end).toISOString().replace('T',' ').replace('Z',' UTC');
       card.append(node('p','Model request took '+duration(elapsed)+' · Finished '+utc,'inspection-note'));
     }
