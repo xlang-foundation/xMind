@@ -1,5 +1,6 @@
 import { channel } from "./linux-web-channel.mjs";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, copyFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -72,6 +73,10 @@ try {
     await delay(200);
   }
 } finally {
-  child.kill();
+  if (child.exitCode === null && child.signalCode === null) {
+    const stopped = once(child, "exit");
+    child.kill();
+    await stopped;
+  }
 }
 if (live && !vue) live.verify(workspace);

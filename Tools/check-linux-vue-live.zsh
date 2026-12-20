@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ $# == 5 && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle'
+[[ ( $# == 5 || ( $# == 6 && $6 == --recovery ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery]'
   exit 2
 }
 tools=${0:A:h}
@@ -35,9 +35,13 @@ swiftc "$tools/linux-contract-vm.swift" -o "$tag.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$tag.plist"
 codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
 export COPYFILE_DISABLE=1
+extra=()
+if [[ ${6:-} == --recovery ]]; then
+  extra=(check-vue-recovery.mjs check-edge-usage.mjs)
+fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
   -s ',^linux-xmind$,xmind,' "$tag.init" "$tag.files" linux-xmind \
-  -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs -C "${ca:h}" cacert.pem
+  -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs "${extra[@]}" -C "${ca:h}" cacert.pem
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
 shasum -a256 "$tag.cpio" "$tag.vm" "$ca" linux-xmind "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
 node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live 2>"$tag.console" | tee "$tag.host"
@@ -46,10 +50,16 @@ node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live
 tr -d '\r' <"$tag.console" | sed $'s/^\033\\[?25h//' | grep -E '^(XMIND |VUE )' | tee "$tag.receipts"
 ! grep -Eq 'Initramfs unpacking failed|Exception in ASGI application' "$tag.console" || exit 1
 grep -qx 'XMIND GUEST PASS' "$tag.receipts"
+grep -Fxq "VUE XMIND $candidate" "$tag.receipts"
+if [[ ${6:-} == --recovery ]]; then
+  grep -q '^VUE SOURCE unchanged ' "$tag.receipts"
+  grep -q '^VUE RECOVERY PASS ' "$tag.receipts"
+  shasum -a256 -c "$tag.inputs"
+  exit 0
+fi
 for phase in source emit bundle built-consumer type-tests; do
   grep -Fxq "VUE TYPES $phase passed" "$tag.receipts"
 done
-grep -Fxq "VUE XMIND $candidate" "$tag.receipts"
 grep -qx 'VUE REBUILD 62 identical JS files' "$tag.receipts"
 grep -qx 'VUE GC 4 passed' "$tag.receipts"
 grep -qx 'VUE PASS build and unit projects' "$tag.receipts"

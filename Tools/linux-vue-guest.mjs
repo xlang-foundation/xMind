@@ -60,6 +60,18 @@ if(live){
   await import('./linux-web-guest.mjs');
   assert.equal(digest(),before);
   log('VUE SOURCE unchanged',before);
+  if(existsSync('/check-vue-recovery.mjs')){
+    const {DatabaseSync}=await import('node:sqlite');
+    const file='/tmp/state.sqlite';
+    const db=new DatabaseSync(file,{readOnly:true});
+    const sessions=db.prepare('SELECT DISTINCT session_id FROM runs').all();
+    db.close();
+    assert.equal(sessions.length,1);
+    const session=sessions[0].session_id;
+    run('/node',['/check-vue-recovery.mjs',file,session,cwd]);
+    log('VUE RECOVERY PASS '+session);
+    process.exit(0);
+  }
 }else run('/vue-command',[]);
 let count=0;
 for(const name of dirs){

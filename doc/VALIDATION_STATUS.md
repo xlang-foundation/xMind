@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Linux Edge recovery replay — 2026-12-19
+
+[The same three messages](evidence/20261219-linux-vue-recovery.md) ran
+against Linux ARM64 from Edge on this Mac. Both reloads preserved the
+expected state. The guest checked cancellation, queue ordering, file
+identity and partial usage. Recovery during writes remains open.
+
 ## Mac Edge interruption and recovery — 2026-12-19
 
 [A live Vue session](evidence/20261219-mac-vue-recovery.md) retained the
