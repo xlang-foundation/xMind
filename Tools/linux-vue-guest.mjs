@@ -1,0 +1,85 @@
+// Offline, diskless guest only. No package manager, host paths or credentials.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdirSync,symlinkSync,linkSync,readdirSync,existsSync,readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {runInNewContext} from 'node:vm';
+const cwd='/tmp/vue-benchmark';
+assert.equal(process.platform,'linux');
+assert.equal(process.arch,'arm64');
+assert.equal(process.ppid,1);
+assert.equal(process.env.HOME,'/vue-home');
+assert.match(readFileSync('/proc/cmdline','utf8'),/rdinit=\/init -- \/vue_build/);
+mkdirSync('/bin');
+mkdirSync('/usr/bin',{recursive:true});
+for(const name of ['sh','dirname','sed','uname','readlink'])symlinkSync('/busybox','/bin/'+name);
+linkSync('/node','/usr/bin/node');
+linkSync('/git','/usr/bin/git');
+mkdirSync(cwd+'/.git/refs',{recursive:true});
+function run(cmd,args){
+  const r=spawnSync(cmd,args,{cwd,stdio:'inherit',timeout:180000,env:{HOME:process.env.HOME,PATH:'/usr/bin:/bin'}});
+  assert.ifError(r.error);
+  assert.equal(r.status,0,cmd+' failed '+(r.signal||r.status));
+}
+run('/usr/bin/git',['rev-parse','HEAD']);
+for(const line of readFileSync('/linux-vue-npm.txt','utf8').trim().split('\n')){
+  const [name,version]=line.split(' ');
+  const destination=cwd+'/node_modules/'+name;
+  mkdirSync(destination,{recursive:true});
+  run('/busybox',['tar','xzf','/vue-'+name.split('/').at(-1)+'-'+version+'.tgz',
+                  '-C',destination,'--strip-components=1']);
+  assert.equal(JSON.parse(readFileSync(destination+'/package.json')).name,name);
+}
+for(const pkg of ['esbuild','rollup','@swc/core']){
+  const require=createRequire(cwd+'/package.json');
+  assert.ok(require.resolve(pkg));
+}
+const dirs=readdirSync(cwd+'/packages',{withFileTypes:true}).filter(f=>f.isDirectory())
+  .map(f=>f.name).filter(name=>{
+    const p=cwd+'/packages/'+name+'/package.json';
+    return existsSync(p)&&!JSON.parse(readFileSync(p)).private;
+  });
+assert.equal(dirs.length,11);
+for(const name of dirs)assert.ok(!existsSync(cwd+'/packages/'+name+'/dist'));
+run('/vue-command',[]);
+let count=0;
+for(const name of dirs){
+  const base=cwd+'/packages/'+name+'/dist/';
+  const files=readdirSync(base).filter(f=>f.endsWith('.js'));
+  const options=JSON.parse(readFileSync(base+'../package.json')).buildOptions;
+  const expected=[];
+  for(const format of options.formats){
+    const id=(options.filename||name)+'.'+format.replace(/^(.*)-runtime$/,'runtime.$1');
+    expected.push(id+'.js');
+    if(options.prod!==false && options.env!=='development' && !format.startsWith('esm-bundler'))
+      expected.push(id+'.prod.js');
+  }
+  assert.deepEqual(files.sort(),expected.sort(),name);
+  for(const file of files)assert.ok(readFileSync(base+file).length>100,file);
+  console.log('VUE PACKAGE '+name+' '+files.length);
+  count+=files.length;
+}
+const dist=cwd+'/packages/vue/dist/';
+const require=createRequire(cwd+'/package.json');
+const version=require('./package.json').version;
+for(const suffix of ['global','global.prod','runtime.global','runtime.global.prod']){
+  const context={console};
+  runInNewContext(readFileSync(dist+'vue.'+suffix+'.js','utf8'),context,{timeout:3000});
+  const v=context.Vue;
+  assert.equal(v.version,version);
+  const state=v.ref(2), doubled=v.computed(()=>state.value*2);
+  assert.equal(doubled.value,4);
+  state.value=7;
+  assert.equal(doubled.value,14);
+  if(!suffix.startsWith('runtime'))assert.equal(v.compile('<p>{{ x }}</p>')({x:'ready'},[]).children,'ready');
+}
+console.log(`VUE BUILD ${version} ${dirs.length} packages ${count} JS files, four globals`);
+run('/vue-command',['--unit']);
+run('/node',['/linux-vue-report.mjs',cwd,'/tmp/unit.json']);
+run('/node',['node_modules/vitest/vitest.mjs','run','packages/reactivity/__tests__/gc.spec.ts',
+             '--config','vitest.reactivity-gc.config.ts','--reporter=json','--outputFile=/tmp/gc.json']);
+const gc=JSON.parse(readFileSync('/tmp/gc.json'));
+assert.equal(gc.success,true);
+assert.equal(gc.numPassedTests,4);
+console.log('VUE GC 4 passed');
+console.log('VUE PASS build and unit projects');

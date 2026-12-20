@@ -1,0 +1,3 @@
+busybox-static pool/main/b/busybox/busybox-static_1.35.0-4+deb12u1+b1_arm64.deb 732c9135564fc71337e0e05fb4da4d11e6c28c1834bce3e405e575afef2a52f5
+git pool/main/g/git/git_2.39.5-0+deb12u3_arm64.deb 435176549a9f5c8bbadaa126b64a036b38ea34ad9f3eb128dc40b8407a5b5620
+libpcre2-8-0 pool/main/p/pcre2/libpcre2-8-0_10.42-1_arm64.deb b2448d0a8a3db7fbeac231e7ef93811346c1fb5f96ccf6f631701d8a4eb39206

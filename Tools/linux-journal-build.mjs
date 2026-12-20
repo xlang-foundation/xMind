@@ -131,6 +131,14 @@ const commands = ['tests/posix_commands_contract.cpp','src/posix_workspace_files
 link('linux-commands',[...commands,agent.find(f=>f.endsWith('_skill_context.cpp.o')),
   ...dispatch.filter(f=>!f.endsWith('_posix_workspace_files.cpp.o')),...yaml,...common,'libcurl.so.4'],
   '-fexperimental-library -Wl,--gc-sections');
+const tools = import.meta.dirname;
+assert.match(tools,/^\/[a-zA-Z0-9_./+-]+$/);
+link('linux-vue-command',[
+  compile('linux-vue-command.cpp',httpFlags+' -I'+app+'/Native/apps -I'+app+'/Native/src',tools),
+  entry.find(f=>f.endsWith('_posix_validation.cpp.o')),
+  agent.find(f=>f.endsWith('_skill_context.cpp.o')),
+  ...dispatch,...yaml,...common,'libcurl.so.4'
+],'-fexperimental-library -Wl,--gc-sections');
 const webModules = [];
 function webModule(name, files, libs=[], options='') {
   const target = name+'.x3pkg.so';

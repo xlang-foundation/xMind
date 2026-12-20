@@ -1,12 +1,21 @@
 # xMind validation status
 
+## Vue on Linux and macOS — 2026-12-19
+
+[The paired Vue check](evidence/20261219-linux-vue.md) built all 11 public
+packages through the Linux xMind POSIX command runner. Linux and Mac
+Vitest results matched by test name and status, with 4,192 passes and
+six skips. Four GC cases passed separately on both. This used a test
+approval. Live model execution of the full build, Linux desktop testing
+and release qualification remain open.
+
 ## Linux and macOS C++ verification — 2026-12-19
 
 [Two live turns in Edge](evidence/20261219-linux-cpp-build.md) repaired
 a compiler dependency in the interval benchmark. Clean Linux GCC and
 Mac Clang builds passed. A Linux event stream disconnect error reproduced
 before the fix and passed after it. All 17 Linux scenarios and 32 Mac
-browser-server tests passed. Full Vue on Linux and Linux desktop testing
+browser-server tests passed. Linux desktop tests and packaged release checks
 remain open.
 
 ## Live Linux coding in Edge — 2026-12-19
@@ -16,8 +25,8 @@ completed a four-turn Vue source-file exercise after three failed
 turns. The four generated tests passed and independent checks passed.
 The test used a copy of a single Vue module and the package manifest.
 The command deferral regression passed on Linux ARM64 and macOS after
-the parser fix. The Mac native suite passed 60/60. A full Linux project
-build, native Linux desktop and release qualification remain open.
+the parser fix. The Mac native suite passed 60/60. The paired Linux Vue
+build is documented above.
 
 ## Linux recovery and cross-platform CLI — 2026-12-19
 

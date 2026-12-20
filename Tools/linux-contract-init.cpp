@@ -60,6 +60,12 @@ int main(int argc,char** argv) {
         std::printf("XMIND START %s\n",argv[i]);
         auto pid=fork();
         if(pid==0){
+            if(!std::strcmp(argv[i],"/vue_build")){
+                if(chmod("/",0755)||chmod("/tmp",01777)||mkdir("/vue-home",0700))_exit(126);
+                setenv("HOME","/vue-home",1);
+                execl("/node","/node","/linux-vue-guest.mjs",static_cast<char*>(nullptr));
+                perror("Vue build");_exit(127);
+            }
             if(!std::strcmp(argv[i],"/edit_skip") || !std::strcmp(argv[i],"/session_model") ||
                !std::strcmp(argv[i],"/application_cli")){
                 if(!start_loopback() || mkdir("/tmp/vue-benchmark",0700) ||
