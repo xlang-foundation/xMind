@@ -32,6 +32,7 @@ process.env.XMIND_TEST_RENDERER_ROOT='/extension';
 require('/extension/tests/extension-host.test.js');
 require('/extension/tests/provider-profile-controller.test.js');
 require('/extension/tests/renderer.test.js');
+require('/extension/tests/queue-cancellation.test.js');
 JS
 if [[ $arch == x64 ]];then
   # Verify the separately provisioned archives before reading their contents.
@@ -84,7 +85,7 @@ done <"$tag.dirs"
 tar --format=newc -cf - "@$archive" >>"$tag.add"
 tar --format=newc -cf - --no-recursion -C "$root" doc doc/session-usage-v1.schema.json >>"$tag.add"
 cd "$root/extensions/vscode"
-tar --format=newc -cf - --no-recursion -s ',^tests,extension/tests,' tests tests/{plan-fixture,extension-host.test,provider-profile-controller.test,renderer.test}.js >>"$d/$tag.add"
+tar --format=newc -cf - --no-recursion -s ',^tests,extension/tests,' tests tests/{plan-fixture,extension-host.test,provider-profile-controller.test,renderer.test,queue-cancellation.test}.js >>"$d/$tag.add"
 # Keep jsdom outside the extension. Only the tests use it.
 npm query '#jsdom, #jsdom *' | node -e '
 const {readFileSync}=require("node:fs");
@@ -122,7 +123,8 @@ const passed=lines.filter(s=>s.startsWith('✔ '));
 assert.ok(passed.length>0);
 for(const field of ['pass','tests'])assert.ok(lines.includes('ℹ '+field+' '+passed.length));
 for(const field of ['fail','skipped','cancelled','todo'])assert.ok(lines.includes('ℹ '+field+' 0'));
-for(const prefix of ['VS Code Send uses the restored session and profile','VS Code reopened model lookup',
+for(const prefix of ['queue cancellation rejects workspace switch during receipt authentication',
+    'confirmed queue cancellation survives local receipt update failure','VS Code Send uses the restored session and profile','VS Code reopened model lookup',
     'model discovery dialog releases discarded requests']){
   assert.ok(passed.some(s=>s.startsWith('✔ '+prefix)),prefix);
 }

@@ -256,8 +256,11 @@ class BackendClient {
   }
 
   async request(path, body, timeoutMs=15000, method, beforeDispatch) {
+    const origin=this.baseUrl,guard=this.#workspaceGuard,prefix=this.#workspacePrefix;
     const ticket=(body!==undefined||method==='DELETE')&&this.#workspaceGuard?await this.#workspaceGuard.prepare():undefined;
     const token = validateToken(await this.#tokenProvider());
+    if(origin!==this.baseUrl||guard!==this.#workspaceGuard||prefix!==this.#workspacePrefix)
+      throw new Error('The workspace connection changed before dispatch.');
     if(ticket){
       if(ticket.origin!==this.baseUrl)throw new Error('The selected workspace backend changed before admission.');
       this.#workspaceGuard.assert(ticket);
@@ -272,7 +275,7 @@ class BackendClient {
       if(path==='/v1/runs'||/^\/v1\/connection-bindings\/[a-f0-9]{32}\/runs$/.test(path)||path==='/v1/graph-runs'||/^\/v1\/sessions\/[A-Za-z0-9_-]+\/commands$/.test(path))body={...body,...ticket.fields};
     }
     beforeDispatch?.();
-    const response = await this.fetch(this.baseUrl + this.#workspacePrefix + path, {
+    const response = await this.fetch(origin + prefix + path, {
       method: method || (body === undefined ? 'GET' : 'POST'),
       headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -1027,8 +1030,9 @@ class BackendClient {
     error.admissionId=id;error.code='unconfirmed_queue';throw error;
   }
   async cancelSessionInput(session_id,input_id,item) {
-    const bound=this.#turnStore;
-    const current=()=>bound===this.#turnStore&&bound?.store.current?.()!==false;
+    const bound=this.#turnStore,origin=this.baseUrl,guard=this.#workspaceGuard,prefix=this.#workspacePrefix;
+    const current=()=>!this.#connectionClosed&&origin===this.baseUrl&&guard===this.#workspaceGuard&&
+      prefix===this.#workspacePrefix&&bound===this.#turnStore&&bound?.store.current?.()!==false;
     if(!current()||(item&&(item.id!==input_id||item.session_id!==session_id)))
       throw Error('The queue selection changed. Refresh before cancelling.');
     const confirm=this.#inboxReceipts&&item?.workspace_id;
@@ -1044,14 +1048,21 @@ class BackendClient {
     if(!current())throw Error('Workspace changed during cancellation.');
     if(confirm){
       const receipt=await this.#inboxReceipt(session_id,input_id,item.workspace_id,item.workspace_revision);
+      if(!current())throw Error('Workspace changed during cancellation.');
       if(receipt.state==='claimed')throw Object.assign(Error('This prompt already started. Check the active run before stopping it.'),
         {claimedRunId:receipt.run_id});
       if(receipt.state!=='cancelled')throw Error('Cancellation was not confirmed. Check the queue before retrying.');
       confirmed=receipt;
     }
     if(bound&&item&&current()){
-      const key=await this.#queueKey(bound,session_id,item.content);
-      if(await bound.store.get(key)===input_id)await bound.store.update(key,undefined);
+      try{
+        const key=await this.#queueKey(bound,session_id,item.content);
+        if(current()&&await bound.store.get(key)===input_id&&current())await bound.store.update(key,undefined);
+      }catch(error){
+        // The server receipt is authoritative. A retained ID forces read-only recovery on a later Send.
+        if(!confirmed)throw error;
+      }
+      if(!current())throw Error('Workspace changed during cancellation.');
     }
     return confirmed;
   }
