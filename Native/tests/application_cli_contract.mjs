@@ -1017,7 +1017,8 @@ if(process.platform!=='win32'){
      reason:'no_server_in_session',port:5179,message:token
     }}]:[]);
   }
-  if(scenario==='humanWatch'||scenario==='literalControls'||scenario.startsWith('chatScope')){
+  if(scenario.startsWith('humanWatch')||scenario==='literalControls'||scenario.startsWith('chatScope')){
+   const timed=scenario.startsWith('humanWatchTimeout'),state=timed?'failed':'completed';
    assert.equal(req.method,'GET');
    if(req.url==='/v1/health')return send({api_version:'v1',status:'ok',agent_execution:true,
     provider_profile_admission:true,session_model_selection:true,session_access_modes:true,active_session_map:true,session_usage:true});
@@ -1030,12 +1031,24 @@ if(process.platform!=='win32'){
     selected:{model_id:'saved-model',provider_profile_id:'test',provider_route_id:'local'}});
    if(req.url==='/v1/sessions/'+session_id+'/access')return send({session_id,workspace_id,mode:'full',revision:2});
    if(req.url==='/v1/sessions/'+session_id+'/runs')return send([
-    {id:run_id,session_id,state:'completed',parent_id:''},{id:'other',session_id,state:'running',parent_id:'',private:token}]);
+    {id:run_id,session_id,state,parent_id:''},{id:'other',session_id,state:'running',parent_id:'',private:token}]);
    if(req.url==='/v1/sessions/'+session_id+'/history')return send([{role:'user',data:{content:token}}]);
    if(req.url==='/v1/sessions/'+session_id+'/inbox')return send({items:[]});
-   if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state:'completed',graph_root:false,parent_id:'',private:token});
+   if(req.url==='/v1/runs/'+run_id)return send({id:run_id,session_id,state,graph_root:false,parent_id:'',private:token});
    if(req.url.startsWith('/v1/runs/'+run_id+'/events?after=')){
     const after=Number(req.url.split('=').at(-1));
+    if(timed){
+     const attempt_id='a'.repeat(32),next='b'.repeat(32);
+     const rows=[
+      ['budget.model_call.started',{attempt_id,at_ms:1000}],
+      ['agent.model_call_limits',{attempt_id,deadline_ms:480000,first_output_ms:300000,idle_ms:60000,remaining_ms:500000,run_ms:600000}],
+      ['budget.model_call.finished',{attempt_id:scenario.endsWith('Mismatch')?next:attempt_id,at_ms:301100}]
+     ];
+     if(scenario.endsWith('Next'))rows.push(['budget.model_call.started',{attempt_id:next,at_ms:301200}]);
+     rows.push(['run.failed',{reason:'provider_timeout',response_format:'stream',timeout_kind:'deadline',
+      received_output:scenario.endsWith('Output'),deadline_ms:scenario.endsWith('Call')?480000:300000,elapsed_ms:300100,private:token}]);
+     return send(rows.map(([kind,data],i)=>({seq:i+1,run_id,kind,data})).filter(row=>row.seq>after));
+    }
     const tool=(seq,kind,name,exit_code)=>({seq,run_id,kind,data:{name,arguments:{private:token},data:{exit_code,elapsed_ms:11,stdout:token}}});
     const killed=tool(1,'tool.failed','run_command',134),ordinary=tool(2,'tool.completed','run_validation',0);
     killed.data.data.termination_signal=6;
@@ -1486,6 +1499,18 @@ if(process.platform!=='win32'){
    assert.match(err,/does not own a server on port 5179.*\/server start 5179 \/path PROGRAM/);
   }
   {
+   for(const suffix of ['','Next','Call','Mismatch','Output']){
+    scenario='humanWatchTimeout'+suffix;calls=[];
+    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],
+     {env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['pipe','pipe','pipe']});
+    let out='',err='';
+    child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+    child.stdin.end('/watch '+run_id+'\n/exit\n');
+    assert.equal((await once(child,'close'))[0],1);
+    assert.ok(calls.every(c=>c.startsWith('GET ')));
+    assert.ok(!(out+err).includes(token));
+    assert.match(err,suffix?/Provider call deadline reached/:/Provider first output limit reached after 300100 ms/);
+   }
    scenario='humanWatch';calls=[];
    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'chat'],
     {env:{...env,XMIND_CLI_OUTPUT:'human'},stdio:['pipe','pipe','pipe']});

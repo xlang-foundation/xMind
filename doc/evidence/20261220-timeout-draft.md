@@ -53,3 +53,58 @@ the turn complete in 3m 5.1s. The two CantorServe usage receipts
 reported zero cached tokens. The retry1948 manifests matched including
 issn.cpp, issn_test and issn. Recovery succeeded with human approval.
 The original attempt remains failed and provider latency remains high.
+
+## Linux first-output deadline
+
+The Linux test now includes `handoff-empty-timeout` in the contracts
+loop of Tools/check-linux-web.zsh. Build the VM driver from
+Tools/linux-contract-vm.swift so that only this scenario gets a
+360-second watchdog. The original 90-second VM watchdog terminated
+time1951 before the application deadline. Its observer was stopped
+after verifying the guest had exited. No application result was claimed.
+
+Time1952 used the same Linux binary as the empty-build run above.
+The isolated TLS peer returned a stream comment every ten seconds
+without model output. The CLI exec observer disconnected after the
+request started. A CLI watch resumed at event 5. The server recorded
+a first-output timeout after 300,015 ms. The original run stayed failed.
+After reload, Mac Edge showed Draft retry, Copy timeout report and the
+300-second limit. Draft retry restored the original prompt. Send created
+run efe453bfb0c540a4a771c3fd070d5491 in session
+493989ed15b31090e7f28d8e8969b1d9. The reply persisted across reload.
+The guest checked two turns with one request each, no operations and
+a second receipt of 12 input, 4 output and 6 cached tokens. Both the
+Edge and journal checks passed. Input hashes matched. These were
+controlled faults with a real Linux runtime and the production timer.
+A live upstream timeout on Linux remains unverified.
+
+## Human CLI diagnostics
+
+Native/tests/application_cli_contract.mjs drives the real chat executable
+against a controlled event feed. Run it with the application CLI contract
+on Mac and the application_cli guest target on ARM64 Linux. The five
+new /watch cases require read-only calls, failure exit 1, and no private
+payload leakage. Only a matching, finished request with a shorter
+first-output limit and a silent stream gets the specific label. A later
+request, mismatched finish ID, full deadline or prior output retains
+the general deadline message.
+
+Both full application contracts passed with matching input manifests
+and JSONL validation against watch-v1.schema.json. The CLI changes
+were tested with these incremental binaries, separately from the
+running Mac web server.
+
+| Trial | SHA-256 |
+| --- | --- |
+| Mac clock1953 | `10d04a1f9b9c7e8e38fe7389034bd6dd2ee9061d40ebbaa1c86f593f76d9f7e9` |
+| Linux clock1954 | `992c6a28e5640e6982f95855575412f389a3ae3fba40fade27f4e195c7f2fdbf` |
+
+A separate controlled Linux C++ regression on clock1954 exposed an
+Edge harness race. Clock1955 stopped at request five of seven because
+the next command's approval button appeared while the test waited for
+the previous button to disappear. The driver now binds review, click
+and completion to one operation ID. Clock1956 and clock1957 passed.
+In each run the four IDs reviewed in Edge matched the guest journal
+in order. The compiler, test and example all exited 0, the example
+printed 42, and the duplicate test proposal was skipped. Request
+metrics survived reload. Neither replay used a live provider.

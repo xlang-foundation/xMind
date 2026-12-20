@@ -1405,8 +1405,11 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
     unsigned work_revision=0;
     std::size_t zero_exits=0,nonzero_exits=0,unknown_exits=0;
     std::map<std::string,Json> pending_usage;
-    struct Attempt {std::string id;std::int64_t start,last;};
+    struct Attempt {std::string id;std::int64_t start,last,first_limit=0;};
     std::map<std::string,Attempt> attempts;
+    // The request finishes before run.failed. Retain only its matched
+    // first-output deadline until another request starts for this owner.
+    std::map<std::string,std::int64_t> finished_first_limits;
     std::string root_failure;
     const auto flush_usage=[&](const std::string& owner){
         const auto found=pending_usage.find(owner);if(found==pending_usage.end())return;
@@ -1490,6 +1493,7 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     const auto safe=agentflow::watch_protocol::project(kind,data,true).at("payload");
                     if(kind=="budget.model_call.started"){
                         attempts.erase(owner);
+                        finished_first_limits.erase(owner);
                         if(safe.contains("at_ms")){
                             const auto start=safe.at("at_ms").get<std::int64_t>();
                             attempts.emplace(owner,Attempt{safe.at("attempt_id").get<std::string>(),start,start});
@@ -1512,8 +1516,12 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                                 std::cerr<<(safe.value("sse_comment",false)?"\nProvider stream comment received · ":"\nProvider data received · ")<<(stamp-attempt.start)/1000<<"s into request\n";
                             }
                         }else{
-                            if(safe.contains("first_output_ms"))
+                            attempt.first_limit=0;
+                            if(safe.contains("first_output_ms")){
+                                if(safe.at("first_output_ms")<safe.at("deadline_ms"))
+                                    attempt.first_limit=safe.at("first_output_ms").get<std::int64_t>();
                                 std::cerr<<"First output limit "<<safe.at("first_output_ms")<<" ms · ";
+                            }
                             std::cerr<<"Call limit "<<safe.at("deadline_ms")<<" ms · Network idle limit "<<safe.at("idle_ms")<<" ms\n";
                         }
                     }
@@ -1562,10 +1570,19 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                 }else if(kind=="model.usage"&&data.is_object()){
                     pending_usage[event["run_id"].get<std::string>()]=data;
                 }else if(kind=="model.done"||kind=="budget.model_call.finished"||kind=="budget.model_call.interrupted"||kind=="run.completed"||kind=="run.cancelled"){
+                    finished_first_limits.erase(owner);
+                    if(kind=="budget.model_call.finished"){
+                        const auto it=attempts.find(owner);
+                        if(it!=attempts.end()&&it->second.first_limit>0&&data.is_object()&&
+                           data.contains("attempt_id")&&data.at("attempt_id")==it->second.id&&
+                           !data.contains("first_token_ms"))
+                            finished_first_limits.emplace(owner,it->second.first_limit);
+                    }
                     attempts.erase(owner);
                     flush_usage(event["run_id"].get<std::string>());
                 }else if(kind=="run.failed"){
                     attempts.erase(owner);
+                    const auto first_limit=finished_first_limits.extract(owner);
                     flush_usage(event["run_id"].get<std::string>());
                     // Never print an arbitrary backend reason or error body.
                     const auto safe=agentflow::watch_protocol::project(kind,data,true).at("payload");
@@ -1576,6 +1593,10 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     else if(reason=="provider_timeout"){
                         const auto timeout=safe.value("timeout_kind",std::string{});
                         detail=timeout=="idle"?"Provider network idle timeout":timeout=="deadline"?"Provider call deadline reached":"Provider timeout";
+                        if(timeout=="deadline"&&!first_limit.empty()&&safe.value("response_format","")=="stream"&&
+                           !safe.value("received_output",true)&&!data.contains("first_token_ms")&&
+                           safe.contains("deadline_ms")&&safe.at("deadline_ms")==first_limit.mapped())
+                            detail="Provider first output limit reached";
                         if(safe.contains("elapsed_ms"))detail+=" after "+std::to_string(safe.at("elapsed_ms").get<std::int64_t>())+" ms";
                         detail+=". Treat any unfinished reply as partial.";
                     }else if(reason=="process_timeout_uncertain")

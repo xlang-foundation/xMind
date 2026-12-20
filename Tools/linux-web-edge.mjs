@@ -80,6 +80,7 @@ if (driver === "--mac") {
 } else {
   const bundled = mode === "handoff-bundle";
   const vm = spawn(driver, [image, archive, bundled ? "bundle_ui" : "web_ui"], {
+    env: {...process.env, XMIND_TEST_FIRST_OUTPUT: mode==="handoff-empty-timeout" ? "1" : "0"},
     stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = once(vm, "exit");

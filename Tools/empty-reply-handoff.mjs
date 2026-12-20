@@ -16,7 +16,9 @@ const compiler=['g++','-std=c++17','xmproof.cpp','-o','xmproof'];
 const steps=[null,'CREATE xmproof.cpp\n'+source+'END_CREATE','',compiler,['./xmproof'],['./xmproof','21'],['./xmproof'],'Tests passed. Doubling 21 produced 42.'];
 const model='gpt-oss-120b-4080x2';
 const path='empty-value.cpp',before='int value = 1;\n',after='int value = 2;\n';
+const timeoutPrompt='Reply with a short status update. No changes needed.';
 function scenario(mode){
+  if(mode==='empty-timeout')return {timeout:true,count:2,answer:'Recovered after the first output timeout.'};
   assert.match(mode,/^empty(?:-build|-short|-edit(?:-short|-failed|-disconnect)?)?$/);
   const edit=mode.startsWith('empty-edit'),short=mode.endsWith('-short'),again=mode.endsWith('-failed');
   const build=mode==='empty-build',count=build?steps.length-1:edit?3:2,disconnect=mode.endsWith('-disconnect');
@@ -28,7 +30,7 @@ function scenario(mode){
 const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
 const target='empty-reply-must-not-exist.txt';
 export async function emptyFixture(root,local,program,mode){
-  const {build,retryIndex,edit,short,again,disconnect,failed,count,expected,answer}=scenario(mode);
+  const {timeout,build,retryIndex,edit,short,again,disconnect,failed,count,expected,answer}=scenario(mode);
   if(local){
     assert.equal(process.platform,'darwin');
     assert.equal(basename(program),'xmind-empty-only');
@@ -65,6 +67,18 @@ export async function emptyFixture(root,local,program,mode){
     assert.equal(body.model,model);assert.ok(!body.tools);
     assert.ok(++calls<=count);
     console.error('EMPTY ATTEMPT',calls,body.stream?'stream':'document');
+    if(timeout){
+      assert.equal(body.stream,true);
+      assert.ok(body.messages.at(-1).content.includes(timeoutPrompt));
+      if(calls===1){
+        res.writeHead(200,{'Content-Type':'text/event-stream'});
+        const pulse=()=>res.write(': waiting\n\n');
+        pulse();
+        const timer=setInterval(pulse,10000);
+        res.on('close',()=>clearInterval(timer));
+        return;
+      }
+    }
     if(edit&&calls>1){
       assert.equal(readFileSync(join(root,path),'utf8'),after);
       const message=body.messages.at(-1).content;
@@ -83,7 +97,7 @@ export async function emptyFixture(root,local,program,mode){
       proposal=Array.isArray(steps[calls])?'RUN '+JSON.stringify(steps[calls]):steps[calls];
     }
     if(calls!==retryIndex+2 && !(build&&calls===4)){
-      const content=build?proposal:edit&&calls===1?'EDIT '+path+'\nOLD\n'+before+'NEW\n'+after+'END_EDIT':'';
+      const content=timeout?answer:build?proposal:edit&&calls===1?'EDIT '+path+'\nOLD\n'+before+'NEW\n'+after+'END_EDIT':'';
       assert.equal(body.stream,true);
       res.writeHead(200,{'Content-Type':'text/event-stream','X-Request-ID':'empty-'+calls});
       for(const frame of [{choices:[{index:0,delta:{role:'assistant',content},finish_reason:null}]},
@@ -118,7 +132,7 @@ export async function emptyFixture(root,local,program,mode){
     if(!args.includes('--jsonl'))return [JSON.parse(out)];
     return out.trim()?out.trim().split(/\r?\n/).map(line=>JSON.parse(line)):[];
   }
-  const watch=seq=>collect([...scoped,'watch',run,'--after',String(seq),'--jsonl','--diagnostics'],failed?1:0);
+  const watch=seq=>collect([...scoped,'watch',run,'--after',String(seq),'--jsonl','--diagnostics'],failed||timeout?1:0);
   return {
     auth,base:'https://serve.cantorai.com/v1',
     get failure(){return failure;},
@@ -133,12 +147,12 @@ export async function emptyFixture(root,local,program,mode){
       await collect(['save-profile','handoff','openai.compatible',model,'0','TEST_KEY','--activate'],0,{TEST_KEY:key});
       const child=cli(['exec',...scoped,'--stdin','--jsonl','--protocol','1','--diagnostics']);
       const done=once(child,'close');
-      child.stdin.end(JSON.stringify({request_id:'empty-reply-check',prompt:build?buildPrompt:edit?'Edit only empty-value.cpp. Change the value from 1 to 2. Do not run commands.':'Reply with a short status update. No changes needed.'}));
+      child.stdin.end(JSON.stringify({request_id:'empty-reply-check',prompt:build?buildPrompt:edit?'Edit only empty-value.cpp. Change the value from 1 to 2. Do not run commands.':timeoutPrompt}));
       child.stderr.on('data',()=>{});
       for await(const line of createInterface({input:child.stdout})){
         const row=JSON.parse(line);
         initial.push(row);
-        if(!edit&&!build&&row.kind==='agent.incomplete_action_retry'){
+        if(!edit&&!build&&row.kind===(timeout?'budget.model_call.started':'agent.incomplete_action_retry')){
           cut=row.seq;run=row.run_id;session=row.session_id;
           assert.ok(child.kill('SIGTERM'));break;
         }
@@ -173,6 +187,31 @@ export async function emptyFixture(root,local,program,mode){
         const of=kind=>rows.filter(row=>row.kind===kind);
         assert.ok(rows.every((r,i)=>r.run_id===run&&r.session_id===session&&r.seq>(rows[i-1]?.seq??0)));
         assert.equal(rows.filter(r=>['run.completed','run.failed','run.cancelled'].includes(r.kind)).length,1);
+        if(timeout){
+          assert.equal(rows.at(-1).kind,'run.failed');
+          assert.equal(of('agent.incomplete_action_retry').length,0);
+          assert.equal(of('budget.model_call.started').length,1);
+          const db=new DatabaseSync(local?.db??'/tmp/state.sqlite',{readOnly:true});
+          try{
+            const runs=db.prepare('select id,session_id,state from runs order by rowid').all();
+            assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,'failed'],[session,'completed']]);
+            assert.equal(runs[0].id,run);
+            assert.equal(db.prepare('select count(*) n from operations').get().n,0);
+            const event=JSON.parse(db.prepare("select payload from events where run_id=? and kind='run.failed'").get(run).payload);
+            assert.equal(event.reason,'provider_timeout');
+            assert.equal(event.received_output,false);
+            assert.equal(event.deadline_ms,300000);
+            assert.ok(event.elapsed_ms>=300000);
+            const [report]=await collect([...scoped,'usage',session,'--limits','--timing','--diagnostics','--json']);
+            assert.deepEqual(report.turns.map(t=>t.requests.length),[1,1]);
+            const [first,second]=report.turns.map(t=>t.requests[0]);
+            assert.equal(first.failure,'provider_timeout');
+            assert.deepEqual([second.input,second.output,second.cache],[12,4,6]);
+            console.error('TIMEOUT RECOVERY PASS',event.elapsed_ms,runs[1].id);
+          }finally{db.close();}
+          console.error('EMPTY JOURNAL PASS',mode,session,run);
+          return;
+        }
         assert.equal(rows.at(-1).kind,failed?'run.failed':'run.completed');
         const attempts=of('budget.model_call.started').map(r=>r.payload.attempt_id);
         assert.equal(attempts.length,count);assert.equal(new Set(attempts).size,count);
@@ -240,7 +279,7 @@ export async function emptyFixture(root,local,program,mode){
 }
 
 export async function emptyEdge(chromium,port,mode,release){
-  const {build,retryIndex,edit,failed,again,disconnect,expected,answer}=scenario(mode);
+  const {timeout,build,retryIndex,edit,failed,again,disconnect,expected,answer}=scenario(mode);
   const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-mock-keychain']});
   try{
     const p=await browser.newPage({viewport:{width:1520,height:920}});
@@ -249,13 +288,44 @@ export async function emptyEdge(chromium,port,mode,release){
     p.setDefaultTimeout(13000);
     await p.goto('http://127.0.0.1:'+port+'/ui/');
     const q=id=>p.locator('#'+id);
+    if(timeout){
+      const draft=p.getByRole('button',{name:'Draft retry',exact:true});
+      await draft.waitFor({timeout:330000});
+      const session=await q('sessions').inputValue(),run=await q('runs').inputValue();
+      assert.ok(session&&run);
+      await p.reload();
+      await draft.waitFor();
+      await q('copy-timeout-report').waitFor();
+      assert.match(await q('turn-deadline-note').innerText(),/first output limit of 300s/);
+      assert.equal(await q('prompt').inputValue(),'');
+      await draft.click();
+      assert.equal(await q('prompt').inputValue(),timeoutPrompt);
+      assert.equal(await q('runs').inputValue(),run);
+      await q('send').click();
+      for(const reload of [false,true]){
+        if(reload)await p.reload();
+        await q('history').getByText(answer,{exact:true}).first().waitFor();
+        await q('status').filter({hasText:/^completed$/}).waitFor({state:'attached'});
+        assert.equal(await q('sessions').inputValue(),session);
+        assert.notEqual(await q('runs').inputValue(),run);
+      }
+      assert.deepEqual(errors,[]);
+      console.log('EMPTY EDGE PASS',mode,session,run);
+      return;
+    }
     async function approve(argv){
       const review=p.getByRole('button',{name:'Review pending action',exact:true}).first();
       await review.waitFor();
       await p.reload();
       await review.click();
-      const allow=p.getByRole('button',{name:argv?'Allow command':'Allow creation',exact:true});
-      const card=allow.locator('xpath=ancestor::section[@data-operation-id]');
+      const decision={name:argv?'Allow command':'Allow creation',exact:true};
+      const pending=p.getByRole('button',decision).locator('xpath=ancestor::section[@data-operation-id]');
+      const id=await pending.getAttribute('data-operation-id');
+      assert.match(id,/^[a-f0-9]{32}$/);
+      // Another proposal can replace this button between two browser polls.
+      // Review, approve and observe the same operation throughout.
+      const card=p.locator('section[data-operation-id="'+id+'"]');
+      const allow=card.getByRole('button',decision);
       const text=await card.innerText();
       if(argv){
         const args=JSON.parse(text.match(/Executable and literal argument vector\s*(\[[^\]]+\])/)[1]);
@@ -269,7 +339,7 @@ export async function emptyEdge(chromium,port,mode,release){
         assert.ok(text.includes('xmproof.cpp'));
         assert.equal(await card.locator('pre.after').textContent(),source);
       }
-      console.log('EMPTY APPROVE',await card.getAttribute('data-operation-id'));
+      console.log('EMPTY APPROVE',id);
       await allow.click();
       await allow.waitFor({state:'hidden'});
     }
@@ -316,7 +386,7 @@ export async function emptyEdge(chromium,port,mode,release){
     assert.deepEqual(errors,[]);
     console.log('EMPTY EDGE PASS',mode,session,run);
   }catch(error){
-    if(build)console.error('EMPTY REVIEW FAILED',error.name,error.message.slice(0,400));
+    if(build||timeout)console.error('EMPTY REVIEW FAILED',error.name,error.message.slice(0,400));
     throw error;
   }finally{await browser.close();}
 }

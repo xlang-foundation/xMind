@@ -54,7 +54,10 @@ vm.delegate = guest
 vm.start { result in
     if case let .failure(error) = result { fail(error) }
 }
-DispatchQueue.main.asyncAfter(deadline: .now() + (liveBuild ? 1500 : editor ? 480 : vueBuild ? 240 : 90)) {
+// Exercise the production 300-second first-output limit with a silent peer.
+let timeoutTrial = names.elementsEqual(["web_ui"]) && ProcessInfo.processInfo.environment["XMIND_TEST_FIRST_OUTPUT"] == "1"
+let lifetime = liveBuild ? 1500 : editor ? 480 : vueBuild ? 240 : timeoutTrial ? 360 : 90
+DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(lifetime)) {
     FileHandle.standardError.write(Data("Test VM deadline expired\n".utf8))
     exit(124)
 }
