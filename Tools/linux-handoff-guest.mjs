@@ -16,7 +16,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 
 // The guest workspace is disposable. Never seed or stage in the Mac checkout.
-function guestGit(root,changeBranch,linked) {
+function guestGit(root,changeBranch,linked,changeOrigin) {
   assert.equal(process.platform,"linux");
   assert.equal(root,"/tmp/vue-benchmark");
   assert.ok(!existsSync(root+"/.git"));
@@ -60,6 +60,7 @@ function guestGit(root,changeBranch,linked) {
     notes:readFileSync(root+"/"+extra,"utf8"),
     status:git("status","--porcelain=v1","-z","-uall","--",target,extra)
   });
+  const replacementRemote="https://example.invalid/fixture/replaced-origin.git";
   const before=snapshot();
   assert.equal(before.root,root);
   assert.equal(before.branch,"review/nested");
@@ -70,6 +71,10 @@ function guestGit(root,changeBranch,linked) {
   assert.match(before.unstaged,/\+unstaged/);
   return {
     head:before.head,
+    switchOrigin(){
+      git("config","remote.origin.url",replacementRemote);
+      assert.deepEqual(snapshot(),{...before,remote:replacementRemote});
+    },
     switchBranch(){
       git("branch","review/next");
       git("pack-refs","--all");
@@ -78,7 +83,8 @@ function guestGit(root,changeBranch,linked) {
     },
     verify(){
       const branch=changeBranch?"review/next":before.branch;
-      assert.deepEqual(snapshot(),{...before,branch});
+      assert.deepEqual(snapshot(),{...before,branch,remote:changeOrigin?replacementRemote:before.remote});
+      if(changeOrigin)console.error("ORIGIN CHANGE PASS",before.head);
       assert.equal(git("status","--porcelain=v1","-z","--","packages/shared/clamp.cjs"),"?? packages/shared/clamp.cjs\0");
       console.error("GIT PRESERVATION PASS",branch,before.head);
     }
@@ -112,13 +118,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
   const linked=mode==="handoff-worktree";
   const changeBranch=linked||mode==="handoff-checkout";
-  const nested=local?local.nested:changeBranch||mode==="handoff-nested";
+  const changeOrigin=mode==="handoff-origin";
+  const checkoutConflict=changeBranch||changeOrigin;
+  const nested=local?local.nested:checkoutConflict||mode==="handoff-nested";
   const guidance=local?local.guidance:nested||mode==="handoff-guidance";
   const relative=nested?"packages/shared/clamp.cjs":"clamp.cjs";
   const instructions=nested?"packages/AGENTS.md":"AGENTS.md";
   const file=root+"/"+relative;
   if(nested&&!local)mkdirSync(root+"/packages/shared",{recursive:true});
-  const repository=nested&&!local?guestGit(root,changeBranch,linked):null;
+  const repository=nested&&!local?guestGit(root,changeBranch,linked,changeOrigin):null;
   const expectedCheckout=initial=>local
     ? {state:local.branch?"branch":"detached",branch:local.branch,revision:local.revision}
     : {state:"branch",branch:changeBranch&&!initial?"review/next":"review/nested",revision:repository.head};
@@ -240,7 +248,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         const checkout=expectedCheckout(step===1);
         assert.equal(messages.includes(checkout.revision),step!==2);
         if(checkout.branch)assert.equal(messages.includes(checkout.branch),step!==2);
-        assert.ok(!messages.includes("https://example.invalid/fixture/vue.git"));
+        assert.doesNotMatch(messages,/example\.invalid\/fixture|replaced-origin/);
         if(linked)assert.doesNotMatch(messages,/worktree-source|review\/main/);
         assert.equal(hasGuide(leaf),step>=8);
         if(step>=8)assert.ok(messages.indexOf("QX-772")<messages.indexOf("SL-831"));
@@ -249,10 +257,11 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       if(step===2){
         assert.ok(messages.includes("secondary policy example"));
-        if(changeBranch)repository.switchBranch();
+        if(changeOrigin)repository.switchOrigin();
+        else if(changeBranch)repository.switchBranch();
         else addGuide(instructions,added);
       }
-      if(changeBranch&&step===3)addGuide(instructions,added);
+      if(checkoutConflict&&step===3)addGuide(instructions,added);
       if(step<=(nested?4:3))assert.ok(!existsSync(file));
       else assert.equal(readFileSync(file,"utf8"),step===9?fixed:source);
     } else if (step === 2) {
@@ -668,8 +677,12 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(switching){
         try{
           if(guidance){
-            const expectedFailure=changeBranch?"git_checkout_changed":"repository_guidance_changed";
+            const expectedFailure=checkoutConflict?"git_checkout_changed":"repository_guidance_changed";
             assert.equal(calls,nested?9:4);
+            if(changeOrigin){
+              for(const {payload} of db.prepare("SELECT payload FROM events").all())
+                assert.doesNotMatch(payload,/example\.invalid\/fixture|replaced-origin/);
+            }
             const watch=await cli([...scoped,"watch",first,"--after","0","--jsonl","--diagnostics"],"",1);
             assert.equal(watch.at(-1).payload.reason,expectedFailure);
             const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);

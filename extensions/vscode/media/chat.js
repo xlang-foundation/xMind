@@ -2513,7 +2513,7 @@ function runFailure(data,runId,seq){
     :streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
     :data?.reason==='git_checkout_changed'
-    ?turnStopLabels.get(data.reason)+' This file change was stopped. Check the branch and revision before requesting a new proposal.'
+    ?turnStopLabels.get(data.reason)+' This file change was stopped. Check the branch, revision and local Git configuration before requesting a new proposal.'
     :data?.reason==='repository_guidance_changed'
     ?turnStopLabels.get(data.reason)+' Review the current instructions and earlier actions before requesting a new proposal.'
     :data?.reason==='repository_guidance_unavailable'

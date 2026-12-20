@@ -192,7 +192,7 @@ submitting another request. The CLI diagnostics reason is
 `git_checkout_changed`.
 
 The reader uses local HEAD, loose refs and packed-refs up to 4 MiB. It
-does not invoke Git or read remote configuration. For standard linked
+does not invoke Git. For standard linked
 worktrees, it checks that the worktree metadata points back to the
 selected workspace and that the shared directory is two levels above
 the worktree entry. It reads the worktree's own HEAD and resolves its
@@ -204,6 +204,14 @@ The shared and per-worktree Git directories must belong to the current
 user and be on the workspace device. Symlinks in the metadata path and
 inconsistent back-pointers stop verification. Other gitdir layouts
 retain pointer checks only, with no resolved revision.
+A local Git configuration change, including an origin URL change,
+can invalidate a file approval even at the same branch and commit.
+The backend compares the main repository config and config.worktree
+privately. The files must be regular UTF-8 text up to 1 MiB each,
+without symlinks or extra hard links. Other config files and global
+settings are outside this check. It does not follow includes or
+interpret URL rewrites.
+
 An unresolved branch may be unborn. A revision alone says nothing about
 uncommitted changes. Commands are outside the file approval check.
 

@@ -198,7 +198,7 @@ PosixWorkspaceFiles::~PosixWorkspaceFiles() = default;
 const std::string& PosixWorkspaceFiles::identity() const { return impl_->id; }
 const std::string& PosixWorkspaceFiles::root_path() const { return impl_->root; }
 
-// Observe only the current checkout, without invoking Git, parsing config,
+// Observe only the current checkout, without invoking Git, interpreting config,
 // following symlinks or using unverified gitdir pointers.
 PosixGitCheckout PosixWorkspaceFiles::git_checkout(std::stop_token cancel) const {
     check_cancel(cancel);
@@ -285,6 +285,16 @@ PosixGitCheckout PosixWorkspaceFiles::git_checkout(std::stop_token cancel) const
         if(file_identity(attributes(*common))!=identity)
             throw ToolContentConflict("Git directory changed");
     }
+    // A remote can be replaced without changing HEAD. Keep the local
+    // configuration binding private: neither values nor their digests
+    // belong in the provider request, approval payload or event stream.
+    // Do not follow includes, run helpers or expand URL rewrites.
+    const auto bind_config=[&](int base,const char* name){
+        const auto config=read(base,name,1024*1024);
+        identity+=":"+(config ? context_digest(*config) : std::string("absent"));
+    };
+    bind_config(common->get(),"config");
+    bind_config(admin?admin->get():common->get(),"config.worktree");
     const auto oid=[](const std::string& value){
         return (value.size()==40||value.size()==64)&&value.find_first_not_of("0123456789abcdef")==std::string::npos;
     };
