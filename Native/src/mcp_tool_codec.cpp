@@ -101,7 +101,7 @@ McpToolReply mcp_decode_tool_reply(std::string request_id,const McpWireMessage& 
                 const auto& requests=value["inputRequests"];
                 if(!requests.is_object()||requests.size()>32)throw McpProtocolError("Invalid MCP input-required requests");
                 for(auto it=requests.begin();it!=requests.end();++it) {
-                    if(it.key().empty()||it.key().size()>128||it.key().find('\\0')!=std::string::npos||!it.value().is_object())throw McpProtocolError("Invalid MCP input request identity or shape");
+                    if(it.key().empty()||it.key().size()>128||it.key().find('\0')!=std::string::npos||!it.value().is_object())throw McpProtocolError("Invalid MCP input request identity or shape");
                     const auto raw=mcp_object_member(message.payload_json,"inputRequests");
                     if(!raw)throw McpProtocolError("MCP input-required requests are missing");
                     const auto encoded=mcp_object_member(*raw,it.key());

@@ -57,6 +57,14 @@ int main() {
         require(input_required.request_id=="continuation-1"&&input_required.input_required.has_value()&&!input_required.is_error,"Modern input-required result must be represented as an interactive response, not a protocol failure");
         require(input_required.input_required->input_requests_json.size()==2&&Json::parse(input_required.input_required->input_requests_json.at("confirm"))["method"]=="elicitation/create","Embedded MCP input requests must remain individually addressable");
         require(input_required.input_required->request_state=="opaque/state","Opaque MCP state must be decoded without interpretation");
+        const auto numbered=mcp_decode_tool_reply("numbered",mcp_decode_message(
+            R"({"jsonrpc":"2.0","id":"numbered","result":{"resultType":"input_required","inputRequests":{"0":{"method":"roots/list"},"confirm-10":{"method":"elicitation/create","params":{"message":"Continue?"}}}}})"),McpWireEra::modern);
+        require(numbered.input_required&&numbered.input_required->input_requests_json.size()==2&&
+                Json::parse(numbered.input_required->input_requests_json.at("0"))["method"]=="roots/list"&&
+                Json::parse(numbered.input_required->input_requests_json.at("confirm-10"))["method"]=="elicitation/create",
+                "A zero digit in a request ID must not prevent input routing");
+        rejected([&]{(void)mcp_decode_tool_reply("embedded-null",mcp_decode_message(
+            R"({"jsonrpc":"2.0","id":"embedded-null","result":{"resultType":"input_required","inputRequests":{"confirm\u0000suffix":{"method":"elicitation/create"}}}})"),McpWireEra::modern);});
         const auto state_only=mcp_decode_tool_reply("continuation-2",mcp_decode_message(
             R"({"jsonrpc":"2.0","id":"wire-2","result":{"resultType":"input_required","requestState":"phase-2"}})"),McpWireEra::modern);
         require(state_only.input_required&&state_only.input_required->input_requests_json.empty()&&state_only.input_required->request_state=="phase-2","A state-only continuation is valid");

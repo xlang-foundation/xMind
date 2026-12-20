@@ -39,7 +39,10 @@ struct Child {
     }
 };
 
-void check(bool release){
+enum class Scenario { release, interrupt, escalate };
+
+void check(Scenario scenario){
+    const bool release=scenario==Scenario::release;
     int fd[2];
     require(::socketpair(AF_UNIX,SOCK_STREAM,0,fd)==0,"control socket");
     Child guard,worker;
@@ -62,6 +65,13 @@ void check(bool release){
         worker.pid=::fork();
         require(worker.pid>=0,"fork worker");
         if(!worker.pid){
+            // The launcher may ignore or block SIGINT. Establish the intended
+            // behavior before closing the last inherited owner socket, so
+            // the guard cannot start its shutdown sequence prematurely.
+            sigset_t signals;
+            if(sigemptyset(&signals)!=0||sigaddset(&signals,SIGINT)!=0||
+               ::signal(SIGINT,scenario==Scenario::interrupt?SIG_DFL:SIG_IGN)==SIG_ERR||
+               ::sigprocmask(SIG_UNBLOCK,&signals,nullptr)!=0)_exit(4);
             ::close(fd[0]);
             ::alarm(8);
             for(;;)::pause();
@@ -75,16 +85,21 @@ void check(bool release){
     }else{
         require(WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL,"guard ignored disconnect");
         const auto child=worker.collect();
-        require(WIFSIGNALED(child)&&WTERMSIG(child)==SIGKILL,"worker survived disconnect");
+        require(WIFSIGNALED(child),"worker did not terminate by signal");
+        if(scenario==Scenario::interrupt)
+            require(WTERMSIG(child)==SIGINT,"worker missed cooperative interrupt");
+        else
+            require(WTERMSIG(child)==SIGKILL,"unresponsive worker missed escalation");
     }
 }
 }
 
 int main(){
     try{
-        check(true);
-        check(false);
-        std::cout<<"Guard release and owner disconnect passed\n";
+        check(Scenario::release);
+        check(Scenario::interrupt);
+        check(Scenario::escalate);
+        std::cout<<"Guard release, interrupt and escalation passed\n";
     }catch(const std::exception& e){
         std::cerr<<e.what()<<'\n';
         return 1;

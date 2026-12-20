@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Linux ARM64 execution and MCP input identities — 2026-12-19
+
+[Three cold Linux boots on Apple Silicon](evidence/20261219-linux-arm64-guest.md)
+passed five SDK-independent native contracts. This exposed a signal
+assumption in the guard fixture and a decoder bug rejecting MCP request
+IDs containing zero. After both fixes all 60 Mac native tests passed.
+The Windows x64 wire test linked. Full Linux and Windows application
+execution remains open.
+
 ## Installed sidebar recovery — 2026-12-19
 
 The [installed Mac workflow](evidence/20261219-read-only-recovery.md#installed-vs-code-recovery-and-return-to-edge)

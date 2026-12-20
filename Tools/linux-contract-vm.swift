@@ -1,0 +1,43 @@
+// Mac test driver for an uncompressed ARM64 Image and a diskless initramfs.
+// The caller must check the console receipts in addition to the VM stop.
+import Foundation
+import Virtualization
+
+final class Guest: NSObject, VZVirtualMachineDelegate {
+    func guestDidStop(_ virtualMachine: VZVirtualMachine) { exit(0) }
+    func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
+        fail(error)
+    }
+}
+func fail(_ error: Error) -> Never {
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    exit(1)
+}
+
+let args = CommandLine.arguments
+guard args.count >= 4, VZVirtualMachine.isSupported else { exit(2) }
+let names = args.dropFirst(3)
+guard names.allSatisfy({ $0.range(of: "^[a-z][a-z0-9_]+$", options: .regularExpression) != nil }) else { exit(2) }
+let loader = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: args[1]))
+loader.initialRamdiskURL = URL(fileURLWithPath: args[2])
+loader.commandLine = "console=hvc0 panic=-1 rdinit=/init -- " + names.map { "/" + $0 }.joined(separator: " ")
+let config = VZVirtualMachineConfiguration()
+config.cpuCount = 2
+config.memorySize = 512 * 1024 * 1024
+config.bootLoader = loader
+config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
+let port = VZVirtioConsoleDeviceSerialPortConfiguration()
+port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: .standardOutput)
+config.serialPorts = [port]
+do { try config.validate() } catch { fail(error) }
+let guest = Guest()
+let vm = VZVirtualMachine(configuration: config)
+vm.delegate = guest
+vm.start { result in
+    if case let .failure(error) = result { fail(error) }
+}
+DispatchQueue.main.asyncAfter(deadline: .now() + 90) {
+    FileHandle.standardError.write(Data("Test VM deadline expired\n".utf8))
+    exit(124)
+}
+dispatchMain()
