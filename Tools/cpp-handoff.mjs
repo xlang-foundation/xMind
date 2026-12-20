@@ -122,6 +122,30 @@ export async function cppEdge(chromium,port){
     const q=id=>p.locator("#"+id);
     const files=recipe(process.cwd()+"/vue-benchmark");
     const commands=[];
+    const inspect=async(turn,stage)=>{
+      await q("details-activity").click();
+      const history=q("activity-finished");
+      await history.waitFor();
+      if(!await history.evaluate(el=>el.open))await history.locator(":scope > summary").click();
+      const rows=history.locator('[data-kind="command"]');
+      const expected=turn?[[1,2],[2,0]]:[[0,0]];
+      for(const [index,exit] of expected){
+        const row=rows.filter({hasText:new RegExp("Exit "+exit+"\\b")});
+        const summary=row.locator("summary");
+        await summary.waitFor();
+        assert.match(await summary.getAttribute("aria-label"),/\d+ ms process/);
+        if(!await row.evaluate(el=>el.open))await summary.click();
+        const detail=JSON.parse(await row.locator("pre:not(.activity-output)").textContent());
+        assert.equal(detail.exit_code,exit);
+        assert.equal(await row.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+        await row.getByRole("button",{name:"View command details",exact:true}).click();
+        const target=q("operations").locator('section[data-operation-id="'+commands[index]+'"]');
+        assert.ok(await target.evaluate(el=>document.activeElement===el));
+        assert.match(await target.innerText(),new RegExp("exit "+exit+"\\b","i"));
+      }
+      assert.equal(await rows.count(),expected.length);
+      console.log("CPP ACTIVITY PASS",turn+1,stage);
+    };
     const review=async(label,name,before,after)=>{
       await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
       const button=p.getByRole("button",{name:label,exact:true});
@@ -153,8 +177,10 @@ export async function cppEdge(chromium,port){
       }
       await review("Allow command");
       await p.getByText(answers[i],{exact:true}).first().waitFor();
+      await inspect(i,"live");
       await p.reload();
       await p.getByText(answers[i],{exact:true}).first().waitFor();
+      await inspect(i,"reload");
     }
     const actions=q("history").locator("details.completed-actions");
     await actions.waitFor();

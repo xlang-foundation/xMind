@@ -223,6 +223,7 @@ body select option:disabled{color:#9ea9ba}
 .activity-tool-state{font-size:10px;color:#8293a9}.activity-item[data-state=completed] .activity-dot{background:#78998b}.activity-item[data-state=interrupted] .activity-dot{background:#ba9a70}
 .activity-item>pre{padding:8px!important;margin:0 0 8px!important;border:0!important;background:#11171f!important;border-radius:4px;max-height:180px;overflow:auto;font:10px/1.6 Consolas,monospace;color:#8d9caf;white-space:pre-wrap;overflow-wrap:anywhere}
 .activity-item>pre[hidden]{display:none}
+.activity-command-review{margin:2px 0 8px;max-width:100%;white-space:normal;font-size:12px}
 .activity-finished{border:0!important;padding:0!important;margin:8px 0 16px!important;background:transparent!important}.activity-finished>summary{padding:7px 0;color:#7e8d9f;font-size:11px;cursor:pointer}
 .conversation-layout #inspector-activity .inspector-run,.conversation-layout #inspector-activity .agent-settings{border:0;border-top:1px solid #ffffff0b;border-radius:0;background:transparent;padding:10px 0;margin:10px 0;color:#8796a9;font-size:11px}
 .conversation-layout #context-inspector>#browser-terminal-panel{flex:none;height:230px;max-height:40vh;border-top:1px solid #354155;box-sizing:border-box}

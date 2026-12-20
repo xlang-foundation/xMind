@@ -93,3 +93,42 @@ All 1,266 browser and editor tests passed with zero skips (1252).
 All 3,109 manifest and 29 additional checks matched. Mac Edge verified
 startup after an idle restart (1253). Served renderer SHA-256 was
 e77a6553125e64b52d2b0f0719afe8fa69993c60703569998c35aab33ce0177b.
+
+## Inspect a specific command from Activity
+
+Run the two-turn controlled replay above with the updated
+[Edge checks](../../Tools/cpp-handoff.mjs). In Activity expand Finished,
+then the command row. Choose **View command details** and verify focus
+lands on the operation section identified during approval. This action
+only reveals the existing section. No prompt or permission decision is
+sent. The driver checks the process time, recorded exit, lack of motion,
+row count and exact destination before and after reload on both turns.
+Turn one has one successful build. Turn two has a failing build followed
+by a passing build with the same arguments.
+
+Mac cpp1801 and Linux switch1802 passed on recent rows. The revised
+layout also supports Earlier activity. Browser and editor suites1803
+passed 1,287 tests with zero skips. The renderer cases cover a late
+receipt on an older page, a mismatched operation ID, a different run,
+ambiguous sections, snapshot removal and recovery. The action only
+appears for a finished command on the selected root run with a matching
+retired process receipt in the current operation snapshot. Cached exit
+evidence is still readable when that snapshot is absent.
+
+The replay used the pinned interval sources, a controlled peer and
+real compilers. Independent executable checks covered 1,006 interval
+cases plus overlapping, boundary, malformed and empty inputs at each
+stage. The Mac Git status and tracked diff were compared before and
+after the exercise. Linux used the pinned Debian build packages.
+The separate CantorServe readiness probe returned 503 after 32.07 s.
+
+Final Edge 159.0.4402.72 runs passed both turns and all four Activity
+inspections per platform, including the check after each reload.
+
+| Backend | Session | Exit 2 operation | Exit 0 after repair |
+| --- | --- | --- | --- |
+| Mac cpp1804 | fd724b777f27c31669fe3a735759789d | f5ae045c3eebf739921c7cf65492c522 | b582824fa975aae16209e7eb5ca3bfba |
+| Linux ARM64 switch1805 | 719711b230a80fa669c43dc85d16549c | fce5f8f9f52b91f3ed8ae5795f1257a4 | 8f965d7104cc9b3fda2528f0f07d1d31 |
+
+Idle restart after before1806 backups preserved the Mac journal row
+counts. Served layout.js, layout.css and chat.js matched staged assets.
