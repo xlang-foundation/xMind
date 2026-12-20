@@ -28,7 +28,7 @@ const start = () => spawn(
     "/stdlib",
     "--workspace",
     workspace,
-    ...(live
+    ...(live && !existsSync("/check-vue-readonly.mjs")
       ? ["--workspace-edits", "approved", "--web-commands", "approved"]
       : []),
     "--port",

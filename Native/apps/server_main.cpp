@@ -532,8 +532,9 @@ int run_server(int argc,char** argv) {
         if(options.contains("--web-assets")){
             if(!options.contains("--workspace")||!options.contains("--web-module-dir"))
                 throw std::invalid_argument("Embedded browser requires --workspace and --web-module-dir");
-            if((options.contains("--workspace-edits")||options.contains("--web-commands"))&&!options.contains("--web-provider-base"))
-                options.emplace("--web-provider-base","https://serve.cantorai.com/v1");
+            // Read-only web sessions also need provider setup. Edits and
+            // commands remain independently gated when creating the agent.
+            options.try_emplace("--web-provider-base","https://serve.cantorai.com/v1");
         }
         // A CLI or editor can attach without starting the browser listener.
         // Publish the same physical workspace and per-process authority while

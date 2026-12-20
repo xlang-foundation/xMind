@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt || $6 == --timeout || $6 == --stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt|--timeout|--stall]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt || $6 == --timeout || $6 == --stall || $6 == --readonly ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt|--timeout|--stall|--readonly]'
   exit 2
 }
 tools=${0:A:h}
@@ -53,6 +53,9 @@ elif [[ ${6:-} == --send ]]; then
 elif [[ ${6:-} == --receipt ]]; then
   extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)
   audit=RECEIPT
+elif [[ ${6:-} == --readonly ]]; then
+  extra=(check-vue-readonly.mjs check-default-provider.mjs check-edge-usage.mjs)
+  audit=READONLY
 elif [[ ${6:-} == --timeout || ${6:-} == --stall ]]; then
   extra=(check-vue-timeout.mjs check-edge-usage.mjs)
   if [[ ${6:-} == --stall ]]; then extra+=(provider-stall.mjs); fi

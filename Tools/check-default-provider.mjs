@@ -16,10 +16,10 @@ const key=db+'.key',secret=randomBytes(32).toString('hex');
 const env={PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.cwd(),LANG:'en_US.UTF-8',
   XMIND_AUTH_TOKEN:randomBytes(32).toString('hex'),XMIND_CREDENTIAL_KEY_FILE:key};
 
-async function check(file,base,inspect){
-  const child=spawn(exe,['serve','--db',file,'--modules',join(runtime,'modules'),'--stdlib',join(runtime,'stdlib'),
+async function check(file,base,inspect,edits=false){
+  const child=spawn(exe,['serve','--db',file,'--modules',runtime==='/'?runtime:join(runtime,'modules'),'--stdlib',join(runtime,'stdlib'),
     '--workspace',workspace,'--web-assets',assets,'--web-module-dir',join(runtime,'web'),
-    '--web-packages',join(runtime,'packages'),'--workspace-edits','approved','--port','0','--web-port','0',
+    '--web-packages',join(runtime,'packages'),...(edits?['--workspace-edits','approved']:[]),'--port','0','--web-port','0',
     ...(base?['--web-provider-base',base]:[])],{env,stdio:['ignore','pipe','ignore']});
   const stopped=new Promise(done=>child.once('close',done));
   let timer;
@@ -36,15 +36,23 @@ async function check(file,base,inspect){
       });
     });
     clearTimeout(timer);
-    const read=async()=>{
-      const result=await fetch('http://127.0.0.1:'+port+'/v1/provider/profiles',{
+    const read=async(route='provider/profiles')=>{
+      const result=await fetch('http://127.0.0.1:'+port+'/v1/'+route,{
         headers:{Authorization:'Bearer '+env.XMIND_AUTH_TOKEN},signal:AbortSignal.timeout(5000)});
       const text=await result.text();
       assert.ok(!text.includes(secret)&&!text.includes(env.XMIND_AUTH_TOKEN));
       assert.equal(result.status,200);
       return JSON.parse(text);
     };
-    await inspect(read,port);
+    const capabilities=async()=>{
+      const health=await read('health');
+      assert.equal(health.provider_profile_admission,true);
+      assert.equal(health.file_edit_proposals,edits);
+      assert.ok(!health.dev_servers&&!health.server_browser_checks&&!health.mcp_access_control);
+      return health;
+    };
+    await inspect(read,port,capabilities);
+    await capabilities();
   }finally{
     clearTimeout(timer);
     if(child.pid&&child.exitCode===null&&child.signalCode===null)child.kill();
@@ -56,7 +64,8 @@ process.umask(0o077);
 writeFileSync(key,randomBytes(64),{flag:'wx',mode:0o600});
 try{
   let saved;
-  await check(db,null,async(read,port)=>{
+  await check(db,null,async(read,port,capabilities)=>{
+    assert.equal((await capabilities()).agent_execution,false);
     const fresh=await read();
     assert.equal(fresh.active,'');assert.deepEqual(fresh.profiles,[]);
     assert.deepEqual(fresh.routes,[{id:'openai.compatible',provider:'cantorserve',wire:'chat-completions',discovery:true}]);
@@ -74,7 +83,11 @@ try{
     encrypted ||= bytes.includes(scheme);
   }
   assert.ok(encrypted,'The selected storage mode was not recorded');
-  await check(db,null,async read=>assert.deepEqual(await read(),saved));
+  await check(db,null,async(read,port,capabilities)=>{
+    assert.deepEqual(await read(),saved);
+    assert.equal((await capabilities()).agent_execution,true);
+  });
+  await check(db,null,async read=>assert.deepEqual(await read(),saved),true);
   await check(db+'.other','https://fixture.invalid/v1',async read=>{
     const fresh=await read();
     assert.equal(fresh.routes.length,1);assert.equal(fresh.routes[0].provider,'openai-compatible');

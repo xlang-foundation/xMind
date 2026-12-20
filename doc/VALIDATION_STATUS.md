@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Read-only CantorServe startup — 2026-12-19
+
+[Mac and Linux Edge checks](evidence/20261219-readonly-provider.md) verified
+the default provider without edit, command or provider flags. Both read
+Vue configuration once and preserved the answer after reload. Mac passed
+60 native tests and the upgraded service restored both journals.
+
 ## Network idle recovery on Mac and Linux — 2026-12-19
 
 [Live CantorServe connections](evidence/20261219-network-stall.md) stalled

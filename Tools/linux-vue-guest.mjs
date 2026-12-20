@@ -56,11 +56,12 @@ if(live){
     return hash.digest('hex');
   };
   const before=digest();
+  if(existsSync('/check-vue-readonly.mjs'))run('/node',['/check-default-provider.mjs','/xmind','/','/ui',cwd]);
   assert.ok(!existsSync(cwd+'/temp/xmind-unit.json'));
   const {restarted}=await import('./linux-web-guest.mjs');
   assert.equal(digest(),before);
   log('VUE SOURCE unchanged',before);
-  const audit=['recovery','send','receipt','timeout'].find(name=>existsSync('/check-vue-'+name+'.mjs'));
+  const audit=['recovery','send','receipt','timeout','readonly'].find(name=>existsSync('/check-vue-'+name+'.mjs'));
   if(audit){
     const {DatabaseSync}=await import('node:sqlite');
     const file='/tmp/state.sqlite';
@@ -69,7 +70,7 @@ if(live){
     db.close();
     assert.equal(sessions.length,1);
     const session=sessions[0].session_id;
-    run('/node',['/check-vue-'+audit+'.mjs',file,session,...(['recovery','timeout'].includes(audit)?[cwd]:[]),...(restarted?['--restart']:[])]);
+    run('/node',['/check-vue-'+audit+'.mjs',file,session,...(['recovery','timeout','readonly'].includes(audit)?[cwd]:[]),...(restarted?['--restart']:[])]);
     log('VUE '+audit.toUpperCase()+' PASS '+session);
     process.exit(0);
   }
