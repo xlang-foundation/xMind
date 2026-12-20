@@ -120,7 +120,9 @@ class BrowserController {
     this.disposed=true;
     const close=()=>Promise.resolve(this.client.closeConnection?.()).catch(()=>{});
     // Keep the old binding alive only for Stop requests already dispatched.
-    const pending=this.pendingStops.size?Promise.allSettled(this.pendingStops.values()):undefined;
+    const ids=[...this.pendingStops.keys()];
+    const pending=ids.length?Promise.allSettled(this.pendingStops.values()).then(results=>
+      ids.filter((_,index)=>results[index].status==='rejected')):undefined;
     if(pending)pending.then(close);else close();
     this.mcpController?.dispose();this.profileController?.dispose();this.stop();this.contextController?.dispose();
     clearTimeout(this.keyTimer);clearTimeout(this.sessionRefreshTimer);this.sessionRefreshTimer=undefined;this.selection=undefined;
@@ -948,6 +950,17 @@ else {
   refreshNotice.setAttribute('role','status');
   refreshNotice.hidden=true;
   element('status').after(refreshNotice);
+  function warnUnconfirmedStop(workspace,run){
+    const notice=document.createElement('div'),label=document.createElement('span'),dismiss=document.createElement('button');
+    notice.className='approval-notice workspace-stop-warning';
+    notice.setAttribute('role','alert');
+    label.textContent='Stop unconfirmed in '+workspace+' · Run '+run.slice(0,8)+' may still be running. Check Activity there before trying again.';
+    label.title=run;
+    dismiss.type='button';dismiss.textContent='Dismiss';
+    dismiss.onclick=()=>notice.remove();
+    notice.append(label,dismiss);
+    element('failure-notice').before(notice);
+  }
   function showRefreshNotice({sessions,permissions}={}){
     const subject=sessions?(permissions?'Session and approval':'Session'):permissions?'Approval':'';
     refreshNotice.hidden=!subject;
@@ -1061,7 +1074,7 @@ else {
   workspaceFindForm.onsubmit=event=>{event.preventDefault();const query=workspaceFindQuery.value.trim();if(!query){refreshWorkspaceCanvas();return;}void findWorkspaceFiles(query);};workspaceVcsStatus.onclick=()=>refreshVcsStatus();workspaceVcsDiff.onclick=()=>refreshWorkspaceDiff();workspaceVcsFiles.onchange=displayWorkspaceDiff;workspaceVcsFolder.onchange=()=>{workspaceDiffRows=[];workspaceVcsFiles.replaceChildren();workspaceVcsFiles.disabled=true;workspaceVcsPatch.hidden=true;workspaceVcsPatch.textContent='';workspaceVcsState.hidden=true;};workspaceRefresh.onclick=()=>refreshWorkspaceCanvas();
   workspaceVcsInit.onclick=async()=>{const client=activeWorkspaceClient,workspaceId=activeWorkspaceId,generation=connectionGeneration;if(!controller||!client||!workspaceId||workspaceBusy)return;const folder=workspaceFolders.find(item=>item.folder_id===workspaceVcsFolder.value);if(!folder)throw new Error('Select a folder registered in this workspace.');if(!window.confirm('Initialize a Git repository in '+folder.name+'? This creates .git metadata in that folder.'))return;workspaceBusy=true;picker.disabled=true;addWorkspace.disabled=true;addWorkspaceFolder.disabled=true;workspaceRefresh.disabled=true;workspaceVcsInit.disabled=true;workspaceVcsState.hidden=false;workspaceVcsState.textContent='Initializing Git in the selected workspace…';try{await client.request('/v1/vcs/init',{provider:'git',folder_id:folder.folder_id});if(generation!==connectionGeneration||workspaceId!==selectedWorkspaceId)return;workspaceVcsState.textContent='Git repository initialized in the selected workspace.';}catch(error){if(generation===connectionGeneration&&workspaceId===selectedWorkspaceId)workspaceVcsState.textContent=error.status===409?'This workspace already contains version-control metadata.':error.message||'Git initialization failed.';}finally{workspaceBusy=false;if(generation===connectionGeneration&&controller){picker.disabled=workspaceCatalogueCount<2;addWorkspace.disabled=workspaceCanAdd!==true;addWorkspaceFolder.disabled=workspaceCanAdd!==true;workspaceRefresh.disabled=false;workspaceVcsInit.disabled=false;}}};
   let workspaceCatalogueCount=0,workspaceCanAdd=false;
-  function clearWorkspaceUi(){clearTimeout(workspaceAutoRefreshTimer);workspaceAutoRefreshTimer=undefined;++workspaceCanvasGeneration;workspacePreviewSelection=undefined;void closeBrowserTerminal('Workspace disconnected · terminal closed');terminalToggle.disabled=true;stagedWorkspaceFiles=[];post({type:'prompt-files',files:[]});selectedWorkspaceId=undefined;activeWorkspaceId=undefined;activeWorkspaceClient=undefined;workspaceCatalogueCount=0;workspaceCanAdd=false;workspaceFolders=[];workspaceFolderAware=false;workspaceDiffRows=[];workspaceVcsMode.value='working';workspaceVcsBase.value='';workspaceVcsFiles.replaceChildren();workspaceVcsFiles.disabled=true;workspaceVcsPatch.hidden=true;workspaceVcsPatch.textContent='';++filePreviewGeneration;++fileFindGeneration;workspaceFindQuery.value='';workspaceFindQuery.disabled=true;workspaceFindSubmit.disabled=true;workspaceFindStatus.hidden=true;workspaceFindStatus.textContent='';workspaceCanvas.hidden=true;workspaceRefresh.disabled=true;workspaceVcsStatus.disabled=true;workspaceVcsInit.disabled=true;workspaceVcsDiff.disabled=true;workspaceVcsFolder.disabled=true;workspaceVcsFolder.replaceChildren();workspaceVcsMode.disabled=true;workspaceVcsBase.disabled=true;workspaceVcsState.hidden=true;workspaceVcsState.textContent='';picker.disabled=true;addWorkspace.disabled=true;addWorkspaceFolder.disabled=true;picker.replaceChildren();workspaceConfigFolders.replaceChildren();workspaceLabel.textContent='';workspaceConfigError.textContent='';element('workspace-config-open').disabled=true;element('workspace-label-open').disabled=true;workspaceControl.hidden=true;workspaceConfigDialog.close();}
+  function clearWorkspaceUi(){for(const notice of document.querySelectorAll(".workspace-stop-warning"))notice.remove();clearTimeout(workspaceAutoRefreshTimer);workspaceAutoRefreshTimer=undefined;++workspaceCanvasGeneration;workspacePreviewSelection=undefined;void closeBrowserTerminal('Workspace disconnected · terminal closed');terminalToggle.disabled=true;stagedWorkspaceFiles=[];post({type:'prompt-files',files:[]});selectedWorkspaceId=undefined;activeWorkspaceId=undefined;activeWorkspaceClient=undefined;workspaceCatalogueCount=0;workspaceCanAdd=false;workspaceFolders=[];workspaceFolderAware=false;workspaceDiffRows=[];workspaceVcsMode.value='working';workspaceVcsBase.value='';workspaceVcsFiles.replaceChildren();workspaceVcsFiles.disabled=true;workspaceVcsPatch.hidden=true;workspaceVcsPatch.textContent='';++filePreviewGeneration;++fileFindGeneration;workspaceFindQuery.value='';workspaceFindQuery.disabled=true;workspaceFindSubmit.disabled=true;workspaceFindStatus.hidden=true;workspaceFindStatus.textContent='';workspaceCanvas.hidden=true;workspaceRefresh.disabled=true;workspaceVcsStatus.disabled=true;workspaceVcsInit.disabled=true;workspaceVcsDiff.disabled=true;workspaceVcsFolder.disabled=true;workspaceVcsFolder.replaceChildren();workspaceVcsMode.disabled=true;workspaceVcsBase.disabled=true;workspaceVcsState.hidden=true;workspaceVcsState.textContent='';picker.disabled=true;addWorkspace.disabled=true;addWorkspaceFolder.disabled=true;picker.replaceChildren();workspaceConfigFolders.replaceChildren();workspaceLabel.textContent='';workspaceConfigError.textContent='';element('workspace-config-open').disabled=true;element('workspace-label-open').disabled=true;workspaceControl.hidden=true;workspaceConfigDialog.close();}
   function resetObservedWorkspace(){workspaceVcsState.hidden=true;workspaceVcsState.textContent='';workspaceVcsMode.value='working';workspaceVcsBase.value='';clearTimeout(workspaceAutoRefreshTimer);workspaceAutoRefreshTimer=undefined;++workspaceCanvasGeneration;workspacePreviewSelection=undefined;stagedWorkspaceFiles=[];post({type:'prompt-files',files:[]});workspaceDiffRows=[];workspaceVcsFiles.replaceChildren();workspaceVcsFiles.disabled=true;workspaceVcsPatch.hidden=true;workspaceVcsPatch.textContent='';workspaceVcsDiff.disabled=true;post({type:'provider-clear'});post({type:'capabilities',execution:false,models:[]});post({type:'graph-clear'});post({type:'operations',operations:[]});post({type:'history',history:[]});post({type:'sessions',sessions:[],selected:undefined});post({type:'runs',runs:[],selected:undefined,busy:false});post({type:'status',text:'Workspace changed · runs continue on their original backend'});}
   const workspaceSessionVersions=new Map();
   async function workspaceSessionCatalogue(id){
@@ -1289,6 +1302,7 @@ else {
     const requested=picker.value;
     if(!controller||workspaceBusy||requested===selectedWorkspaceId)return;
     const previousWorkspaceId=selectedWorkspaceId;
+    const previousWorkspaceName=workspaceLabel.textContent;
     workspaceBusy=true;workspaceControl.dataset.switching='true';
     workspaceConfigError.textContent='Switching workspace…';picker.disabled=true;
     // Once the selection changes, late acknowledgements are discarded.
@@ -1303,8 +1317,9 @@ else {
       await closeBrowserTerminal('Workspace changed · terminal closed');
       // Native selection changes the session cookie's workspace. A delayed
       // cancellation sent under the previous scope would otherwise get 409.
-      if(pendingStops)await pendingStops;
+      const unconfirmed=pendingStops?await pendingStops:[];
       if(generation!==connectionGeneration)return;
+      for(const id of unconfirmed)warnUnconfirmedStop(previousWorkspaceName,id);
       const response=await browserFetch('/ui/workspaces/select',{
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace_id:requested}),
         credentials:'same-origin',redirect:'error',signal:signal()

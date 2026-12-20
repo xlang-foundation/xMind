@@ -972,7 +972,7 @@ test('retiring a workspace drains each Stop once before releasing its binding ev
  await Promise.resolve();
  assert.deepEqual(calls,['first','second']);
  gates.get('first').resolve();
- await drained;
+ assert.deepEqual(await drained,['second']);
  assert.deepEqual(calls,['first','second','close']);
  assert.deepEqual(posted,['cancelling','cancelling']);
 });

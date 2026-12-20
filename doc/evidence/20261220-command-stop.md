@@ -87,3 +87,43 @@ runtime](20261217-editor-auth.md) and serial execution, suites1542
 passed all 1,275 tests without skips. The idle Mac service restarted
 and Edge connected with Send enabled. Served browser.js SHA-256 was
 `de0f1db76bda2031ca5621302f2021c7b1eb2e0496ff5ddfd5fcea3dc5e18f7f`.
+
+## Lost Stop requests and replies
+
+The Mac regression switch1544 dropped the cancellation request for run
+5694c45427384681b87c3c50ffaba73b. The workspace switched and Edge
+timed out waiting for a warning. The old controller had already retired,
+so its error handler could no longer reach the visible view.
+
+Repeat stop-command with the environment settings below. Edge uses CDP
+to pause the original cancellation at the request or response stage,
+starts the workspace switch and fails that browser request. The model
+is a controlled TLS peer. The runtime, Node command and child are real.
+
+| Target | EDGE_TEST_SWITCH_STOP | Log | Run | PIDs |
+| --- | --- | --- | --- | --- |
+| Mac | lost-stop | switch1545 | dba1f508feeb447d8ae14efea981a436 | 20648, 20649 |
+| Mac | lost-ack | switch1546 | 850b27f68ba54bd2b41f2804fe81acc4 | 20717, 20718 |
+| Linux ARM64 | lost-stop | switch1547 | d3ad27aa7fa641e1a912eeea4d5a5693 | 488, 494 |
+| Linux ARM64 | lost-ack | switch1548 | 279176a0ee974eb098a1c6a9dd065ab0 | 494, 500 |
+
+All four passed EDGE STOP LOSS PASS and COMMAND STOP JOURNAL PASS.
+Edge showed a dismissible warning in xlang3 with the original Vue
+workspace and run prefix. It gave no Stop control for Vue in xlang3.
+With lost-stop, returning to Vue restored the running command. A second
+explicit click sent the only request that reached the server. With
+lost-ack, Edge intercepted HTTP 202 and returned to a cancelled turn
+without replay. Each CLI watch contained one cancellation. Both PIDs
+were gone, and the five tests passed on a newly approved command after
+review. Git snapshots matched for Vue and xlang3 on Mac.
+
+The warning lasts in the current page until dismissed or disconnected.
+It reports uncertainty at switch time. Reloading the original turn
+shows its recorded outcome. This check does not establish recovery
+from a provider outage. Live model discovery still returned HTTP 504
+after 30,444 ms in Edge (availability1543).
+
+All 1,275 browser and editor tests passed with no skips (suites1549).
+After idle Mac restart 1550 Edge connected to the Vue benchmark with
+Send enabled. Served browser.js SHA-256 matched
+`d604ea30b54b4ebc4688e60424afc56a2194f3507007f351cb8151b41875142f`.

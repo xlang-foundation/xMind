@@ -4,7 +4,9 @@
 
 [Mac and Linux ARM64 in Edge](evidence/20261220-command-stop.md#stop-while-switching-workspaces)
 confirmed that a delayed Stop received HTTP 202 before the workspace
-changed. Both processes exited in each test. All 1,275 browser and
+changed. [Lost Stop requests and replies](evidence/20261220-command-stop.md#lost-stop-requests-and-replies)
+showed the source workspace and run in Edge without automatic retries.
+Both processes exited in each test after confirmed cancellation. All 1,275 browser and
 editor tests passed with the embedded xlang3 fixture.
 
 ## Mac and Linux context recovery — 2026-12-20

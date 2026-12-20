@@ -284,7 +284,43 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         assert.equal(posts.length,0);
         console.log("EDGE COMMAND SWITCH PASS",run);
         const start=Date.now();
-        if(process.env.EDGE_TEST_SWITCH_STOP==="command"){
+        const fault=process.env.EDGE_TEST_SWITCH_STOP;
+        if(fault==="lost-stop"||fault==="lost-ack"){
+          // Drop the actual browser request or its response. Never resend
+          // the POST through a different client or workspace binding.
+          const cdp=await p.context().newCDPSession(p);
+          const requestStage=fault==="lost-stop"?"Request":"Response";
+          const paused=Promise.withResolvers();
+          cdp.once("Fetch.requestPaused",event=>paused.resolve(event));
+          await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/runs/"+run+"/cancel",requestStage}]});
+          await stop.click();
+          const event=await Promise.race([paused.promise,p.waitForTimeout(3000).then(()=>{throw Error("Stop interception timed out");})]);
+          assert.equal(event.request.method,"POST");
+          assert.equal(event.responseStatusCode,fault==="lost-ack"?202:undefined);
+          await p.locator('.workspace-toggle[data-workspace-id="'+other+'"]').click();
+          await p.locator('#workspace-control[data-switching="true"]').waitFor({state:"attached"});
+          await cdp.send("Fetch.failRequest",{requestId:event.requestId,errorReason:"Failed"});
+          await cdp.detach();
+          await p.locator('#workspace-control[data-switching="false"]').waitFor({state:"attached"});
+          assert.equal(await p.locator("#workspace-picker").inputValue(),other);
+          const warning=p.locator(".workspace-stop-warning");
+          await warning.waitFor({timeout:2500});
+          assert.match(await warning.innerText(),/vue-benchmark/i);
+          assert.ok((await warning.innerText()).includes(run.slice(0,8)));
+          assert.match(await warning.innerText(),/may still be running/);
+          assert.ok(await stop.isHidden());
+          assert.equal(posts.length,1);
+          await warning.getByRole("button",{name:"Dismiss"}).click();
+          await warning.waitFor({state:"detached"});
+          await select(primary);
+          if(fault==="lost-stop"){
+            await stop.waitFor();
+            assert.equal(await stop.getAttribute("data-run-id"),run);
+            assert.equal(posts.length,1);
+            await stop.click();
+          }
+          console.log("EDGE STOP LOSS PASS",run,fault);
+        }else if(fault==="command"){
           const path="**/runs/"+run+"/cancel";
           const held=Promise.withResolvers(),release=Promise.withResolvers();
           await p.route(path,async route=>{
@@ -363,8 +399,8 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         await p.locator("#send").click();
         await allow("Allow command","clamp.test.cjs");
         await p.getByText("Five tests passed after review.",{exact:true}).first().waitFor();
-        assert.equal(posts.length,1);
-        assert.ok(posts[0].endsWith("/runs/"+run+"/cancel"));
+        assert.equal(posts.length,fault==="lost-stop"?2:1);
+        assert.ok(posts.every(path=>path.endsWith("/runs/"+run+"/cancel")));
         console.log("EDGE COMMAND STOP PASS",JSON.stringify({session,run,elapsed}));
         return;
       }
