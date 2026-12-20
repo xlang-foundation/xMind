@@ -6,8 +6,9 @@ import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {rm,stat,writeFile} from 'node:fs/promises';
+import {readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {createRequire} from 'node:module';
 const [program,modules,stdlib,assets,root,packages,browser,secondary]=process.argv.slice(2);
 const fresh=()=>randomBytes(24).toString('hex');
 const db=resolve('model-'+fresh()+'.sqlite'),key=fresh(),token=fresh();
@@ -89,7 +90,39 @@ try{
     assert.equal(missing.stdout,'');
     assert.equal(missing.stderr.trim(),'provider_not_configured (request missingProvider)');
     console.log('CLI missing provider rejected before admission');
-    await api('provider/profiles',{id:'local',route_id:'openai.compatible',model:'original',api_key:key,activate:true,expected_revision:0});
+    const configure=async()=>api('provider/profiles',{id:'local',route_id:'openai.compatible',model:'original',api_key:key,activate:true,expected_revision:0});
+    if(secondary)await configure();
+    else{
+     // Use a separate on-disk parent database. A restart must not turn
+     // an offline lookup into a second submission after setup.
+     const {DatabaseSync}=await import('node:sqlite');
+     const {applicationStore}=await import('../../Tools/application-store-v1.mjs');
+     const Ajv=createRequire(import.meta.url)('../../extensions/vscode/node_modules/ajv');
+     const validate=new Ajv({strict:false}).compile(JSON.parse(await readFile(new URL('../../doc/watch-v1.schema.json',import.meta.url),'utf8')));
+     const hostFile=db+'.host';
+     const open=async task=>{
+      const parent=new DatabaseSync(hostFile);
+      try{return await task(applicationStore(parent,{backend:'fixture',caller:'editor',workspace:root,validate}));}
+      finally{parent.close();}
+     };
+     const request_id='setupRecovery',connection={program:resolve(program),port:Number(port),token};
+     const rejected=await open(store=>store.start(connection,{request_id,prompt:'/server'}));
+     assert.deepEqual(rejected,{code:1,providerError:'provider_not_configured',admitted:false});
+     assert.deepEqual(await api('sessions',undefined,200),[]);
+     await assert.rejects(open(store=>store.retryProvider(connection,request_id)),{code:'provider_not_configured'});
+     assert.deepEqual(await open(store=>store.resume({},request_id)),rejected);
+     await configure();
+     assert.deepEqual(await open(store=>store.resume({},request_id)),rejected);
+     assert.deepEqual(await api('sessions',undefined,200),[]);
+     const recovered=await open(store=>store.retryProvider(connection,request_id));
+     assert.equal(recovered.terminal,'run.completed');
+     assert.equal((await open(store=>store.resume({},request_id))).terminal,'run.completed');
+     const sessions=await api('sessions',undefined,200);
+     assert.equal(sessions.length,1);
+     const runs=await api('sessions/'+sessions[0].id+'/runs');
+     assert.deepEqual(runs.map(row=>row.id),[recovered.checkpoint.run_id]);
+     console.log('Reopened host recovered one local run after provider selection');
+    }
     session=(await api('sessions',{title:'Model selection'})).id;
    }
    if(secondary){
@@ -285,6 +318,6 @@ try{
  }
  console.log('POSIX session model persistence, isolation, conflicts, reset and redaction passed');
 }finally{
- for(const file of [db,secondaryDb].filter(Boolean))
+ for(const file of [db,secondaryDb,db+'.host'].filter(Boolean))
   for(const suffix of ['','-wal','-shm','.key','.json','-journal','.backend-lock'])await rm(file+suffix,{force:true});
 }

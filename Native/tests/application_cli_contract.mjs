@@ -1209,6 +1209,10 @@ if(process.platform!=='win32'){
     expected_workspace_authority_id:authority_id,expected_workspace_revision:1});
    if(scenario==='lost'){res.destroy();return;}
    if(scenario==='conflict')return send({detail:token},409);
+   if(scenario==='duplicateProvider'){
+    res.writeHead(409,{'Content-Type':'application/json'});
+    return res.end('{"code":"unrelated","code":"provider_not_configured","detail":"invalid"}');
+   }
    if(scenario==='noProvider')return send({code:'provider_not_configured',detail:token},409);
    if(scenario==='lockedKey')return send({code:'provider_key_unavailable',detail:token},409);
    if(scenario.startsWith('busy')){
@@ -2041,6 +2045,39 @@ if(process.platform!=='win32'){
        assert.throws(()=>host().usage(request_id),/safe integer range/);
        console.log('Host usage reconciled paged retries, cumulative counters, split cache receipts and offline replay');
       }finally{usageDb.close();}
+      for(const invalid of [false,true]){
+       const providerDb=new DatabaseSync(':memory:');
+       try{
+        const host=(caller='parent')=>applicationStore(providerDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});
+        writes=0;scenario=invalid?'duplicateProvider':'noProvider';
+        const start=await host().start(connection,input);
+        if(invalid){
+         assert.equal(start.providerError,undefined);
+         await assert.rejects(host().retryProvider(connection,request_id),/No confirmed/);
+         assert.equal(writes,1);
+         continue;
+        }
+        assert.deepEqual(start,{code:1,providerError:'provider_not_configured',admitted:false});
+        assert.deepEqual(await host().resume({},request_id),start);
+        await assert.rejects(host().retryBusy(connection,request_id),/No confirmed/);
+        await assert.rejects(host('other').retryProvider(connection,request_id),/Unknown request/);
+        await assert.rejects(host().retryProvider({...connection,signal:AbortSignal.abort()},request_id),{name:'AbortError'});
+        assert.equal(writes,1);
+        scenario='lockedKey';
+        const locked=await host().retryProvider(connection,request_id);
+        assert.deepEqual(locked,{code:1,providerError:'provider_key_unavailable',admitted:false});
+        assert.deepEqual(host().state(request_id),locked);
+        assert.equal(writes,2);
+        scenario='accepted';
+        const attempts=await Promise.allSettled([host().retryProvider(connection,request_id),host().retryProvider(connection,request_id)]);
+        assert.deepEqual(attempts.filter(x=>x.status==='fulfilled').map(x=>x.value.terminal),['run.completed']);
+        assert.match(attempts.find(x=>x.status==='rejected').reason.message,/No confirmed/);
+        await assert.rejects(host().retryProvider(connection,request_id),/No confirmed/);
+        assert.equal(host().state(request_id).terminal,'run.completed');
+        assert.equal(writes,3);
+        console.log('Provider setup retry preserved scope and dispatched once after concurrent repair');
+       }finally{providerDb.close();}
+      }
       const busyDb=new DatabaseSync(':memory:');
       try{
        const host=(caller='parent')=>applicationStore(busyDb,{backend:'fixture',caller,workspace:root,validate:connection.validate});

@@ -40,6 +40,10 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     CREATE TABLE IF NOT EXISTS host_tool_receipts_v1 (
       request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS host_provider_rejection_v1 (
+      request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE,
+      reason TEXT NOT NULL CHECK(reason IN ('provider_not_configured','provider_key_unavailable'))
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS host_busy_v1 (
       request_id TEXT PRIMARY KEY NOT NULL REFERENCES host_requests_v1(request_id) ON DELETE CASCADE
     ) STRICT;
@@ -64,6 +68,13 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
     WHERE NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
   const busy = db.prepare('SELECT rowid AS receipt FROM host_busy_v1 WHERE request_id=?');
   const claim = db.prepare(`DELETE FROM host_busy_v1 WHERE request_id=? AND rowid=?
+    AND NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
+
+  const markProvider = db.prepare(`INSERT INTO host_provider_rejection_v1(rowid, request_id, reason)
+    SELECT (random() & 0x1fffffffffffff), ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
+  const provider = db.prepare('SELECT rowid AS receipt, reason FROM host_provider_rejection_v1 WHERE request_id=?');
+  const claimProvider = db.prepare(`DELETE FROM host_provider_rejection_v1 WHERE request_id=? AND rowid=?
     AND NOT EXISTS (SELECT 1 FROM host_events_v1 WHERE request_id=?)`);
 
   function reserve(input, options) {
@@ -112,6 +123,8 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       // A foreign submission has no exec key to recover. Even before the
       // first event, reconnect only to the exact run selected by the caller.
       if (attached) return {checkpoint: {...input, seq: 0}};
+      const rejection = provider.get(id);
+      if (rejection) return {code:1, providerError:rejection.reason, admitted:false};
       if (busy.get(id)) return {code:8, busy:true, admitted:false};
       return {recover: {request_id: id, session_id: input.session_id}};
     }
@@ -465,11 +478,36 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
 
   async function submit(connection, input, beforeExec) {
     const result = await follow(connection, {input}, beforeExec);
-    if (result.busy) {
+    if (result.providerError) {
+      autocommit();
+      markProvider.run(input.request_id, result.providerError, input.request_id);
+    } else if (result.busy) {
       autocommit();
       markBusy.run(input.request_id, input.request_id);
     }
     return result;
+  }
+
+  async function retryRejected(connection, id, lookup, consume, message) {
+    checkObserver(connection);
+    // Consume the confirmed rejection before dispatch. If this process dies
+    // or the receipt is lost, only read-only reconciliation is available.
+    autocommit();
+    const row = request.get(id, backend, caller, workspace);
+    if (!row) throw Error('Unknown request in this host scope');
+    const input = JSON.parse(row.envelope);
+    // A local mode mismatch cannot have dispatched anything.
+    savedDiagnostics(id, connection.diagnostics);
+    savedToolReceipts(id, connection.toolReceipts);
+    const rejection = lookup.get(id);
+    if (input.request_id !== id || Object.hasOwn(input, 'run_id') || !rejection)
+      throw Error(message);
+    return submit(connection, input, () => {
+      autocommit();
+      if (consume.run(id,rejection.receipt,id).changes !== 1)
+        throw Error(message);
+      return true;
+    });
   }
 
   return {
@@ -506,31 +544,16 @@ export function applicationStore(db, {backend, caller, workspace, validate, busy
       checkObserver(connection);
       return submit(connection, reserve(input, connection));
     },
-    async retryBusy(connection, id) {
-      checkObserver(connection);
-      // Consume the confirmed rejection before dispatch. If this process dies
-      // or the receipt is lost, only read-only reconciliation is available.
-      autocommit();
-      const row = request.get(id, backend, caller, workspace);
-      if (!row) throw Error('Unknown request in this host scope');
-      const input = JSON.parse(row.envelope);
-      // A local mode mismatch cannot have dispatched anything.
-      savedDiagnostics(id, connection.diagnostics);
-      savedToolReceipts(id, connection.toolReceipts);
-      const rejection = busy.get(id);
-      if (input.request_id !== id || Object.hasOwn(input, 'run_id') || !rejection)
-        throw Error('No confirmed capacity rejection');
-      return submit(connection, input, () => {
-        autocommit();
-        if (claim.run(id,rejection.receipt,id).changes !== 1)
-          throw Error('No confirmed capacity rejection');
-        return true;
-      });
+    retryBusy(connection, id) {
+      return retryRejected(connection, id, busy, claim, 'No confirmed capacity rejection');
+    },
+    retryProvider(connection, id) {
+      return retryRejected(connection, id, provider, claimProvider, 'No confirmed provider rejection');
     },
     async resume(connection, id) {
       checkObserver(connection);
       const saved = state(id);
-      if (saved.terminal || saved.busy) return saved;
+      if (saved.terminal || saved.busy || saved.providerError) return saved;
       // No call path from resume to exec, even when admission is unknown.
       return follow(connection, saved);
     }

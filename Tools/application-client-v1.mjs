@@ -10,7 +10,7 @@ const terminalCodes=new Map([['run.completed',0],['run.failed',1],['run.cancelle
 const applicationRunId=request=> 'app_'+createHash('sha256').update('xmind.exec.v1/'+request).digest('hex');
 const identityObserved=Symbol('identity observed');
 
-async function invoke(program,port,token,args,input,consume,signal){
+async function invoke(program,port,token,args,input,consume,signal,diagnostic){
   signal?.throwIfAborted();
   const child=spawn(program,['--port',String(port),...args],{
     signal,shell:false,windowsHide:true,env:{...process.env,XMIND_AUTH_TOKEN:token}
@@ -28,7 +28,14 @@ async function invoke(program,port,token,args,input,consume,signal){
   let failed=false;
   child.once('error',()=>{failed=true;});
   child.stdin.on('error',()=>{failed=true;});
-  child.stderr.resume(); // Never forward raw diagnostics to an application UI.
+  // Compare the complete, bounded exec diagnostic. Never expose arbitrary
+  // stderr, including partial lines or text from a different request.
+  let stderr = '';
+  if (diagnostic) child.stderr.on('data', chunk => {
+    if (stderr !== null)
+      stderr = stderr.length + chunk.length <= 256 ? stderr + chunk.toString('latin1') : null;
+  });
+  else child.stderr.resume();
   child.stdin.end(input);
   const decoder=new TextDecoder('utf-8',{fatal:true});
   let line='';
@@ -52,6 +59,7 @@ async function invoke(program,port,token,args,input,consume,signal){
     const code=await closed;
     signal?.throwIfAborted();
     if(failed||!Number.isInteger(code)||code<0)throw Error('CLI transport failed');
+    if (diagnostic && code === 1 && stderr !== null) diagnostic(stderr);
     return code;
   }finally{
     // This subprocess is our observer. Never cancel the backend run on detach.
@@ -107,30 +115,39 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   const run_id=recover?applicationRunId(request_id):checkpoint?.run_id;
   const seq=checkpoint?.seq??0;
   const body=resume?undefined:JSON.stringify(input);
-  const call=(args,data,consume)=>invoke(program,port,token,args,data,consume,signal);
+  const call=(args,data,consume,diagnostic)=>invoke(program,port,token,args,data,consume,signal,diagnostic);
   let caps;
   const discovery=await call(['capabilities','--json'],undefined,value=>{
     if(caps!==undefined)throw Error('Duplicate CLI discovery');
     caps=value;
   });
+  const setupRequired=!resume&&caps?.features?.provider_setup_required===true&&
+    caps.features.agent_execution===false&&caps.status==='ok';
   if(discovery!==0||caps?.schema_version!==1||caps.backend_api!=='v1'||
      !Array.isArray(caps.jsonl_commands)||!caps.jsonl_commands.includes('watch')||
      (toolReceipts&&caps.features?.watch_tool_receipts!==true)||
      (diagnostics&&caps.features?.watch_diagnostics!==true)||
      (resume&&stopOnInput&&caps.features?.watch_stop_on_input!==true)||
-     (!resume&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
+     (!resume&&!setupRequired&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
   const scope=workspace?['--workspace',workspace]:[];
   const args=resume?[...scope,'watch',run_id,'--after',String(seq),'--jsonl',...(stopOnInput?['--stop-on-input']:[])]:
     ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
   if(diagnostics)args.push('--diagnostics');
   if(toolReceipts)args.push('--tool-receipts');
   let cursor={request_id,session_id,run_id,seq},terminal;
+  // Fresh profiles deliberately omit exec. During a retry, leave the
+  // existing rejection intact until execution really becomes possible.
+  if(setupRequired){
+    if(beforeExec)throw Object.assign(Error('Select a provider before retrying'),{code:'provider_not_configured'});
+    return {code:1,providerError:'provider_not_configured',admitted:false};
+  }
   // Discovery is read-only. Let a durable host claim the exact submission
   // only at the boundary where execution becomes possible.
   if(!resume&&beforeExec){
     signal?.throwIfAborted();
     if(beforeExec()!==true)throw Error('Submission claim failed');
   }
+  let providerError;
   const code=await call(args,body,async record=>{
     if(terminal||validate(record)!==true||record.request_id!==request_id||
        (cursor.run_id&&record.run_id!==cursor.run_id)||
@@ -141,7 +158,13 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     await commit(record,next);
     cursor=next;
     if(terminalCodes.has(kind))terminal=kind;
+  },resume?undefined:stderr=>{
+    for(const reason of ['provider_not_configured','provider_key_unavailable']){
+      const line=reason+' (request '+request_id+')';
+      if(stderr===line+'\n'||stderr===line+'\r\n')providerError=reason;
+    }
   });
+  if(providerError&&cursor.seq===0)return {code,providerError,admitted:false};
   if(terminal&&terminalCodes.get(terminal)!==code)throw Error('CLI result disagrees with terminal event');
   if(code===8){
     if(resume||cursor.seq!==0)throw Error('Unexpected capacity response after admission');

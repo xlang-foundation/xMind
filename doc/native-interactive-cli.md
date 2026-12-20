@@ -1261,6 +1261,24 @@ input. Review the proposed action separately before resuming. A stored terminal
 event can be read offline. A storage or transport error should leave the task
 available for reconnect. Never call start to repair it.
 
+When the backend needs an initial provider selection, discovery can report
+`features.provider_setup_required` while the available commands still
+exclude `exec`. The example host saves
+`{code: 1, providerError: "provider_not_configured", admitted: false}`
+without submitting. If setup changes during admission, the CLI can also
+report that reason or `provider_key_unavailable`. The host accepts only an
+exact, request-specific diagnostic with exit 1 and no events. It never
+forwards raw stderr.
+
+Show Settings and preserve the original prompt. After the user repairs
+setup and asks to retry, call `await store.retryProvider(connection, request_id)`.
+If discovery still requires setup, the retry throws with
+`error.code === "provider_not_configured"` and keeps the saved rejection.
+Offline `resume` only reads that result. Concurrent callers share one
+claim per rejection. Neither a failed model request nor an unknown
+submission outcome authorizes this retry. See the
+[Mac and Linux recovery checks](evidence/20261220-provider-retry.md).
+
 For a confirmed capacity rejection the host saves
 `{code: 8, busy: true, admitted: false}`. Calling `resume` returns that
 saved result offline. A user retry can call

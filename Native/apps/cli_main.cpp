@@ -1336,10 +1336,13 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
         if(receipt->status==401||receipt->status==403)return fail(3,"admission_denied");
         if(receipt->status==409){
             if(receipt->body.size()<=4096){
-                const auto problem=Json::parse(receipt->body,nullptr,false);
-                if(problem.is_object()&&problem.size()==2&&problem.contains("detail")&&problem["detail"].is_string()&&
-                   problem.contains("code")&&(problem["code"]=="provider_key_unavailable"||problem["code"]=="provider_not_configured"))
-                    return fail(1,problem["code"]=="provider_not_configured"?"provider_not_configured":"provider_key_unavailable");
+                try{
+                    const auto problem=flat_object(receipt->body,{"code","detail"});
+                    if(problem.contains("detail")&&problem["detail"].is_string()&&problem.contains("code")){
+                        if(problem["code"]=="provider_not_configured")return fail(1,"provider_not_configured");
+                        if(problem["code"]=="provider_key_unavailable")return fail(1,"provider_key_unavailable");
+                    }
+                }catch(const std::invalid_argument&){}catch(const Json::exception&){}
             }
             return fail(1,"submission_conflict");
         }
@@ -3050,7 +3053,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                !info.contains("version")||!info.at("version").is_string())
                 throw std::runtime_error("Incompatible backend discovery response");
             Json features=Json::object();
-            for(auto key:{"session_access_modes","agent_execution","agent_planning","agent_delegation",
+            for(auto key:{"session_access_modes","agent_execution","provider_setup_required","agent_planning","agent_delegation",
                           "session_inbox_dispatch","session_model_selection","file_edit_proposals",
                           "dev_servers","mcp_elicitation","context_controls","skill_controls","skill_catalogue"})
                 if(health.contains(key)&&health.at(key).is_boolean())features[key]=health.at(key);

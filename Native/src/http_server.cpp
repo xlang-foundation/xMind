@@ -675,6 +675,11 @@ struct HttpServer::Impl {
             health["watch_action_failures"]=true;
             health["watch_legacy_receipts"]=true;
             health["exec_jsonl"]=health.at("agent_execution");
+            // Preserve watch-only discovery until execution is actually ready.
+            // Distinguish an empty selection from a disabled or unhealthy owner.
+            if(executor&&executor->healthy()&&owner_admission_open()&&models.empty()&&
+               executor->supports_profile_admission()&&provider_profiles)
+                health["provider_setup_required"]=provider_profiles->configuration().active.empty();
             health["mcp_server_catalog"]=true;
             health["mcp_access_control"]=executor&&std::any_of(mcp_servers.begin(),mcp_servers.end(),
                 [](const auto& item){return item.prompt_selection&&item.enabled;});
