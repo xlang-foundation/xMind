@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt|--timeout|--stall|--readonly|--stop-stall]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--timeout|--stall|--readonly|--stop-stall]'
   exit 2
 }
 tools=${0:A:h}
@@ -47,6 +47,10 @@ if [[ ${6:-} == --recovery ]]; then
   relay=--recovery
   audit=RECOVERY
   extra=(check-vue-recovery.mjs check-edge-usage.mjs)
+elif [[ ${6:-} == --mixed ]]; then
+  relay=--recovery
+  extra=(check-vue-mixed.mjs check-edge-usage.mjs)
+  audit=MIXED
 elif [[ ${6:-} == --send ]]; then
   extra=(check-vue-send.mjs)
   audit=SEND

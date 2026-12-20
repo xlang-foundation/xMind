@@ -28,7 +28,7 @@ try {
       console.log(
         "Linux build fixture listening at http://127.0.0.1:56385/ui/",
       );
-      if (option) console.log("Optional restart after three settled turns with kill -USR2",process.pid);
+      if (option) console.log("For the restart exercise, after the prescribed settled turns run with kill -USR2",process.pid);
       console.log(
         "After revoking the temporary key, verify with kill -TERM",
         process.pid,

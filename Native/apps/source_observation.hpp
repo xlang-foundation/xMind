@@ -1478,6 +1478,39 @@ inline bool explicit_source_request(std::string_view prompt){
 // single explicit source and a complete clause, never a conditional mention.
 inline std::optional<std::string> verification_target(std::string_view prompt,std::string_view lower){
     if(lower.starts_with("please "))lower.remove_prefix(7);
+    // An explicit single-file check needs a current observation even when
+    // an earlier turn already supplied an answer for the same path.
+    for(std::string_view verb:{"check only ","inspect only ","verify only "}){
+        if(!lower.starts_with(verb))continue;
+        lower.remove_prefix(verb.size());
+        if(lower.starts_with("the "))lower.remove_prefix(4);
+        const bool root=lower.starts_with("root ");
+        if(root)lower.remove_prefix(5);
+        auto rest=prompt.substr(prompt.size()-lower.size());
+        auto path=consume_source_path(rest);
+        // Keep arbitrary JSON (including credentials) out of automatic
+        // source selection. These exact project manifests are admitted
+        // only in an explicit read-only check at the workspace root.
+        if(!path){
+            for(std::string_view manifest:{"tsconfig.json","jsconfig.json","package.json"}){
+                if(!rest.starts_with(manifest))continue;
+                path=std::string(manifest);
+                rest.remove_prefix(manifest.size());
+                break;
+            }
+        }
+        if(!path||(root&&path->find('/')!=path->npos))return {};
+        auto tail=lower.substr(lower.size()-rest.size());
+        if(tail.starts_with(" for ")){
+            tail.remove_prefix(5);
+            const auto field=tail.substr(0,tail.find_first_of(".\n"));
+            if(field.empty()||field.size()>128||
+               field.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=field.npos)return {};
+            tail.remove_prefix(field.size());
+        }
+        if(tail.empty()||tail=="."||tail.starts_with(". ")||tail.starts_with(".\n"))return path;
+        return {};
+    }
     if(lower.starts_with("verify "))lower.remove_prefix(7);
     else if(lower.starts_with("check "))lower.remove_prefix(6);
     else if(lower.starts_with("double-check "))lower.remove_prefix(13);

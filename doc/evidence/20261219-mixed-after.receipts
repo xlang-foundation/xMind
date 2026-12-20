@@ -1,0 +1,69 @@
+50/60 Test  #2: native_requested_source_contract ..............   Passed    0.17 sec
+100% tests passed out of 60
+Total Test time (real) =  39.50 sec
+XMIND WAIT /commands status=0
+XMIND WAIT /owner_loss status=0
+XMIND WAIT /server_owner_loss status=0
+XMIND WAIT /removal_before status=0
+XMIND WAIT /removal_rollback status=0
+XMIND WAIT /removal_collision status=0
+XMIND WAIT /removal_modified status=0
+XMIND WAIT /removal_missing status=0
+XMIND WAIT /edit_skip status=0
+XMIND WAIT /session_model status=0
+XMIND WAIT /application_cli status=0
+a16a871f5833cf576baee39a6c642e5c92ff83aeaef319958bf8fddd92f10552  worker840.cpio
+66869843d9c3421721e8034e34107477df5cae2fe9a2685497d84bc65839e37e  linux-commands
+9e7c228373d303861fde37da138e59e41fdf0a206cc6b87b903a1b6e1069b8e1  linux-xmind
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND 9e7c228373d303861fde37da138e59e41fdf0a206cc6b87b903a1b6e1069b8e1
+VUE RESTART PASS 386 1207
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE MIXED RUNS [["1d3a13edcc384791aaaf35b1414d73fb","completed"],["9a2d0f524aa24faaa13a89149a864e7d","completed"],["0b884a4695e14caa957e2ed2fcf651f3","completed"],["b77002cfddc6406bae15e9bf4a2374a4","completed"],["0f4bfb41afa340c98e9a5733f64ad9f2","completed"],["ade4a1c60af546ab9c74887e4422bcd1","completed"],["ca5d903671e94e059872c15b6de714cb","completed"],["74aef2cf288544cc82b071eaafff3faa","completed"],["1249d475d6e748db8a870ff7449898e6","completed"],["6dcf6c8745b34e29a8cf6d7b1ed406fb","completed"],["57ba6a5ded6c4f9a95826b644e89cf57","completed"],["6247b3dcad364c6aa441663fbcf96860","completed"],["8df441edcae64019b965b2690353971e","completed"],["35fe833e3d4b4b5d8099015b2c87b517","completed"],["0413e78ece7240ce808867de8957ab21","completed"],["db0e9270d52b4a8fa004a2d6bed3b6a6","completed"],["b5664059bc5042968089b42b65d05d80","completed"],["e649af18fe514ff68833cb86963fdb59","completed"],["660d232ab64744978c60d53baf581bfa","completed"],["34d21ebc3adb4c28b683cda8695ba7f8","completed"],["87e6d1cce08a464a9fb2571719cbb534","completed"],["6b6318553b804fdfb8b8745e215792b7","completed"],["80ca05534edd4cb0ab48692704d31928","completed"],["215ef0614c60415485ae34c840bcbdc8","completed"],["c32e5b14b832472eaa6889ce80d6d5bf","completed"],["7d6a78f30f3049ae838a5408a26dec1a","completed"],["ee79cdd081884179916d41c6c45438af","completed"],["fcc33759d32a4871b7aeee52922cebc9","completed"],["401a1651700d43c1bf443985e7b18e30","completed"],["dc8a87b303e04cd69d57bba8822be5e9","completed"]]
+VUE MIXED USAGE [{"state":"completed","calls":[{"input":1274,"output":64,"cache":0,"ms":42555,"first":40036,"labels":[]}],"elapsed":42558,"retries":0},{"state":"completed","calls":[],"elapsed":6570,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":3,"retries":0},{"state":"completed","calls":[],"elapsed":3,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":2,"retries":0},{"state":"completed","calls":[],"elapsed":5,"retries":0},{"state":"completed","calls":[],"elapsed":6,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":5,"retries":0},{"state":"completed","calls":[],"elapsed":528,"retries":0},{"state":"completed","calls":[{"input":1138,"output":35,"cache":0,"ms":40032,"first":39140,"labels":[]}],"elapsed":40038,"retries":0},{"state":"completed","calls":[{"input":1178,"output":42,"cache":0,"ms":23068,"first":22679,"labels":[]}],"elapsed":23073,"retries":0},{"state":"completed","calls":[],"elapsed":19173,"retries":0},{"state":"completed","calls":[],"elapsed":5,"retries":0},{"state":"completed","calls":[],"elapsed":5,"retries":0},{"state":"completed","calls":[],"elapsed":3,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":3,"retries":0},{"state":"completed","calls":[],"elapsed":6,"retries":0},{"state":"completed","calls":[],"elapsed":2,"retries":0},{"state":"completed","calls":[],"elapsed":5,"retries":0},{"state":"completed","calls":[],"elapsed":4,"retries":0},{"state":"completed","calls":[],"elapsed":3,"retries":0},{"state":"completed","calls":[],"elapsed":3,"retries":0},{"state":"completed","calls":[],"elapsed":521,"retries":0},{"state":"completed","calls":[{"input":3202,"output":58,"cache":0,"ms":60053,"first":58278,"labels":[]}],"elapsed":60058,"retries":0}]
+VUE MIXED PASS 907b6473f0a98c25449e6f5d42d4c532
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS
+79f5eb221b10280415c39da7517c816a39b81b11786d88a6098d23ac1ce90192  vue-live-20261220T042918Z-66864.cpio
+71c0f19cd3e922e48a67192544563df7929b82279f135e010c18c12f020c973b  vue-live-20261220T042918Z-66864.vm
+bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1  cacert.pem
+9e7c228373d303861fde37da138e59e41fdf0a206cc6b87b903a1b6e1069b8e1  linux-xmind
+b487f9f70eee28210a50ea9b89b31daaff2820aa2064f8e5c15e62eb4ac78efa  linux-build-host.mjs
+01e97ad3aea9a65eab56c6754d0609632dd88fe61ac379ea75b66d0bc4477ae2  linux-web-channel.mjs
+Mac a8395563338fa276726da1473b0c58e9
+e7be2cc63301ff8a71561886cfcf7349886995ccf44b43f250d0b9e5b573f41b  .native-source-179/build/Native/xmind
+ec07c33b85f392eaedbb0126bd8bd186ecb775b25a2f6f0f950504277ec96427  vue-benchmark/tsconfig.json
+Mac idle restart matched both database snapshots
+n|id|state|tools|matching_read|calls|input|output|cached|reason|protocol|provider_request
+1|7caab3fec7f64ff5bdf48692ef64a36b|completed|1|1|1|1280|57|0|||96bc4c6c37dd42439ad6d242d3ed637c
+2|d67ba6502dfc472e85090549c0b1c586|completed|1|0|0||||||
+3|963d2b60f99049cab082e4647f08a87e|completed|1|0|0||||||
+4|cdd7bcc7c8b840d7b98691aec024e91c|completed|1|0|0||||||
+5|155d4536d78a4e07858713a4e98c4cd8|completed|1|0|0||||||
+6|dfd83a012b424deb861ed38c3f70d929|completed|1|0|0||||||
+7|762f08ad4fc6446a8c5d9ea4890d5ede|completed|1|0|0||||||
+8|d97241f9e29b45d3abe2b62c9432cdde|completed|1|0|0||||||
+9|8722c2e5a30948c7bd3936d9f68b35e0|completed|1|0|0||||||
+10|6fd002be9bdd47f8bda795f0eda022d6|completed|1|0|0||||||
+11|7f5feda204f344b0bbe4abf639267928|completed|1|0|0||||||
+12|b49ca947b45946f084948223bdaca374|completed|1|0|0||||||
+13|546492505ddc43aa9926a62e6b91a052|completed|1|0|0||||||
+14|457ae248b5e843cfb4034d05dde3e053|completed|1|0|0||||||
+15|d2ebae49067e45d0b6117e377b1432fb|completed|0|0|1|1138|35|0|||8969dbb8e7274f079cab0a296bd3ff48
+16|49e0a543170f447a916284483bdb94df|completed|0|0|1|1178|42|0|||c09b167c4c4b474aa5251e3141236845
+17|bb2abab10c394e2d90f92a4895fe31b9|completed|1|0|0||||||
+18|ca73b760d0ec4770b66744f3fedff679|completed|1|0|0||||||
+19|686da72897354598bec1bafa4972f652|completed|1|0|0||||||
+20|2440dd40c07d49f5a25082151f805b26|completed|1|0|0||||||
+21|bc37512153664a9799ca92c5f3cdd02b|completed|1|0|0||||||
+22|d505946ad9da4ee8a0f0d1191b60f055|completed|1|0|0||||||
+23|1bd53813df2149ff8fe821ce42012baa|completed|1|0|0||||||
+24|105e4be0ff014e1ca0f3d53de3f14dd2|completed|1|0|0||||||
+25|fc8d522e11504ba99d2b117592873b77|completed|1|0|0||||||
+26|617331036030443990ea3d182f221352|completed|1|0|0||||||
+27|ff44724f2b694a9694d0c1fb98e7bb3e|completed|1|0|0||||||
+28|bd124ef40c904e619fbd338df84f5fb5|completed|1|0|0||||||
+29|919780ff99e4499c82f54c0f243a1c33|completed|1|0|0||||||
+30|d7d109cc130240868b335568aafe4b82|failed|1|1|1||||provider_protocol_error|chat_stream_error|178c783781464878bfc5d42119c2d1b3
+31|43033a170e0e4bdb982e6969971285b0|failed|1|1|1||||provider_http_error||08561494d46e440eb098f59b355bef99

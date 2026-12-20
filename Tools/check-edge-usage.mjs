@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 
-export function ledger(file,session){
+export function ledger(file,session,verifiedLocalRuns=new Set()){
   const db=new DatabaseSync(file,{readOnly:true});
   try{
     db.exec('BEGIN');
@@ -38,7 +38,7 @@ export function ledger(file,session){
     return runs.map(({id,state})=>{
       assert.ok(['completed','failed','cancelled'].includes(state),'Wait until all turns settle');
       const calls=[],rows=events.all(id);
-      if(!rows.length){
+      if(!rows.length&&!verifiedLocalRuns.has(id)){
         // A local clarification can finish before provider dispatch.
         const kinds=db.prepare('SELECT kind FROM events WHERE run_id=? ORDER BY seq').all(id);
         assert.deepEqual(kinds.map(e=>e.kind),

@@ -11,6 +11,36 @@ int main() {
     using agentflow::requested_source;
     {
         using namespace agentflow;
+        ModelRequest request;
+        request.messages={{MessageRole::system,"policy"},
+            {MessageRole::user,"Read tsconfig.json."},
+            {MessageRole::assistant,"The module resolution is classic."},
+            {MessageRole::user,""}};
+        auto target=[&](const std::string& text){
+            request.messages.back().content=text;
+            return requested_turn_source(request);
+        };
+        assert(target("Check only the root tsconfig.json for moduleResolution. Quote that setting in one sentence. No edits or commands.")=="tsconfig.json");
+        assert(target("Check only the root tsconfig.json. Which target and module settings are configured? Quote the exact values. No edits or commands.")=="tsconfig.json");
+        assert(target("Please check only src/Flags.ts for enableCache. Read only.")=="src/Flags.ts");
+        assert(target("Inspect only `src/App.vue`. Read only.")=="src/App.vue");
+        assert(target("Verify only package.json for scripts. Read only.")=="package.json");
+        for(auto text:{"Check only the root tsconfig.json for strict. No tools. Read only.",
+                       "Check only tsconfig.json from memory. Read only.",
+                       "Check only ../tsconfig.json. Read only.",
+                       "Check only the root credentials.json. Read only.",
+                       "Check only tsconfig.json.bak. Read only.",
+                       "Check only the root src/Flags.ts. Read only.",
+                       "Check only src/Flags.ts and foo.ts. Read only.",
+                       "Check only src/Flags.ts for changes if needed. Read only.",
+                       "Check only src/Flags.ts for changes and edit it.",
+                       "Check only the answer by guessing. Read only.",
+                       "Check only the root tsconfig.json. Do not read it. No edits or commands.",
+                       "Which module setting did you report before? Give only the value. No tools."})
+            assert(!target(text));
+    }
+    {
+        using namespace agentflow;
         using Json=nlohmann::json;
         const std::string draft="Continue the unfinished work from the interrupted turn. Check the current workspace first. "
             "Preserve existing changes and do not repeat completed actions. 1 file change recorded. "

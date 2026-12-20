@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Mixed Edge restart and fresh reads — 2026-12-19
+
+[Two paired trials](evidence/20261219-mixed-restart.md) exposed and
+fixed a missing current-file check on turn 30. Linux passed the repeated
+30-turn session. Mac verified the read but received a stream error and
+HTTP 503 on manual retry. Mac qualification remains open.
+
+
 ## Stop after a command driver exits — 2026-12-19
 
 [Mac and Linux worker tests](evidence/20261219-posix-quiet-worker.md)

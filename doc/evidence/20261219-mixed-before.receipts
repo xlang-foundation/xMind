@@ -1,0 +1,25 @@
+Mac 2ea3460232d297d4b3c96ab9c7fda545
+VUE MIXED RUNS [["5f7d0de5f0544eaeae338daf9c5021b2","completed"],["49c207fca04b46f4bfc066afd7bba5ed","completed"],["057cd1ff930b48d4a99d37a86148a755","completed"],["d1b7219accaf4e1d8d63e46478a4822e","completed"],["8f7fd032bd6448e59fa80419c0816915","completed"],["608cb5163edc43a9a2f7b927357dc1c7","completed"],["3c5bf1c8721d4f54b81b334825d31a3a","completed"],["0b3187e1652c4c568c89fa98ec98c358","completed"],["f3e4480f35b64c45ba9340ee21e8abc4","completed"],["3ca2a8fb97d445caa588015dd4672f54","completed"],["4653864354ea47349be605a60bfac967","completed"],["cd034d38168f4ebc84ae9f473830a347","completed"],["0dc80213136d462892483f5c50fd0511","completed"],["ee151180c6fc4127be6e3f0234756690","completed"],["9b2aef6a73ab454687da876b37baad96","completed"],["9ceaffcc63d64178ab01b759ca614101","completed"],["f1756a85d6d34bee9996dfbb4526aabf","completed"],["e5ffd37d926a41f4867b9311609988bc","completed"],["bfb35cff3d7a45349e4520bf6b431147","completed"],["7166f85191024248b12573b835cfb507","completed"],["46f3f7caf706420685f8e21d19ee052d","completed"],["faef514ed5834911abf3dd24be9bdbaf","completed"],["cab36f81caab4a33afcf5e1b4e5a8f3a","completed"],["819dfe589293456aa01a50e3313ee1fd","completed"],["d323d473c0984139a9375530e16e6cfd","completed"],["9103c4047f6542de9a21c9792bde5b0d","completed"],["924b96948afb47d5a1452f1983c25f01","completed"],["4a2fda47fc3140c9b31ba286e465493d","completed"],["3ce2a4f237d34c14bcbfcc7400af5735","completed"],["a45e2bbe990f4d48952f56ceaf09881b","completed"]]
+Turn 30 expected 1 read, found 0. Edge usage including this turn:
+turn request input output cached model_time first_token
+1 1 652 43 0 32.43s 27.77s
+1 2 1253 64 0 42.14s 38.25s
+15 1 1633 24 0 56.19s 55.29s
+16 1 1673 27 0 57.00s 56.70s
+30 1 3078 79 0 82.5s 80.3s
+Linux
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND a4555f6172096334d042faf41f580ea7d5603b3da641f7cdd50cc794444e0b4a
+VUE RESTART PASS 389 1346
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE MIXED RUNS [["09928425df12467e8ab51bf882a00a84","completed"],["71d313c3ac8f4ebf8813ce6a2afe40fa","completed"],["daa45ed715a64cceae61b29079c8ebd1","completed"],["75c0a1513aca4084bfb63bb8b6484402","completed"],["062e5dbd6966440fac0e5979a83bffdc","completed"],["27549a44f4334073a8bc5b02537adf49","completed"],["f5753b88a82a46c8a63e307bf20f7b89","completed"],["ace777e63af845f7b7a17c1f49699253","completed"],["96bab3310c0247c98c57ac7cd5ba06f8","completed"],["9ea4d75decbd406f969d4d5eeb8c4ab4","completed"],["74713cf6807d4c89a4db227f5fccded8","completed"],["df20fb6358184f249aa21ffbad89e5ea","completed"],["73247aca68554a2db70e459ef415bb72","completed"],["3fcba011f3094ccc94dac606ffed7d13","completed"],["2ce9f21f091f498cbcdaeb9733425a04","completed"],["a664f195a74d47a19b53a084e7ad5a91","completed"],["517982a98a0d4c4abd32beb4e44d2596","completed"],["92be58370523406faeaa6c600a70213c","completed"],["b9fa4db742c2444bb3c30135ac060daa","completed"],["d1e12c124c08488da571cd353fbf8277","completed"],["b9d12d39b92d443e82ebcc68414bfb07","completed"],["81f9856347cb4c3f966a38f73e6b68e0","completed"],["a46ff93b14de4b068a42a116f9e70120","completed"],["8b9ebf064b694cfaaa78ddb32acce8f0","completed"],["31ea889d91354737b445581952cde043","completed"],["3e684b7b06d04e64b00e437d34b4078a","completed"],["5f74282b516c4d509e99b16d98f24c4f","completed"],["b0d717ffaf9a4924b2664a43ba600f5c","completed"],["7e036fc6ceaa49dd80b5b05673c9ac90","completed"],["6eb7b6275cfd4f2dabd76058f394a044","completed"]]
+XMIND WAIT /vue_live status=256
+XMIND GUEST FAIL
+Turn 30 expected 1 read, found 0. Edge usage including this turn:
+turn request input output cached model_time first_token
+1 1 652 43 0 19.77s 16.78s
+1 2 1247 64 0 52.71s 48.89s
+15 1 1627 24 0 29.68s 29.09s
+16 1 1667 32 0 31.50s 30.42s
+30 1 3072 72 0 67.1s 65.0s

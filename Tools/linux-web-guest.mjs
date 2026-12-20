@@ -79,12 +79,13 @@ export let restarted = false;
 async function restart() {
   assert.ok(!restarted, "Only one restart per recovery trial");
   const { DatabaseSync } = await import("node:sqlite");
+  const mixed = existsSync("/check-vue-mixed.mjs");
   const snapshot = () => {
     const db = new DatabaseSync("/tmp/state.sqlite", { readOnly: true });
     try {
       db.exec("BEGIN");
       const states = db.prepare("SELECT state FROM runs ORDER BY rowid").all();
-      assert.deepEqual(states.map(r=>r.state), ["cancelled","completed","completed"]);
+      assert.deepEqual(states.map(r=>r.state), mixed ? Array(15).fill("completed") : ["cancelled","completed","completed"]);
       assert.equal(db.prepare("SELECT count(*) n FROM session_inbox WHERE state='queued'").get().n,0);
       const hash = createHash("sha256");
       for (const table of ["sessions","runs","operations","messages","events","session_inbox","credentials"]) {
@@ -122,7 +123,7 @@ try {
   const relay = live && (await live.listen(bridge));
   process.stdout.write("ready\n");
   try {
-    await bridge.read(undefined, vue && existsSync("/check-vue-recovery.mjs") ? restart : undefined);
+    await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined);
     audit?.();
     stall?.audit();
   } finally {
