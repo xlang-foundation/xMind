@@ -122,7 +122,7 @@ Use the same crash driver as above. Verify the new receipts with
 for platform in mac linux; do
   for trial in 1087 1092; do
     log="doc/evidence/20261220-$platform-command$trial.receipts"
-    node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" || exit 1
+    node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" --command-only || exit 1
   done
 done
 ```
@@ -133,3 +133,77 @@ composer, Activity and Metrics. The live Vue request in
 137953–137960 recorded one call, HTTP 503 and failure before any tool
 ran. Edge displayed 30.10 seconds. The benchmark status and diff hashes
 remained unchanged.
+
+## File changes and read-only inspection
+
+[Mac ARM64](20261220-mac-command1098.receipts) and
+[Linux ARM64](20261220-linux-command1098.receipts) repeated the command
+crash in Edge and then continued the same session. This exercise used
+a scripted TLS peer with real native file and command tools.
+
+The fourth turn requested support for reversed bounds. The peer first
+requested a file read and required the original expression in the tool
+result. It proposed a replacement. Both databases recorded a cancelled
+replace_file with no decision actor and just one operation.cancelled
+event. Edge reloaded the failed turn, checked both proposed snapshots,
+and showed **blocked before approval** instead of suggesting that a
+controller decision was pending.
+
+The fifth turn asked for a fresh read. The peer required the original
+expression in the matching new tool response before answering. The
+driver independently checked the exact bytes. The CLI reported request
+counts of 2, 1, 1, 2 and 2, totaling 916 fixture tokens. Only the first
+creation and the interrupted command required approval. The workspace
+remained quarantined.
+
+Native permission checks covered all three file operations, including
+a replacement that became unsafe while approval was open. The renderer
+checks distinguish a pre-approval hold from ordinary cancellation,
+uncertain execution and pending review. Mac browser and extension tests
+passed 1,261 cases. Linux editor tests passed 563 cases each on ARM64
+and emulated x64 with 0.1.165 packages.
+
+The first Mac command contract run ended with "Validation cancelled
+before dispatch" during the two-second paused process fixture. Native
+jobs overlapped in that run. Its local log is
+`test1096-xmind_posix_commands.result`. The cause was not established.
+The Linux command contract passed. The Windows-specific runner and
+patch tests were updated but were not executed.
+
+The isolated Mac rerun used the same executable and unchanged
+two-second fixture deadline. It passed, including the paused process
+timeout, retirement check and capture-loss quarantine. The Linux
+permission and command contracts then passed in one boot, followed
+sequentially by [Mac Edge](20261220-mac-command1100.receipts) and
+[Linux through Edge](20261220-linux-command1100.receipts). All 3,108
+entries in the local input manifest matched after the sequential checks.
+This included tracked Native, Tools, browser and extension files,
+executables, guest images, SDK runtime library and served renderer.
+These were focused incremental checks.
+
+| Input | SHA-256 |
+| --- | --- |
+| Mac test owner | d5fd0778c59ce1d07acfebb0933888b52b09e0135daadf129c7876b291df3649 |
+| Linux ARM64 | f9aa01aa41b746c1a7581ae46cd9409959f76f78f2390ec2ff46d591a529598a |
+| Mac service | bcb66106101f315f8a21fea5599e124e6d61a2072c4ba1109e69145b9f384eee |
+| Renderer | cc1cab48beb1866e789244084d51d122511671a17accadb005e5914ce99fce27 |
+
+The crash driver now includes both file turns by default. Verify the
+session, operation IDs, proposed write cancellation, original hash and
+token totals with
+
+```sh
+for platform in mac linux; do
+  for trial in 1098 1100; do
+    log="doc/evidence/20261220-$platform-command$trial.receipts"
+    node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" || exit 1
+  done
+done
+```
+
+After the idle service restart, both the Mac executable and served
+renderer matched the hashes above. Edge loaded the Vue workspace,
+Activity, Metrics and composer. Live run
+`6e0db273753a40e4819a56e1090c229c` failed with CantorServe HTTP 503
+after 30.10 seconds, before a tool ran. This live run did not validate
+the scripted repair or file inspection.

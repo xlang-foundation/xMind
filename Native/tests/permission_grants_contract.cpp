@@ -65,8 +65,9 @@ int main(int argc,char** argv){
         persistence.set_session_access("access","workspace-a","full",2).get();
         const auto claimed=persistence.claim_operation("access-default",effect).get();require(claimed.state==agentflow::OperationState::executing,"Full access still claims the immutable native proposal");
         persistence.finish_operation("access-default",agentflow::OperationState::uncertain,R"({"process_tree_retired":true})").get();
-        persistence.request_operation("access-blocked",effect,expiry).get();
-        rejects<agentflow::WorkspaceEffectUncertain>([&]{persistence.claim_operation("access-blocked",effect).get();},"Full access must preserve unresolved effects and quarantine");
+        rejects<agentflow::WorkspaceEffectUncertain>([&]{persistence.request_operation("access-blocked",effect,expiry).get();},"Full access must preserve unresolved effects and quarantine");
+        const auto blocked=persistence.operation("access-blocked").get();
+        require(blocked.state==agentflow::OperationState::cancelled&&blocked.decision_actor.empty(),"Blocked creation received a full access grant");
         persistence.close();
         {agentflow::PersistenceService reopened((directory.path/"grants.sqlite").string(),imports);agentflow::AgentPermissionGrantStore restored(reopened);require(restored.allows("session-b","workspace-a",policy,"read_file","src/main.cpp"),"An approved scope must survive SQLite owner restart");require(!restored.allows("session-a","workspace-a",policy,"read_file","src/main.cpp"),"A revoked scope must remain absent after SQLite owner restart");require(restored.request("operation-b")==second,"The approval audit binding must survive SQLite owner restart");}
         {agentflow::PersistenceService reopened((directory.path/"grants.sqlite").string(),imports);const auto access=reopened.session_access("access","workspace-a").get();require(access.mode=="full"&&access.revision==3,"Full access must restore from native SQLite after restart");}

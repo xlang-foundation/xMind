@@ -125,13 +125,17 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.equal(exit_code, failed ? 1 : 0);
       assert.deepEqual([counts.passed, counts.failed, counts.total], [passed, failed, passed + failed]);
     };
-    if (step === 6) {
+    if (commandCrash && step>=5) {
+      assert.ok(step<=8);
+      if(step===6||step===8)observed(original);
+      assert.equal(readFileSync(file,"utf8"),source);
+    } else if (step === 6) {
       testsReported(0, 1);
       observed("reversed bounds");
       assert.equal(readFileSync(file, "utf8"), source);
     }
-    if (step === 7) observed(original);
-    if (step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
+    if (!commandCrash && step === 7) observed(original);
+    if (!commandCrash && step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
     if (step === 9) testsReported(1, 0);
     if (step === 10) testsReported(6, 0);
     if (step === 2) {
@@ -164,7 +168,12 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
-    const delta = [
+    const delta = commandCrash && step>=5 ? [
+      call("read_file",{path:"clamp.cjs"}),
+      call("edit_file",{path:"clamp.cjs",old_text:original,new_text:replacement}),
+      call("read_file",{path:"clamp.cjs"}),
+      {content:"The original clamp expression is still present."}
+    ][step-5] : [
       call("create_file", { path: "clamp.cjs", content: source }),
       { content: "Created clamp.cjs." },
       tests(commandCrash?"reversed.test.cjs":"clamp.test.cjs"),
@@ -533,11 +542,20 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(commandCrash){
         try{
           const {run,operation,pids}=interrupted;
-          assert.equal(calls,4);
+          assert.equal(calls,8);
           const blocked=runs[2].id,attempt=ops[2].id;
-          assert.deepEqual(runs.map(r=>[r.session_id,r.id,r.state]),[[session,first,"completed"],[session,run,"failed"],[session,blocked,"failed"]]);
+          const edit=runs[3].id,write=ops[3].id,inspect=runs[4].id;
+          assert.deepEqual(runs.map(r=>[r.session_id,r.id,r.state]),[[session,first,"completed"],[session,run,"failed"],[session,blocked,"failed"],[session,edit,"failed"],[session,inspect,"completed"]]);
           assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"],
-            [operation,run,"run_process","uncertain"],[attempt,blocked,"run_process","cancelled"]]);
+            [operation,run,"run_process","uncertain"],[attempt,blocked,"run_process","cancelled"],[write,edit,"replace_file","cancelled"]]);
+          const writeEvents=db.prepare("select kind from events where run_id=? and kind like 'operation.%' order by seq").all(edit).map(row=>row.kind);
+          assert.deepEqual(writeEvents,["operation.cancelled"]);
+          const change=db.prepare("select arguments,decision_actor,result from operations where id=?").get(write);
+          assert.equal(change.decision_actor,"");
+          assert.equal(JSON.parse(change.result).reason,"workspace_effect_uncertain");
+          const plan=JSON.parse(change.arguments);
+          assert.deepEqual([plan.path,plan.before_content,plan.after_content],["clamp.cjs",source,fixed]);
+          console.error("HANDOFF protected edit",JSON.stringify({session,edit,write,inspect,writeEvents,sha256:createHash("sha256").update(readFileSync(file)).digest("hex")}));
           const events=await cli([...scoped,"watch",blocked,"--after","0","--jsonl","--diagnostics"],"",1);
           assert.equal(events.at(-1).kind,"run.failed");
           assert.equal(events.at(-1).payload.reason,"workspace_effect_uncertain");
@@ -554,10 +572,11 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           assert.equal(readFileSync(file,"utf8"),source);
           assert.equal(readFileSync(root+"/reversed.test.cjs","utf8"),reversed);
           const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
-          assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,1,1]);
+          assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,1,1,2,2]);
           assert.equal(usage.turns[1].failure_reason,"server_restart");
           assert.equal(usage.turns[2].failure_reason,"workspace_effect_uncertain");
-          assert.equal(usage.summary.total.value,450);
+          assert.equal(usage.turns[3].failure_reason,"workspace_effect_uncertain");
+          assert.equal(usage.summary.total.value,916);
           console.error("HANDOFF command recovery",JSON.stringify({session,run,operation,blocked,attempt,calls,state:ops[1].state,reason:receipt.reason,tokens:usage.summary.total.value}));
           return;
         }finally{db.close();}

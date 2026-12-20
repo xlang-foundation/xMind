@@ -349,7 +349,7 @@ std::vector<std::string> effect_resources(const OperationSpec& spec) {
     return result;
 }
 // Query under the same transaction as proposal or dispatch. An executing
-// operation can finish while a user reviews a command. An uncertain one
+// operation can finish while a user reviews a proposal. An uncertain one
 // needs reconciliation and must take precedence over ordinary contention.
 struct EffectOccupancy {
     bool busy=false;
@@ -4830,7 +4830,10 @@ Operation Repository::request_operation(const std::string& id,const OperationSpe
     if(run(spec.run_id).state!=RunState::running) throw Conflict("Operation requires a running owner");
     const auto owner=run(spec.run_id);if(!owner.parent_id.empty()){const auto admission=child_admission(owner.id);if(admission.kind==ChildAdmissionKind::dynamic_agent){const auto p=dynamic_plan(admission.plan_id);const auto n=std::find_if(p.nodes.begin(),p.nodes.end(),[&](const auto& v){return v.child_run_id==owner.id;});if(n==p.nodes.end()||p.root_run_id!=admission.root_run_id||p.root_run_id!=owner.parent_id||run(p.root_run_id).state!=RunState::running||n->backend_node_id!=owner.node_id||n->definition.label!=admission.node_label||n->claim_id!=admission.claim_id||n->definition_revision!=admission.definition_revision||n->claim_revision!=admission.claim_revision)throw Conflict("Dynamic child effect differs from its actual native ownership");dynamic_effect_authority(spec,p,*n,dynamic_preset(p.capabilities,n->definition));}}
     if(!db.execute("SELECT id FROM operations WHERE id=?",{id}).rows.empty()) throw Conflict("Operation already exists");
-    const bool blocked=spec.tool=="run_process" && !effect_occupancy(db,resources,id).uncertain_id.empty();
+    const bool check_before_review=spec.tool=="run_process" || spec.tool=="create_file" ||
+        spec.tool=="replace_file" || spec.tool=="patch_file";
+    const auto occupancy=check_before_review?effect_occupancy(db,resources,id):EffectOccupancy{};
+    const bool blocked=!occupancy.uncertain_id.empty();
     const auto initial=blocked?OperationState::cancelled:OperationState::awaiting_approval;
     const std::string receipt=blocked?R"({"reason":"workspace_effect_uncertain"})":"{}";
     changed_one(db.execute("INSERT INTO operations(id,run_id,workspace,tool,arguments,state,expires_ms,result) VALUES(?,?,?,?,?,?,?,?)",{id,spec.run_id,spec.workspace,spec.tool,spec.arguments_json,to_string(initial),expiry,receipt}));
@@ -4839,9 +4842,9 @@ Operation Repository::request_operation(const std::string& id,const OperationSpe
     Operation result{id,std::move(spec),initial,expiry,receipt,{}};
     impl_->operation_state_event(result);
     if(blocked){
-        // Preserve the attempted command without ever publishing an actionable proposal.
+        // Preserve the attempt without ever publishing an actionable proposal.
         transaction.commit();
-        throw WorkspaceEffectUncertain("A previous effect remains uncertain");
+        throw WorkspaceEffectUncertain("Effect resource is quarantined by uncertain operation "+occupancy.uncertain_id);
     }
     const auto access=session_access(owner.session_id,result.spec.workspace);
     if(access.mode=="full"){

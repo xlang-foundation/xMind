@@ -1,0 +1,25 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+LINUX UI READY
+HANDOFF model 1
+HANDOFF CLI b886ce09d21fe35545b3da278036db7d app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF command exit {"session":"b886ce09d21fe35545b3da278036db7d","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","creation":"7e8665902d01c957d94668f3e8fa3199","run":"d67060de48cb464da9bd2166a4d8e012","operation":"b9f90bc73a281370d0055c86839695eb","pids":[490,497],"elapsed":40}
+LINUX UI READY
+HANDOFF model 4
+HANDOFF model 5
+HANDOFF model 6
+HANDOFF model 7
+HANDOFF model 8
+HANDOFF protected edit {"session":"b886ce09d21fe35545b3da278036db7d","edit":"9eef2d4ab9d744619db2b403f90daf57","write":"a474f24ecf425ee9e5422f18e2bbbc3d","inspect":"4ee7533a42314163903fa29959425be3","writeEvents":["operation.cancelled"],"sha256":"270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb"}
+HANDOFF preflight {"blocked":"6a04961d3c0f46929f38013b743849b3","attempt":"b5939d998f9b17e516bb0566913fec61","events":["operation.cancelled"],"actor":""}
+HANDOFF command recovery {"session":"b886ce09d21fe35545b3da278036db7d","run":"d67060de48cb464da9bd2166a4d8e012","operation":"b9f90bc73a281370d0055c86839695eb","blocked":"6a04961d3c0f46929f38013b743849b3","attempt":"b5939d998f9b17e516bb0566913fec61","calls":8,"state":"uncertain","reason":"server_restart","tokens":916}
+XMIND GUEST PASS
+EDGE approve {"session":"b886ce09d21fe35545b3da278036db7d","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"7e8665902d01c957d94668f3e8fa3199"}
+EDGE approve {"session":"b886ce09d21fe35545b3da278036db7d","run":"d67060de48cb464da9bd2166a4d8e012","operation":"b9f90bc73a281370d0055c86839695eb"}
+EDGE interrupted command {"phase":"restart","session":"b886ce09d21fe35545b3da278036db7d","run":"d67060de48cb464da9bd2166a4d8e012","operation":"b9f90bc73a281370d0055c86839695eb"}
+EDGE interrupted command {"phase":"reload","session":"b886ce09d21fe35545b3da278036db7d","run":"d67060de48cb464da9bd2166a4d8e012","operation":"b9f90bc73a281370d0055c86839695eb"}
+EDGE blocked command {"phase":"live","session":"b886ce09d21fe35545b3da278036db7d","blocked":"6a04961d3c0f46929f38013b743849b3","attempt":"b5939d998f9b17e516bb0566913fec61"}
+EDGE blocked command {"phase":"reload","session":"b886ce09d21fe35545b3da278036db7d","blocked":"6a04961d3c0f46929f38013b743849b3","attempt":"b5939d998f9b17e516bb0566913fec61"}
+EDGE protected edit {"session":"b886ce09d21fe35545b3da278036db7d","edit":"9eef2d4ab9d744619db2b403f90daf57","write":"a474f24ecf425ee9e5422f18e2bbbc3d","inspect":"4ee7533a42314163903fa29959425be3"}

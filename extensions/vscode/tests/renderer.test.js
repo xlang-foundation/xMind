@@ -1991,6 +1991,30 @@ test('uncertain command stages use bound fixed labels without enabling reconcili
    assert.doesNotMatch(show(patch),/output capture stopped|lost contact|processes stopped/);
  }finally{r.dom.window.close();}
 });
+test('blocked operations explain the missing approval and distinguish ordinary cancellation',()=>{
+ const r=renderer(),panel=r.dom.window.document.querySelector('#operations');
+ try{
+  for(const tool of ['run_process','create_file','replace_file','patch_file']){
+   const item={...processProposalFixture(),tool,state:'cancelled',decision_actor:'',
+    result_json:JSON.stringify({reason:'workspace_effect_uncertain',message:'PRIVATE'})};
+   const show=patch=>r.send({type:'operations',operations:[{...item,...patch}]});
+   show({});
+   assert.match(panel.querySelector('h4').textContent,/blocked before approval/);
+   const note=panel.querySelector('.blocked-effect').textContent;
+   assert.match(note,tool==='run_process'?/command did not run/:/file change was not applied/);
+   assert.doesNotMatch(note,/PRIVATE/);
+   assert.match(panel.textContent,/Controller: Approval not requested/);
+   assert.doesNotMatch(panel.textContent,/Awaiting decision/);
+   for(const patch of [{decision_actor:'owner'},{result_json:'{}'},{result_json:'bad'},{state:'uncertain'}]){
+    show(patch);
+    assert.equal(panel.querySelector('.blocked-effect'),null);
+    assert.doesNotMatch(panel.textContent,/Awaiting decision/);
+   }
+   show({state:'awaiting_approval',result_json:'{}'});
+   assert.match(panel.textContent,/Controller: Awaiting decision/);
+  }
+ }finally{r.dom.window.close();}
+});
 test('restart without a command receipt explains the missing release control',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

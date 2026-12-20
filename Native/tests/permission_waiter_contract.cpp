@@ -101,10 +101,25 @@ int main(int argc,char** argv) {
         OperationSpec command{"owner",spec.workspace,"run_process",R"({"profile_id":"test"})"};
         WaitingTask race(waiter,"command-race",command);
         proposed(store,"command-race");
+        OperationSpec edit{"owner",spec.workspace,"replace_file",R"({"path":"fixture.txt"})"};
+        WaitingTask editing(waiter,"edit-race",edit);
+        proposed(store,"edit-race");
         store.finish_operation("waiting-workspace",OperationState::uncertain,R"({"reason":"fixture_uncertainty"})").get();
         store.decide_operation("command-race",OperationDecision::allow,"fixture-controller").get();
         rejects<WorkspaceEffectUncertain>([&]{race.get();});
         require(store.operation("command-race").get().state==OperationState::cancelled,"Claim did not recheck the new quarantine");
+        store.decide_operation("edit-race",OperationDecision::allow,"fixture-controller").get();
+        rejects<WorkspaceEffectUncertain>([&]{editing.get();});
+        require(store.operation("edit-race").get().state==OperationState::cancelled,"Stale approval authorized an edit");
+        for(const std::string tool:{"create_file","replace_file","patch_file"}){
+            const auto id="blocked-"+tool;
+            auto request=edit;
+            request.tool=tool;
+            rejects<WorkspaceEffectUncertain>([&]{store.request_operation(id,request,expiry()).get();});
+            const auto stopped=store.operation(id).get();
+            require(stopped.state==OperationState::cancelled&&stopped.decision_actor.empty(),"Blocked file change reached approval");
+            rejects<Conflict>([&]{store.decide_operation(id,OperationDecision::allow,"late").get();});
+        }
         rejects<WorkspaceEffectUncertain>([&]{waiter.acquire("command-blocked",command,expiry(),{},"trusted-profile");});
         const auto blocked=store.operation("command-blocked").get();
         require(blocked.state==OperationState::cancelled&&blocked.decision_actor.empty(),"An existing quarantine issued a trusted grant");

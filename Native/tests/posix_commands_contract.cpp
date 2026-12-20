@@ -2664,13 +2664,12 @@ int main(int argc,char** argv){
                         retry.run_id="retry";
                         const auto until=std::chrono::duration_cast<std::chrono::milliseconds>(
                             (std::chrono::system_clock::now()+10s).time_since_epoch()).count();
-                        reopened.request_operation("retry-edit",retry,until).get();
-                        reopened.decide_operation("retry-edit",OperationDecision::allow,"local-owner").get();
                         try{
-                            reopened.claim_operation("retry-edit",retry).get();
-                            throw std::runtime_error("approval bypassed unresolved edit");
+                            reopened.request_operation("retry-edit",retry,until).get();
+                            throw std::runtime_error("unresolved edit reached approval");
                         }catch(const WorkspaceEffectUncertain&){}
-                        reopened.cancel_operation("retry-edit",retry).get();
+                        const auto stopped=reopened.operation("retry-edit").get();
+                        require(stopped.state==OperationState::cancelled&&stopped.decision_actor.empty(),"Unresolved edit received an approval");
                         reopened.transition("retry",RunState::running,RunState::cancelled).get();
                     }
                     require(workspace.snapshot_file(filename).content==expected,"restart replayed the edit");

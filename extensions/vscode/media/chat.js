@@ -2872,11 +2872,19 @@ function operations(items){
               'tests failed · exit ':'exit ')+outcome.exit_code:'succeeded';
       }
     }
+    let blockedBeforeApproval=false;
+    if(item.state==='cancelled'&&!item.decision_actor&&['create_file','replace_file','patch_file','run_process'].includes(item.tool)){
+      try{blockedBeforeApproval=JSON.parse(item.result_json)?.reason==='workspace_effect_uncertain';}catch{}
+    }
+    if(blockedBeforeApproval)displayState='blocked before approval';
     const check=browserCheckOutcome(item);
     const title=check?'Browser check':item.tool==='xlang3_tool'?'xlang3 tool':item.tool==='run_process'?'Command':item.tool;
     const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+title+' · '+(check||displayState)+(item.run_id?' · run '+item.run_id:'')));
     const fileReviewActions=['replace_file','create_file','patch_file'].includes(item.tool)?node('div',undefined,'operation-actions'):null;
-    const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+(item.decision_actor||'Awaiting decision')),node('pre',item.arguments_json));section.append(meta);
+    const controller=item.decision_actor||(item.state==='awaiting_approval'?'Awaiting decision':
+      blockedBeforeApproval?'Approval not requested':'No decision recorded');
+    const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+controller),node('pre',item.arguments_json));section.append(meta);
+    if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
     let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
     if(item.tool==='xlang3_tool')reviewable=xlangProposal(section,item);

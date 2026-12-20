@@ -19,12 +19,14 @@ No legacy profile migration is required.
 ## Recovering a command with an uncertain outcome
 
 If an earlier uncertain operation holds a resource needed by a new
-`run_process` request, the current backend records the new attempt as
-`cancelled` with reason `workspace_effect_uncertain`. The run fails and
-there is no pending approval to answer. Inspect the earlier operation.
+`run_process`, `create_file`, `replace_file` or `patch_file` request,
+the backend records the new attempt as `cancelled` with reason
+`workspace_effect_uncertain`. There is no pending approval to answer.
+Activity shows **blocked before approval**. Inspect the earlier operation.
+You can still read the current file to compare it with the proposed change.
 Full Access and trusted profiles cannot override the hold. When the
 resource becomes uncertain during review, the final execution check
-still blocks the command. See the [Mac and Linux restart checks](evidence/20261220-command-restart.md#checking-before-approval).
+still blocks the action. See the [Mac and Linux restart checks](evidence/20261220-command-restart.md#checking-before-approval).
 
 Installed 0.1.50 supports the backend's process reconciliation contract in
 command mode and chat. Its actual packaged console passes both modes against

@@ -88,7 +88,10 @@ int main(int argc,char** argv){if(argc!=3)return 2;try{
         require(workspace.read_file("fault.txt").content=="actual effect before journal fault\n"&&workspace.read_file("moved/deep/new.txt").content=="new move\n"&&!std::filesystem::exists(root/"delete.txt"),"Restart must preserve actual effects without replay");
         const auto blocked=workspace.plan_patch(parse_file_patch("*** Begin Patch\n*** Add File: blocked.txt\n+must not dispatch\n*** End Patch\n")).files[0];
         reopened.start_prompt_run("blocked-run","session",R"({"content":"uncertainty fixture"})").get();reopened.transition("blocked-run",RunState::queued,RunState::running).get();PatchFileExecutor executor(reopened,workspace);
-        StopFuture task;task.result=std::async(std::launch::async,[&]{return executor.execute("blocked-0","blocked-run",blocked,{"blocked",0,1},expiry(),task.stop.get_token());});proposed(reopened,"blocked-0");reopened.decide_operation("blocked-0",OperationDecision::allow,"fixture-controller").get();rejects<WorkspaceEffectUncertain>([&]{task.result.get();});require(!std::filesystem::exists(root/"blocked.txt"),"Quarantine must block further workspace effects after approval");
+        StopFuture task;task.result=std::async(std::launch::async,[&]{return executor.execute("blocked-0","blocked-run",blocked,{"blocked",0,1},expiry(),task.stop.get_token());});
+        rejects<WorkspaceEffectUncertain>([&]{task.result.get();});
+        const auto stopped=reopened.operation("blocked-0").get();
+        require(stopped.state==OperationState::cancelled&&stopped.decision_actor.empty()&&!std::filesystem::exists(root/"blocked.txt"),"Quarantine must block the patch before approval");
         reopened.close();
     }
     std::cout<<"Native patch per-file approval/journal/restart contract passed with actual disposable files and xlang3 SQLite; no model, client or batch tool acceptance\n";return 0;

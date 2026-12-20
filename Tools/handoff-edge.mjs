@@ -290,10 +290,38 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         if(!await panel.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
         const cancelled=p.locator("#operations section[data-operation-id]").filter({hasText:"clamp.test.cjs"});
         await cancelled.waitFor();
-        assert.match(await cancelled.innerText(),/cancelled/i);
+        assert.match(await cancelled.locator('h4').innerText(),/blocked before approval/i);
+        assert.match(await cancelled.locator('.blocked-effect').innerText(),/command did not run/);
+        assert.doesNotMatch(await cancelled.textContent(),/Awaiting decision/);
         const attempt=await cancelled.getAttribute("data-operation-id");
         console.log("EDGE blocked command",JSON.stringify({phase,session,blocked,attempt}));
       }
+      await p.locator("#prompt").fill("Fix clamp.cjs so the function handles either order of bounds. Leave tests alone.");
+      await p.locator("#send").click();
+      await p.waitForFunction(prior=>document.querySelector("#runs").value!==prior,blocked);
+      await p.locator("#run-failure").getByText(/blocked this action before it started/i).waitFor();
+      const edit=await p.locator("#runs").inputValue();
+      await p.reload();
+      await p.locator("#run-failure").getByText(/blocked this action before it started/i).waitFor();
+      assert.equal(await p.locator("#runs").inputValue(),edit);
+      await p.locator("#details-activity").click();
+      const activity=p.locator("#operation-activity");
+      if(!await activity.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
+      const proposal=p.locator("#operations section[data-operation-id]").filter({hasText:"clamp.cjs"});
+      await proposal.waitFor();
+      assert.match(await proposal.locator('h4').innerText(),/blocked before approval/i);
+      assert.match(await proposal.locator('.blocked-effect').innerText(),/file change was not applied/);
+      assert.doesNotMatch(await proposal.textContent(),/Awaiting decision/);
+      assert.equal(await proposal.locator("pre.before").textContent(),original);
+      assert.equal(await proposal.locator("pre.after").textContent(),repaired);
+      assert.equal(await proposal.locator(".operation-actions .primary").count(),0);
+      const write=await proposal.getAttribute("data-operation-id");
+      await p.locator("#prompt").fill("Read clamp.cjs again and tell me whether the original expression is still present. Do not edit anything.");
+      await p.locator("#send").click();
+      await p.getByText("The original clamp expression is still present.",{exact:true}).first().waitFor();
+      const inspect=await p.locator("#runs").inputValue();
+      assert.equal(await p.locator("#sessions").inputValue(),session);
+      console.log("EDGE protected edit",JSON.stringify({session,edit,write,inspect}));
       return;
     }
     await restoreSaved(/Delete created file .*clamp\.cjs/);
@@ -432,7 +460,18 @@ if(process.argv[2]==="--verify-command-crash"){
   assert.deepEqual(notices,["live","reload"].map(phase=>({phase,session,blocked,...(legacy?{}:{attempt})})));
   assert.deepEqual(rows(log,"HANDOFF preflight "),legacy?[]:[{blocked,attempt,events:["operation.cancelled"],actor:""}]);
   assert.deepEqual(rows(edge,"EDGE interrupted command "),["restart","reload"].map(phase=>({phase,session,run,operation})));
-  assert.deepEqual(rows(log,"HANDOFF command recovery "),[{session,run,operation,blocked,attempt,calls:4,state:"uncertain",reason:"server_restart",tokens:450}]);
+  const files=!legacy&&process.argv[5]!=="--command-only";
+  if(files){
+    const reviews=rows(edge,"EDGE protected edit ");
+    assert.equal(reviews.length,1);
+    const {edit,write,inspect}=reviews[0];
+    assert.ok(edit&&write&&inspect);
+    assert.equal(new Set([first,run,blocked,edit,inspect]).size,5);
+    assert.equal(new Set([creation,operation,attempt,write]).size,4);
+    assert.deepEqual(reviews,[{session,edit,write,inspect}]);
+    assert.deepEqual(rows(log,"HANDOFF protected edit "),[{session,edit,write,inspect,writeEvents:["operation.cancelled"],sha256:createHash("sha256").update(original).digest("hex")}]);
+  }
+  assert.deepEqual(rows(log,"HANDOFF command recovery "),[{session,run,operation,blocked,attempt,calls:files?8:4,state:"uncertain",reason:"server_restart",tokens:files?916:450}]);
   console.log("HANDOFF MATCH command interrupted, two PIDs retired, no replay");
 }else if (process.argv[2] === "--verify-restart") {
   const [log,edge]=process.argv.slice(3);
