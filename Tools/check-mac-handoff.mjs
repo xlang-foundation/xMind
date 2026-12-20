@@ -11,7 +11,7 @@ import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
 const empty=conflict?.startsWith("empty");
-assert.ok([undefined,"empty","empty-short","empty-edit","empty-edit-short","empty-edit-failed","empty-edit-disconnect", "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
+assert.ok([undefined,"empty-build","empty","empty-short","empty-edit","empty-edit-short","empty-edit-failed","empty-edit-disconnect", "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), empty?"xmind-empty-only":"xmind-handoff-only");
 process.umask(0o077);
