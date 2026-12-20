@@ -1957,17 +1957,19 @@ test('desktop receipts require matching request, operation and configuration bef
      arguments_json:JSON.stringify(plan),result_json:JSON.stringify(receipt),expires_unix_ms:Date.now()+60000}]});
    return doc.querySelector('#operations .operation').textContent;
   }
-  assert.match(show(),/Accessibility not granted · No document bound · Typing disabled/);
-  assert.match(show({},{...value,accessibility:true,bound:true}),/Accessibility granted · Document bound · Typing disabled/);
+  assert.match(show(),/Accessibility unavailable · No document bound · Typing disabled/);
+  assert.match(show({},{...value,accessibility:true,bound:true}),/Accessibility available · Document bound · Typing disabled/);
   for(const change of [{operation_id:'other'},{request_id:'other'},{config_revision:2},{server_config_id:'other'},{acknowledged_by_peer:false}])
    assert.doesNotMatch(show(change),/Typing disabled/);
   assert.doesNotMatch(show({},{...value,accessibility:'false'}),/Typing disabled/);
   assert.doesNotMatch(show({},{...value,input_enabled:true}),/Typing disabled/);
   plan.arguments_json=JSON.stringify({action:'inspect',document:'Test.txt'});
-  assert.match(show({},{available:false,reason:'accessibility_denied'}),/Accessibility not granted/);
+  assert.match(show({},{available:false,reason:'accessibility_denied'}),/Accessibility unavailable/);
   assert.match(show({},{available:false,reason:'session_unavailable'}),/Desktop session locked or unavailable/);
   assert.doesNotMatch(show({request_id:'other'},{available:false,reason:'session_unavailable'}),/Desktop session locked/);
   assert.match(show({},{application:'TextEdit',document:'Test.txt',empty:true}),/Focused document is empty/);
+  assert.match(show({},{application:'Mousepad',document:'Test.txt',empty:true}),/Focused document is empty/);
+  assert.doesNotMatch(show({},{application:'Untrusted',document:'Test.txt',empty:true}),/Focused document is empty/);
   assert.doesNotMatch(show({},{application:'TextEdit',document:'other.txt',empty:true}),/Focused document is empty/);
  }finally{r.dom.window.close();}
 });
@@ -1975,8 +1977,8 @@ test('desktop approval names the exact check and rejects mixed input proposals',
  const r=renderer(),doc=r.dom.window.document;
  try{
   for(const [args,label,valid] of [
-   [{action:'status'},'Check macOS Accessibility permission',true],
-   [{action:'inspect',document:'Example file.txt'},'Inspect TextEdit · Example file.txt',true],
+   [{action:'status'},'Check desktop accessibility',true],
+   [{action:'inspect',document:'Example file.txt'},'Inspect focused document · Example file.txt',true],
    [{action:'inspect',document:'../outside.txt'},'Desktop check unavailable',false],
    [{action:'status',text:'unexpected'},'Desktop check unavailable',false],
    [{action:'insert'},'Desktop check unavailable',false]]){

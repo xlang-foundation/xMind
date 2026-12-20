@@ -1006,7 +1006,7 @@ function mcpProposal(section,item){
       const inspect=args.action==='inspect'&&Object.keys(args).length===2&&
         typeof args.document==='string'&&/^(?!\.)[a-zA-Z0-9 _.-]{1,116}\.txt$/.test(args.document);
       if(plan.peer_tool!=='desktop_use'||(!status&&!inspect))throw new Error();
-      section.append(node('strong',status?'Check macOS Accessibility permission':'Inspect TextEdit · '+args.document));
+      section.append(node('strong',status?'Check desktop accessibility':'Inspect focused document · '+args.document));
       if(item.state==='awaiting_approval')
         section.append(node('p',status?'Reports permission and binding status only. No permission prompt or desktop input.':
           'Checks whether the selected document is focused and empty. No document text is returned.'));
@@ -1049,15 +1049,15 @@ function desktopResult(item,plan,args){
   const fields=Object.keys(value).length;
   if(args.action==='status'){
     if(fields!==3||typeof value.accessibility!=='boolean'||typeof value.bound!=='boolean'||value.input_enabled!==false)return;
-    return [value.accessibility?'Accessibility granted':'Accessibility not granted',
+    return [value.accessibility?'Accessibility available':'Accessibility unavailable',
       value.bound?'Document bound':'No document bound','Typing disabled'].join(' · ');
   }
   if(fields===2&&value.available===false){
-    if(value.reason==='accessibility_denied')return 'Accessibility not granted';
+    if(value.reason==='accessibility_denied')return 'Accessibility unavailable';
     if(value.reason==='session_unavailable')return 'Desktop session locked or unavailable';
     if(value.reason==='target_unavailable')return 'Focused document unavailable';
   }
-  if(fields===3&&value.application==='TextEdit'&&value.document===args.document&&typeof value.empty==='boolean')
+  if(fields===3&&['TextEdit','Mousepad'].includes(value.application)&&value.document===args.document&&typeof value.empty==='boolean')
     return value.empty?'Focused document is empty':'Document or saved file contains text';
 }
 function processOutcome(value){

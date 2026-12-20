@@ -792,7 +792,7 @@
     const desktop=data.name==='desktop_use';
     const browser=data.name==='browser_use';
     const args=desktop?{action:raw.action}:browser?{action:raw.action,url:raw.url}:raw;
-    const resource=desktop?(args.action==='status'?'Desktop access':args.action==='inspect'?'TextEdit document':'Desktop MCP'):resourceLabel(args);
+    const resource=desktop?(args.action==='status'?'Desktop access':args.action==='inspect'?'Focused document':'Desktop MCP'):resourceLabel(args);
     const card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot');
     const label=make('span',undefined,'activity-tool-label'),stateLabel=make('span',undefined,'activity-tool-state');
     const detail=make('pre'),output=make('pre',undefined,'activity-output'),duration=make('small');

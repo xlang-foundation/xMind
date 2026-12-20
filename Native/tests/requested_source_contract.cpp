@@ -2273,6 +2273,7 @@ int main() {
         assert(cantorserve::text_actions(question).messages.back().content.find("RUN followed by")==std::string::npos);
     }
     for(auto task:{"Check the current desktop permissions on this Mac. Is Accessibility granted and can you type? No shell commands. No edits.",
+                   "Check desktop permissions on Linux. Can you type? No commands.",
                    "Please check your desktop access. No commands.",
                    "Check desktop status. No edits or commands."})
         assert(turn_limits(task).desktop_status_only);

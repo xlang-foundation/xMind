@@ -321,7 +321,7 @@ test('desktop activity distinguishes permission status from inspecting a documen
   }
   const rows=doc.getElementById('activity-running');
   assert.match(rows.textContent,/Desktop access/);
-  assert.match(rows.textContent,/TextEdit document/);
+  assert.match(rows.textContent,/Focused document/);
   assert.doesNotMatch(rows.textContent,/PRIVATE/);
  }finally{win.close();}
 });

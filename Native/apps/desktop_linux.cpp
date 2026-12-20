@@ -48,16 +48,18 @@ int main(int argc,char** argv){
     try {
         unsigned pid=0;
         std::string document;
-        if(argc!=1){
-            if((argc!=4&&argc!=5)||std::string_view(argv[1])!="--mousepad"||
-               !document_name(argv[3])||(argc==5&&std::string_view(argv[4])!="--allow-insert"))return 2;
+        const bool agent=argc>=2&&std::string_view(argv[1])=="--agent-readonly";
+        const bool insert=!agent&&argc==5&&std::string_view(argv[4])=="--allow-insert";
+        if(argc!=(agent?2:1)){
+            if(argc!=4&&!insert)return 2;
+            if((!agent&&std::string_view(argv[1])!="--mousepad")||!document_name(argv[3]))return 2;
             std::string_view id(argv[2]);
             auto parsed=std::from_chars(id.begin(),id.end(),pid);
             if(parsed.ec!=std::errc{}||parsed.ptr!=id.end()||pid<=1||pid>INT_MAX)return 2;
             document=argv[3];
         }
         Local adapter(pid,document);
-        Session session(adapter,document,argc==5);
+        Session session(adapter,document,insert,agent);
         serve(session);
         return 0;
     }catch(...){return 1;}

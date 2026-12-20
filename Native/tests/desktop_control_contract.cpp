@@ -31,6 +31,13 @@ struct Control final: Target {
 };
 struct Fake final: Adapter {
     mutable State s;
+    std::string application() const override {
+#ifdef __linux__
+        return "Mousepad";
+#else
+        return "TextEdit";
+#endif
+    }
     bool session_active() const override {return s.active&&++s.active_checks!=s.inactive_at;}
     bool permitted() const override {return s.permitted;}
     std::unique_ptr<Target> focused() const override {
@@ -60,10 +67,17 @@ int main(){
         Session unbound(native,"",false,true);
         const Json status={{"action","status"}};
         check(agent_result(status,unbound.invoke(status),""));
+#ifdef __linux__
+        check(status_summary({{"accessibility",false},{"bound",false},{"input_enabled",false}})==
+            "Linux AT-SPI is unavailable. No document is selected. Typing is disabled for this read-only connection.");
+        check(status_summary({{"accessibility",true},{"bound",true},{"input_enabled",false}})==
+            "Linux AT-SPI is available. A document is selected. Typing is disabled for this read-only connection.");
+#else
         check(status_summary({{"accessibility",false},{"bound",false},{"input_enabled",false}})==
             "macOS Accessibility is not granted. No document is selected. Typing is disabled for this read-only connection.");
         check(status_summary({{"accessibility",true},{"bound",true},{"input_enabled",false}})==
             "macOS Accessibility is granted. A document is selected. Typing is disabled for this read-only connection.");
+#endif
         check(status_summary({{"error","failed"}}).empty());
         check(status_summary({{"accessibility",true},{"bound",true},{"input_enabled",true}}).empty());
         check(unbound.tool().at("inputSchema")==agent_schema(false));

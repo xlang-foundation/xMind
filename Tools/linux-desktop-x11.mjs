@@ -66,6 +66,18 @@ const decode=(line,id)=>{
 const args=["--mousepad",String(editor.pid),"fixture.txt","--allow-insert"];
 for(const invalid of [["--mousepad","0","fixture.txt"],["--mousepad",String(editor.pid),"../fixture.txt"],[...args,"extra"]])
  assert.equal(spawnSync("/production",invalid,{timeout:1500}).status,2);
+const readonly=["--agent-readonly",String(editor.pid),"fixture.txt"];
+assert.equal(spawnSync("/production",[...readonly,"--allow-insert"],{timeout:1500}).status,2);
+const check=spawnSync("/production",readonly,{input:hello+request(2,"tools/list")+action(3,"status")+
+ action(4,"inspect",{document:"fixture.txt"})+action(5,"inspect",{document:"other.txt"})+
+ action(6,"insert",{ticket:"a".repeat(32),text:"forbidden"}),encoding:"utf8",timeout:6000});
+assert.equal(check.status,0,check.stderr);
+const answers=check.stdout.trim().split("\n");
+assert.deepEqual(JSON.parse(answers[1]).result.tools[0].inputSchema.properties.action.enum,["status","inspect"]);
+assert.deepEqual(decode(answers[2],3),{accessibility:true,bound:true,input_enabled:false});
+assert.deepEqual(decode(answers[3],4),{available:false,reason:"session_unavailable"});
+for(const id of [5,6])assert.deepEqual(decode(answers[id-1],id),{error:"invalid_arguments"});
+console.error("READ ONLY AGENT REFUSED RETARGET AND INPUT");
 const refused=spawnSync("/production",args,{input:hello+action(2,"status")+action(3,"inspect"),encoding:"utf8",timeout:6000});
 assert.equal(refused.status,0,refused.stderr);
 const rows=refused.stdout.trim().split("\n");

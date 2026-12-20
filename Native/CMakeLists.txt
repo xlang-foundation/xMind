@@ -411,7 +411,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # The installed bin/xmind must find its SDK after moving the package.
   set_property(TARGET xmind APPEND PROPERTY INSTALL_RPATH "$ORIGIN/../lib")
 endif()
-if(APPLE)
+if(TARGET xmind_desktop_mcp)
   set(desktop_digest "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>/desktop_digest.hpp")
   add_custom_command(OUTPUT "${desktop_digest}"
     COMMAND "${CMAKE_COMMAND}" "-DPEER=$<TARGET_FILE:xmind_desktop_mcp>" "-DHEADER=${desktop_digest}"
@@ -419,7 +419,7 @@ if(APPLE)
     DEPENDS xmind_desktop_mcp "${CMAKE_CURRENT_SOURCE_DIR}/desktop_digest.cmake" VERBATIM)
   target_sources(xmind PRIVATE "${desktop_digest}")
   target_include_directories(xmind PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>")
-  target_compile_definitions(xmind PRIVATE XMIND_MAC_DESKTOP)
+  target_compile_definitions(xmind PRIVATE XMIND_DESKTOP_PEER)
 endif()
 if(MSVC)
   # Both console entry points contain UTF-8 review text. Never compile those

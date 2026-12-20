@@ -640,6 +640,7 @@ inline bool desktop_check_only(std::string_view prompt){
             for(std::string_view prefix:{"the ","my ","your ","current "})
                 if(rest.starts_with(prefix))rest.remove_prefix(prefix.size());
             if(rest.ends_with(" on this mac"))rest.remove_suffix(12);
+            else if(rest.ends_with(" on linux"))rest.remove_suffix(9);
             if(rest!="desktop permissions"&&rest!="desktop access"&&rest!="desktop status"&&
                rest!="accessibility permission")return false;
             check=true;

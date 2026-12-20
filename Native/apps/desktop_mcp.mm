@@ -133,6 +133,7 @@ struct MacAdapter final: Adapter {
     explicit MacAdapter(const std::string& file){
         if(!file.empty())doc=std::make_unique<Document>([NSString stringWithUTF8String:file.c_str()]);
     }
+    std::string application() const override{return "TextEdit";}
     bool session_active() const override {return interactive_session();}
     bool permitted() const override {return AXIsProcessTrusted();}
     std::unique_ptr<Target> focused() const override {

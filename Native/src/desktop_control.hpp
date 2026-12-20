@@ -20,7 +20,7 @@ struct Target {
 };
 struct Adapter {
     virtual ~Adapter()=default;
-    virtual std::string application() const {return "TextEdit";}
+    virtual std::string application() const=0;
     virtual bool session_active() const=0;
     virtual bool permitted() const=0;
     virtual std::unique_ptr<Target> focused() const=0;

@@ -8,17 +8,18 @@ protected:
     const unsigned pid;
 private:
     const std::string document;
-    bool ready=false;
+    mutable bool ready=false;
 public:
-    LinuxAdapter(unsigned id,std::string name):pid(id),document(std::move(name)){
-        if(geteuid()!=0&&getenv("DISPLAY")&&getenv("DBUS_SESSION_BUS_ADDRESS")){
-            atspi_set_timeout(350,500);
-            ready=atspi_init()==0;
-        }
-    }
+    LinuxAdapter(unsigned id,std::string name):pid(id),document(std::move(name)){}
     std::string application() const override{return "Mousepad";}
     bool permitted() const override {
-        if(!ready)return false;
+        // Discovery precedes approval. Only an admitted action may activate AT-SPI.
+        if(!ready){
+            if(geteuid()==0||!getenv("DISPLAY")||!getenv("DBUS_SESSION_BUS_ADDRESS"))return false;
+            atspi_set_timeout(350,500);
+            if(atspi_init()!=0)return false;
+            ready=true;
+        }
         atspi::Node root(atspi_get_desktop(0));
         return root&&atspi_accessible_get_role(root.get(),nullptr)==ATSPI_ROLE_DESKTOP_FRAME;
     }

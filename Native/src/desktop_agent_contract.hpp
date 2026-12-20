@@ -33,14 +33,23 @@ inline bool agent_result(const Json& args,const Json& value,std::string_view doc
     if(value.size()==2&&value.contains("available")&&value["available"]==false&&value.contains("reason"))
         return value["reason"]=="accessibility_denied"||value["reason"]=="target_unavailable"||
                value["reason"]=="session_unavailable";
-    return value.size()==3&&value.contains("application")&&value["application"]=="TextEdit"&&
+#ifdef __linux__
+    constexpr auto application="Mousepad";
+#else
+    constexpr auto application="TextEdit";
+#endif
+    return value.size()==3&&value.contains("application")&&value["application"]==application&&
         value.contains("document")&&value["document"]==std::string(document)&&
         value.contains("empty")&&value["empty"].is_boolean();
 }
 // Render only the validated, read-only peer receipt. Do not echo peer text.
 inline std::string status_summary(const Json& value){
     if(!valid_status(value))return {};
+#ifdef __linux__
+    std::string text=value["accessibility"]==true?"Linux AT-SPI is available. ":"Linux AT-SPI is unavailable. ";
+#else
     std::string text=value["accessibility"]==true?"macOS Accessibility is granted. ":"macOS Accessibility is not granted. ";
+#endif
     text+=value["bound"]==true?"A document is selected. ":"No document is selected. ";
     return text+"Typing is disabled for this read-only connection.";
 }
