@@ -313,6 +313,49 @@ test('synthetic stream peer forwards bytes before completion and detaches withou
   const until=Date.now()+2000;while(!detached&&Date.now()<until)await new Promise(yes=>setTimeout(yes,10));assert.equal(detached,true);assert.deepEqual(observed.map(value=>value.path),['/v1/runs/root/events/stream?after=7']);
  }finally{if(view)await view.close();peer.closeAllConnections();await new Promise(yes=>peer.close(yes));}
 });
+test('event stream completion and observer detach do not cancel the ASGI request owner',async()=>{
+ const {createNativeBrowserFixture}=await import('./native-host.mjs');
+ const token='stream-close-fixture-'.padEnd(64,'x');
+ const route='/v1/runs/root/events/stream?after=7';
+ const frame='id: 8\nevent: committed\ndata: {"seq":8}\n\n';
+ let opened=0,closed=0,view;
+ const peer=createServer((request,response)=>{
+  assert.equal(request.method,'GET');
+  assert.equal(request.url,route);
+  response.on('close',()=>closed++);
+  response.writeHead(200,{'Content-Type':'text/event-stream'});
+  if(++opened%2)response.end(frame);
+  else response.write(frame);
+ });
+ try{
+  await new Promise(yes=>peer.listen(0,'127.0.0.1',yes));
+  view=await createNativeBrowserFixture({backend:'http://127.0.0.1:'+peer.address().port,
+    assetRoot:resolve(process.env.XMIND_BROWSER_TEST_ASSETS||'.agentflow/browser-assets')});
+  const origin=await view.listen();
+  for(let i=0;i<8;i++){
+   const abort=new AbortController();
+   const response=await fetch(origin+route,{headers:{Authorization:'Bearer '+token,'Last-Event-ID':'7'},
+     signal:AbortSignal.any([abort.signal,AbortSignal.timeout(5000)])});
+   assert.equal(response.status,200);
+   if(i%2){
+    assert.equal((await response.body.getReader().read()).done,false);
+    abort.abort();
+   }else assert.equal(await response.text(),frame);
+  }
+  const deadline=Date.now()+3000;
+  while(closed<8&&Date.now()<deadline)await new Promise(yes=>setTimeout(yes,10));
+  assert.equal(closed,8);
+  assert.equal(opened,8);
+  const response=await fetch(origin+'/ui/',{signal:AbortSignal.timeout(3000)});
+  assert.equal(response.status,200);
+  await response.arrayBuffer();
+  assert.equal(view.asgiFailure,false,'stream teardown raised an ASGI exception');
+ }finally{
+  if(view)await view.close();
+  peer.closeAllConnections();
+  await new Promise(yes=>peer.close(yes));
+ }
+});
 test('local browser allows only authenticated POST reconciliation for saved process operations',async()=>{
  const {allowedApiRoute}=await import('./native-host.mjs'),path='/v1/operations/process-1/reconcile';
  assert.equal(allowedApiRoute(path,'POST'),true);for(const method of ['GET','PUT','PATCH','DELETE','HEAD'])assert.equal(allowedApiRoute(path,method),false);

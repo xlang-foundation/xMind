@@ -140,6 +140,44 @@ def valid_query(path, method, query, has_query):
     return shape({'after'}) and ('after' not in query or bool(re.fullmatch(r'[0-9]+', query['after'])))
 
 
+class NativeEventStream(StreamingResponse):
+    """Keep disconnect cancellation local to this observer."""
+
+    def __init__(self, result):
+        self.result = result
+        super().__init__(self.events(), media_type='text/event-stream',
+                         headers={'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store',
+                                  'X-Accel-Buffering': 'no'})
+
+    async def events(self):
+        while True:
+            value = await asyncio.to_thread(self.result.Read)
+            if value['data']:
+                yield value['data']
+            if value['done']:
+                break
+
+    async def __call__(self, scope, receive, send):
+        # Cancelling an AnyIO task group on EOF can cancel the parent ASGI
+        # request in embedded xlang3. Only cancel the remaining child here.
+        tasks = (asyncio.create_task(self.stream_response(send)),
+                 asyncio.create_task(self.listen_for_disconnect(receive)))
+        try:
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            try:
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await self.body_iterator.aclose()
+            finally:
+                # Also release a reader when the client left before the first frame.
+                await asyncio.shield(asyncio.to_thread(self.result.Close))
+
+
 class BrowserApp:
     def __init__(self, native, origin, asset_root):
         self.native = native
@@ -334,21 +372,7 @@ class BrowserApp:
             result = await self.invoke(request.method, target, body, credential, workspace=workspace,
                                        last_event=request.headers.get('last-event-id', ''), authorization=authorization)
             if result.Streaming() and result.Status() == 200:
-                async def events():
-                    try:
-                        while True:
-                            value = await asyncio.to_thread(result.Read)
-                            if value['data']:
-                                yield value['data']
-                            if value['done']:
-                                break
-                    finally:
-                        # An ASGI disconnect cancels the response's task group.
-                        # Keep native reader cleanup alive outside that scope.
-                        cleanup = asyncio.create_task(asyncio.to_thread(result.Close))
-                        await asyncio.shield(cleanup)
-                return StreamingResponse(events(), media_type='text/event-stream',
-                                         headers={'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+                return NativeEventStream(result)
             try:
                 status = result.Status()
                 data = result.Body()

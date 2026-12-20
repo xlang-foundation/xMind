@@ -8,7 +8,7 @@ const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
 const require=createRequire(import.meta.url);
 export const {allowedApiRoute}=require('../routes.cjs');
 export async function createNativeBrowserFixture({backend,assetRoot,localAccessToken,modules,stdlib,productionAsync=false}){
-  let child,origin,stopped,started=false,closed=false;
+  let child,origin,stopped,started=false,closed=false,error='';
   const runtime=process.env.XMIND_BROWSER_TEST_RUNTIME;
   const config={backend,assets:resolve(assetRoot),web_source:join(root,'views/browser'),production_async:productionAsync,runtime,
     modules:modules||process.env.XMIND_BROWSER_TEST_MODULES||(runtime&&join(runtime,'modules')),
@@ -28,7 +28,7 @@ export async function createNativeBrowserFixture({backend,assetRoot,localAccessT
       // A failed spawn can emit close without exit. Register before waiting
       // for readiness so late cleanup also handles a signal-terminated host.
       stopped=new Promise(done=>child.once('close',done));
-      let output='',error='';child.stderr.on('data',bytes=>{if(error.length<8192)error+=bytes;});
+      let output='';child.stderr.on('data',bytes=>{if(error.length<8192)error+=bytes;});
       const ready=new Promise((yes,no)=>{child.once('error',no);child.stdin.once('error',no);child.once('exit',code=>no(new Error('Native ASGI fixture exited '+code+': '+error)));child.stdout.on('data',bytes=>{output+=bytes;if(output.length>16384){no(new Error('Invalid native fixture metadata'));return;}if(output.includes('\n'))try{origin=JSON.parse(output.split('\n')[0]).origin;yes();}catch(failure){no(failure);}});});
       child.stdin.end(JSON.stringify({...config,owner,port})+'\n');await ready;
       const deadline=Date.now()+15000;
@@ -40,6 +40,7 @@ export async function createNativeBrowserFixture({backend,assetRoot,localAccessT
       closed=true;
       await stopped;
     },
+    get asgiFailure(){return /Exception in ASGI application|asyncio\.exceptions\.CancelledError/.test(error);},
     get processId(){return child?.pid;}
   };
 }

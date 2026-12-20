@@ -22,7 +22,13 @@ try{
  for(let pass=0;pass<2;pass++){
   const server=spawn(program,['serve',...(secondary?['--web-workspaces',db+'.json']:[]),'--db',db,'--modules',modules,'--stdlib',stdlib,'--workspace',root,
    '--web-assets',assets,'--web-packages',packages,'--web-module-dir',browser,'--web-port','0','--port','0',
-   '--web-provider-base','https://127.0.0.1:1/v1','--web-commands','approved'],{env,stdio:['ignore','pipe','ignore']});
+   '--web-provider-base','https://127.0.0.1:1/v1','--web-commands','approved'],{env,stdio:['ignore','pipe','pipe']});
+  let streamError=false,buffer='';
+  server.stderr.on('data',chunk=>{
+   buffer+=chunk;
+   if(/Exception in ASGI application|asyncio\.exceptions\.CancelledError/.test(buffer))streamError=true;
+   buffer=buffer.slice(-80);
+  });
   const done=once(server,'close');
   try{
    let origin;
@@ -168,6 +174,23 @@ try{
      await new Promise(resolve=>setTimeout(resolve,50));
     }
     assert.equal(result.state,'completed');
+    // Replay a completed turn through the real browser transport. Alternate
+    // clean EOF and early disconnects, then check the original run survived.
+    const login=await fetch(origin+'/ui/session',{method:'POST',body:'{}',
+     headers:{Origin:origin,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'},
+     signal:AbortSignal.timeout(5000)});
+    assert.equal(login.status,200);
+    await login.arrayBuffer();
+    const headers={Cookie:login.headers.get('set-cookie').split(';')[0],'Sec-Fetch-Site':'same-origin'};
+    for(let index=0;index<8;index++){
+     const feed=await fetch(origin+'/v1/runs/'+run.id+'/events/stream?after=0',{
+      headers,signal:AbortSignal.timeout(5000)});
+     assert.equal(feed.status,200);
+     assert.match(feed.headers.get('content-type'),/^text\/event-stream/);
+     if(index%2)await feed.body.cancel();
+     else assert.match(await feed.text(),/run\.completed/);
+    }
+    assert.equal((await api('runs/'+run.id)).state,'completed');
     const reset=await api(path,change(null,1));
     assert.equal(reset.selected,null);assert.equal(reset.revision,2);
     await api('runs',{session_id:session,prompt:'stale after reset',...binding,model_id:'next'},409);
@@ -198,6 +221,7 @@ try{
    if(server.exitCode===null&&server.signalCode===null)server.kill();
    await done;
   }
+  assert.equal(streamError,false,'ASGI raised an exception during stream teardown');
  }
  console.log('POSIX session model persistence, isolation, conflicts, reset and redaction passed');
 }finally{
