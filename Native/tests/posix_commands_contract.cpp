@@ -2309,7 +2309,7 @@ int main(int argc,char** argv){
         close(STDERR_FILENO);
         for(;;)pause();
     }
-    if(argc==2 && std::string(argv[1])=="wait-tree"){
+    if(argc==2 && (std::string_view(argv[1])=="wait-tree"||std::string_view(argv[1])=="paused-tree")){
         // Ninja runs compilers in separate groups and forwards interrupts.
         // A hard kill of just the outer group leaves the compiler alive.
         alarm(12);
@@ -2334,6 +2334,9 @@ int main(int argc,char** argv){
             for(;;)pause();
         }
         std::cout<<child<<' '<<getpgrp()<<' '<<stubborn<<std::endl;
+        // A suspended driver cannot forward SIGINT to its separate worker
+        // group unless it is continued before the escalation deadline.
+        if(std::string_view(argv[1])=="paused-tree")raise(SIGSTOP);
         int received=0;
         if(sigwait(&signals,&received)||received!=SIGINT)return 4;
         kill(-child,SIGKILL);
@@ -3428,11 +3431,13 @@ int main(int argc,char** argv){
         store.complete_run("fifth",R"({"content":"done"})").get();
         close(listener(port));
         begin("sixth","owner");
-        for(bool dispatch:{false,true}){
-            const std::string op=dispatch?"cancel-tree":"cancel-pending";
+        for(const std::string op:{"cancel-pending","cancel-tree","cancel-paused"}){
+            const bool dispatch=op!="cancel-pending",paused=op=="cancel-paused";
+            const std::string run=paused?"paused-run":"sixth";
+            if(paused)begin(run,"owner");
             std::stop_source stop;
             auto work=std::async(std::launch::async,[&]{
-                return runner.command(store,"sixth",op,exe,{"wait-tree"},expiry,stop.get_token());
+                return runner.command(store,run,op,exe,{paused?"paused-tree":"wait-tree"},expiry,stop.get_token());
             });
             bool proposed=false,started=false;
             const auto until=std::chrono::steady_clock::now()+4s;
@@ -3444,7 +3449,7 @@ int main(int argc,char** argv){
                         if(!dispatch)break;
                         store.decide_operation(op,OperationDecision::allow,"local-owner").get();
                     }
-                    for(const auto& event:store.events("sixth").get()){
+                    for(const auto& event:store.events(run).get()){
                         if(event.kind=="process.output" && Json::parse(event.json).at("operation_id")==op)started=true;
                     }
                     if(started)break;
@@ -3471,11 +3476,11 @@ int main(int argc,char** argv){
             require(bool(report_ids>>child>>group>>stubborn)&&stubborn>1&&child>1&&group>1,"cancel fixture identities missing");
             const int root_pid=result.at("pid");
             for(const auto pid:{root_pid,child,stubborn,group,-group})require(::kill(pid,0)<0 && errno==ESRCH,"cancel left a live process");
+            store.transition(run,RunState::running,RunState::cancelled).get();
+            // Reconcile only our fixture, after verifying every process above.
+            store.reconcile_interrupted_process(op,"local-owner",
+                "Verified the fixture group retired after cancellation.").get();
         }
-        store.transition("sixth",RunState::running,RunState::cancelled).get();
-        // Reconcile only our fixture, after verifying every process above.
-        store.reconcile_interrupted_process("cancel-tree","local-owner",
-            "Verified the fixture group retired after cancellation.").get();
         for(bool stop_early:{true,false}){
             const std::string op=stop_early?"stop-quiet":"timeout-quiet";
             begin(op,"owner");
@@ -3522,7 +3527,7 @@ int main(int argc,char** argv){
             (std::chrono::system_clock::now()+2s).time_since_epoch()).count();
         bool timed_out=false;
         try{review("timeout-tree",[&]{
-            return runner.command(store,"timeout-run","timeout-tree",exe,{"wait-tree"},timeout_expiry,{});
+            return runner.command(store,"timeout-run","timeout-tree",exe,{"paused-tree"},timeout_expiry,{});
         });}catch(const ProcessTimeoutUncertain&){timed_out=true;}
         require(timed_out,"timeout did not preserve its specific uncertain outcome");
         const auto interrupted=store.operation("timeout-tree").get();
@@ -3535,6 +3540,7 @@ int main(int argc,char** argv){
         require(bool(identities>>child>>group>>stubborn)&&stubborn>1&&child>1&&group>1,"timeout fixture identities missing");
         for(const auto pid:{receipt_timeout.at("pid").get<int>(),child,stubborn,group,-group})
             require(::kill(pid,0)<0 && errno==ESRCH,"timeout left a live process");
+        std::cout<<"Paused build driver forwarded Stop and timeout to separate workers"<<std::endl;
         store.transition("timeout-run",RunState::running,RunState::failed,
             R"({"reason":"process_timeout_uncertain"})").get();
         begin("after-timeout","owner");

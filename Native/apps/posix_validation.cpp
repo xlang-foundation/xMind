@@ -219,6 +219,18 @@ class ValidationChild {
 public:
     ValidationChild(pid_t pid,pid_t group):pid_(pid),group_(group){}
     void signal_group(int signal) const { if(::kill(-group_,signal)!=0&&errno!=ESRCH)throw ProcessEffectUncertain("Could not terminate validation process group"); }
+    void interrupt() const {
+        signal_group(SIGINT);
+        if(reaped_)return;
+        // A suspended build driver cannot forward the pending interrupt to
+        // workers in other groups. Continue only the exact stopped child,
+        // never a running command, its workers, or a recycled PID.
+        siginfo_t info{};
+        int rc;
+        do{rc=::waitid(P_PID,pid_,&info,WSTOPPED|WNOHANG|WNOWAIT);}while(rc<0&&errno==EINTR);
+        if(rc==0&&info.si_pid==pid_&&info.si_code==CLD_STOPPED)
+            ::kill(pid_,SIGCONT);
+    }
     bool group_empty() const {
         if(::kill(-group_,0)==0)return false;
         // A denied or interrupted probe cannot establish retirement. Keep
@@ -436,7 +448,7 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
             }
             const auto now=Clock::now();
             if(!terminated&&(cancel.stop_requested()||now>=limit)){
-                child.signal_group(SIGINT);
+                child.interrupt();
                 force_at=now+std::chrono::milliseconds(foreground_interrupt_ms);
                 terminated=true;
                 result.termination=cancel.stop_requested()?ProcessTermination::cancelled:ProcessTermination::timed_out;
