@@ -1246,7 +1246,24 @@ function serverReceipt(call,data){
     const row=node('p',undefined,'server-receipt'),link=node('a',result.url);
     link.href=result.url;
     link.onclick=event=>{event.preventDefault();api.postMessage({type:'openLink',url:result.url});};
-    row.append(node('span','Server check · HTTP '+result.http_status+' · '),link);
+    const key=draftKey,check=node('button','Draft status check');
+    check.type='button';
+    check.title='Check the server currently owned by this chat on port '+result.port+'. Review the command before sending.';
+    check.onclick=()=>{
+      if(!check.isConnected||key!==draftKey||switchingWorkspace()||pendingPrompt)return;
+      if(!draftAvailable()){
+        byId('status').textContent='Your draft is kept. Finish or clear it before checking the server.';
+        return;
+      }
+      // Use only the validated port. Historical paths must not change the active preview URL.
+      const prompt=byId('prompt');
+      prompt.value='/server status '+result.port;
+      prompt.dispatchEvent(new Event('input',{bubbles:true}));
+      commandMenu.close();
+      prompt.focus();
+      byId('status').textContent='Review the port and send to check the server owned by this chat.';
+    };
+    row.append(node('span','Earlier server check · HTTP '+result.http_status+' · '),link,document.createTextNode(' '),check);
     return row;
   }catch{return;}
 }
@@ -2047,7 +2064,7 @@ function localServerFailure(data){
     case 'server_command_restricted':return 'This /server request conflicts with the tool or command restrictions in the same prompt. No action ran. Review your instructions before sending again.';
     case 'server_browser_disabled':return 'This local runtime has no browser check available. Use '+status+' to check the server without opening a browser.';
     case 'server_commands_disabled':return 'Local server commands are disabled. Start the backend with --web-commands approved to use /server.';
-    case 'no_server_in_session':return 'This conversation does not own a server on '+target+'. If another conversation started it, check there. To start one here, use /server start '+(port??'PORT')+' /path PROGRAM [ARGS…]';
+    case 'no_server_in_session':return 'This conversation does not own a server on '+target+'. If another conversation started it, check there. After a restart, verify which process owns the port before starting another server. To start one here, use /server start '+(port??'PORT')+' /path PROGRAM [ARGS…]';
     case 'port_in_use':return 'Another process is using '+target+'. Choose an unused port.';
     case 'already_started_use_status':return 'This server is already running. Use '+status+' to inspect it.';
     case 'invalid_page_path':return 'Use a local path beginning with a single slash and no query or fragment.';

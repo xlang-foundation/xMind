@@ -3056,6 +3056,13 @@ test('a checked local page stays visible when the agent has no final message',()
   show({},'unrelated');assert.equal(doc.querySelector('.server-receipt'),null);
   show();const link=doc.querySelector('#history>.server-receipt a');assert.equal(link.href,url);
   link.click();assert.equal(r.posted.at(-1).type,'openLink');assert.equal(r.posted.at(-1).url,url);
+  const check=()=>doc.querySelector('.server-receipt button'),prompt=doc.querySelector('#prompt');
+  const stale=check();show();stale.click();assert.equal(prompt.value,'');
+  prompt.value='Keep my draft';check().click();assert.equal(prompt.value,'Keep my draft');
+  prompt.value='';check().click();
+  assert.equal(prompt.value,'/server status 5173');
+  assert.equal(doc.activeElement,prompt);
+  assert.equal(r.posted.some(m=>m.type==='send'),false);
  }finally{r.dom.window.close();}
 });
 

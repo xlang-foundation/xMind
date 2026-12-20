@@ -92,7 +92,9 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 }
 
 export async function handoff(root, local) {
-  const server=(local?local.server:existsSync("/server-handoff.mjs"))?(await import("./server-handoff.mjs")).serverPeer(root,local):null;
+  const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
+  const serverModule=serverCrash&&!local?"./server-crash.mjs":"./server-handoff.mjs";
+  const server=(local?local.server:serverCrash||existsSync("/server-handoff.mjs"))?(await import(serverModule)).serverPeer(root,local,serverCrash):null;
   const inspectGit=local?local.gitReview:existsSync("/git-review-handoff.mjs");
   if(inspectGit&&!local){
     mkdirSync("/usr/bin",{recursive:true});
@@ -615,14 +617,14 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     base: "https://127.0.0.1:" + peer.address().port + "/v1",
     mcpEnv:remote?{XMIND_MCP_CONFIG:remote.config}:{},
     async interrupt(child) {
-      if(restartPlan){
-        assert.equal(calls,7);
+      if(serverCrash||restartPlan){
+        assert.equal(calls,serverCrash?2:7);
         const db=new DatabaseSync(local?.db??"/tmp/state.sqlite",{readOnly:true});
-        try{context.beforeRestart(db);}finally{db.close();}
+        try{if(serverCrash)await server.beforeRestart(db);else context.beforeRestart(db);}finally{db.close();}
         const exit=once(child,"close");
         assert.ok(child.kill("SIGKILL"));
         assert.equal((await exit)[1],"SIGKILL");
-        context.offlineChange();
+        if(serverCrash)await server.verifyShutdown();else context.offlineChange();
         return;
       }
       if(remote){
@@ -706,7 +708,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       assert.ok(port);
       if (restart) {
-        if(remote||restartPlan)return;
+        if(remote||restartPlan||serverCrash)return;
         assert.ok(crash && calls===(commandCrash?3:2));
         assert.equal(readFileSync(file,"utf8"),expectedFile);
         const events=await cli([...scoped,"watch",commandCrash?interrupted.run:first,"--after",commandCrash?"0":String(cursor),"--jsonl","--diagnostics"],"",1);

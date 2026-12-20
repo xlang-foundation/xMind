@@ -92,7 +92,7 @@ if (driver === "--mac") {
     const { promise, resolve } = Promise.withResolvers();
     const conflict = ["handoff-delete", "handoff-recreate", "handoff-restore", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit", "handoff-crash-command", "handoff-stop-command"].includes(mode) ? mode.slice(8) : undefined;
     const changed = Promise.withResolvers();
-    const reader = bridge.read(resolve, undefined, conflict || mode==="handoff-http-write" || mode==="handoff-context-restart" ? changed.resolve : undefined);
+    const reader = bridge.read(resolve, undefined, conflict || mode==="handoff-http-write" || mode==="handoff-server-crash" || mode==="handoff-context-restart" ? changed.resolve : undefined);
     await Promise.race([
       promise,
       reader.then(() => {
@@ -115,9 +115,9 @@ if (driver === "--mac") {
     if (mode==="handoff-switch"||mode==="handoff-guidance"||mode==="handoff-nested"||changeBranch||changeOrigin) {
       const {switchEdge}=await import("./workspace-switch-edge.mjs");
       await switchEdge(chromium,56385,mode!=="handoff-switch",mode==="handoff-nested"||changeBranch||changeOrigin,changeBranch,changeOrigin);
-    } else if(mode==="handoff-server"){
+    } else if(mode==="handoff-server"||mode==="handoff-server-crash"){
       const {serverEdge}=await import("./server-handoff.mjs");
-      await serverEdge(chromium,56385);
+      await serverEdge(chromium,56385,undefined,mode==="handoff-server-crash"?restart:null);
     } else if(mode==="handoff-git-review"){
       const {gitReviewEdge}=await import("./git-review-handoff.mjs");
       await gitReviewEdge(chromium,56385,false);

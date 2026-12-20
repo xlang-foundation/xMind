@@ -13,7 +13,7 @@ const prompts=[
 ];
 const answers=["Preview started.","Preview still running.","Preview restarted.","Preview stopped."];
 
-export function serverPeer(root,local){
+export function serverPeer(root,local,crash){
   const token=randomUUID();
   const source=`const http=require("node:http");
 const server=http.createServer((req,res)=>{
@@ -29,6 +29,21 @@ server.listen(Number(process.argv[3]),process.argv[2]);
   const retired=pid=>assert.throws(()=>process.kill(pid,0),{code:"ESRCH"});
   const fetchPage=()=>fetch(url,{redirect:"error",signal:AbortSignal.timeout(2500),headers:{Connection:"close"}});
   return {
+    async beforeRestart(db){
+      const rows=db.prepare("select o.id,o.state,r.state as turn from operations o join runs r on o.run_id=r.id").all();
+      assert.deepEqual(rows.map(r=>[r.id,r.state,r.turn]),[[ids[0],"executing","completed"]]);
+      assert.deepEqual(await (await fetchPage()).json(),{pid:pids[0],token});
+    },
+    async verifyShutdown(){
+      const began=performance.now();
+      while(performance.now()-began<5000){
+        try{process.kill(pids[0],0);}catch(e){if(e.code==="ESRCH")break;throw e;}
+        await new Promise(resolve=>setTimeout(resolve,25));
+      }
+      retired(pids[0]);
+      await assert.rejects(fetchPage(),e=>e.cause?.code==="ECONNREFUSED");
+      console.error("SERVER RETIRED",pids[0],Math.round(performance.now()-began));
+    },
     async reply(step,body,call,previous){
       const index=Math.floor((step-1)/2),action=actions[index];
       assert.ok(action);
@@ -69,6 +84,20 @@ server.listen(Number(process.argv[3]),process.argv[2]);
       return {content:answers[index]+" ["+url+"]("+url+")"};
     },
     async audit(db,calls,cli,scoped){
+      if(crash){
+        assert.equal(calls,2);
+        const runs=db.prepare("select id,state,session_id from runs order by rowid").all();
+        assert.deepEqual(runs.map(r=>r.state),["completed","failed"]);
+        assert.equal(runs[0].session_id,runs[1].session_id);
+        const rows=db.prepare("select id,run_id,state,result from operations").all();
+        assert.deepEqual(rows.map(r=>[r.id,r.run_id,r.state,JSON.parse(r.result).reason]),
+          [[ids[0],runs[0].id,"uncertain","server_restart"]]);
+        const failure=db.prepare("select payload from events where run_id=? and kind='run.failed'").get(runs[1].id);
+        assert.equal(JSON.parse(failure.payload).reason,"no_server_in_session");
+        await this.verifyShutdown();
+        console.error("SERVER CRASH JOURNAL PASS",runs[0].session_id,ids[0]);
+        return;
+      }
       assert.equal(calls,8);
       const all=db.prepare("select id,session_id,state from runs order by rowid").all();
       const turns=all.filter(t=>t.session_id===all[0].session_id);
@@ -101,7 +130,7 @@ server.listen(Number(process.argv[3]),process.argv[2]);
   };
 }
 
-export async function serverEdge(chromium,uiPort,nodePath="/usr/bin/node"){
+export async function serverEdge(chromium,uiPort,nodePath="/usr/bin/node",restart){
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   try{
     const p=await browser.newPage({viewport:{width:1520,height:940}});
@@ -126,6 +155,27 @@ export async function serverEdge(chromium,uiPort,nodePath="/usr/bin/node"){
       await p.reload();
       await answer.waitFor();
       if(i<3)await p.locator('a[href="'+url+'"]').first().waitFor();
+      if(restart){
+        const session=await p.locator("#sessions").inputValue();
+        await restart();
+        for(let j=0;j<2;j++){
+          await p.reload();
+          await answer.waitFor();
+          assert.equal(await p.locator("#sessions").inputValue(),session);
+          await p.locator("#history .completed-actions .process-interrupted").filter({hasText:"Server status unknown after restart"}).waitFor();
+        }
+        const draft=p.locator(".server-receipt").getByRole("button",{name:"Draft status check"});
+        await p.locator("#prompt").fill("Keep this draft");
+        await draft.click();
+        assert.equal(await p.locator("#prompt").inputValue(),"Keep this draft");
+        await p.locator("#prompt").fill("");
+        await draft.click();
+        assert.equal(await p.locator("#prompt").inputValue(),"/server status "+port);
+        await p.locator("#send").click();
+        await p.locator("#run-failure").getByText(/does not own a server/).waitFor({state:"attached"});
+        console.log("SERVER CRASH EDGE PASS",browser.version(),session);
+        return;
+      }
       if(i===0){
         const sessions=p.locator("#sessions"),owner=await sessions.inputValue();
         await p.locator("#prompt").fill("/new");

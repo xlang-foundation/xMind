@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-http-write handoff-stop-command handoff-git-review handoff-server handoff-cpp;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-http-write handoff-stop-command handoff-git-review handoff-server handoff-server-crash handoff-cpp;do
       if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
@@ -132,7 +132,9 @@ if [[ ${7:-} == --contracts ]]; then
           ar -p "$pkg" data.tar.xz | tar --format=newc -cf - --exclude './usr/share/*' @- >>"$tag.catalogue.cpio"
         done <"$tools/linux-build-packages.txt"
       fi
-      if [[ $mode == handoff-server ]];then
+      if [[ $mode == handoff-server-crash ]];then
+        tar --format=newc -cf - -s ',^server-handoff.mjs$,server-crash.mjs,' -C "$tools" server-handoff.mjs >>"$tag.catalogue.cpio"
+      elif [[ $mode == handoff-server ]];then
         tar --format=newc -cf - -C "$tools" server-handoff.mjs >>"$tag.catalogue.cpio"
       fi
       if [[ $mode == handoff-git-review ]];then
@@ -162,6 +164,10 @@ if [[ ${7:-} == --contracts ]]; then
       if [[ $mode == handoff-git-review ]];then
         grep -F 'GIT REVIEW EDGE PASS' "$tag.$mode.result"
         grep -F 'GIT REVIEW JOURNAL PASS' "$tag.$mode.console"
+      fi
+      if [[ $mode == handoff-server-crash ]];then
+        grep -F 'SERVER CRASH EDGE PASS' "$tag.$mode.result"
+        grep -F 'SERVER CRASH JOURNAL PASS' "$tag.$mode.console"
       fi
       if [[ $mode == handoff-server ]];then
         grep -F 'SERVER EDGE PASS' "$tag.$mode.result"
