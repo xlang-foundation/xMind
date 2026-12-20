@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {spawnSync} from "node:child_process";
 import {join} from "node:path";
-import {lstatSync,readFileSync} from "node:fs";
+import {lstatSync,readFileSync,openSync,closeSync,constants,writeSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {checkEditorUsage,ledger} from "./check-edge-usage.mjs";
 
@@ -17,6 +17,7 @@ test("signed", () => assert.equal(sum([5, -7]), -2));
 const first="No tools. What should a sum of an empty list return?";
 const task="Create queued-sum.test.cjs with a sum function and Node tests for empty and signed lists. Run node --test queued-sum.test.cjs and report the result.";
 const answer="Both tests passed.";
+const note="// User change while approval is pending.\n";
 const counts=[[101,10,0],[102,11,35],[103,12,null],[104,13,64]];
 export function reviewPeer(editor,root,local){
   const path=join(root,file),node=local?.node??"/node";
@@ -49,6 +50,26 @@ export function reviewPeer(editor,root,local){
       const args=JSON.parse(review.arguments_json);
       assert.deepEqual([args.path,args.after_content],[file,source]);
       absent();
+      if(editor.changedInput){
+        const decision=await editor.command(["decide",run,creation,"--stdin"],
+          JSON.stringify({review_id:review.review_id,decision:"allow"}));
+        assert.equal(decision.operation_id,creation);
+        for(let i=0;i<80&&!command;i++){
+          const row=pending.get();
+          if(row&&row.id!==creation){command=row.id;assert.equal(row.run_id,run);}
+          else await delay(100);
+        }
+        assert.ok(command,"Missing command review");
+        const proposal=await editor.command(["review",run,command]);
+        assert.equal(proposal.tool,"run_process");
+        assert.deepEqual(JSON.parse(proposal.arguments_json).arguments,["--test",file]);
+        const fd=openSync(path,constants.O_RDWR|constants.O_APPEND|constants.O_NOFOLLOW);
+        try{
+          assert.equal(readFileSync(fd,"utf8"),source);
+          assert.equal(writeSync(fd,note),note.length);
+          local?.files.get(file).push(source+note);
+        }finally{closeSync(fd);}
+      }
       console.log("EDITOR OFFLINE REVIEW PASS",session,input,run,creation);
     }finally{db.close();}
   };
@@ -73,7 +94,7 @@ export function reviewPeer(editor,root,local){
       assert.equal((await receipt()).state,"queued");
       return;
     }
-    for(const name of ["Allow creation","Allow command"]){
+    for(const name of editor.changedInput?["Allow command"]:["Allow creation","Allow command"]){
       await frame.getByRole("button",{name:"Review pending action",exact:true}).first().click({timeout:9000});
       const allow=frame.getByRole("button",{name,exact:true});
       const card=allow.locator("xpath=ancestor::section[@data-operation-id]");
@@ -89,15 +110,22 @@ export function reviewPeer(editor,root,local){
         assert.equal(await card.locator("pre.after").textContent(),source);
         absent();
       }else{
-        command=operation;
+        if(editor.changedInput)assert.equal(operation,command);
+        else command=operation;
         assert.ok(command&&command!==creation);
-        assert.equal(readFileSync(path,"utf8"),source);
+        assert.equal(readFileSync(path,"utf8"),editor.changedInput?source+note:source);
         const argv=text.match(/Executable and literal argument vector\s*(\[[^\]]+\])/);
         assert.ok(argv);
         assert.deepEqual(JSON.parse(argv[1]),[node,"--test",file]);
       }
       await allow.click({timeout:5000});
       await allow.waitFor({state:"detached",timeout:6000});
+    }
+    if(editor.changedInput){
+      await q("run-failure").filter({hasText:"command did not start"}).waitFor({timeout:7000});
+      assert.equal(readFileSync(path,"utf8"),source+note);
+      console.log("EDITOR CHANGED INPUT PASS",version,session,run,command);
+      return;
     }
     await frame.getByText(answer,{exact:true}).first().waitFor({timeout:7000});
     const metrics=q("inspector-metrics");
@@ -143,6 +171,7 @@ export function reviewPeer(editor,root,local){
         assert.ok(body.messages.some(m=>m.role==="assistant"&&m.content.includes("Zero.")));
         return send(call("create_file",{path:file,content:source}));
       }
+      assert.ok(!editor.changedInput||step===3,"Unexpected model request after stale command approval");
       assert.equal(readFileSync(path,"utf8"),source);
       if(step===3)return send(call("run_command",{executable:"node",arguments:["--test",file]}));
       assert.equal(step,4);
@@ -151,6 +180,18 @@ export function reviewPeer(editor,root,local){
       send({content:answer});
     },
     async audit(db,calls){
+      if(editor.changedInput){
+        assert.equal(calls,3);
+        const rows=db.prepare("select id,state,result from operations order by rowid").all();
+        assert.deepEqual(rows.map(o=>[o.id,o.state]),[[creation,"succeeded"],[command,"failed"]]);
+        assert.equal(JSON.parse(rows[1].result).reason,"command_input_changed");
+        const usage=await editor.command(["usage",session,"--diagnostics"]);
+        assert.deepEqual(usage.turns.map(t=>t.state),["completed","failed"]);
+        assert.equal(usage.turns[1].failure_reason,"command_input_changed");
+        assert.equal(readFileSync(path,"utf8"),source+note);
+        console.error("CHANGED INPUT JOURNAL PASS",session,run,command);
+        return;
+      }
       assert.equal(calls,4);
       const turns=db.prepare("select id,state,session_id from runs order by rowid").all();
       assert.deepEqual(turns.map(t=>[t.id,t.state,t.session_id]),[firstRun,run].map(id=>[id,"completed",session]));

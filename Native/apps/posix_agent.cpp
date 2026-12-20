@@ -1,3 +1,4 @@
+#include <set>
 #include "../src/cantorserve_actions.hpp"
 #include "posix_agent.hpp"
 #include "posix_mcp_servers.hpp"
@@ -362,8 +363,25 @@ class PosixAgent final : public RunExecutor {
             if (call.name == "run_command" && commands_) {
                 const auto args = Json::parse(call.arguments_json);
                 if (!args.is_object() || args.size()!=2) throw std::invalid_argument("Command requires executable and arguments");
+                const auto arguments=args.at("arguments").get<std::vector<std::string>>();
+                // Only recheck literal workspace paths already observed in this
+                // turn. Never open arbitrary arguments or interpret shell text.
+                auto guard=guidance;
+                guard.before_effect=[&,prior=guidance.before_effect](const std::string& claimed,std::stop_token token){
+                    std::set<std::string> checked;
+                    for(const auto& argument:arguments){
+                        auto path=std::filesystem::path(argument).lexically_normal();
+                        if(path.is_absolute())path=path.lexically_relative(files_.root_path());
+                        const auto& name=path.native();
+                        if(!versions.observed(name)||!checked.insert(name).second)continue;
+                        try{versions.verify(files_.snapshot_file(name,token));}
+                        catch(const ToolCancelled&){throw;}
+                        catch(const std::runtime_error&){throw CommandInputChanged{};}
+                    }
+                    if(prior)prior(claimed,token);
+                };
                 return validation_observation(validation_->command(store_, run, operation,
-                    args.at("executable").get<std::string>(), args.at("arguments").get<std::vector<std::string>>(), expiry, cancel,guidance,deadline));
+                    args.at("executable").get<std::string>(), arguments, expiry, cancel,guard,deadline));
             }
             if (call.name == "run_validation" && validation_) {
                 if (call.arguments_json.size() > 4096) throw std::invalid_argument("Validation arguments exceed limits");
@@ -541,14 +559,22 @@ class PosixAgent final : public RunExecutor {
         // Reviewed file operations retain their target locks and snapshot checks.
         // Processes and browser actions can affect arbitrary targets and share
         // the local service registry, so they need exclusive access.
-        auto result = [&] {
+        auto dispatch = [&] {
             std::shared_lock shared(effects_,std::defer_lock);
             std::unique_lock exclusive(effects_,std::defer_lock);
             if (file) acquire(shared,deadline,cancel);
             else acquire(exclusive,deadline,cancel);
             if(guidance.verify)guidance.verify(cancel);
             return dispatch_tool(versions,operation,call,run,deadline,cancel,guidance,binding,hint,successor,external,program,recovery_names,rules);
-        }();
+        };
+        Json result;
+        try{result=dispatch();}
+        catch(const CommandInputChanged&){
+            event["data"]={{"failure_code","command_input_changed"},
+                {"elapsed_ms",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count()}};
+            (void)store_.append_event(run,"tool.failed",event.dump()).get();
+            throw;
+        }
         const bool command = call.name=="run_command" || call.name=="run_validation";
         const bool server_failed = (call.name=="dev_server" || call.name=="browser_check") &&
             !server_failure(call.name=="browser_check"?"check":args.value("action",""),result).empty();
@@ -1887,6 +1913,8 @@ class PosixAgent final : public RunExecutor {
         } catch (const ProcessOutcomeUnrecorded&) {
             fault_ = true;
             return;
+        } catch (const CommandInputChanged&) {
+            failure = "command_input_changed";
         } catch (const BrowserReviewRequired& review) {
             failure = review.code;
         } catch (const BrowserBindingChanged&) {

@@ -4681,6 +4681,17 @@ test('failed undo names only the saved action and relative workspace file',()=>{
  }finally{r.dom.window.close();}
 });
 
+test('a changed command input explains non-execution without reflecting private details',()=>{
+ const r=renderer();
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'command_input_changed',message:'PRIVATE'}}});
+  const card=r.dom.window.document.getElementById('run-failure');
+  assert.equal(card.hidden,false);
+  assert.match(card.textContent,/changed or became unavailable.*command did not start.*earlier changes.*reread/);
+  assert.doesNotMatch(card.textContent,/PRIVATE/);
+ }finally{r.dom.window.close();}
+});
+
 test('a stale edit stops the batch without claiming previous changes were undone',()=>{
  const r=renderer();
  try{

@@ -1499,6 +1499,7 @@ const turnStopLabels=new Map([
   ['skill_guidance_unavailable','xMind could not read an attached guide.'],
   ['attachment_required','No file was attached to this turn.'],
   ['file_version_conflict','The file changed or was busy during the edit.'],
+  ['command_input_changed','A command input changed or became unavailable.'],
   ['provider_incomplete_action','The model returned an empty or incomplete reply.'],
   ['provider_timeout','The model request timed out.'],
   ['provider_http_error','The provider returned an HTTP error.'],
@@ -2562,6 +2563,7 @@ function failureSummary(data,timing){
     case 'process_timeout_uncertain':return 'Command timed out · Check changes';
     case 'process_effect_uncertain':return 'Command outcome unknown';
     case 'file_version_conflict':return 'File version conflict';
+    case 'command_input_changed':return 'Command input changed';
     case 'server_restart':return 'Run interrupted by restart';
     default:return 'Selected run failed';
   }
@@ -2683,6 +2685,8 @@ function runFailure(data,runId,seq){
     ?'A command ended without a confirmed outcome, so this run stopped. It may already have changed files or started a service. Review the recorded command outcome and check the workspace before running it again.'
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
+    :data?.reason==='command_input_changed'
+    ?'A file used by the command changed or became unavailable after xMind read or wrote it. The command did not start. Review earlier changes in Activity and ask xMind to reread the file before trying again.'
     :data?.reason==='file_version_conflict'
     ?'The file changed or was busy. xMind stopped before applying this change and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
     :data?.reason==='repeated_edit_conflict'

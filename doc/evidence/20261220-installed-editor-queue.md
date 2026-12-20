@@ -117,3 +117,52 @@ includes review waits. These figures do not measure live provider speed.
 
 After adding the review path, the failure-while-closed scenario passed
 again on Mac (editor1684) and Linux (sidebar-20261220T164507Z-69401).
+
+## Changed command inputs
+
+With extension 0.1.171, use the two-launch procedure above with
+`EDITOR_TEST_QUEUE=changed`. The CLI approves creation while the editor
+is closed. Once the command is awaiting review, the driver verifies
+its arguments and the file contents, then appends a comment to the test.
+The restarted editor approves the same command. The edited file must
+survive, the operation must fail before dispatch, and the CLI must report
+`command_input_changed` for the failed turn. Only three requests can
+reach the controlled model. Repeat with `EDITOR_TEST_QUEUE=review`
+and unchanged input to check that execution and both tests still work.
+
+Mac trial editor1686 reproduced the defect. Operation
+`b3e2410fbc2ca51be8bb03c7fb68fc58` executed the changed file and exited
+zero. In editor1690 the operation stopped correctly but CLI usage omitted
+the reason. Rebuilding all consumers of the watch protocol resolved it.
+
+| ARM64 platform | Changed trial | Rejected operation |
+| --- | --- | --- |
+| Mac | editor1692 | 587f631d9e0154ad7f26ec831a20e5f8 |
+| Linux guest | sidebar-20261220T165408Z-75936 | f5573d939e69d900c349e0abccefda12 |
+
+Mac test runtime SHA-256 was
+`596570dc10fb1eab82fe06fcd8db78e3ca584d28359bc36e03816cc7673a0081`.
+Linux guest runtime SHA-256 was
+`5fb82d0c0f9e470a8008efb651e9adec428f671b399849c843e964aa4137590b`.
+
+The unchanged controls passed in editor1693 and
+sidebar-20261220T165449Z-76426. Both approved the command, completed
+the two tests, repeated the tests independently and checked usage.
+Both Linux trials also verified the installed extension files, rollback
+to 0.1.170 and removal. The shared browser and extension suites passed
+1,284 tests with zero skips in suites1700.
+
+The POSIX check covers literal workspace file arguments to
+`run_command` already observed in this turn. It does not interpret
+shell scripts, expand options or discover dependencies. A file could
+still change between verification and the process opening it.
+
+Regular Mac runtime xmind1697 SHA-256
+`902f033cb07b11cd0374b6f4b3237404f414064f3390b88aaf047ee1b5ad24fb`
+passed the application CLI contract (mac1698) and the separate Edge
+MCP deny and allow checks (mac1699). Accessibility was unavailable.
+After an idle restart with both database counts preserved, headless
+Edge 159.0.4402.72 connected to the Vue workspace on port 56384.
+In live1702 the catalogue request returned HTTP 504 after 30.1 seconds.
+The selected model remained unchanged, Send stayed enabled and retry
+was available. This check sent no inference request.

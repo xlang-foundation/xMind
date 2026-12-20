@@ -193,6 +193,7 @@
             "repeated_read",
             "repeated_edit_conflict",
             "file_version_conflict",
+            "command_input_changed",
             "repository_guidance_unavailable",
             "repository_guidance_changed",
             "skill_guidance_unavailable",

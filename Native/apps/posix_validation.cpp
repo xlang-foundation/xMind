@@ -902,6 +902,10 @@ static void acquire_process(PersistenceService& store,const std::string& operati
     try{
         if(guidance.verify)guidance.verify(cancel);
         if(guidance.before_effect)guidance.before_effect(operation,cancel);
+    }catch(const CommandInputChanged&){
+        try{store.finish_operation(operation,OperationState::failed,R"({"reason":"command_input_changed"})").get();}
+        catch(...){throw ProcessOutcomeUnrecorded("Command input conflict could not be recorded");}
+        throw;
     }catch(...){
         try{store.finish_operation(operation,OperationState::failed,R"({"reason":"guidance_unavailable_before_process_dispatch"})").get();}
         catch(...){throw ProcessOutcomeUnrecorded("Process precondition failure could not be recorded");}

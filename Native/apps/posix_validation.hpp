@@ -15,6 +15,9 @@
 #include "nlohmann/json.hpp"
 
 namespace agentflow {
+// The approval was granted but a previously observed command operand
+// changed before dispatch. This is a confirmed non-execution.
+struct CommandInputChanged {};
 // A directory hint is only taken from the validated process operation.
 // Never follow a path printed by a test or proposed in the conversation.
 inline std::string ctest_build_directory(const nlohmann::json& op,const std::string& root){
