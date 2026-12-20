@@ -875,6 +875,53 @@ test('approval duration survives reload separately from the most recent run upda
  }finally{win.close();}
 });
 
+test('file details follow the exact edit through history paging without copying snapshots or granting approval',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.XMindPatchReview=require('../../../extensions/vscode/patch-review.js');
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const run_id='root',pathName='src/app.vue';
+  const select=selected=>send({type:'runs',selected,runs:[{id:selected,state:'running'}]});
+  const edit=id=>{
+   for(const kind of ['tool.started','tool.completed'])send({type:'event',event:{run_id,kind,data:{
+    name:'edit_file',operation_id:id,activity_id:'call-'+id,arguments:{path:pathName,folder_id:'src'}}}});
+  };
+  const operation=(id,changes={},fields={})=>({id,run_id,tool:'replace_file',state:'succeeded',
+   arguments_json:JSON.stringify({folder_id:'src',path:pathName,before_content:'PRIVATE',after_content:'PRIVATE '+id,...changes}),...fields});
+  const operations=(...operations)=>send({type:'operations',operations});
+  const reviews=()=>[...doc.querySelectorAll('#activity-finished .activity-file-review')];
+  select(run_id);edit('first');edit('second');
+  const sections=['second','first'].map(id=>{
+   const section=doc.createElement('section');section.dataset.operationId=id;
+   const button=doc.createElement('button');button.onclick=()=>assert.fail('Unexpected decision');
+   section.append(button);doc.getElementById('operations').append(section);return section;
+  });
+  operations(operation('second'),operation('first'));
+  assert.equal(reviews().length,2);
+  reviews()[0].click();assert.equal(doc.activeElement,sections[1]);
+  reviews()[1].click();assert.equal(doc.activeElement,sections[0]);
+  const stale=reviews()[0];
+  for(const invalid of [
+   operation('first',{path:'elsewhere/app.vue'}),operation('first',{folder_id:'other'}),
+   operation('first',{after_content:null}),operation('first',{}, {state:'awaiting_approval'}),
+   operation('first',{}, {run_id:'other'})
+  ]){
+   operations(invalid);assert.equal(reviews().length,0);
+   stale.click();assert.equal(doc.activeElement,sections[0]);
+  }
+  operations(operation('first',{}, {state:'denied'}));
+  for(let i=0;i<100;i++)edit('more-'+i);
+  const earlier=doc.getElementById('activity-earlier');
+  earlier.querySelector('summary').click();
+  const archived=earlier.querySelector('.activity-file-review');
+  archived.click();assert.equal(doc.activeElement,sections[1]);
+  assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/PRIVATE/);
+  operations();assert.equal(earlier.querySelector('.activity-file-review'),null);
+  select('other');sections[0].focus();archived.click();assert.equal(doc.activeElement,sections[0]);
+ }finally{win.close();}
+});
+
 test('command activity joins exact process receipts in either order and exposes failures in collapsed rows',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

@@ -121,12 +121,27 @@ export async function cppEdge(chromium,port){
     await p.goto("http://127.0.0.1:"+port+"/ui/");
     const q=id=>p.locator("#"+id);
     const files=recipe(process.cwd()+"/vue-benchmark");
-    const commands=[];
+    const commands=[],changes=new Map();
     const inspect=async(turn,stage)=>{
       await q("details-activity").click();
       const history=q("activity-finished");
       await history.waitFor();
       if(!await history.evaluate(el=>el.open))await history.locator(":scope > summary").click();
+      const writes=history.locator('[data-kind="write"]');
+      const paths=turn?edits.map(([name])=>name):[...files.keys()];
+      for(const path of paths){
+        const row=writes.filter({has: p.getByText(path,{exact:true})});
+        await row.waitFor();
+        if(!await row.evaluate(el=>el.open))await row.locator("summary").click();
+        const {id,before,after}=changes.get(path);
+        await row.getByRole("button",{name:"View file details",exact:true}).click();
+        const target=q("operations").locator('section[data-operation-id="'+id+'"]');
+        assert.ok(await target.evaluate(el=>document.activeElement===el));
+        assert.equal(await target.locator("pre.before").textContent(),before??"");
+        assert.equal(await target.locator("pre.after").textContent(),after);
+      }
+      assert.equal(await writes.count(),paths.length);
+      console.log("CPP FILE DETAILS PASS",turn+1,stage,paths.length);
       const rows=history.locator('[data-kind="command"]');
       const expected=turn?[[1,2],[2,0]]:[[0,0]];
       for(const [index,exit] of expected){
@@ -161,6 +176,7 @@ export async function cppEdge(chromium,port){
       }
       const id=await section.getAttribute("data-operation-id");
       if(!name)commands.push(id);
+      else changes.set(name,{id,before,after});
       assert.match(id,/^[a-f0-9]{32}$/);
       const reviewed=p.locator('section[data-operation-id="'+id+'"]').getByRole("button",{name:label,exact:true});
       console.log("CPP REVIEW",label,name||"make",id);

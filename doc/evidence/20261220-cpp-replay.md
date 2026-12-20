@@ -132,3 +132,44 @@ inspections per platform, including the check after each reload.
 
 Idle restart after before1806 backups preserved the Mac journal row
 counts. Served layout.js, layout.css and chat.js matched staged assets.
+
+## Inspect saved file proposals from Activity
+
+Repeat the controlled [C++ workflow](../../Tools/cpp-handoff.mjs) using
+the updated layout and the same pinned files. In Activity expand Finished
+and open each write. Choose **View file details**. Verify the focused
+section has the ID recorded at approval and compare its Before and After
+text against the expected snapshots. Check all four creations on turn
+one and both replacements on turn two, live and after reload. The command
+checks still distinguish exit 2 from exit 0 after the repair. Both builds
+ran independently checked executables at the initial, failing regression
+and revised stages. These runs used scripted model responses.
+
+| Runtime | External Edge 159.0.4402.72 session | Snapshot pairs checked |
+| --- | --- | ---: |
+| Mac cpp1807 | 8fe91d960f248b16316c44f91eb8b724 | 12 |
+| Linux ARM64 guest switch1808 | 514d3cd8c9df228b9d3daa22e41ec26b | 12 |
+
+Repeat the [lost admission reply exercise](20261220-follow-up-after-write.md#lost-acknowledgement-on-failure-or-denial)
+with EDGE_TEST_LOST_REPLY=denied. Deny the replacement from the second
+Edge tab. The first tab at 390 px must recover the existing submission,
+show permission denied and open the same saved proposal before and
+after reload. Check focus on the section, identical Before and After
+snapshots to the denied proposal, zero active approvals, one admission,
+the original file contents and all five passing Node tests.
+
+The initial Mac trial retry1810 targeted the hidden Activity tab without
+opening the collapsed sidebar. With the sidebar opened through its
+toggle, retry1812 passed for operation 12bce672c77c0c2dc78a52d473fab43e.
+Linux switch1811 passed for e215de65bdd1250b286566f1b85f5e8b.
+
+The link is limited to the selected root run and a settled operation
+with validated proposal text, matching tool, operation ID, path and
+any folder supplied by the event. Inspecting a proposal does not establish
+that its changes were applied. The renderer tests include repeated
+edits to one path, stale links, malformed snapshots and older history.
+The separate CantorServe readiness probe returned HTTP 503.
+
+Browser and editor suites1813 passed 1,288 tests with zero skips.
+Idle Mac restart after before1814 backups preserved both journal counts.
+Served layout.js, layout.css and chat.js matched the tested assets.

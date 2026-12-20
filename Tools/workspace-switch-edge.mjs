@@ -336,6 +336,7 @@ export async function resumeEdge(chromium,port){
       assert.equal(await q("runs").inputValue(),first);
       console.log("EDGE DRAFT PASS",reload?"reload":"live");
     }
+    let deniedEdit;
     const mode=delayed?undefined:process.env.EDGE_TEST_LOST_REPLY;
     assert.ok([undefined,"1","failed","denied"].includes(mode));
     const loseReply=!!mode,denied=mode==="denied",failed=mode==="failed";
@@ -383,7 +384,12 @@ export async function resumeEdge(chromium,port){
                 await deny.waitFor();
                 assert.equal(await other.locator("#runs").inputValue(),id);
                 assert.equal(await other.locator("#sessions").inputValue(),session);
-                assert.match(await deny.locator("xpath=ancestor::section[@data-operation-id]").innerText(),/clamp\.cjs/);
+                const proposal=deny.locator("xpath=ancestor::section[@data-operation-id]");
+                assert.match(await proposal.innerText(),/clamp\.cjs/);
+                deniedEdit={id:await proposal.getAttribute("data-operation-id"),
+                  before:await proposal.locator("pre.before").textContent(),
+                  after:await proposal.locator("pre.after").textContent()};
+                assert.notEqual(deniedEdit.before,deniedEdit.after);
                 await deny.click();
                 await other.locator(".turn-denial").waitFor();
               }finally{await other.close();}
@@ -421,6 +427,19 @@ export async function resumeEdge(chromium,port){
         const notice=p.locator(".turn-denial");
         await notice.waitFor();
         assert.match(await notice.innerText(),/Permission denied.*operation did not run/);
+        if(!await q("details-activity").isVisible())await q("details-toggle").click();
+        await q("details-activity").click();
+        const history=q("activity-finished");
+        await history.waitFor();
+        if(!await history.evaluate(el=>el.open))await history.locator(":scope > summary").click();
+        const row=history.locator('[data-kind="write"][data-phase="denied"]');
+        await row.locator("summary").click();
+        await row.getByRole("button",{name:"View file details",exact:true}).click();
+        const section=q("operations").locator('section[data-operation-id="'+deniedEdit.id+'"]');
+        assert.ok(await section.evaluate(el=>document.activeElement===el));
+        assert.equal(await section.locator("pre.before").textContent(),deniedEdit.before);
+        assert.equal(await section.locator("pre.after").textContent(),deniedEdit.after);
+        console.log("EDGE DENIED FILE DETAILS PASS",deniedEdit.id);
         assert.equal(await p.locator(".operation-actions .primary").count(),0);
         assert.equal(await failure.isVisible(),false);
       }else{

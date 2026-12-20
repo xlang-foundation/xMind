@@ -314,7 +314,7 @@
     for(const text of saved.notes)label.append(make('small',text,'activity-test-counts'));
     card.firstElementChild.replaceChildren(label,make('span',saved.outcome,'activity-tool-state'));
     card.lastElementChild.textContent=saved.detail;
-    if(saved.kind==='command')syncCommandReview(saved,card.lastElementChild);
+    syncActivityReview(saved,card.lastElementChild);
   }
   function showPage(start,end){
     pageStart=start;pageEnd=end;
@@ -523,23 +523,35 @@
     for(const row of activityRows.values())syncOperationRow(row,approvals);
     activityApprovals=approvals.size;
   };
-  // The same command may run many times. Inspect only the exact settled
-  // operation that supplied the receipt, never a nearby approval button.
-  function syncCommandReview({scope,boundId},detail){
-    const available=()=>scope===activityRun&&boundId&&operationStates.get(operationKey(scope,boundId))?.reviewable;
-    const existing=detail.parentElement.querySelector('.activity-command-review');
+  // Commands and paths may repeat. Navigate only to a validated, settled
+  // operation in the current snapshot. Never infer an ID from a filename.
+  function syncActivityReview(row,detail){
+    const {scope,boundId,kind,name,resource}=row;
+    const command=kind==='command';
+    if(!command&&kind!=='write'&&kind!=='delete')return;
+    const available=()=>{
+      if(scope!==activityRun||!boundId)return false;
+      const item=operationStates.get(operationKey(scope,boundId));
+      if(command)return item?.reviewable;
+      const tool=name==='edit_file'?'replace_file':name==='delete_file'?'patch_file':name;
+      const folder=row.args?.folder_id??row.folder;
+      return item?.fileReview&&item.tool===tool&&resource&&item.path===resource&&
+        (!folder||item.folder===folder)&&(name!=='delete_file'||item.fileReview==='delete');
+    };
+    const existing=detail.parentElement.querySelector('.activity-operation-review');
     if(!available()){existing?.remove();return;}
     if(existing)return;
-    const inspect=make('button','View command details','activity-command-review');
+    const title=command?'View command details':'View file details';
+    const inspect=make('button',title,'activity-operation-review '+(command?'activity-command-review':'activity-file-review'));
     inspect.type='button';
     inspect.addEventListener('click',()=>{
       if(!inspect.isConnected||!available())return;
       const matches=[...byId('operations').children].filter(el=>el.dataset.operationId===boundId);
       if(matches.length!==1){
-        inspect.textContent='Command details unavailable';
+        inspect.textContent=command?'Command details unavailable':'File details unavailable';
         return;
       }
-      inspect.textContent='View command details';
+      inspect.textContent=title;
       byId('run-activity').open=true;
       byId('operation-activity').open=true;
       const section=matches[0];
@@ -589,7 +601,7 @@
     const operation=row.operationPhase==='uncertain'&&receipt?.reconciled?'failed':row.operationPhase;
     const finished=row.state!=='running';
     const command=finished&&row.kind==='command';
-    if(command)syncCommandReview(row,row.detail);
+    if(finished)syncActivityReview(row,row.detail);
     const code=command?(row.evidence?.exit_code??receipt?.exit):undefined;
     const conflict=command&&receipt?.exit!==undefined&&code!==receipt.exit;
     const signal=command&&!conflict&&receipt?.signal;
@@ -979,7 +991,7 @@
       const entry=[...activityRows].find(([,row])=>row.card===card);
       if(!entry)return;
       const [key,row]=entry;
-      const saved={index:archive.length,scope:row.scope,name:row.name,kind:row.kind,boundId:row.boundId,
+      const saved={index:archive.length,scope:row.scope,name:row.name,kind:row.kind,boundId:row.boundId,folder:row.args.folder_id,
         action:row.args.action==='navigate'?'navigate':undefined};
       saveEarlier(saved,row);
       archive.push(saved);archivedKeys.set(key,saved);
@@ -1236,20 +1248,33 @@
       const key=operationKey(item.run_id,item.id),old=operationStates.get(key);
       const receipt=processReceipt(item);
       const check=globalThis.browserCheckOutcome?.(item);
-      const args=parseArguments(item.arguments_json)||{};
+      // Reuse the operation viewer's validation. Never retain file snapshots
+      // or render proposed text in the compact Activity history.
+      let plan;
+      if(['create_file','replace_file','patch_file'].includes(item.tool)&&
+         ['succeeded','failed','cancelled','denied','uncertain'].includes(item.state)){
+        try{plan=globalThis.XMindPatchReview?.fileReview(item);}catch{}
+      }
+      const args=plan||parseArguments(item.arguments_json)||{};
+      const fileReview=plan&&(item.tool==='patch_file'?plan.action:item.tool);
       const limit=args.timeout_ms;
       const commandLimit=item.tool==='run_process'&&args.background===false&&Number.isSafeInteger(limit)&&limit>0&&limit<=86400000?
         'Limit '+limit/1000+'s':undefined;
-      if(old){old.state=item.state;old.reviewable=!!receipt;if(check)old.check=check;if(receipt)old.receipt=receipt;old.commandLimit=commandLimit;reconcileEarlier(key);continue;}
+      if(old){
+        old.state=item.state;old.reviewable=!!receipt;
+        old.fileReview=old.tool===item.tool&&old.path===args.path&&old.folder===args.folder_id?fileReview:undefined;
+        if(check)old.check=check;if(receipt)old.receipt=receipt;
+        old.commandLimit=commandLimit;reconcileEarlier(key);continue;
+      }
       const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
       const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
-      operationStates.set(key,{id:item.id,receipt,reviewable:!!receipt,check,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});
+      operationStates.set(key,{id:item.id,receipt,reviewable:!!receipt,fileReview,check,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});
       reconcileEarlier(key);
     }
     // Earlier rows keep their outcome even if the operation leaves the snapshot.
     for(let i=pageStart;i<pageEnd;i++){
       const saved=archive[i];
-      if(saved.kind==='command')syncCommandReview(saved,earlierPage.children[i-pageStart].lastElementChild);
+      syncActivityReview(saved,earlierPage.children[i-pageStart].lastElementChild);
     }
     syncActivity();}
     else if(message.type==='mcp-inputs'){
