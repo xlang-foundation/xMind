@@ -36,10 +36,10 @@ rule cc
 rule link
   command = $zig c++ $target -s $extra $in -o $out`];
 
-function compile(file, flags = '', base = xlang) {
+function compile(file, flags = '', base = xlang, objectPrefix = prefix) {
   assert.match(file,/^[A-Za-z0-9_./+-]+\.c(pp)?$/);
   assert.ok(!file.includes('..'));
-  const out = prefix + (flags.includes('-DXMIND_REMOVAL_CRASH_CONTRACT') ? '-removal-' : flags.includes('-DXMIND_UNIFIED_EXECUTABLE') ? '-unified-' : '-') + file.replaceAll('/','_') + '.o';
+  const out = objectPrefix + (flags.includes('-DXMIND_REMOVAL_CRASH_CONTRACT') ? '-removal-' : flags.includes('-DXMIND_UNIFIED_EXECUTABLE') ? '-unified-' : '-') + file.replaceAll('/','_') + '.o';
   const rule = file.endsWith('.cpp') ? 'cpp' : 'cc';
   lines.push(`build ${out}: ${rule} ${base}/${file}\n  extra = ${flags}`);
   return out;
@@ -123,8 +123,16 @@ const agent = [
   'xlang_authoring_program','xlang_python_config','xmind_ipc_runtime','chat_provider',
   'gemini_provider','responses_context_transport'
 ].map(name => http('src/'+name+'.cpp'));
-link('linux-xmind',[...entry,...agent,cli[1],...dispatch,...handlers,...yaml,...common,'libcurl.so.4'],
-  '-fexperimental-library -Wl,--gc-sections');
+const unified = [...entry,...agent,cli[1],...dispatch,...handlers,...yaml,...common,'libcurl.so.4'];
+const unifiedFlags = '-fexperimental-library -Wl,--gc-sections';
+link('linux-xmind',unified,unifiedFlags);
+// Never replace the normal executable or its object with the timeout peer.
+const peer = compile('Native/apps/posix_agent.cpp',httpFlags+
+  ' -DXMIND_UNIFIED_EXECUTABLE -DXMIND_LIVE_READ_TIMEOUT -include '+app+
+  '/Native/tests/posix_read_timeout_peer.hpp',app,prefix+'-timeout');
+const peerObjects = unified.map(file=>file.endsWith('_apps_posix_agent.cpp.o') ? peer : file);
+assert.equal(peerObjects.filter(file=>file===peer).length,1);
+link('linux-xmind-timeout-peer',peerObjects,unifiedFlags);
 // Compile the removal fault-injection hooks only into the test executable.
 const commands = ['tests/posix_commands_contract.cpp','src/posix_workspace_files.cpp',
   'apps/posix_validation.cpp'].map(file=>compile('Native/'+file,httpFlags+' -DXMIND_REMOVAL_CRASH_CONTRACT',app));

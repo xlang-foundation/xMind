@@ -1,0 +1,7 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND e19bb62bb77c70b0adbdfb29a9e7efabecf7415699a21e9f0887be9c5883672e
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE TIMEOUT TRACE 4871e8f0d86341f5a0eae39708a4c746 run.queued,run.running,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,agent.provider_traffic,model.usage,model.finish,model.done,budget.model_call.finished,tool.started,tool.completed,conversation.tool_turn,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,budget.model_call.finished,agent.read_answer_retry,budget.model_call.reserved,budget.model_call.started,agent.model_call_limits,model.http_response,model.http_first_body,agent.provider_traffic,model.usage,model.finish,model.done,budget.model_call.finished,conversation.assistant,run.completed
+XMIND WAIT /vue_live status=256
+XMIND GUEST FAIL

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Linux timeout recovery in Edge — 2026-12-19
+
+[The isolated Linux replay](evidence/20261219-linux-timeout.md) read the
+Vue configuration once and recovered with tools disabled. The first
+audit incorrectly assumed a direct read. The corrected replay passed
+and retained partial totals across reload. The timeout was injected.
+
 ## Mac lost replies in Edge — 2026-12-19
 
 [Live Mac replay](evidence/20261219-mac-edge-receipt.md) confirmed one

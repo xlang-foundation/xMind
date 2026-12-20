@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send || $6 == --receipt || $6 == --timeout ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send|--receipt|--timeout]'
   exit 2
 }
 tools=${0:A:h}
@@ -28,8 +28,13 @@ print "ee66670649107e2efe319a436c9b9caf84b093d471f73577d54292e5c081b80b  $image"
 cmp "$tag.files" "$base.files"
 cmp "$tag.source" "$base.source"
 # Reuse the verified dependency image, but run the current native candidate.
-ninja -f linux-journal.ninja -j 2 linux-xmind
-candidate=$(shasum -a256 linux-xmind | cut -d' ' -f1)
+binary=linux-xmind
+if [[ ${6:-} == --timeout ]]; then
+  binary=linux-xmind-timeout-peer
+  print "TEST ONLY: injected read timeout peer"
+fi
+ninja -f linux-journal.ninja -j 2 "$binary"
+candidate=$(shasum -a256 "$binary" | cut -d' ' -f1)
 "$zig" c++ -target aarch64-linux-musl -static -Os -s "$tools/linux-contract-init.cpp" -o "$tag.init"
 swiftc "$tools/linux-contract-vm.swift" -o "$tag.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$tag.plist"
@@ -48,12 +53,15 @@ elif [[ ${6:-} == --send ]]; then
 elif [[ ${6:-} == --receipt ]]; then
   extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)
   audit=RECEIPT
+elif [[ ${6:-} == --timeout ]]; then
+  extra=(check-vue-timeout.mjs check-edge-usage.mjs)
+  audit=TIMEOUT
 fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
-  -s ',^linux-xmind$,xmind,' "$tag.init" "$tag.files" linux-xmind \
+  -s ",^$binary$,xmind," "$tag.init" "$tag.files" "$binary" \
   -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs "${extra[@]}" -C "${ca:h}" cacert.pem
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
-shasum -a256 "$tag.cpio" "$tag.vm" "$ca" linux-xmind "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
+shasum -a256 "$tag.cpio" "$tag.vm" "$ca" "$binary" "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
 node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live "$relay" 2>"$tag.console" | tee "$tag.host"
 # Vitest restores the terminal cursor without a trailing newline. Strip
 # only that control sequence at the beginning of a receipt line.
