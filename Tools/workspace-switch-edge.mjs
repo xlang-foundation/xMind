@@ -267,6 +267,8 @@ export async function resumeEdge(chromium,port){
     assert.match(await allow.locator("xpath=ancestor::section[@data-operation-id]").innerText(),/clamp\.cjs/);
     await allow.click();
     const failure=q("run-failure"),prompt=q("prompt");
+    const delayed=process.env.EDGE_TEST_LOST_REPLY==="retry";
+    const original=delayed?[503,"Service unavailable"]:[504,"Gateway timed out"];
     const historyFailure=async(code,label)=>{
       const row=p.locator("#history .turn-activity > summary, #history .turn-stop")
         .filter({hasText:"HTTP "+code});
@@ -282,8 +284,8 @@ export async function resumeEdge(chromium,port){
         await p.setViewportSize({width:390,height:850});
         await p.reload();
       }
-      await failure.getByText(/HTTP 504/).first().waitFor();
-      const saved=await historyFailure(504,"Gateway timed out");
+      await failure.getByText("HTTP "+original[0],{exact:false}).first().waitFor();
+      const saved=await historyFailure(...original);
       originalFailure??=saved;
       assert.equal(saved,originalFailure);
       await q("failure-review").click();
@@ -301,12 +303,19 @@ export async function resumeEdge(chromium,port){
       assert.match(restored,/1 file change recorded/);
       assert.match(restored,/Original request\nCreate clamp\.cjs/);
       assert.doesNotMatch(restored,/Private fixture/);
+      if(delayed){
+        assert.ok(await q("send").isDisabled(),"Recovery draft ignored Retry-After");
+        await prompt.press("Enter");
+        assert.equal(await prompt.inputValue(),restored);
+        await q("retry-draft-wait").waitFor();
+        assert.equal(await q("runs").inputValue(),first);
+      }
       if(reload)assert.equal(restored,draft);
       else draft=restored;
       assert.equal(await q("runs").inputValue(),first);
       console.log("EDGE DRAFT PASS",reload?"reload":"live");
     }
-    const mode=process.env.EDGE_TEST_LOST_REPLY;
+    const mode=delayed?undefined:process.env.EDGE_TEST_LOST_REPLY;
     assert.ok([undefined,"1","failed","denied"].includes(mode));
     const loseReply=!!mode,denied=mode==="denied",failed=mode==="failed";
     const posts=[],reads=[],failures=[];
@@ -369,6 +378,14 @@ export async function resumeEdge(chromium,port){
       await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/v1/runs",requestStage:"Response"}]});
     }
     await prompt.fill(draft+"\nRead clamp.cjs to confirm the export. "+(denied?"Propose a fix for reversed bounds.":"Do not edit anything."));
+    if(delayed){
+      assert.ok(await q("send").isDisabled());
+      await q("retry-draft-wait").waitFor({state:"hidden",timeout:16000});
+      assert.equal(await q("runs").inputValue(),first);
+      assert.ok(await q("send").isEnabled());
+      assert.ok((await prompt.inputValue()).includes("Read clamp.cjs"));
+      console.log("EDGE RETRY DEADLINE PASS");
+    }
     await q("send").click();
     if(loseReply){
       const receipt=await status;
@@ -398,7 +415,7 @@ export async function resumeEdge(chromium,port){
       }));
       throw routeError??error;
     });
-    assert.equal(await historyFailure(504,"Gateway timed out"),originalFailure);
+    assert.equal(await historyFailure(...original),originalFailure);
     const followFailure=failed&&await historyFailure(502,"Bad gateway");
     const second=await q("runs").inputValue();
     assert.ok(second&&second!==first);
@@ -409,7 +426,7 @@ export async function resumeEdge(chromium,port){
     }
     await p.reload();
     await observe();
-    assert.equal(await historyFailure(504,"Gateway timed out"),originalFailure);
+    assert.equal(await historyFailure(...original),originalFailure);
     if(failed)assert.equal(await historyFailure(502,"Bad gateway"),followFailure);
     console.log("EDGE HTTP HISTORY PASS",originalFailure,followFailure||"");
     assert.equal(await q("sessions").inputValue(),session);

@@ -137,6 +137,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const resume=local?local.resume:existsSync("/resume-check");
   const outcome=resume&&(local?process.env.EDGE_TEST_LOST_REPLY:readFileSync("/resume-check","utf8").trim());
   const denyResume=outcome==="denied",failResume=outcome==="failed";
+  const delayedResume=outcome==="retry";
+  let resumeAfter;
   const switching=local?local.switching:existsSync("/workspace-check");
   const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
   const linked=mode==="handoff-worktree";
@@ -354,11 +356,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.ok(step<=4);
       if(step===2){
         assert.ok(previousResult().includes("clamp.cjs"));
-        res.writeHead(504,{"Content-Type":"application/json"});
+        if(delayedResume){
+          resumeAfter=Date.now()+12000;
+          res.writeHead(503,{"Content-Type":"application/json","Retry-After":"12"});
+        }else res.writeHead(504,{"Content-Type":"application/json"});
         res.end(JSON.stringify({error:{message:"Private fixture diagnostic"}}));
         return;
       }
       if(step===3){
+        if(delayedResume)assert.ok(Date.now()>=resumeAfter,"Recovery sent before Retry-After");
         const prompt=body.messages.filter(m=>m.role==="user").at(-1).content;
         assert.match(prompt,/1 file change recorded/);
         assert.match(prompt,/do not repeat completed actions/);
@@ -835,7 +841,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,2]);
           assert.equal(usage.turns[0].failure_reason,"provider_http_error");
           const failure=JSON.parse(db.prepare("SELECT payload FROM events WHERE kind='run.failed' AND run_id=?").get(first).payload);
-          assert.equal(failure.status,504);
+          assert.equal(failure.status,delayedResume?503:504);
+          if(delayedResume)assert.ok(failure.retry_at_ms>=resumeAfter);
           if(failResume||denyResume){
             const kind=denyResume?"run.cancelled":"run.failed";
             const events=db.prepare("SELECT payload FROM events WHERE kind=? AND run_id=?").all(kind,runs[1].id);

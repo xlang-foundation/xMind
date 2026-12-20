@@ -110,6 +110,7 @@ elif [[ $queue == true ]]; then
     grep -F "EDITOR QUEUE RESTART PASS $version" "$tag.out"
   fi
   grep -F "EDITOR HELD QUEUE PASS $version" "$tag.out"
+  grep -F "EDITOR RETRY DEADLINE PASS $version" "$tag.out"
   grep -F "HELD QUEUE JOURNAL PASS" "$tag.serial"
 else
   grep -F "DISCOVERY SEND JOURNAL PASS" "$tag.serial"

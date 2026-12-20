@@ -168,3 +168,54 @@ The Mac service served chat.js SHA-256
 | Linux ARM64 | Completed | switch1294.handoff-resume | 96e3bcdc5bcc0af3d3ebd371c25221d6 |
 | Mac | Denied | switch1293 | 997415eda44c3276943f258747d90693 |
 | Linux ARM64 | Denied | switch1295.handoff-resume | 80db5a5c65ce0f7b0da8833afd129181 |
+
+## Retry time on restored drafts
+
+After an HTTP 429 or 503 with a valid future Retry-After, the shared
+composer lets the user draft a follow-up or restore the original
+prompt. It displays the local retry time and disables Send and Enter
+for that draft. At expiry only the controls change. The user still
+chooses whether to submit. A local timer never submits a message.
+
+The check applies to the restored text and additional lines appended
+to it in the same conversation, provider and model. Replacing or
+rewriting the text, selecting a different model or using another
+client creates an independent submission. This is a composer safeguard,
+not enforcement of provider-wide limits. It never blocks receipt checks
+or local commands. Quota exhaustion has separate guidance.
+
+Use the native handoff procedure above with EDGE_TEST_LOST_REPLY=retry.
+The controlled peer returns 503 with a 12-second wait after the actual
+file creation. Trial retry1742 reproduced the enabled Send button on
+the old UI. The updated test checks the restored draft, presses Enter
+before the deadline and repeats after reload at 390 px. Append the
+inspection request and wait for Send to become available. Confirm the
+original turn is still selected, then click Send explicitly. The peer
+checks the arrival time and the new read of the export. The journal
+must contain exactly one creation, two turns and four model requests.
+
+| ARM64 backend | Trial | Session |
+| --- | --- | --- |
+| Mac | retry1745 | bf6f6a34899e8ca1caab42d05f9d0319 |
+| Linux guest | switch1746.handoff-resume | 50538fc14e4321a0da3a37d0fa44148a |
+
+Both passed in headless Edge 159.0.4402.72 on Mac. The original 504
+scenario with a dropped acknowledgement passed again in retry1747
+and switch1748.handoff-resume. All 1,287 browser and editor tests
+passed with zero skips in suites1744.
+
+Repeat the [installed editor outage check](20261220-service-readiness.md#restored-editor-and-pending-work)
+with 0.1.175 and EDITOR_TEST_QUEUE=restart. After cancelling both
+held prompts, clear the draft and choose Edit prompt on the original
+failed run. Press Enter before the controlled provider's 20-second
+deadline. Check the deadline against CLI usage and verify that the
+draft stays intact and the same run remains selected until Send
+becomes available. Submit the independent question explicitly.
+Mac editor1751 and Linux sidebar-20261220T173449Z-7604 passed.
+Linux also passed rollback and uninstall. Mac used the isolated editor
+profile and emitted Node DEP0169. The Linux x64 package was built only.
+
+The Mac service initially returned an older in-memory chat.js. After
+backups and an idle restart, both database counts matched and the
+served script matched the tested SHA-256
+`03863823c8e8365c69f044ce51cdb21d2f51f260cf970f6336a2dff987ef7673`.

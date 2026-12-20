@@ -844,6 +844,41 @@ test('expired approval explains the unsaved edit and restores a draft without re
  }finally{r.dom.window.close();}
 });
 
+test('restoring an HTTP failure respects retry time without sending or holding unrelated drafts',()=>{
+ const r=renderer(),win=r.dom.window,q=id=>win.document.getElementById(id);
+ const run_id='waiting',session_id='saved',prompt=q('prompt'),send=()=>q('send');
+ const fill=text=>{prompt.value=text;prompt.dispatchEvent(new win.Event('input'));};
+ const recover=(status,retry_at_ms,provider_error_code)=>{
+  fill('');
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_http_error',status,retry_at_ms,provider_error_code}}});
+  q('edit-failed-prompt').click();
+  assert.equal(prompt.value,'Build');
+ };
+ try{
+  r.send({type:'capabilities',execution:true,models:[]});
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Saved'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'model-list',models:[{id:'one'},{id:'two'}],model:'one'});
+  r.send({type:'transcript',history:[{seq:1,id:'msg_1',role:'user',data:{content:'Build'}}],
+    turnMetrics:[{run_id,session_id,state:'failed',first:1,last:1,requests:[]}]});
+  const until=Date.now()+60000;
+  for(const status of [429,503]){
+   recover(status,until);
+   assert.ok(send().disabled&&!q('retry-draft-wait').hidden);
+   prompt.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+   assert.ok(!r.posted.some(m=>m.type==='send'));
+   fill('Build\nOnly remaining steps');assert.ok(send().disabled);
+   fill('Buildkite status');assert.ok(!send().disabled&&q('retry-draft-wait').hidden);
+   fill('Build');assert.ok(send().disabled);
+   q('model').value='two';q('model').onchange();assert.ok(!send().disabled);
+   q('model').value='one';q('model').onchange();assert.ok(send().disabled);
+  }
+  for(const args of [[503,1],[503,'PRIVATE'],[502,until],[429,until,'insufficient_quota']]){
+   recover(...args);assert.ok(!send().disabled&&q('retry-draft-wait').hidden);
+  }
+ }finally{win.close();}
+});
+
 test('older failed prompt fetch preserves new edits and ignores late or mismatched replies',()=>{
  const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
  const run_id='old',session_id='saved',first=7;

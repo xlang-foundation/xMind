@@ -29,7 +29,7 @@ export function heldQueuePeer(editor,root){
       if(step===1){
         editor.started.resolve();
         await editor.release.promise;
-        res.writeHead(503,{"Content-Type":"application/json"});
+        res.writeHead(503,{"Content-Type":"application/json","Retry-After":"20"});
         res.end(JSON.stringify({error:{code:"service_unavailable",type:"service_unavailable",
           message:"Private upstream detail",param:null}}));
       }else send({content:answer});
@@ -151,6 +151,20 @@ export async function driveHeldQueue(frame,editor,version){
   await frame.getByRole("button",{name:"Edit cancelled prompt"}).click({timeout:4000});
   assert.equal(await q("prompt").inputValue(),queued[1]);
   assert.ok(!(await list()).items.some(i=>i.state==="queued"));
+  await q("prompt").fill("");
+  await q("edit-failed-prompt").click({timeout:5000});
+  assert.equal(await q("prompt").inputValue(),first);
+  assert.ok(request.retry_at_ms>Date.now());
+  assert.ok(await q("send").isDisabled());
+  await q("prompt").press("Enter");
+  assert.equal(await q("prompt").inputValue(),first);
+  await q("retry-draft-wait").waitFor({timeout:3000});
+  await q("retry-draft-wait").waitFor({state:"hidden",timeout:24000});
+  assert.ok(Date.now()>=request.retry_at_ms);
+  assert.ok(await q("send").isEnabled());
+  assert.equal(await q("runs").inputValue(),editor.run);
+  assert.equal(await q("prompt").inputValue(),first);
+  console.log("EDITOR RETRY DEADLINE PASS",version);
   await submit(last);
   await frame.getByText(answer,{exact:true}).first().waitFor({timeout:7000});
   console.log("EDITOR HELD QUEUE PASS",version);

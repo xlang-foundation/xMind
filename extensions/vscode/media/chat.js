@@ -1969,10 +1969,12 @@ function clearPromptLookup(){
 function draftAvailable(){
   return !pendingSelection&&!pendingSend&&!receiptToCheck()&&!byId('prompt').value&&!promptFiles.length;
 }
-function restoreFailedText(text){
+function restoreFailedText(text,retryAt){
   const prompt=byId('prompt');
   // Restoring journal text must never turn a literal into a local action.
   prompt.value=text.startsWith('/')?'/'+text:text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
+  retryDraft=retryAt>Date.now()?{text:prompt.value,until:retryAt,model:byId('model').value,
+    provider:byId('footer-provider').value,key:draftKey}:undefined;
   commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
   byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
 }
@@ -2002,7 +2004,7 @@ function receiveFailedPrompt(result){
   const text=originalPromptText(result.text,result.files);
   if(!text.trim())return;
   if(saved.revisionDraft)saved.revisionDraft(text);
-  else restoreFailedText(text);
+  else restoreFailedText(text,failedRetryAt);
 }
 function syncFailedPrompt(){
   const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);
@@ -2029,18 +2031,18 @@ function syncFailedPrompt(){
       byId('status').textContent='Your current draft is kept. Finish or clear it before editing this prompt.';
       prompt.focus();return;
     }
-    if(saved.text)return restoreFailedText(saved.text);
+    if(saved.text)return restoreFailedText(saved.text,failedRetryAt);
     lookupPrompt(button,failedRun,saved);
   };
   // Prompt metadata can arrive after Review is already clickable. Keep
   // the distance from those actions to the bottom of the chat stable.
   failedActionList.before(button);
 }
-let failedRun,failedActionList,failedActionKey;
+let failedRun,failedActionList,failedActionKey,failedRetryAt;
 function resetFailure(){
   selectedRead=undefined;
   clearPromptLookup();
-  failedRun=failedActionList=failedActionKey=undefined;
+  failedRun=failedActionList=failedActionKey=failedRetryAt=undefined;
   byId('run-failure').replaceChildren();byId('run-failure').hidden=true;byId('failure-notice').hidden=true;
 }
 const chatStreamMessages=new Map([
@@ -2397,7 +2399,7 @@ function syncFollowUp(){
       byId('status').textContent='Your draft is kept. Finish or clear it before preparing a follow-up.';
       return;
     }
-    restoreFailedText(current);
+    restoreFailedText(current,failedRetryAt);
     byId('status').textContent='Follow-up drafted. Review saved actions and adjust the remaining work before sending.';
   };
   (byId('edit-failed-prompt')||failedActionList).before(button);
@@ -2572,7 +2574,7 @@ function failureSummary(data,timing){
 function runFailure(data,runId,seq){
   const selected=byId('runs').value;
   if(selected&&runId&&selected!==runId)return;
-  clearPromptLookup();failedRun=runId;failedActionKey=undefined;
+  clearPromptLookup();failedRun=runId;failedActionKey=failedRetryAt=undefined;
   const card=byId('run-failure');card.replaceChildren();card.hidden=false;byId('empty').hidden=true;
   card.append(node('h4','Selected run failed'));
   if(data?.reason==='provider_timeout'&&['idle','deadline'].includes(data.timeout_kind)){
@@ -2747,6 +2749,7 @@ function runFailure(data,runId,seq){
       card.append(node('p','Model request took '+duration(elapsed)+' · Finished '+utc,'inspection-note'));
     }
     const retry=providerRetryTime(status,data.provider_error_code,data.retry_at_ms);
+    if(retry&&data.retry_at_ms>Date.now())failedRetryAt=data.retry_at_ms;
     if(retry)card.append(node('p','Retry after '+retry+' (local time), as requested by the provider. No automatic retry is scheduled.'));
     const fields=[
       ['Type','provider_error_type',['invalid_request_error','authentication_error','permission_error','rate_limit_error','server_error','insufficient_quota']],
@@ -3723,7 +3726,20 @@ checkPrevious.onclick=()=>{
 };
 const commandWait=node('div','Commands can’t be queued. Send this command after the current turn finishes.','usage-caption');
 commandWait.id='command-wait';commandWait.hidden=true;commandWait.setAttribute('role','status');
-submissionNotice.after(commandWait,checkPrevious,showActiveTurn);
+const retryDraftWait=node('div',undefined,'usage-caption');
+retryDraftWait.id='retry-draft-wait';retryDraftWait.hidden=true;retryDraftWait.setAttribute('role','status');
+submissionNotice.after(commandWait,retryDraftWait,checkPrevious,showActiveTurn);
+let retryDraft,retryDraftTimer;
+// A provider's retry deadline applies to the restored draft, including
+// appended instructions. Never schedule a send or block receipt checks.
+function waitingToRetry(){
+  if(!retryDraft)return false;
+  if(Date.now()>=retryDraft.until){retryDraft=undefined;return false;}
+  const text=byId('prompt').value;
+  return retryDraft.key===draftKey&&!byId('workflow').value&&
+    retryDraft.provider===byId('footer-provider').value&&retryDraft.model===byId('model').value&&
+    (text===retryDraft.text||text.startsWith(retryDraft.text+'\n'));
+}
 // Local shortcuts and receipt lookups are handled before this admission
 // guard. A doubled slash is a literal prompt in decodeChatPrompt.
 function commandMustWait(text){
@@ -3863,12 +3879,13 @@ function switchDraft(session,workspace,empty=false){
   if(draftKey!==undefined&&(renderedWorkspace!==workspace||renderedSession!=null||
      (wasEmpty&&globalThis.xMindView&&!pendingSend&&!creationDraft))){
     if(prompt.value||promptFiles.length)drafts.set(draftKey,{text:prompt.value,files:promptFiles.slice(),
-      revision:draftRevision,attachmentRevision,checkReceipt,rejectedDraft,notice:submissionNotice.hidden?'':submissionNotice.textContent});
+      revision:draftRevision,attachmentRevision,checkReceipt,rejectedDraft,retryDraft,notice:submissionNotice.hidden?'':submissionNotice.textContent});
     else drafts.delete(draftKey);
     const saved=drafts.get(next);
     drafts.delete(next);
     prompt.value=saved?.text??'';draftRevision=saved?.revision??0;
     checkReceipt=saved?.checkReceipt;rejectedDraft=!!saved?.rejectedDraft;
+    retryDraft=saved?.retryDraft;
     const updateFiles=promptFiles.length||saved?.files.length;
     promptFiles=saved?.files??[];attachmentRevision=saved?.attachmentRevision;
     if(updateFiles)syncDraftFiles();
@@ -3939,6 +3956,8 @@ function finishSend(message){
 const workspaceControl=globalThis.xMindView&&byId('workspace-control');
 const switchingWorkspace=()=>workspaceControl?.dataset.switching==='true';
 const refreshSendControl=()=>{
+  clearTimeout(retryDraftTimer);
+  retryDraftWait.hidden=true;
   // History can render before the selection ticket settles. Neither
   // recovery action can insert a draft while selection is pending.
   const edit=byId('edit-failed-prompt'),follow=byId('draft-follow-up');
@@ -3986,6 +4005,13 @@ const refreshSendControl=()=>{
   if(receiptToCheck()?.checkQueue)return show('Check queue','Check the original queued prompt without sending another',false);
   if(receiptToCheck()?.checkRun)return show('Check run','Check the original submission without sending or queuing another prompt',false);
   if(commandMustWait(byId('prompt').value))return show('Wait',commandWait.textContent,true,true);
+  if(waitingToRetry()){
+    const time=new Date(Math.ceil(retryDraft.until/1000)*1000).toLocaleString();
+    retryDraftWait.textContent='Provider requested a wait. Send this draft after '+time+' (local time). Nothing will be sent automatically.';
+    retryDraftWait.hidden=false;
+    retryDraftTimer=setTimeout(refreshSendControl,Math.min(2147483647,Math.max(1,retryDraft.until-Date.now())));
+    return show('Wait',retryDraftWait.textContent,true);
+  }
   if(activeRun||sessionBusy)return show('Queue ↑','Queue this prompt after the active turn',!byId('sessions').value);
   show('Send ↑',!byId('workflow').value&&needsModelSelection()?'Choose a model in the sidebar footer':'Send · Enter',!canExecute());
 };
@@ -4200,7 +4226,7 @@ function send(){
   }
   if(pendingSend||!prompt.value.trim())return;
   const receipt=receiptToCheck();
-  if(!receipt&&commandMustWait(prompt.value))return;
+  if(!receipt&&(commandMustWait(prompt.value)||waitingToRetry()))return;
   if(receipt||(activeRun||sessionBusy?!!byId('sessions').value:canExecute())){
     submitPrompt(prompt.value,receipt);
   }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
@@ -4394,7 +4420,7 @@ byId('runs').onchange=()=>{
   syncCompletedActions();
   api.postMessage({type:'select-run',id:byId('runs').value});
 };
-byId('model').onchange=()=>api.postMessage({type:'model',id:byId('model').value});
+byId('model').onchange=()=>{refreshSendControl();api.postMessage({type:'model',id:byId('model').value});};
 function resizePrompt(){const prompt=byId('prompt');prompt.style.height='auto';prompt.style.height=prompt.value?Math.min(180,prompt.scrollHeight)+'px':'';}
 
 // The host lists capabilities only. A selection is a draft, never an invocation.
