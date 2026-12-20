@@ -60,7 +60,8 @@ if(live){
   const {restarted}=await import('./linux-web-guest.mjs');
   assert.equal(digest(),before);
   log('VUE SOURCE unchanged',before);
-  if(existsSync('/check-vue-recovery.mjs')){
+  const audit=['recovery','send'].find(name=>existsSync('/check-vue-'+name+'.mjs'));
+  if(audit){
     const {DatabaseSync}=await import('node:sqlite');
     const file='/tmp/state.sqlite';
     const db=new DatabaseSync(file,{readOnly:true});
@@ -68,8 +69,8 @@ if(live){
     db.close();
     assert.equal(sessions.length,1);
     const session=sessions[0].session_id;
-    run('/node',['/check-vue-recovery.mjs',file,session,cwd,...(restarted?['--restart']:[])]);
-    log('VUE RECOVERY PASS '+session);
+    run('/node',['/check-vue-'+audit+'.mjs',file,session,...(audit==='recovery'?[cwd]:[]),...(restarted?['--restart']:[])]);
+    log('VUE '+audit.toUpperCase()+' PASS '+session);
     process.exit(0);
   }
 }else run('/vue-command',[]);

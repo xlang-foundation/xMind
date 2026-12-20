@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && $6 == --recovery ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --send ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--send]'
   exit 2
 }
 tools=${0:A:h}
@@ -36,24 +36,31 @@ print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><t
 codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
 export COPYFILE_DISABLE=1
 extra=()
+relay=''
+audit=''
 if [[ ${6:-} == --recovery ]]; then
+  relay=--recovery
+  audit=RECOVERY
   extra=(check-vue-recovery.mjs check-edge-usage.mjs)
+elif [[ ${6:-} == --send ]]; then
+  extra=(check-vue-send.mjs)
+  audit=SEND
 fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
   -s ',^linux-xmind$,xmind,' "$tag.init" "$tag.files" linux-xmind \
   -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs "${extra[@]}" -C "${ca:h}" cacert.pem
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
 shasum -a256 "$tag.cpio" "$tag.vm" "$ca" linux-xmind "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
-node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live "${6:-}" 2>"$tag.console" | tee "$tag.host"
+node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live "$relay" 2>"$tag.console" | tee "$tag.host"
 # Vitest restores the terminal cursor without a trailing newline. Strip
 # only that control sequence at the beginning of a receipt line.
 tr -d '\r' <"$tag.console" | sed $'s/^\033\\[?25h//' | grep -E '^(XMIND |VUE )' | tee "$tag.receipts"
 ! grep -Eq 'Initramfs unpacking failed|Exception in ASGI application' "$tag.console" || exit 1
 grep -qx 'XMIND GUEST PASS' "$tag.receipts"
 grep -Fxq "VUE XMIND $candidate" "$tag.receipts"
-if [[ ${6:-} == --recovery ]]; then
+if [[ -n ${6:-} ]]; then
   grep -q '^VUE SOURCE unchanged ' "$tag.receipts"
-  grep -q '^VUE RECOVERY PASS ' "$tag.receipts"
+  grep -q "^VUE $audit PASS " "$tag.receipts"
   shasum -a256 -c "$tag.inputs"
   exit 0
 fi

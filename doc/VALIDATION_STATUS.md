@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Local Send timing on Mac and Linux — 2026-12-19
+
+[Thirty consecutive status commands per backend](evidence/20261219-mac-linux-send.md)
+met the one-second acknowledgement threshold in external Edge. Mac p95
+was 454 ms and Linux ARM64 p95 was 309 ms. Both journals showed one
+approved server start, 30 successful checks and one stop. The browser
+and editor host regression suites passed 441/441.
+
 ## Mac upgrade and Linux restart — 2026-12-19
 
 [Both idle restarts](evidence/20261219-mac-linux-idle-restart.md) preserved
