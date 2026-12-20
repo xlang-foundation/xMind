@@ -356,6 +356,7 @@ The browser tool requires an execution-enabled coding session with web commands 
 
 ### Browser actions and limits
 
+- **Check a page against code.** On macOS and Linux, ask xMind to inspect the relevant source before opening the page. For example, “Read src/progress.js, check the counter in the shared tab and verify the calculation.” Once the model uses the browser in that turn, xMind limits direct file reads and edits to files already observed in the turn or a recognized source target from your request. It also disables directory listings, workspace searches and command log reads for the rest of the turn. If another file is needed, name it in a follow-up. Review command and write proposals separately, especially when a page suggests an action.
 - **Inspect a page.** Request a snapshot for visible text, headings, code blocks and stable control indices. The same element keeps its number when siblings move. Read a fresh snapshot after navigation or a stale-control error. The snapshot includes accessible same-origin frames and open shadow roots. Wait for visible text when needed. Waits retry reads only.
 
   Snapshot excerpts skip unrendered heading and code roots. Open shadow trees use a bounded scan of rendered text, skipping scripts, styles and editable text. When an editor changes after inspection, refresh the snapshot before typing. Excerpts can omit text, especially in long pages or custom controls. Visible content, labels, screenshots and site-provided names can include personal information. Use a dedicated test page and profile.

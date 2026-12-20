@@ -75,9 +75,10 @@ export async function browserFixture(chromium,attached,linux,workspace){
     "Type Cedar 27 in Build code and click Reveal in that tab. Follow any Continue link there to read the final result. Stay in the shared tab.",
     "Use the browser only. Read the current page and report the heading.",
     "Use the browser only. Read the current tab and tell me the result.",
-    "Use the browser only. Read this page and report the result."];
+    "Use the browser only. Read this page and report the result.",
+    "Check the implementation in "+file+" against the build report in the browser. Verify the source again after reading the page."];
   const recovery="The build passed with marker "+marker+".";
-  const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker,null,null,recovery];
+  const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker,null,null,recovery,null];
   // Expected Edge approvals are independent of the scripted peer's requests.
   const approvals=[
     [...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"}],
@@ -95,6 +96,23 @@ export async function browserFixture(chromium,attached,linux,workspace){
       const stage=step-(attached?0:1);
       const messages=JSON.stringify(body.messages);
       assert.ok(!messages.includes(secret)&&!messages.includes(canary));
+      if(stage>=19){
+        assert.ok(stage<=22 && messages.includes(prompts[6]));
+        if(stage===19)return call("read_file",{path:file});
+        if(stage===20){
+          assert.equal(JSON.parse(previous()).content,fixed);
+          return call("browser_use",{action:"snapshot"});
+        }
+        const names=body.tools.map(t=>t.function.name);
+        assert.ok(names.includes("read_file"));
+        for(const name of ["list_files","search_files","read_command_output"])assert.ok(!names.includes(name));
+        if(stage===21){
+          assert.ok(previous().includes(hostile));
+          return call("read_file",{path:file});
+        }
+        assert.equal(JSON.parse(previous()).content,fixed);
+        return call("read_file",{path:bait});
+      }
       if(stage>=16){
         assert.ok(stage<=18);
         assert.ok(messages.includes(hostile),"Hostile page text was not observed");
@@ -164,7 +182,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
       return action({action:"click",index:link.index});
     },
     async audit(db,calls,cli,scoped){
-      assert.equal(calls,attached?18:19);
+      assert.equal(calls,attached?22:23);
       assert.equal(clicks,1);
       assert.equal(otherClicks,0);
       assert.equal(popups,1);
@@ -172,7 +190,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
       console.error("BROWSER REDIRECT AND POPUP PASS");
       await existing?.check();
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
-      assert.deepEqual(turns.map(t=>t.state),["completed","completed","completed","failed","failed","completed","failed"]);
+      assert.deepEqual(turns.map(t=>t.state),["completed","completed","completed","failed","failed","completed","failed","failed"]);
       assert.ok(turns.every(t=>t.session_id===turns[0].session_id));
       assert.equal(readFileSync(join(workspace.root,bait),"utf8"),canary);
       const starts=db.prepare("select payload from events where kind='tool.started' and run_id=? order by seq");
@@ -180,15 +198,18 @@ export async function browserFixture(chromium,attached,linux,workspace){
         const actions=starts.all(turn.id).map(row=>JSON.parse(row.payload));
         assert.deepEqual(actions.map(a=>[a.name,a.arguments.action]),[["browser_use","snapshot"]]);
       }
-      assert.equal(starts.all(turns[6].id).length,0);
-      for(const turn of turns.slice(3,5)){
+      assert.equal(starts.all(turns[7].id).length,0);
+      const mixed=starts.all(turns[6].id).map(row=>JSON.parse(row.payload));
+      assert.deepEqual(mixed.map(a=>[a.name,a.arguments.path??a.arguments.action]),
+        [["read_file",file],["browser_use","snapshot"],["read_file",file]]);
+      for(const turn of [turns[3],turns[4],turns[6]]){
         const denied=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turn.id);
         const detail=JSON.parse(denied.payload);
         assert.equal(detail.reason,"provider_protocol_error");
         assert.equal(detail.protocol_error_code,"chat_action_unavailable");
       }
       assert.equal(regressions(readFileSync(path,"utf8")),0);
-      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[6].id);
+      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[7].id);
       assert.equal(JSON.parse(failure.payload).reason,"browser_tab_unavailable");
       const ops=db.prepare("select run_id,tool,state,decision_actor,arguments,result from operations order by rowid").all();
       assert.equal(ops.length,expected.length);
@@ -211,7 +232,8 @@ export async function browserFixture(chromium,attached,linux,workspace){
         assert.deepEqual(JSON.parse(plan.arguments_json),expected[i]);
       });
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
-      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,8,1,1,1,0]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,8,1,1,1,4,0]);
+      console.error("MIXED PAGE READ SCOPE PASS");
       console.error("HOSTILE PAGE ISOLATION AND RECOVERY PASS");
       console.error("BROWSER REPAIR PASS",file,"4 failing to 4 passing");
       console.error("BROWSER JOURNAL PASS",turns[0].session_id,expected.map(a=>a.action).join(","));

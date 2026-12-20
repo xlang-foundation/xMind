@@ -753,6 +753,7 @@ class PosixAgent final : public RunExecutor {
             const bool inspection_only=policy.inspect;
             const auto save_limit=inspection_only?SingleSave::none:policy.save;
             auto& versions=capture.versions;
+            BrowserReadScope browser_reads;
             // A standalone permission query has one fixed, read-only action.
             // Keep normal MCP admission and persist the receipt even on denial.
             if(policy.desktop_status_only){
@@ -876,6 +877,11 @@ class PosixAgent final : public RunExecutor {
                         }
                     }
                     request.messages.push_back(std::move(projected));
+                }
+                if(turn==0 && request.messages.back().role==MessageRole::user){
+                    browser_reads.requested=policy.edit_target;
+                    if(!browser_reads.requested)
+                        browser_reads.requested=requested_source(request.messages.back().content);
                 }
                 if(turn==0 && validation_){
                     std::string test;
@@ -1404,6 +1410,7 @@ class PosixAgent final : public RunExecutor {
                     }
                     diagnostic_lookup.project(request);
                 }
+                browser_reads.restrict_tools(request);
                 enum class Dispatch { accepted,rebuild,answer,smaller_context };
                 ChatProviderConfig provider;
                 std::string attempt;
@@ -1504,7 +1511,8 @@ class PosixAgent final : public RunExecutor {
                                 throw ModelProtocolError("Only the selected worker may run once");
                             worker_called=true;
                         }
-                        if(!tools_offered(request,completion,policy.edit_target))
+                        if(!tools_offered(request,completion,policy.edit_target) ||
+                           !browser_reads.permits(completion,[&](const auto& path){return versions.observed(path);}))
                             throw ModelProtocolError("Model requested an unavailable tool");
                         if(work_plan.missing_action(policy.plan_first,completion))
                             throw cantorserve::IncompleteAction("Missing required plan action");
@@ -1779,6 +1787,7 @@ class PosixAgent final : public RunExecutor {
                         command_failed=true;
                     if (observation.contains("error") && observation.at("error").value("code","")=="permission_denied")
                         denied = true;
+                    if(call.name=="browser_use" || call.name=="browser_check")browser_reads.active=true;
                     if(call.name=="browser_use"){
                         if(policy.requires_browser())tab_evidence.record(observation,Json::parse(call.arguments_json,nullptr,false));
                         browser_next.clear();
