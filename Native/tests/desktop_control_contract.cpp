@@ -130,6 +130,22 @@ int main(){
         s.active=true;
         check(session.invoke(write).contains("error")&&s.inserts==(mode==4?1:0));
     }
+    // Returning to the same blank editor must not restore a ticket after
+    // a status poll observed another window or a user edit.
+    for(int mode=0;mode<3;++mode){
+        Fake native;
+        Session session(native,"fixture.txt",true);
+        check(session.invoke(inspect).contains("ticket"));
+        auto& s=native.s;
+        if(mode==0)s.focused=false;
+        if(mode==1)s.blank=false;
+        if(mode==2)s.on_empty=State::Change::focus;
+        const auto status=session.invoke({{"action","status"}});
+        s.focused=s.blank=true;
+        s.on_empty=State::Change::none;
+        check(session.invoke(write)==error("released")&&s.inserts==0);
+        check(status.at("input_enabled")==false);
+    }
     // A native control read can block while the user switches windows,
     // revokes permission or locks the screen.
     for(auto change:{State::Change::focus,State::Change::permission,State::Change::session}){

@@ -80,6 +80,12 @@ public:
         return result;
     }
 private:
+    // Called only after checking the session. Recheck after native reads,
+    // since the user can take over while the application is responding.
+    bool still_blank_and_focused(const Target& target) const {
+        return adapter.permitted()&&target.current()&&target.empty()&&
+               adapter.session_active()&&adapter.permitted()&&target.current()&&Clock::now()<expires;
+    }
     Json perform(const Json& args,Clock::time_point now){
         if(released)return error("released");
         if(!args.is_object()||!args.contains("action")||!args["action"].is_string())return error("invalid_arguments");
@@ -87,7 +93,11 @@ private:
         if(action=="release"&&args.size()==1){release();return {{"released",true}};}
         if(action=="status"&&args.size()==1){
             const bool permitted=adapter.permitted();
-            const bool enabled=!document.empty()&&writable&&permitted&&adapter.session_active();
+            bool enabled=!document.empty()&&writable&&permitted&&adapter.session_active();
+            if(enabled&&selection&&(now>=expires||!still_blank_and_focused(*selection))){
+                release();
+                enabled=false;
+            }
             if(!enabled){selection.reset();ticket.clear();}
             return {{"accessibility",permitted},{"bound",!document.empty()},{"input_enabled",enabled}};
         }
@@ -120,8 +130,7 @@ private:
         if(text.empty()||text.size()>4096||text.find('\0')!=text.npos)return error("invalid_arguments");
         if(!target||expected.empty()||args["ticket"]!=expected||now>=expires)return error("inspect_again");
         if(!adapter.session_active()){release();return error("session_unavailable");}
-        if(!adapter.permitted()||!target->current()||!target->empty()||
-           !adapter.session_active()||!adapter.permitted()||!target->current()||Clock::now()>=expires){
+        if(!still_blank_and_focused(*target)){
             release();return error("target_changed");
         }
         // One effect per connection. Never retry after a missing acknowledgement.

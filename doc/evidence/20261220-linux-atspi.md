@@ -80,3 +80,43 @@ R10 remains open. Verify an actual unlocked and subsequently locked login,
 permission revocation, scaling, native agent integration and agent-driven
 launch, save and reopen. The guest harness provided those editor lifecycle
 actions. No provider or live agent was involved in this test.
+
+## Returning focus after takeover
+
+The standalone writable peer used to retain its insert ticket when a
+status poll ran while another window had focus. A subsequent switch back
+could satisfy the final focus check. Status now rechecks an outstanding
+selection and releases the connection on a detected target change. A
+switch entirely between observations can still escape detection.
+
+The new desktop_control_contract.cpp case failed on macOS before the
+fix (desk2023, exit 134). Build with C++20 and include Native/include
+and Native/third_party. Run directly on macOS and as a static Zig
+aarch64-linux-musl executable in the contract VM. Both passed in desk2024,
+including a user edit and a focus change during a native read.
+
+The rebuilt Mac peer passed desktop_mcp_contract.mjs in ax2025 with
+Accessibility false and session_unavailable. No Mac input was attempted.
+In Linux the production peer refused the unverified session. The guest
+peer exercised the actual Mousepad controls. The harness checked status
+before and after switching to the other editor, restored focus and saw
+released for both attempts with the old ticket. Fresh insertion, external
+save, exact UTF-8 comparison and reopen passed.
+
+Repeat the reproduction above with the updated driver twice, first
+without /scale2 then with a regular file named /scale2 in the guest
+archive. In ax2026 X11 reported Mousepad at 640×480 with GDK_SCALE=1
+and 1280×960 with GDK_SCALE=2. Both runs printed FOCUS RETURN DID NOT
+RESTORE TICKET, the save and reopen markers and XMIND GUEST PASS.
+GTK still warned about missing icons. Input manifests matched within
+each trial. Only the X11 driver changed between ax2025 and ax2026.
+
+| Peer | SHA-256 |
+| --- | --- |
+| Mac | 02235f23e9198a2aad464eda48e3c15896b99247e5d7ecfcd3a233195011f0ab |
+| Linux production | df5d62180b87de1405bff3ec3979be6d61fab085394f7fa972840f9e1b3efbb1 |
+| Linux guest | 906522cfc211d036b2d1e736c8ac3f02eca875c4a2e0c6b6cd1da50f06187e7e |
+
+R10 remains open for a real authorized login, OS permission revocation,
+continuous takeover detection, agent-driven editing and save, and other
+desktop environments. Agent access remains read-only.
