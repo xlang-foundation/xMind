@@ -4719,7 +4719,8 @@ function showCatalogueIssue(lookup){
     api.postMessage({type:'retry-model-list',lookup:{id:lookup.id,route:lookup.route,revision:lookup.revision}});
   };
   open.onclick=()=>openSettings();
-  const reason=deadline?'Model list unavailable (HTTP '+lookup.providerStatus+'). Retry after '+deadline+' (local time).':'Model list timed out.';
+  const reason=lookup.providerStatus?'Model list unavailable (HTTP '+lookup.providerStatus+').'+
+    (deadline?' Retry after '+deadline+' (local time).':''):'Model list timed out.';
   catalogueNotice.append(reason+' Your selected model is unchanged. ',retry,' ',open);
 }
 function openSettings(section){
@@ -5167,7 +5168,8 @@ window.addEventListener('message',event=>{
   else if(m.type==='settings-state'){
     if(!m.busy&&currentLookup(m.activeLookup)){
       const wait=providerRetryTime(m.providerStatus,undefined,m.retryAtMs);
-      showCatalogueIssue(wait?{...m.activeLookup,providerStatus:m.providerStatus,retryAtMs:m.retryAtMs}:
+      showCatalogueIssue(wait||[429,502,503,504].includes(m.providerStatus)?
+        {...m.activeLookup,providerStatus:m.providerStatus,retryAtMs:wait?m.retryAtMs:undefined}:
         m.timedOut?m.activeLookup:undefined);
     }
     // Automatic catalogue refreshes must not dismiss Settings or clear an

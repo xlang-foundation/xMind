@@ -366,6 +366,26 @@ test('a provider retry deadline suppresses automatic and early manual model look
  }
 });
 
+test('catalogue retry without a deadline excludes credentials and exhausted quota',async()=>{
+ const {BackendClient}=require('../client');
+ for(const [status,quota,expected] of [[429,false,429],[504,false,504],[401,false],[429,true],[503,true]]){
+  const posted=[];
+  let calls=0;
+  const error=BackendClient.responseError(502,{provider_status:status,
+    ...(quota?{provider_error_code:'insufficient_quota'}:{})});
+  const owner=new ProviderProfileController({providerProfiles:async()=>registry(),
+   discoverProfileModels:async()=>{calls++;throw error;}},m=>posted.push(m));
+  try{
+   await assert.rejects(owner.discover(),e=>e===error);
+   assert.equal(calls,1);
+   const result=posted.find(m=>m.type==='settings-state'&&!m.busy&&m.activeLookup);
+   assert.equal(result.providerStatus,expected);
+   assert.equal(result.retryAtMs,undefined);
+   assert.equal(result.timedOut,false);
+  }finally{owner.dispose();}
+ }
+});
+
 test('discovery deadlines exclude malformed hints and permanent quota refusals',()=>{
  const {BackendClient}=require('../client');
  for(const fields of [{retry_at_ms:1.2},{retry_at_ms:'PRIVATE'},{retry_at_ms:0},{retry_at_ms:1e15},

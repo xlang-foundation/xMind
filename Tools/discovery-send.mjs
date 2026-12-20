@@ -28,7 +28,13 @@ export function discoveryPeer(editor){
         }
         return;
       }
-      assert.equal(reads,2);
+      if(reads===2){
+        assert.ok(closed);
+        if(editor?.delayCatalogue)assert.ok(Date.now()>=editor.retryAt);
+        res.writeHead(429,{"Content-Type":"application/json"});
+        return res.end(JSON.stringify({error:{message:"Temporary limit"}}));
+      }
+      assert.equal(reads,3);
       assert.ok(closed);
       if(editor){
         if(editor.delayCatalogue)assert.ok(Date.now()>=editor.retryAt);
@@ -39,7 +45,7 @@ export function discoveryPeer(editor){
       res.end(JSON.stringify({object:"list",data:["handoff-test","alternate-test"].map(id=>({id,object:"model"}))}));
     },
     reply(step,body){
-      assert.equal(reads,Math.min(step,2));
+      assert.equal(reads,step===1?1:3);
       if(editor?.delayCatalogue&&step===1)assert.ok(Date.now()<editor.retryAt);
       assert.equal(closed,step>=2||!!editor?.delayCatalogue);
       assert.equal(body.tools?.length??0,0);
@@ -49,7 +55,7 @@ export function discoveryPeer(editor){
     },
     async audit(db,calls,cli,scoped){
       assert.equal(calls,prompts.length);
-      assert.equal(reads,2);
+      assert.equal(reads,3);
       assert.ok(closed);
       const runs=db.prepare("SELECT id,session_id,state FROM runs ORDER BY rowid").all();
       assert.deepEqual(runs.map(r=>r.state),prompts.map(()=>"completed"));
@@ -115,12 +121,23 @@ export async function discoverySendEdge(chromium,port){
     const notice=q("catalogue-timeout");
     await notice.waitFor();
     assert.match(await notice.innerText(),/Model list timed out/);
+    await q("prompt").fill(questions[1]);
+    const limited=page.waitForResponse(lookup);
+    await notice.getByRole("button",{name:"Retry model list"}).click();
+    const rejected=await limited;
+    assert.equal(rejected.status(),502);
+    assert.equal((await rejected.json()).provider_status,429);
+    await notice.filter({hasText:"HTTP 429"}).waitFor({timeout:4000});
+    assert.ok(await notice.getByRole("button",{name:"Retry model list"}).isEnabled());
+    assert.equal(await q("prompt").inputValue(),questions[1]);
+    assert.equal(await q("model").inputValue(),model);
+    assert.ok(await q("send").isEnabled());
+    console.log("MANUAL CATALOGUE RETRY AFTER 429 PASS");
     // Hold the real retry response so a queued Send would deadlock here.
     const cdp=await page.context().newCDPSession(page);
     const paused=Promise.withResolvers();
     cdp.once("Fetch.requestPaused",event=>paused.resolve(event));
     await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/provider/profiles/models",requestStage:"Response"}]});
-    await q("prompt").fill(questions[1]);
     await notice.getByRole("button",{name:"Retry model list"}).click();
     const response=await Promise.race([paused.promise,page.waitForTimeout(8000).then(()=>{throw Error("No model list retry");})]);
     assert.equal(response.responseStatusCode,200);
@@ -129,12 +146,12 @@ export async function discoverySendEdge(chromium,port){
     assert.ok(await q("send").isEnabled());
     await q("send").click();
     await page.getByText(answers[1],{exact:true}).first().waitFor();
-    assert.deepEqual(statuses,[504]);
+    assert.deepEqual(statuses,[504,502]);
     console.log("SEND DURING MODEL LIST RETRY PASS");
     await cdp.send("Fetch.continueRequest",{requestId:response.requestId});
     await notice.waitFor({state:"hidden"});
     await cdp.detach();
-    assert.deepEqual(statuses,[504,200]);
+    assert.deepEqual(statuses,[504,502,200]);
     assert.ok((await q("model").locator("option").allTextContents()).includes("alternate-test"));
     assert.equal(await q("model").inputValue(),model);
     const times=[];

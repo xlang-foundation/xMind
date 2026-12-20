@@ -154,3 +154,59 @@ models request returned 401 in under 200 ms each. Neither check locates
 the cause of the delay on the authenticated path. The native server
 maps TransportTimeout to 504 and maps provider HTTP errors to 502
 with a separate provider_status field.
+
+## Manual retry after a second refusal
+
+Mac trial retry1707 reproduced a lost retry control in external Edge.
+After a local 504 the first manual retry reached the controlled
+provider, which returned 429 without a retry deadline. The native
+response was 502 with provider_status 429. The active profile notice
+disappeared before Edge could show the rate limit.
+
+The updated shared client retains a manual retry for provider 429,
+502, 503 or 504 without a deadline. Explicit insufficient_quota
+errors are excluded from transient retries. A supplied valid future
+retry time still takes precedence. The controller and renderer suites
+cover permanent refusals, invalid status values and stale revisions.
+All 1,285 UI tests passed in suites1708.
+
+Using the handoff-discovery procedure above with the updated
+[peer and Edge driver](../../Tools/discovery-send.mjs), wait for a
+timeout, enter a draft, then manually retry twice. Verify that the first
+retry shows HTTP 429, preserves the model and draft, and leaves both
+controls enabled. Hold the second retry response until the follow-up
+finishes, then confirm the notice clears and an additional model appears.
+Check the next 30 submissions, including six double clicks, against the
+journal. Both trials recorded 32 completed runs, no extra messages,
+no queued prompts and no operations.
+
+| ARM64 backend | Trial | Session | Local timeout | Send p95 |
+| --- | --- | --- | ---: | ---: |
+| Mac | retry1709 | 11979ac6d133dad05e7f37ce6c7e8950 | 30,026 ms | 80 ms |
+| Linux guest | switch1710 | e7b353d6b22fb9afc61e03ccddf526ff | 30,011 ms | 120 ms |
+
+Edge 159.0.4402.72 ran headless on Mac. Send measures click to cleared
+composer, with response text checked separately. The public CantorServe
+homepage and anonymous model list returned 200 and 401 respectively.
+These observations do not establish authenticated inference availability.
+
+### Installed VS Code
+
+Repeat the installed sidebar test with EDITOR_TEST_DELAY=1 and
+version 0.1.172. Here the first response is a 503 with a 12-second
+wait. The next lookup returns 429 without a deadline, then the third
+lookup is held until the second answer arrives. Both installations
+preserved the draft and selection, honored the wait, then restored
+manual retry. CLI receipts and reopened usage matched for three turns,
+306 input, 30 output and ≥20 cached tokens. Linux also passed rollback
+to 0.1.171 and uninstall.
+
+| Platform | Trial | Session |
+| --- | --- | --- |
+| Mac ARM64 | editor1713 | 339bfe0316142d134d52147fcab46148 |
+| Linux ARM64 | sidebar-20261220T170717Z-86168 | 9548fe122267511fae1d72eadfd6e9b4 |
+
+The isolated Mac install emitted Node DEP0169 during installation.
+Both packages verified the same client digest
+`e0b27c8e39f7fd4ebffdf2fa04c2c96f7e3c6a06cd6ca68a8fc70047637cf6f2`.
+The Linux x64 package was built only. No Windows install was tested.

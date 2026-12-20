@@ -184,6 +184,7 @@ class BackendClient {
     // Native model discovery wraps upstream rejections in HTTP 502.
     if(status===502&&Number.isInteger(data?.provider_status)&&data.provider_status>=400&&data.provider_status<=599)
       error.providerStatus=data.provider_status;
+    if(error.providerStatus&&data.provider_error_code==='insufficient_quota')error.code='insufficient_quota';
     if((error.providerStatus===429||error.providerStatus===503)&&data.provider_error_code!=='insufficient_quota'&&
        Number.isSafeInteger(data.retry_at_ms)&&data.retry_at_ms>0&&data.retry_at_ms<=253402300799999)
       error.retryAtMs=data.retry_at_ms;
@@ -2261,7 +2262,7 @@ function providerEnrollmentWire(setup){
 // external revisions retire it, while our acknowledged model-only CAS rebases it.
 class ProviderProfileController {
   static retryDiscovery(error){
-    if(error.name==='TimeoutError'||error.name==='AbortError'||error.retryAtMs>Date.now())return false;
+    if(error.name==='TimeoutError'||error.name==='AbortError'||error.retryAtMs>Date.now()||error.code==='insufficient_quota')return false;
     const status=error.providerStatus??error.status;
     return status===502||status===503||(!Number.isInteger(status)&&error.name==='TypeError');
   }
@@ -2450,7 +2451,11 @@ class ProviderProfileController {
         }
         const text=wait?'Model list unavailable (HTTP '+wait.providerStatus+'). Retry after '+
           new Date(Math.ceil(wait.retryAtMs/1000)*1000).toLocaleString()+' (local time).':error.message;
-        this.post({type:'settings-state',busy:false,text,...(activeLookup?{activeLookup,timedOut,...wait}:{})});
+        // Keep an explicit retry available when the provider gives no deadline.
+        // A local timeout and an upstream HTTP 504 have different causes.
+        const refusal=error.code!=='insufficient_quota'&&[429,502,503,504].includes(error.providerStatus)
+          ?{providerStatus:error.providerStatus}:undefined;
+        this.post({type:'settings-state',busy:false,text,...(activeLookup?{activeLookup,timedOut,...refusal,...wait}:{})});
         this.post({type:'status',text:wait||error.code==='provider_key_unavailable'?text:`Model discovery failed: ${error.message} Open Settings to retry.`});
       }
       throw error;

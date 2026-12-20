@@ -6247,6 +6247,16 @@ test('background catalogue timeout stays scoped to the active saved profile and 
   assert.ok(notice.hidden);
   result('two',3,true);result('two',3,false);
   assert.ok(notice.hidden);
+  for(const providerStatus of [429,502,503,504,401,'429','PRIVATE']){
+   r.send({type:'settings-state',busy:false,activeLookup:{id:'two',revision:3,route:routes[0].id},providerStatus,text:'PRIVATE'});
+   if(![429,502,503,504].includes(providerStatus)){assert.ok(notice.hidden);continue;}
+   assert.equal(notice.hidden,false);
+   assert.ok(notice.textContent.includes('HTTP '+providerStatus));
+   assert.doesNotMatch(notice.textContent,/timed out|Retry after|PRIVATE/);
+   assert.ok(!notice.querySelector('button').disabled);
+   result('two',3,false);
+   assert.ok(notice.hidden);
+  }
   assert.equal(doc.getElementById('prompt').value,'Unsent work');
  }finally{r.dom.window.close();}
 });

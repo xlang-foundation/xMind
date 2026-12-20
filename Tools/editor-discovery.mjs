@@ -112,6 +112,13 @@ export async function driveSidebar(chromium,port,editor,version,file){
     console.log("EDITOR RETRY DELAY PASS",version);
   }
   await retry.click({timeout:4000});
+  await q("catalogue-timeout").filter({hasText:"HTTP 429"}).waitFor({timeout:5000});
+  assert.ok(await retry.isEnabled());
+  assert.equal(await q("prompt").inputValue(),editor.prompts[1]);
+  assert.equal(await q("model").inputValue(),"handoff-test");
+  assert.ok(await q("send").isEnabled());
+  console.log("EDITOR RETRY AFTER 429 PASS",version);
+  await retry.click({timeout:4000});
   await Promise.race([editor.retry.promise,delay(5000,null,{ref:false}).then(()=>{throw Error("Retry missing");})]);
   assert.equal(await q("prompt").inputValue(),editor.prompts[1]);
   assert.ok(await q("send").isEnabled());
