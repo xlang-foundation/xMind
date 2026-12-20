@@ -86,8 +86,9 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
       if(!rows.length&&!verifiedLocalRuns.has(id)&&!serverTurn(db,id,state)){
         // A local clarification can finish before provider dispatch.
         const kinds=db.prepare('SELECT kind FROM events WHERE run_id=? ORDER BY seq').all(id);
-        assert.deepEqual(kinds.map(e=>e.kind),
-          ['run.queued','run.running','conversation.assistant','run.completed'],
+        const expected=['run.queued','run.running','conversation.assistant','run.completed'];
+        if(kinds[2]?.kind==='agent.repository_instructions')expected.splice(2,0,'agent.repository_instructions');
+        assert.deepEqual(kinds.map(e=>e.kind),expected,
           'Unexpected turn without model records');
       }
       for(let i=0;i<rows.length;){

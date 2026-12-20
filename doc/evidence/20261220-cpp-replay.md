@@ -242,3 +242,62 @@ edit_syntax retry, Edge showed the CLI main guarded by ROMAN_CLI.
 Approving that change and denying a subsequent make proposal left the
 edit intact and the run cancelled. This isolated the CLI change while
 the Makefile still required repair.
+
+### Final build and independent CLI checks
+
+In the same Edge session, run `78f098973e86437a9d7510dc2c2b293d`
+edited roman.mk to build the program and tests separately and remove
+GoogleTest. xMind executed the approved forced build with status 0.
+Both executables printed MCMXCIV. The independent Mac mac1828 and
+Linux linux1829 checks found 3,999 correct conversions but both
+accepted 12x as XII.
+
+Run `49384fc551d94f259c3a1ec220d960e6` asked for one edit to reject
+non-digits and no commands. xMind added a digit check in roman.cpp.
+The UI correctly reported that the saved change needed verification.
+No benchmark source or test file was authored by the driver.
+
+After reviewing the four generated files, run these commands in
+the benchmark directory with XMIND_ROOT pointing to the checkout.
+
+```sh
+make -B -f roman.mk run
+node "$XMIND_ROOT/Tools/check-roman-cli.mjs"
+```
+
+On Linux, copy the four source files and the checker into the guest
+with the same toolchain as roman1822. Run make in /tmp with the four
+files and execute the checker from that working directory. No Mac
+binary is copied. The independent checker uses decimal place lookup
+tables for every valid input and requires exit 1 and empty stdout for
+13 invalid argument lists. It does not assess stderr formatting.
+Some generated errors contain literal backslash-n text.
+
+| Platform | Receipt | Build exit | Six assertions | Valid conversions | Invalid inputs |
+| --- | --- | ---: | --- | ---: | ---: |
+| Mac ARM64 | mac1831 | 0 | passed | 3999/3999 | 13/13 |
+| Linux ARM64 VM | linux1832 | 0 | passed | 3999/3999 | 13/13 |
+
+Final SHA-256 digests matched on both sides of each check.
+
+```
+cae1314648529636bd8bf1157e597ee228f35182d98841723b12c40e37bba389  roman.cpp
+e540e17a2b3342f7f1bb437b3fbc12d5998926e4e8db68a573fd19b4dc81fa92  roman.hpp
+a920f64a7c3b267a32e15c08d9a077afa021135333c7bbc0bb7a8efc6071d71f  roman_test.cpp
+aa78bab516d7866ab94693fa98941d128606df401e808dd64358e3d6f2e919c3  roman.mk
+```
+
+Edge follow-up `28ad7dd231de4c2d8d8d7b2a51bb5759` recovered from an
+empty stream. Approved operation `3da6200939d8823f348a1547ca80b656`
+forced the final build and ran both executables. Edge displayed exit
+0 and both MCMXCIV lines. Source hashes still matched.
+
+The journal recorded eight turns and 26 model requests including
+retries, with 88,161 input tokens, 6,647 output and 26 explicit cache
+zeros. The initial ledger verifier rejected the local clarification
+because repository guidance loaded before the answer. Audit1834
+allowed one guidance event at that position and passed all six
+verifier tests plus the full session replay. The counts matched
+a separate aggregation of model.usage events.
+
+This assisted multi-turn result leaves the one-request gate open.

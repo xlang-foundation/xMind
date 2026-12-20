@@ -7,7 +7,7 @@ import {ledger} from './check-edge-usage.mjs';
 
 // Synthetic events only. Run in the existing validation directory or guest.
 function audit({failure={reason:'provider_http_error',status:503},statuses=[503],interrupt,
-                gap=false,state='failed',receipt=false,missingFirst=false}={}){
+                gap=false,state='failed',receipt=false,missingFirst=false,local}={}){
   const file='usage-'+randomUUID()+'.sqlite';
   closeSync(openSync(file,'wx',0o600));
   const db=new DatabaseSync(file);
@@ -19,7 +19,13 @@ function audit({failure={reason:'provider_http_error',status:503},statuses=[503]
     db.prepare("INSERT INTO runs VALUES('r',?,'s')").run(state);
     const insert=db.prepare("INSERT INTO events(run_id,kind,payload) VALUES('r',?,?)");
     const emit=(kind,data={})=>insert.run(kind,JSON.stringify(data));
+    if(local)emit('run.queued');
     emit('run.running',{started_ms:100});
+    if(local){
+      for(const kind of local)emit(kind);
+      emit('conversation.assistant');emit('run.completed');
+      return ledger(file,'s')[0].calls;
+    }
     emit('budget.model_call.started',{attempt_id:'one',at_ms:101});
     emit('model.http_response',{status:200});
     if(!missingFirst)emit('model.usage',{prompt_tokens:10,completion_tokens:3,prompt_tokens_details:{cached_tokens:0}});
@@ -34,6 +40,12 @@ function audit({failure={reason:'provider_http_error',status:503},statuses=[503]
     return ledger(file,'s')[0].calls;
   }finally{db.close();unlinkSync(file)}
 }
+test('local clarification can load repository guidance once without any model calls',()=>{
+  const guidance='agent.repository_instructions';
+  for(const local of [[],[guidance]])assert.deepEqual(audit({state:'completed',local}),[]);
+  for(const local of [[guidance,guidance],[guidance,'tool.started'],['model.http_response']])
+    assert.throws(()=>audit({state:'completed',local}),assert.AssertionError);
+});
 const stream={reason:'provider_protocol_error',protocol_error_code:'chat_stream_error'};
 test('restart never charges backend downtime to an interrupted request',()=>{
   const failure={reason:'server_restart'};
