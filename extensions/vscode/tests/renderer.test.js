@@ -2550,6 +2550,34 @@ test('worker provider failures show the last recorded HTTP status for the same r
   assert.equal(doc.getElementById('prompt').value,'Keep my unsent benchmark request');assert.equal(r.posted.length,initialPosts);
  }finally{r.dom.window.close();}
 });
+test('failed HTTP requests show recorded attempt time only for matching ordered receipts',()=>{
+ const r=renderer(),run_id='a'.repeat(32),attempt_id='b'.repeat(32),start=Date.UTC(2026,11,19);
+ const event=(seq,kind,data)=>r.send({type:'event',event:{run_id,seq,kind,data}});
+ const failure=(status=503,seq=5)=>{
+  event(seq,'run.failed',{reason:'provider_http_error',status});
+  return r.dom.window.document.getElementById('run-failure').textContent;
+ };
+ const replay=(finish={},responseSeq=2)=>{
+  r.send({type:'reset-run'});
+  event(1,'budget.model_call.started',{attempt_id,at_ms:start});
+  event(responseSeq,'model.http_response',{status:503,request_id:'private-provider-id'});
+  event(3,'budget.model_call.finished',{attempt_id,at_ms:start+30101,was_started:true,...finish});
+ };
+ try{
+  replay();
+  assert.match(failure(),/Model request took 30\.10s · Finished 2026-12-19 00:00:30\.101 UTC/);
+  assert.doesNotMatch(failure(),/private-provider-id/);
+  assert.doesNotMatch(failure(429),/Model request took/);
+  assert.doesNotMatch(failure(503,2),/Model request took/);
+  event(6,'budget.model_call.started',{attempt_id:'c'.repeat(32),at_ms:start+40000});
+  assert.doesNotMatch(failure(503,7),/Model request took/);
+  for(const finish of [{was_started:false},{attempt_id:'d'.repeat(32)},{at_ms:start-1},{at_ms:'123'},{at_ms:1e15}]){
+   replay(finish);assert.doesNotMatch(failure(),/Model request took/);
+  }
+  replay({},4);assert.doesNotMatch(failure(),/Model request took/);
+  replay({at_ms:start});assert.match(failure(),/Model request took 0\.00s/);
+ }finally{r.dom.window.close();}
+});
 test('worker provider HTTP observations do not cross runs, newer responses or history resets',()=>{
  const r=renderer(),doc=r.dom.window.document,first='1'.repeat(32),second='2'.repeat(32),missing='3'.repeat(32);
  const response=(run_id,status)=>r.send({type:'event',event:{run_id,kind:'model.http_response',data:{status}}});

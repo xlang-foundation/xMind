@@ -693,11 +693,24 @@ function appendRunActivity(event){
     const current=!previous?.seq||!seq||seq>previous.seq;
     const matches=(!previous?.attempt||attempt===previous.attempt)&&
       (!previous?.generation||detail?.generation===previous.generation);
-    if(current&&(started||dispatch||event.kind==='model.http_response'||(fact&&matches))){
+    const finished=event.kind==='budget.model_call.finished';
+    if(current&&(finished||event.kind==='budget.model_call.interrupted')&&attempt&&attempt===previous?.attempt){
+      // Only a response between this attempt's start and finish can be timed.
+      const end=detail.at_ms;
+      const timed=finished&&seq&&previous.startedMs!==undefined&&previous.responseSeq<seq&&detail.was_started===true&&
+        Number.isSafeInteger(end)&&end>=previous.startedMs&&end<=253402300799999;
+      modelRequestFacts.set(event.run_id,{...previous,seq,startedMs:undefined,
+        timing:timed?{end,elapsed:end-previous.startedMs}:undefined});
+    }else if(current&&(started||dispatch||event.kind==='model.http_response'||(fact&&matches))){
       const binding=started?{attempt}:dispatch?{attempt,generation:workerBinding?detail.generation:undefined}:
         {attempt:previous?.attempt,generation:previous?.generation};
       modelRequestFacts.delete(event.run_id);
-      modelRequestFacts.set(event.run_id,{...binding,seq:seq??previous?.seq,...fact});
+      const startedMs=started
+        ?(seq&&attempt&&Number.isSafeInteger(detail.at_ms)&&detail.at_ms>0?detail.at_ms:undefined)
+        :seq&&binding.attempt===previous?.attempt&&(!dispatch||!previous?.generation||matches)?previous?.startedMs:undefined;
+      const responseSeq=event.kind==='model.http_response'?seq:
+        !started&&!dispatch&&fact?.status===previous?.status?previous?.responseSeq:undefined;
+      modelRequestFacts.set(event.run_id,{...binding,seq:seq??previous?.seq,...fact,startedMs,responseSeq});
       if(modelRequestFacts.size>64)modelRequestFacts.delete(modelRequestFacts.keys().next().value);
     }
   }
@@ -2548,6 +2561,11 @@ function runFailure(data,runId,seq){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }
   if(data?.reason==='provider_http_error'){
+    if(observed?.timing&&observed.status===status&&status>=400&&Number.isSafeInteger(seq)&&seq>observed.seq){
+      const {elapsed,end}=observed.timing;
+      const utc=new Date(end).toISOString().replace('T',' ').replace('Z',' UTC');
+      card.append(node('p','Model request took '+duration(elapsed)+' · Finished '+utc,'inspection-note'));
+    }
     const retry=data.retry_at_ms;
     if((status===429||status===503)&&data.provider_error_code!=='insufficient_quota'&&
         Number.isSafeInteger(retry)&&retry>0&&retry<=253402300799999){
