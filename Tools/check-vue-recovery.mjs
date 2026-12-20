@@ -6,19 +6,21 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ledger} from './check-edge-usage.mjs';
 
-const [file,session,workspace]=process.argv.slice(2);
+const [file,session,workspace,mode,...extra]=process.argv.slice(2);
+assert.ok(!extra.length&&(!mode||mode==='--restart'));
 assert.ok(file&&session&&workspace,'Expected database, session ID and Vue workspace');
 const prompts=[
   'Review the Vue TypeScript configuration and explain how the project checks types. Do not edit files or run commands.',
   'Check only the root tsconfig.json. Which target and module settings are configured? Quote the exact values. No edits or commands.',
   'Change the focus to module resolution. What is the exact moduleResolution value in that same file? Answer in one sentence, with no edits or commands.'
 ];
+if(mode)prompts.push('In the same root tsconfig.json, which directory receives compiler output, and is strict mode enabled? Quote the two settings. Do not change files or run commands.');
 const db=new DatabaseSync(file,{readOnly:true});
 try{
   db.exec('BEGIN');
   const rows=sql=>db.prepare(sql).all(session);
   const runs=rows('SELECT id,state FROM runs WHERE session_id=? ORDER BY rowid');
-  assert.deepEqual(runs.map(r=>r.state),['cancelled','completed','completed']);
+  assert.deepEqual(runs.map(r=>r.state),prompts.map((_,i)=>i?'completed':'cancelled'));
   const events=rows(`SELECT run_id,kind,payload FROM events
     WHERE run_id IN (SELECT id FROM runs WHERE session_id=?) ORDER BY seq`);
   const ofKind=k=>events.filter(e=>e.kind===k);
@@ -57,6 +59,12 @@ try{
   const answers=ofKind('conversation.assistant');
   assert.deepEqual(answers.map(e=>e.run_id),runs.slice(1).map(r=>r.id));
   const {compilerOptions:options}=JSON.parse(source);
+  if(mode){
+    assert.match(data(answers[2]).content,/"outDir"\s*:\s*"temp"/);
+    assert.match(data(answers[2]).content,/"strict"\s*:\s*true\b/);
+    assert.equal(options.outDir,'temp');
+    assert.equal(options.strict,true);
+  }
   for(const [index,field] of [[0,'target'],[0,'module'],[1,'moduleResolution']]){
     const expected=options[field];
     assert.match(expected,/^[a-z0-9]+$/i);

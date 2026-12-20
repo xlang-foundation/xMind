@@ -29,9 +29,13 @@ export function channel(input, output, guest = false, liveBuild = false) {
   return {
     accept: (socket) => add(guest ? -++count : ++count, socket),
     stop,
-    async read(ready) {
+    async read(ready, restart) {
       for await (const line of lines) {
         if (line === "stop" && guest) break;
+        if (line === "restart" && guest && restart) {
+          await restart();
+          continue;
+        }
         if (line === "ready" && !guest) {
           ready();
           continue;

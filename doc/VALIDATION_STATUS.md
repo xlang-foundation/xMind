@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Mac upgrade and Linux restart — 2026-12-19
+
+[Both idle restarts](evidence/20261219-mac-linux-idle-restart.md) preserved
+the saved conversation, provider and unsent Edge draft. The Mac server
+on port 56384 now runs the tested POSIX write fix. Both runtimes answered
+a fourth Vue question through CantorServe, with usage matching SQLite.
+
 ## macOS and Linux file write interruption — 2026-12-19
 
 [Stop and process loss](evidence/20261219-posix-write-interruption.md)

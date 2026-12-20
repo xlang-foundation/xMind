@@ -57,7 +57,7 @@ if(live){
   };
   const before=digest();
   assert.ok(!existsSync(cwd+'/temp/xmind-unit.json'));
-  await import('./linux-web-guest.mjs');
+  const {restarted}=await import('./linux-web-guest.mjs');
   assert.equal(digest(),before);
   log('VUE SOURCE unchanged',before);
   if(existsSync('/check-vue-recovery.mjs')){
@@ -68,7 +68,7 @@ if(live){
     db.close();
     assert.equal(sessions.length,1);
     const session=sessions[0].session_id;
-    run('/node',['/check-vue-recovery.mjs',file,session,cwd]);
+    run('/node',['/check-vue-recovery.mjs',file,session,cwd,...(restarted?['--restart']:[])]);
     log('VUE RECOVERY PASS '+session);
     process.exit(0);
   }

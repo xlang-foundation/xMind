@@ -1,8 +1,8 @@
 import { channel } from "./linux-web-channel.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { randomBytes } from "node:crypto";
-import { mkdirSync, copyFileSync } from "node:fs";
+import { randomBytes, createHash } from "node:crypto";
+import { mkdirSync, copyFileSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -16,7 +16,7 @@ const live =
 if (vue) live.prepareProvider();
 else if (live) live.prepare(workspace);
 else copyFileSync("/package.json", workspace + "/package.json");
-const child = spawn(
+const start = () => spawn(
   "/xmind",
   [
     "serve",
@@ -52,7 +52,8 @@ const child = spawn(
     stdio: ["ignore", "ignore", "inherit"],
   },
 );
-try {
+let child = start();
+async function ready() {
   for (let i = 0; i < 240; i++) {
     assert.equal(child.exitCode, null);
     assert.equal(child.signalCode, null);
@@ -61,22 +62,67 @@ try {
       assert.equal(res.status, 200);
       assert.match(await res.text(), /id="prompt"/);
       console.error("LINUX UI READY");
-      const bridge = channel(process.stdin, process.stdout, true, !!live);
-      const relay = live && (await live.listen(bridge));
-      process.stdout.write("ready\n");
-      await bridge.read();
-      relay?.close();
-      process.stdin.destroy();
-      break;
+      return;
     }
-    assert.ok(i < 239, "UI startup timeout");
     await delay(200);
   }
-} finally {
+  throw Error("UI startup timeout");
+}
+async function stop() {
   if (child.exitCode === null && child.signalCode === null) {
     const stopped = once(child, "exit");
     child.kill();
     await stopped;
   }
+}
+export let restarted = false;
+async function restart() {
+  assert.ok(!restarted, "Only one restart per recovery trial");
+  const { DatabaseSync } = await import("node:sqlite");
+  const snapshot = () => {
+    const db = new DatabaseSync("/tmp/state.sqlite", { readOnly: true });
+    try {
+      db.exec("BEGIN");
+      const states = db.prepare("SELECT state FROM runs ORDER BY rowid").all();
+      assert.deepEqual(states.map(r=>r.state), ["cancelled","completed","completed"]);
+      assert.equal(db.prepare("SELECT count(*) n FROM session_inbox WHERE state='queued'").get().n,0);
+      const hash = createHash("sha256");
+      for (const table of ["sessions","runs","operations","messages","events","session_inbox","credentials"]) {
+        hash.update(table);
+        const stmt = db.prepare("SELECT * FROM " + table + " ORDER BY rowid");
+        stmt.setReadBigInts(true);
+        for (const row of stmt.iterate()) {
+          hash.update(JSON.stringify(row, (_,v)=>typeof v === "bigint" ? v.toString() : v));
+        }
+      }
+      return hash.digest("hex");
+    } finally {
+      db.close();
+    }
+  };
+  const before = snapshot();
+  const pid = child.pid;
+  await stop();
+  child = start();
+  await ready();
+  assert.notEqual(child.pid, pid);
+  assert.equal(snapshot(), before, "Journal changed on idle restart");
+  restarted = true;
+  console.error("VUE RESTART PASS",pid,child.pid);
+}
+try {
+  await ready();
+  const bridge = channel(process.stdin, process.stdout, true, !!live);
+  const relay = live && (await live.listen(bridge));
+  process.stdout.write("ready\n");
+  try {
+    await bridge.read(undefined, vue && existsSync("/check-vue-recovery.mjs") ? restart : undefined);
+  } finally {
+    relay?.close();
+    bridge.stop();
+    process.stdin.destroy();
+  }
+} finally {
+  await stop();
 }
 if (live && !vue) live.verify(workspace);

@@ -44,7 +44,7 @@ tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-f
   -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs "${extra[@]}" -C "${ca:h}" cacert.pem
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
 shasum -a256 "$tag.cpio" "$tag.vm" "$ca" linux-xmind "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
-node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live 2>"$tag.console" | tee "$tag.host"
+node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live "${6:-}" 2>"$tag.console" | tee "$tag.host"
 # Vitest restores the terminal cursor without a trailing newline. Strip
 # only that control sequence at the beginning of a receipt line.
 tr -d '\r' <"$tag.console" | sed $'s/^\033\\[?25h//' | grep -E '^(XMIND |VUE )' | tee "$tag.receipts"
