@@ -80,13 +80,28 @@ export async function discoverySendEdge(chromium,port){
     const notice=q("catalogue-timeout");
     await notice.waitFor();
     assert.match(await notice.innerText(),/Model list timed out/);
-    await notice.getByRole("button",{name:"Open settings"}).click();
-    await q("settings-save").click();
-    await page.waitForFunction(()=>!document.querySelector("#provider-settings").open);
-    assert.deepEqual(statuses,[504,200]);
+    // Hold the real retry response so a queued Send would deadlock here.
+    const cdp=await page.context().newCDPSession(page);
+    const paused=Promise.withResolvers();
+    cdp.once("Fetch.requestPaused",event=>paused.resolve(event));
+    await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/provider/profiles/models",requestStage:"Response"}]});
+    await q("prompt").fill(questions[1]);
+    await notice.getByRole("button",{name:"Retry model list"}).click();
+    const response=await Promise.race([paused.promise,page.waitForTimeout(8000).then(()=>{throw Error("No model list retry");})]);
+    assert.equal(response.responseStatusCode,200);
+    assert.equal(await q("prompt").inputValue(),questions[1]);
+    assert.ok(await notice.getByRole("button",{name:"Fetching models…"}).isDisabled());
+    assert.ok(await q("send").isEnabled());
+    await q("send").click();
+    await page.getByText(answers[1],{exact:true}).first().waitFor();
+    assert.deepEqual(statuses,[504]);
+    console.log("SEND DURING MODEL LIST RETRY PASS");
+    await cdp.send("Fetch.continueRequest",{requestId:response.requestId});
     await notice.waitFor({state:"hidden"});
+    await cdp.detach();
+    assert.deepEqual(statuses,[504,200]);
     assert.ok((await q("model").locator("option").allTextContents()).includes("alternate-test"));
-    await send(1);
+    assert.equal(await q("model").inputValue(),model);
     const times=[];
     for(let i=2;i<questions.length;i++){
       await page.waitForFunction(()=>document.querySelector("#send:enabled")?.textContent.trim()==="Send ↑");

@@ -541,6 +541,13 @@ class BrowserController {
     if(current())await this.poll();
   }
   handle(message){
+    if(message?.type==='retry-model-list'){
+      const version=this.generation;
+      return this.profileController?.retrySavedList(message.lookup,()=>{
+        if(this.current(version))this.showSelectedModel();
+      });
+      return;
+    }
     // Release a pending read before the serialized discard and the next Send.
     if(message?.type==='discardProviderKey'){
       this.discoveryIntent=undefined;

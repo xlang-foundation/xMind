@@ -110,3 +110,47 @@ and zero operations. Each peer received exactly 32 chat requests. All
 before and after. The guest exited successfully. This measures local
 acknowledgement with a controlled model and excludes live provider
 latency and release qualification.
+
+## Retry from the composer
+
+After a saved active profile lookup times out, Retry model list uses
+the current saved credential. The renderer sends the profile ID, route
+and profile revision. It disables the retry button until settlement.
+The shared controller checks the selection, leaves a pending Settings
+draft alone, and uses the existing discovery path outside the chat queue.
+
+Repeat the two discovery commands above with the current
+[Edge scenario](../../Tools/discovery-send.mjs). The first lookup stalls
+for the native deadline. After HTTP 504, enter the follow-up and click
+Retry model list without opening Settings. Edge pauses the successful
+second catalogue response before delivery. Verify the draft and Send,
+submit the follow-up, and require the correct contextual answer before
+releasing the catalogue. The alternate model appears, the original
+selection stays active and the timeout notice disappears.
+
+| Runtime | Log | Session | Initial lookup | Send p95 |
+| --- | --- | --- | ---: | ---: |
+| macOS | switch1551 | 3c267a6105600c2697f24f5bfffbe140 | 30,014 ms | 70 ms |
+| Linux ARM64 | switch1552.handoff-discovery | 0563738965cfae86c1a23477d87bba4c | 30,009 ms | 140 ms |
+
+Edge 159.0.4402.72 on Mac passed both. Each p95 uses 30 subsequent
+click-to-composer-clear samples, including six double clicks. The
+controlled TLS peer saw two catalogue reads and 32 chat calls on each
+platform. Both journals matched all 32 distinct completed runs and
+ordered answers, with no queued entries or operations. All 31 Mac and
+25 Linux input checks matched. The Vue and xlang3 Git snapshots matched.
+
+All 1,276 browser and editor tests passed without skips (suites1553).
+After idle restart 1554, the served browser, client, chat and layout
+scripts matched the staged versions. The installed VS Code extension
+was not exercised with this new control.
+
+On the running Mac service, Edge received a local HTTP 504 for initial
+discovery at 30,484 ms and another after explicit retry at 30,085 ms
+(availability1555). The draft survived, the selected model stayed the
+same, Send remained enabled and the retry control returned. No chat
+was submitted. The public homepage returned 200 and the anonymous
+models request returned 401 in under 200 ms each. Neither check locates
+the cause of the delay on the authenticated path. The native server
+maps TransportTimeout to 504 and maps provider HTTP errors to 502
+with a separate provider_status field.

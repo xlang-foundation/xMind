@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Model list retry during chat — 2026-12-20
+
+[Edge on Mac and Linux ARM64](evidence/20261220-send-during-discovery.md#retry-from-the-composer)
+received a contextual reply before the model list retry completed.
+Both controlled sessions finished 32 turns. All 1,276 browser and editor
+tests passed. The installed editor and live generation need separate checks.
+
 ## Stop during workspace selection — 2026-12-20
 
 [Mac and Linux ARM64 in Edge](evidence/20261220-command-stop.md#stop-while-switching-workspaces)

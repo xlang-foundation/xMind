@@ -448,6 +448,28 @@ test('graph file attachments carry workspace identity and observed membership re
  await assert.rejects(client.graphRun('session','review',3,'Stale attachment','model',undefined,files,11),/membership changed/i);
 });
 const profileState=()=>({revision:1,active:'openai',profiles:[{id:'openai',route_id:'openai.responses',provider:'openai',model:'fixture-model',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true},{id:'anthropic.messages',provider:'anthropic',wire:'anthropic-messages',discovery:true}]});
+test('model list retry binds the active saved revision without taking over a Settings draft',async()=>{
+ const {ProviderProfileController}=require('../client'),calls=[],posted=[];
+ const controller=new ProviderProfileController({providerProfiles:async()=>profileState(),
+  discoverProfileModels:async(...args)=>{calls.push(args);return {models:[{id:'fixture-model'}]};}
+ },m=>posted.push(m));
+ const lookup={id:'openai',route:'openai.responses',revision:1};
+ let restored=0;
+ const retry=fields=>controller.retrySavedList({...lookup,...fields},()=>restored++);
+ try{
+  await controller.refresh();
+  await retry({revision:0});await retry({id:'other'});await retry({route:'anthropic.messages'});
+  assert.equal(calls.length,0);
+  await retry({key:'IGNORED'});
+  assert.deepEqual(calls,[['openai','openai.responses',undefined,1]]);
+  assert.equal(restored,1);
+  await controller.discover('UNSAVED',lookup.id,lookup.route);
+  await retry({});
+  assert.equal(controller.draft.key,'UNSAVED');
+  assert.equal(calls.length,2);
+  assert.doesNotMatch(JSON.stringify(posted),/UNSAVED|IGNORED/);
+ }finally{controller.dispose();}
+});
 test('client accepts only an advertised GenerateContent route and carries its native wire through profile admission',async()=>{
  const {ProviderProfileController,providerEnrollmentWire}=require('../client'),state=profileState();state.active='fixture-gemini';state.profiles.push({id:state.active,route_id:'fixture.custom-gemini',provider:'gemini',model:'fixture-gemini-model',revision:1});state.routes.push({id:'fixture.custom-gemini',provider:'gemini',wire:'gemini-generate-content',discovery:true});
  const requests=[],posted=[],client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{requests.push({url,options});return {ok:true,json:async()=>state};}),controller=new ProviderProfileController(client,message=>posted.push(message));

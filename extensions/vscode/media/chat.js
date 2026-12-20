@@ -4695,9 +4695,16 @@ function showCatalogueTimeout(lookup){
   catalogueNotice.hidden=!lookup;
   catalogueNotice.replaceChildren();
   if(!lookup)return;
-  const retry=node('button','Open settings');
-  retry.onclick=()=>openSettings();
-  catalogueNotice.append('Model list timed out. Your selected model is unchanged. ',retry);
+  const retry=node('button','Retry model list'),open=node('button','Open settings');
+  retry.type=open.type='button';
+  retry.onclick=()=>{
+    if(!retry.isConnected||retry.disabled||!currentLookup(lookup)||settings.open)return;
+    retry.disabled=true;
+    retry.textContent='Fetching models…';
+    api.postMessage({type:'retry-model-list',lookup:{id:lookup.id,route:lookup.route,revision:lookup.revision}});
+  };
+  open.onclick=()=>openSettings();
+  catalogueNotice.append('Model list timed out. Your selected model is unchanged. ',retry,' ',open);
 }
 function openSettings(section){
   settingsProfileSelection=profileState?.active||'';byId('provider-key').value='';byId('settings-status').textContent='';
@@ -5138,6 +5145,9 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='permission-grants-error'){byId('permission-grants-status').textContent=m.text||'Could not load saved permissions.';}
   else if(m.type==='provider-wire'){const label=byId('provider-mode');label.textContent=m.wire==='gemini-generate-content'?'Gemini GenerateContent':m.wire==='anthropic-messages'?'Claude Messages':providerWireLabel(m.wire)||'';label.hidden=!label.textContent;}
+  else if(m.type==='model-list-retry-ended'){
+    if(timedOutProfile&&currentLookup(m.lookup)&&currentLookup(timedOutProfile))showCatalogueTimeout(timedOutProfile);
+  }
   else if(m.type==='settings-state'){
     if(!m.busy&&currentLookup(m.activeLookup))showCatalogueTimeout(m.timedOut?m.activeLookup:undefined);
     // Automatic catalogue refreshes must not dismiss Settings or clear an

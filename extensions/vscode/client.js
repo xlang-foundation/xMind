@@ -2303,6 +2303,22 @@ class ProviderProfileController {
     this.invalidate();
     this.releaseDiscovery?.();
   }
+  async retrySavedList(lookup,restoreSelection){
+    const active=this.state?.profiles.find(p=>p.id===this.state.active);
+    if(!this.current(this.epoch)||!active?.model||active.id!==lookup?.id||
+       active.route_id!==lookup.route||active.revision!==lookup.revision)return;
+    try{
+      if(this.draft)return;
+      await this.discover(undefined,active.id,active.route_id);
+      if(this.current(this.epoch)&&this.state.active===active.id&&this.choice()?.savedCredential)
+        restoreSelection();
+    }catch{
+      // Discovery already publishes a scoped Settings result. Never replay chat.
+    }finally{
+      if(this.current(this.epoch))this.post({type:'model-list-retry-ended',
+        lookup:{id:active.id,route:active.route_id,revision:active.revision}});
+    }
+  }
   async discover(key,id,route_id){
     // Settings may open while automatic discovery for the same saved profile is pending.
     const pending=this.savedLookup;

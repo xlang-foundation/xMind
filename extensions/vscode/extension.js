@@ -800,6 +800,15 @@ async function activate(context) {
         });
         return;
       }
+      if(message?.type==='retry-model-list'){
+        const owner=profileController,version=generation;
+        if(panel===view&&workspaceBackend.epoch===workspaceEpoch&&vscode.workspace.isTrusted)
+          void owner?.retrySavedList(message.lookup,()=>{
+            if(panel===view&&owner===profileController&&version===generation&&workspaceBackend.epoch===workspaceEpoch)
+              owner.models(selectedModel);
+          });
+        return;
+      }
       if(message?.type==='history-older'){
         const pager=historyPager;
         void pager?.publishOlder(post,()=>panel===view&&workspaceBackend.epoch===workspaceEpoch&&
