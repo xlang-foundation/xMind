@@ -314,7 +314,7 @@ function syncTurnResult(){
     if(checks>1)checkAction=[checks+' browser checks',checks-failedChecks-unknownChecks+' passed',
       failedChecks&&failedChecks+' failed',unknownChecks&&unknownChecks+' unverified'].filter(Boolean).join(' · ');
     const timing=testOrderNotice(rows.map(row=>row.facts));
-    text=[fileAction,timing,text,checkAction,lastRead].filter(Boolean).join(' · ');
+    text=[fileAction,timing,text,rerunNotice(selected),checkAction,lastRead].filter(Boolean).join(' · ');
   }
   if(turnResult.textContent!==text)turnResult.textContent=text;
   turnResult.hidden=!text;
@@ -2116,6 +2116,36 @@ function orderedOperations(runId){
 function recordedActions(runId){
   return orderedOperations(runId).filter(row=>row.action).map(row=>[row.id,row.action]);
 }
+// Only compare the final pair of foreground commands separated by
+// confirmed edits. A zero exit alone says nothing about test coverage.
+function rerunNotice(runId){
+  let latest,edited=false;
+  for(let i=currentOperations.length-1;i>=0;i--){
+    const item=currentOperations[i];
+    if(item.run_id!==runId)continue;
+    const row=operationRows.get(item.id);
+    if(!row||row.runId!==runId||item.state!=='succeeded'||!item.workspace_id)return '';
+    if(latest&&latest.workspace_id!==item.workspace_id)return '';
+    if(row.facts.changed&&latest){edited=true;continue;}
+    if(item.tool!=='run_process'||!row.validCommand||!Number.isSafeInteger(row.facts.exit))return '';
+    if(!latest){
+      if(row.facts.exit!==0||row.facts.testFailure||row.facts.cancelledTests)return '';
+      latest=item;
+      continue;
+    }
+    if(!edited||row.facts.exit<=0)return '';
+    // The remaining turn budget can shorten the second timeout.
+    // Keep all other bindings, including the environment, private.
+    const identity=command=>{
+      const plan=JSON.parse(command.arguments_json);
+      delete plan.timeout_ms;
+      return JSON.stringify(plan);
+    };
+    if(identity(item)!==identity(latest))return '';
+    return 'Same command after edit · exit '+row.facts.exit+' → 0';
+  }
+  return '';
+}
 function testOrderNotice(facts){
   let earlier=0,total=0;
   for(const fact of facts){
@@ -2397,7 +2427,8 @@ function syncCompletedActions(){
   const runId=byId('runs').value,card=completedCards.get(runId);
   const actions=card?.isConnected?recordedActions(runId):[];
   const facts=actions.map(([id])=>operationRows.get(id).facts);
-  const signature=JSON.stringify([runId,actions,facts]);
+  const rerun=actions.length?rerunNotice(runId):'';
+  const signature=JSON.stringify([runId,actions,facts,rerun]);
   if(signature===completedSignature)return;
   completedPanel?.remove();
   completedPanel=undefined;completedSignature=signature;
@@ -2412,6 +2443,7 @@ function syncCompletedActions(){
   flag(facts.filter(f=>f.commandFailed).length,'failed command','failed commands','process-interrupted');
   flag(facts.filter(f=>f.nonzeroExit).length,'nonzero exit','nonzero exits','process-interrupted');
   flagRecordedOutcomes(facts,flag);
+  if(rerun)heading.append(node('span',' · '+rerun,'command-rerun'));
   const timing=testOrderNotice(facts);
   if(timing)heading.append(node('span',' · '+timing));
   if(facts.some(f=>f.lostServer))
@@ -3222,7 +3254,9 @@ function operations(items){
     if(lostServer)facts.lostServer=true;
     if(check==='outcome unavailable')facts.unresolved=true;
     if(check?.startsWith('failed'))facts.checkFailed=true;
-    operationRows.set(item.id,{id:item.id,signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts,check});sections.push(section);
+    const validCommand=item.tool==='run_process'&&reviewable&&!!outcome&&!terminationSignal(outcome)&&
+      !processPlan?.background&&!processPlan?.persistent;
+    operationRows.set(item.id,{id:item.id,signature,section,runId:item.run_id,action:recordedAction(item,outcome,verifiedFile,check),facts,check,validCommand});sections.push(section);
   }
   for(const [index,section] of sections.entries())if(container.children[index]!==section)container.insertBefore(section,container.children[index]||null);
   syncFailedActions();syncCompletedActions();

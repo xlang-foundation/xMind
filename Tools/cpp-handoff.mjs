@@ -121,6 +121,7 @@ export async function cppEdge(chromium,port){
     await p.goto("http://127.0.0.1:"+port+"/ui/");
     const q=id=>p.locator("#"+id);
     const files=recipe(process.cwd()+"/vue-benchmark");
+    const commands=[];
     const review=async(label,name,before,after)=>{
       await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
       const button=p.getByRole("button",{name:label,exact:true});
@@ -135,6 +136,7 @@ export async function cppEdge(chromium,port){
         assert.deepEqual(argv,["/usr/bin/make",...args]);
       }
       const id=await section.getAttribute("data-operation-id");
+      if(!name)commands.push(id);
       assert.match(id,/^[a-f0-9]{32}$/);
       const reviewed=p.locator('section[data-operation-id="'+id+'"]').getByRole("button",{name:label,exact:true});
       console.log("CPP REVIEW",label,name||"make",id);
@@ -154,6 +156,33 @@ export async function cppEdge(chromium,port){
       await p.reload();
       await p.getByText(answers[i],{exact:true}).first().waitFor();
     }
+    const actions=q("history").locator("details.completed-actions");
+    await actions.waitFor();
+    const summary=actions.locator("summary");
+    console.log("CPP OUTCOMES",await summary.innerText());
+    assert.match(await summary.innerText(),/1 nonzero exit.*Same command after edit · exit 2 → 0/);
+    if(!await actions.evaluate(el=>el.open))await summary.click();
+    for(const [index,code] of [[1,2],[2,0]]){
+      const button=actions.getByRole("button",{name:new RegExp("Review action .*Command · exit "+code+"$")});
+      await button.click();
+      const command=q("operations").locator('section[data-operation-id="'+commands[index]+'"]');
+      await command.waitFor();
+      assert.ok(await command.evaluate(el=>document.activeElement===el));
+      assert.match(await command.innerText(),new RegExp("exit "+code+"\\b","i"));
+    }
+    await q("details-metrics").click();
+    const panel=q("inspector-metrics");
+    await panel.locator(".session-stat-grid").first().waitFor();
+    const stats=await panel.locator(".session-stat-grid > div").evaluateAll(nodes=>
+      Object.fromEntries(nodes.map(n=>[n.querySelector("dt").innerText,n.querySelector("dd").innerText.replaceAll(",","")])));
+    for(const [name,value] of Object.entries({Turns:2,Requests:13,"Failed turns":0,Input:1391,Output:130,"Total tokens":1521,"Cached input":260}))
+      assert.equal(stats[name],String(value),name);
+    for(const [number,count] of [[1,6],[2,7]]){
+      const details=panel.locator('details.turn-usage[data-number="'+number+'"]');
+      if(!await details.evaluate(el=>el.open))await details.locator("summary").click();
+      assert.equal(await details.locator("tbody tr").count(),count);
+    }
+    console.log("CPP METRICS PASS",JSON.stringify(stats));
     console.log("CPP EDGE PASS",browser.version(),await q("sessions").inputValue());
   }finally{await browser.close();}
 }

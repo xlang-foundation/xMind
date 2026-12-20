@@ -59,3 +59,37 @@ The focused guest run used the private TLS section. The full launcher
 was not run. Standalone zsh -n returned 1 without a diagnostic on
 both the prior and current full launcher. All four changed Node
 modules passed syntax checks.
+
+## Reviewing a command before and after a repair
+
+Repeat the controlled replay. After the second reload, the selected
+turn's collapsed Recorded actions summary must retain the nonzero exit
+and show “Same command after edit · exit 2 → 0”. Expand the list and
+click Review on each command. Activity must focus the matching
+operation ID and show its actual exit. The comparison requires two
+foreground commands in the same run and workspace separated by
+verified file changes. All proposal fields except timeout must match.
+This reports exit codes without inferring test coverage or causality.
+
+Open Metrics and expand both turns. The first has six requests and
+the second has seven. The controlled peer reported 1,391 input tokens,
+130 output, 260 cached input and 1,521 total. Check zero failed turns
+despite the intermediate nonzero exit.
+
+| Backend | Session | Make exit 2 | Make exit 0 after edit |
+| --- | --- | --- | --- |
+| Mac 1250 | 3292ee4ebd235fbdbc75253d058ba883 | aeb19e94b2f3ff4519360808bb2ff19c | b6307dad4d9e1b425aee1b6eca5553c8 |
+| Linux ARM64 1251 | 5c589f3b7107cd5d5925fcd3b438a6d1 | 379fc8615fa40b637e72b63817fc931c | 57c209f2b7166900932a06cca3bb456b |
+
+In 1246 the old summary displayed only the nonzero count. The metrics
+driver mistook the message sequence for the displayed turn number.
+Trials 1247 and 1249 showed that the remaining run budget changed the
+timeout between identical commands. Diagnostic script 1248 had a
+quoting error. The revised tests reject mismatched arguments,
+environment, executable identity, directory, profile revision,
+workspace, unverified edits and subsequent changes.
+
+All 1,266 browser and editor tests passed with zero skips (1252).
+All 3,109 manifest and 29 additional checks matched. Mac Edge verified
+startup after an idle restart (1253). Served renderer SHA-256 was
+e77a6553125e64b52d2b0f0719afe8fa69993c60703569998c35aab33ce0177b.

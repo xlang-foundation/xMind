@@ -944,6 +944,21 @@ for(const order of ['transcript-first','operations-first'])test('completed reply
   select();assert.ok(record());actions([]);assert.equal(record(),null);actions();
   assert.match(record().textContent,/1 nonzero exit/);
   assert.doesNotMatch(record().textContent,/failed command/);
+  const rerun={...cmd,id:'rerun',result_json:JSON.stringify({...processOutcomeFixture(),operation_id:'rerun',exit_code:0})};
+  const withPlan=patch=>({...rerun,arguments_json:JSON.stringify({...JSON.parse(cmd.arguments_json),...patch})});
+  const retried=()=>record().querySelector('.command-rerun');
+  actions([cmd,edit,withPlan({timeout_ms:30000})]);
+  assert.match(retried().textContent,/Same command after edit · exit 7 → 0/);
+  assert.match(record().textContent,/1 nonzero exit/);
+  assert.doesNotMatch(record().textContent,/fixtureAttack|PRIVATE|SECRET/);
+  for(const patch of [{arguments:['other']},{profile_revision:3},{environment:[{name:'KEY',value:'PRIVATE'}]},
+    {directory_id:'elsewhere'},{executable_id:'new'},{background:true},{timeout_ms:-1}]){
+    actions([cmd,edit,withPlan(patch)]);assert.equal(retried(),null);
+  }
+  for(const items of [[cmd,rerun],[cmd,edit,{...rerun,workspace_id:'other'}],[cmd,edit,rerun,{...edit,id:'later'}],
+    [cmd,{...edit,state:'uncertain'},rerun],[cmd,edit,{...rerun,state:'failed'}]]){
+    actions(items);assert.equal(retried(),null);
+  }
   actions([{...cmd,state:'failed'}]);
   assert.match(record().textContent,/1 failed command/);
   assert.doesNotMatch(record().textContent,/nonzero exit/);
