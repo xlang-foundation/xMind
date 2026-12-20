@@ -2,6 +2,11 @@
 import assert from "node:assert/strict";
 const questions=["No tools. What is 17 plus 6?","No tools. Double the previous result."];
 const answers=["The sum is 23.","Twice that is 46."];
+const sampleSize=30;
+for(let i=1;i<=sampleSize;i++){
+  questions.push("No tools. Add "+i+" to 46 and give the sum.");
+  answers.push("The result for "+i+" is "+(46+i)+".");
+}
 
 export function discoveryPeer(){
   let reads=0,closed=false;
@@ -17,22 +22,27 @@ export function discoveryPeer(){
       res.end(JSON.stringify({object:"list",data:["handoff-test","alternate-test"].map(id=>({id,object:"model"}))}));
     },
     reply(step,body){
-      assert.equal(reads,step);
-      assert.equal(closed,step===2);
+      assert.equal(reads,Math.min(step,2));
+      assert.equal(closed,step>=2);
       assert.equal(body.tools?.length??0,0);
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(questions[step-1]));
       if(step===2)assert.ok(body.messages.some(m=>m.role==="assistant"&&m.content.includes(answers[0])));
       return {content:answers[step-1]};
     },
     audit(db,calls){
-      assert.equal(calls,2);
+      assert.equal(calls,questions.length);
       assert.equal(reads,2);
       assert.ok(closed);
       const runs=db.prepare("SELECT id,session_id,state FROM runs ORDER BY rowid").all();
-      assert.deepEqual(runs.map(r=>r.state),["completed","completed"]);
-      assert.equal(runs[0].session_id,runs[1].session_id);
+      assert.deepEqual(runs.map(r=>r.state),questions.map(()=>"completed"));
+      assert.equal(new Set(runs.map(r=>r.session_id)).size,1);
+      assert.equal(new Set(runs.map(r=>r.id)).size,questions.length);
+      const messages=db.prepare("SELECT json_extract(payload,'$.content') content FROM messages WHERE role=? AND session_id=? ORDER BY seq");
+      for(const [role,expected] of [["user",questions],["assistant",answers]])
+        assert.deepEqual(messages.all(role,runs[0].session_id).map(m=>m.content),expected);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM session_inbox").get().n,0);
       assert.equal(db.prepare("SELECT count(*) AS n FROM operations").get().n,0);
-      console.error("DISCOVERY SEND JOURNAL PASS",JSON.stringify(runs));
+      console.error("DISCOVERY SEND JOURNAL PASS",runs[0].session_id,runs.length,runs[2].id,runs.at(-1).id);
     }
   };
 }
@@ -77,6 +87,30 @@ export async function discoverySendEdge(chromium,port){
     await notice.waitFor({state:"hidden"});
     assert.ok((await q("model").locator("option").allTextContents()).includes("alternate-test"));
     await send(1);
+    const times=[];
+    for(let i=2;i<questions.length;i++){
+      await page.waitForFunction(()=>document.querySelector("#send:enabled")?.textContent.trim()==="Send ↑");
+      await q("prompt").fill(questions[i]);
+      await page.evaluate(()=>{
+        window.sendPending=false;
+        document.addEventListener("click",()=>{
+          const b=document.querySelector("#send");
+          window.sendPending=b.disabled&&b.textContent==="Sending…";
+        },{once:true});
+      });
+      const before=performance.now();
+      if(i%5===2)await q("send").dblclick();
+      else await q("send").click();
+      await page.waitForFunction(()=>document.querySelector("#prompt").value==="");
+      times.push(Math.ceil(performance.now()-before));
+      assert.ok(await page.evaluate(()=>window.sendPending),"Pending state missing at click "+i);
+      await page.getByText(answers[i],{exact:true}).first().waitFor();
+      assert.equal(await q("model").inputValue(),model);
+    }
+    const sorted=[...times].sort((a,b)=>a-b);
+    const p95=sorted[Math.ceil(times.length*.95)-1];
+    console.log("MODEL SEND MS",JSON.stringify(times),"p95",p95);
+    assert.ok(p95<=1000);
     console.log("DISCOVERY SEND EDGE PASS",browser.version(),elapsed,"ms");
   }finally{await browser.close();}
 }
