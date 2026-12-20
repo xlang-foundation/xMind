@@ -280,8 +280,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const ops = db
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
-      const changes = db.prepare("select arguments,result from operations where tool='replace_file' order by rowid").all();
+      const changes = db.prepare("select arguments,result from operations where tool='replace_file' and state='succeeded' order by rowid").all();
       db.close();
+      const denial = runs.pop(), denied = ops.pop();
+      assert.equal(denial.session_id, session);
+      assert.equal(denial.state, "failed");
+      assert.equal(denied.run_id, denial.id);
+      assert.equal(denied.tool, "replace_file");
+      assert.equal(denied.state, "denied");
+      console.error("HANDOFF denied " + JSON.stringify({session, run:denial.id, operation:denied.id}));
       assert.equal(changes.length, 3);
       const hash = text => createHash("sha256").update(text).digest("hex");
       for (const [i, change] of changes.entries()) {
@@ -332,12 +339,13 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       ]);
       assert.deepEqual(
         usage.turns.map((t) => t.run_id),
-        runs.map((r) => r.id),
+        [...runs, denial].map((r) => r.id),
       );
       assert.deepEqual(
         usage.turns.map((t) => t.requests.length),
-        [2, 2, 6, 0, 0],
+        [2, 2, 6, 0, 0, 0],
       );
+      assert.equal(usage.turns.at(-1).failure_reason, "permission_denied");
       assert.deepEqual(
         usage.turns.flatMap((t) =>
           t.requests.map((r) => [r.input, r.output, r.cache, r.total]),
@@ -387,36 +395,90 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         { cwd: root, timeout: 5000 },
       );
       assert.equal(oracle.status, 0);
-      // A later manual edit must make the last restore stale.
-      const suffix = "// Simulated developer edit after redo.\n";
-      assert.equal(readFileSync(file, "utf8"), fixed);
-      local?.files.get("clamp.cjs").push(fixed + suffix);
-      appendFileSync(file, suffix, {flag:constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW});
-      const response = await fetch("http://127.0.0.1:" + port + "/v1/operations/" + ops.at(-1).id + "/restore", {
-        method:"POST", headers:{Authorization:"Bearer " + auth, "Content-Type":"application/json"},
-        body:JSON.stringify({session_id:session}), signal:AbortSignal.timeout(5000),
-      });
-      console.error("HANDOFF stale restore", response.status);
-      assert.equal(response.status, 202);
-      const stale = await response.json();
-      assert.equal(stale.restored_operation_id, ops.at(-1).id);
-      assert.equal(stale.session_id, session);
+      // Scope every inverse to the same successful redo. Neither a denial nor
+      // a conflict may consume that saved version or overwrite newer bytes.
+      const suffix = "// Simulated developer edit during restore review.\n";
       const ledger = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", {readOnly:true});
+      const requestRestore = async () => {
+        const response = await fetch("http://127.0.0.1:" + port + "/v1/operations/" + ops.at(-1).id + "/restore", {
+          method:"POST", headers:{Authorization:"Bearer " + auth, "Content-Type":"application/json"},
+          body:JSON.stringify({session_id:session}), signal:AbortSignal.timeout(5000),
+        });
+        assert.equal(response.status, 202);
+        const run = await response.json();
+        assert.equal(run.restored_operation_id, ops.at(-1).id);
+        assert.equal(run.session_id, session);
+        return run.id;
+      };
+      async function waitForRow(query, id) {
+        const stmt = ledger.prepare(query);
+        for (let i = 0; i < 150; i++) {
+          const row = stmt.get(id);
+          if (row) return row;
+          await new Promise(resolve => setTimeout(resolve, 40));
+        }
+        throw Error("Missing restore evidence for " + id);
+      }
+      async function failedRun(id) {
+        const row = await waitForRow("select payload from events where run_id=? and kind='run.failed'", id);
+        const run = ledger.prepare("select state,session_id from runs where id=?").get(id);
+        assert.equal(run.session_id, session);
+        assert.equal(run.state, "failed");
+        return JSON.parse(row.payload).reason;
+      }
       try {
-        const state = ledger.prepare("select state from runs where id=? and session_id=?");
-        for (let i=0; i<100 && state.get(stale.id, session)?.state !== "failed"; i++)
-          await new Promise(resolve => setTimeout(resolve, 30));
-        assert.equal(state.get(stale.id, session)?.state, "failed");
-        const events = ledger.prepare("select payload from events where run_id=? and kind='run.failed'").all(stale.id);
-        assert.equal(events.length, 1);
-        assert.equal(JSON.parse(events[0].payload).reason, "file_version_conflict");
-        assert.equal(ledger.prepare("select count(*) as n from operations where run_id=?").get(stale.id).n, 0);
-        assert.equal(ledger.prepare("select count(*) as n from operations").get().n, 8);
+        for (const decision of ["deny", "allow"]) {
+          const id = await requestRestore();
+          const pending = await waitForRow("select id from operations where run_id=? and state='awaiting_approval'", id);
+          const [review] = await cli([...scoped, "review", id, pending.id, "--json"]);
+          assert.equal(review.session_id, session);
+          assert.equal(review.operation_id, pending.id);
+          assert.equal(review.tool, "replace_file");
+          const plan = JSON.parse(review.arguments_json);
+          assert.equal(plan.path, "clamp.cjs");
+          assert.equal(plan.before_content, fixed);
+          assert.equal(plan.after_content, source);
+          assert.equal(readFileSync(file, "utf8"), fixed);
+          if (decision === "allow") {
+            local?.files.get("clamp.cjs").push(fixed + suffix);
+            appendFileSync(file, suffix, {flag:constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW});
+          }
+          const [receipt] = await cli([...scoped, "decide", id, pending.id, "--stdin", "--json"],
+            JSON.stringify({review_id:review.review_id, decision}));
+          assert.equal(receipt.operation_id, pending.id);
+          assert.equal(receipt.run_id, id);
+          assert.equal(receipt.review_id, review.review_id);
+          assert.equal(receipt.decision, decision);
+          const reason = await failedRun(id);
+          const rows = ledger.prepare("select state from operations where run_id=?").all(id);
+          assert.equal(rows.length, 1);
+          console.error("HANDOFF decision", decision, id, pending.id, receipt.state, rows[0].state, reason);
+          assert.equal(receipt.state, decision === "deny" ? "denied" : "ready");
+          assert.equal(rows[0].state, decision === "deny" ? "denied" : "failed");
+          assert.equal(reason, decision === "deny" ? "permission_denied" : "file_version_conflict");
+          const watch = [...scoped, "watch", id, "--after", "0", "--jsonl"];
+          const basic = await cli(watch, "", 1);
+          assert.equal(basic.at(-1).kind, "run.failed");
+          assert.equal(basic.at(-1).payload.reason, undefined);
+          const diagnostics = await cli([...watch, "--diagnostics"], "", 1);
+          assert.equal(diagnostics.at(-1).payload.reason, reason);
+          const [history] = await cli([...scoped, "usage", session, "--diagnostics", "--json"]);
+          const turn = history.turns.find(t => t.run_id === id);
+          assert.equal(turn.failure_reason, reason);
+          assert.equal(turn.requests.length, 0);
+          assert.equal(history.summary.total.value, 1155);
+          console.error("HANDOFF replay", id, reason, "private by default, watch and usage agree");
+          assert.equal(readFileSync(file, "utf8"), decision === "deny" ? fixed : fixed + suffix);
+        }
+        const stale = await requestRestore();
+        assert.equal(await failedRun(stale), "file_version_conflict");
+        assert.equal(ledger.prepare("select count(*) as n from operations where run_id=?").get(stale).n, 0);
+        assert.equal(ledger.prepare("select count(*) as n from operations").get().n, 11);
+        assert.equal(readFileSync(file, "utf8"), fixed + suffix);
+        console.error("HANDOFF conflict", stale, "file_version_conflict 0 operations, developer edit preserved");
       } finally {
         ledger.close();
       }
-      assert.equal(readFileSync(file, "utf8"), fixed + suffix);
-      console.error("HANDOFF conflict", stale.id, "file_version_conflict 0 operations, developer edit preserved");
       console.error("HANDOFF PASS 3 turns 10 requests 6 tests + undo and redo");
     },
   };

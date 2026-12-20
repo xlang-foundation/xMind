@@ -183,6 +183,7 @@
                 "process_timeout_uncertain",
                 "workspace_effect_uncertain",
                 "file_effect_uncertain",
+                "permission_denied",
                 "permission_expired",
                 "model_call_limit",
                 "mcp_effect_uncertain",

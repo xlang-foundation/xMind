@@ -1463,6 +1463,7 @@ const turnStopLabels=new Map([
   ['process_timeout_uncertain','The command timed out. Its process group stopped, but changes may remain.'],
   ['workspace_effect_uncertain','An earlier operation has an unknown outcome. Check the workspace before continuing.'],
   ['file_effect_uncertain','The file operation has an unknown outcome. Inspect the file before retrying.'],
+  ['permission_denied','Permission was denied. Review earlier actions in Activity before deciding whether to request another change.'],
   ['permission_expired','The approval window closed. Review earlier actions, then request a new proposal for any unfinished work.'],
   ['mcp_access_revoked','Server access changed. Check MCP settings before starting a new request.'],
   ['mcp_catalogue_changed','The server or its tools changed. Review MCP settings before trying again.'],

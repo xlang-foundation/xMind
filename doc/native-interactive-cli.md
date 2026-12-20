@@ -1479,6 +1479,14 @@ revision, tool, arguments, resources and expiry. Obtain a fresh review after
 restart. The authenticated local owner supplies the authority. Clients cannot
 supply an actor or grant future permissions through this command.
 
+For a failed restore, use `watch --diagnostics` or `usage --diagnostics`
+to distinguish `permission_denied` from `file_version_conflict`. A file
+can change between review and execution. A ready receipt alone cannot
+confirm a write. Inspect the terminal event and operation before proposing
+another change. Update strict diagnostic validators to the current
+[watch](watch-v1.schema.json) and [usage](session-usage-v1.schema.json)
+schemas. See the [Mac and Linux replay](evidence/20261220-review-conflicts.md).
+
 Exit 0 returns the matching receipt. State `ready` authorizes one attempt.
 Watch for actual execution and its outcome. State `denied` rejects it.
 Exit 1 means missing, expired, changed or already decided. Exit 2 indicates

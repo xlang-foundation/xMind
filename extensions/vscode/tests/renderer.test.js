@@ -4293,6 +4293,17 @@ test('stream failure metrics identify the provider signal without exposing raw d
  }finally{r.dom.window.close();}
 });
 
+test('a denied action explains why the run stopped without suggesting an automatic retry',()=>{
+ const r=renderer();
+ try{
+  r.send({type:'event',event:{kind:'run.failed',data:{reason:'permission_denied',message:'PRIVATE'}}});
+  const card=r.dom.window.document.getElementById('run-failure');
+  assert.equal(card.hidden,false);
+  assert.match(card.textContent,/Permission was denied.*earlier actions in Activity/);
+  assert.doesNotMatch(card.textContent,/PRIVATE|Execution failed|retry/i);
+ }finally{r.dom.window.close();}
+});
+
 test('a stale edit stops the batch without claiming previous changes were undone',()=>{
  const r=renderer();
  try{

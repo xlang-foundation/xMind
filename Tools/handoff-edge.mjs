@@ -44,7 +44,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         assert.ok(visible.includes("Math.max"));
         if (name === "Allow creation") {
           assert.equal(await section.locator("pre.after").textContent(), original);
-        } else if (name === "Allow edit") {
+        } else if (name === "Allow edit" || name === "Deny") {
           assert.equal(targets.length, 3);
           assert.equal(await section.locator("pre.before").textContent(), targets[1]);
           assert.equal(await section.locator("pre.after").textContent(), targets[2]);
@@ -55,7 +55,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       for (const path of targets) assert.ok(visible.includes(path), "Missing approval target " + path);
       assert.equal(await p.locator("#access-mode").inputValue(), "default");
       console.log(
-        "EDGE approve " + JSON.stringify({ session: active, run, operation }),
+        (name === "Deny" ? "EDGE deny " : "EDGE approve ") + JSON.stringify({ session: active, run, operation }),
       );
       await button.click();
       await p.locator('section[data-operation-id="' + operation + '"]')
@@ -121,7 +121,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         Array.from({length: number === 3 ? 6 : 2}, (_, i) => [String(99 + 2 * number + i), "10", "20"]),
       );
     }
-    for (const [before, after] of [[repaired, original], [original, repaired]]) {
+    for (const [action, before, after] of [["undo", repaired, original], ["redo", original, repaired], ["deny", repaired, original]]) {
       await p.locator("#details-activity").click();
       const panel = p.locator("#operation-activity");
       await panel.waitFor();
@@ -130,8 +130,21 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       const restore = p.locator('#operations section[data-operation-id="' + lastEdit + '"]')
         .getByRole("button", {name: /Restore previous contents .*clamp\.cjs/});
       await restore.click();
-      await allow("Allow edit", "clamp.cjs", before, after);
-      console.log("EDGE RESTORE", after === original ? "undo" : "redo", lastEdit);
+      if (action === "deny") {
+        await allow("Deny", "clamp.cjs", before, after);
+        const run = await p.locator("#runs").inputValue();
+        for (const phase of ["live", "reload"]) {
+          if (phase === "reload") await p.reload();
+          const failure = p.locator("#run-failure");
+          await failure.waitFor();
+          assert.match(await failure.innerText(), /Permission was denied.*earlier actions in Activity/s);
+          assert.equal(await p.locator("#runs").inputValue(), run);
+          console.log("EDGE DENIAL", phase, run);
+        }
+      } else {
+        await allow("Allow edit", "clamp.cjs", before, after);
+        console.log("EDGE RESTORE", action, lastEdit);
+      }
     }
     console.log("EDGE HANDOFF PASS", browser.version());
   } catch (error) {
@@ -176,6 +189,38 @@ if (process.argv[2] === "--verify") {
     // Historical repair-only receipts.
     assert.equal(journal.ops.length, 6);
     assert.equal(journal.runs.length, 3);
+  }
+  if (process.argv[5] === "--decisions") {
+    assert.equal(journal.ops.length, 8);
+    const denied = rows(process.argv[3], "HANDOFF denied ");
+    assert.equal(denied.length, 1);
+    assert.deepEqual(rows(process.argv[4], "EDGE deny "), denied);
+    assert.equal(denied[0].session, journal.runs[0].session_id);
+    const edge = readFileSync(process.argv[4], "utf8").split(/\r?\n/);
+    for (const phase of ["live", "reload"])
+      assert.ok(edge.includes("EDGE DENIAL " + phase + " " + denied[0].run));
+    const guest = readFileSync(process.argv[3], "utf8").split(/\r?\n/);
+    const decisions = guest.filter(line => line.startsWith("HANDOFF decision "));
+    assert.equal(decisions.length, 2);
+    const seen = new Set([...journal.ops.map(op => op.id), ...journal.runs.map(r => r.id)]);
+    const unique = id => {
+      assert.match(id, /^[a-f0-9]{32}$/);
+      assert.ok(!seen.has(id));
+      seen.add(id);
+    };
+    unique(denied[0].run);
+    unique(denied[0].operation);
+    for (const [i, line] of decisions.entries()) {
+      const [, , choice, run, op, ...outcome] = line.split(" ");
+      unique(run);
+      unique(op);
+      assert.deepEqual([choice, ...outcome], i === 0
+        ? ["deny", "denied", "denied", "permission_denied"]
+        : ["allow", "ready", "failed", "file_version_conflict"]);
+      assert.ok(guest.includes("HANDOFF replay " + run + " " + outcome.at(-1) +
+        " private by default, watch and usage agree"));
+    }
+    console.log("HANDOFF MATCH denial, review conflict and diagnostic replay verified");
   }
   const approved = rows(process.argv[4], "EDGE approve ");
   assert.deepEqual(
