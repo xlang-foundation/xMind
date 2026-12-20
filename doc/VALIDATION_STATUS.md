@@ -6,6 +6,8 @@ The [GCD exercise](evidence/20261220-gcd.md) produced three files.
 The original test program failed to link on both targets. After
 supervised edits in Edge, independent builds passed eight generated
 assertions and 454 CLI checks on Mac and Linux ARM64.
+xMind compiled and executed both programs on the Mac across multiple
+turns. The test returned success and the example printed 6.
 One-request project completion remains open.
 
 ## Recovered requests in Edge — 2026-12-20
