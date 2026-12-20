@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Linux recovery and cross-platform CLI — 2026-12-19
+
+[Linux command and recovery checks](evidence/20261219-linux-command-recovery.md)
+passed on the ARM64 guest, including process retirement and removal
+recovery. The web-enabled application CLI passed on both Linux and
+macOS after moving listen ahead of the browser URL announcement.
+The Linux run also checked the console queue and JSON schemas.
+
 ## Linux and Mac Edge checks — 2026-12-19
 
 [External Edge on this Mac](evidence/20261219-linux-mac-edge.md)

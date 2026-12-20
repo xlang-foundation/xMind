@@ -88,6 +88,9 @@ export async function verifyChatQueue(binary,workspace){
         out+=chunk;
         if(!sent&&out.includes('"type":"prompt_')&&out.endsWith('\n')){
           sent=true;
+          // An unconfirmed receipt terminates chat immediately. Sending /exit
+          // here races the child closing stdin. Still require its failure below.
+          if(out.includes('"type":"prompt_queue_unconfirmed"'))return;
           if(fast())child.stdin.end();
           else child.stdin.write('/exit\n');
         }

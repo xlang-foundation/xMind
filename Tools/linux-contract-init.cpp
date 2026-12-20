@@ -60,6 +60,38 @@ int main(int argc,char** argv) {
         std::printf("XMIND START %s\n",argv[i]);
         auto pid=fork();
         if(pid==0){
+            if(!std::strcmp(argv[i],"/edit_skip") || !std::strcmp(argv[i],"/session_model") ||
+               !std::strcmp(argv[i],"/application_cli")){
+                if(!start_loopback() || mkdir("/tmp/vue-benchmark",0700) ||
+                   link("/package.json","/tmp/vue-benchmark/package.json") || chdir("/tmp"))_exit(126);
+                setenv("HOME","/tmp",1);
+                if(!std::strcmp(argv[i],"/edit_skip"))
+                    execl("/node","/node","/Native/tests/edit_skip_replay.mjs","/xmind","/commands",
+                        "/tmp/vue-benchmark","/","/stdlib",static_cast<char*>(nullptr));
+                else if(!std::strcmp(argv[i],"/session_model"))
+                    execl("/node","/node","/Native/tests/posix_session_model.mjs","/xmind","/","/stdlib",
+                        "/ui","/tmp/vue-benchmark","/packages","/web",static_cast<char*>(nullptr));
+                else
+                    execl("/node","/node","/Native/tests/application_cli_contract.mjs","/xmind","/","/stdlib",
+                        "/ui","/tmp/vue-benchmark","/packages","","/web",static_cast<char*>(nullptr));
+                perror("node contract");_exit(127);
+            }
+            const char* option=nullptr;
+            if(std::strcmp(argv[i],"/owner_loss")==0)option="--owner-loss";
+            else if(std::strcmp(argv[i],"/server_owner_loss")==0)option="--server-owner-loss";
+            else if(std::strcmp(argv[i],"/removal_before")==0)option="--removal-before";
+            else if(std::strcmp(argv[i],"/removal_rollback")==0)option="--removal-rollback";
+            else if(std::strcmp(argv[i],"/removal_collision")==0)option="--removal-collision";
+            else if(std::strcmp(argv[i],"/removal_modified")==0)option="--removal-modified";
+            else if(std::strcmp(argv[i],"/removal_missing")==0)option="--removal-missing";
+            if(option||std::strcmp(argv[i],"/commands")==0){
+                if(!start_loopback()){perror("loopback");_exit(126);}
+                // The contract exercises both absolute and workspace-relative execution.
+                const char* program="/tmp/xmind_posix_commands_contract";
+                if(link("/commands",program)&&errno!=EEXIST){perror("fixture link");_exit(126);}
+                execl(program,program,"/tmp","/","/tmp",option,static_cast<char*>(nullptr));
+                perror("commands");_exit(127);
+            }
             if((std::strcmp(argv[i],"/web_ui")==0 || std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
                !start_loopback()){perror("loopback");_exit(126);}
             if(std::strcmp(argv[i],"/web_ui")==0){
@@ -88,7 +120,12 @@ int main(int argc,char** argv) {
         }
         if(pid<0)poweroff(false);
         int status=0;
-        while(waitpid(pid,&status,0)<0)if(errno!=EINTR)poweroff(false);
+        // PID 1 also adopts orphaned descendants of interrupted commands.
+        for(;;){
+            const auto reaped=waitpid(-1,&status,0);
+            if(reaped==pid)break;
+            if(reaped<0&&errno!=EINTR)poweroff(false);
+        }
         std::printf("XMIND WAIT %s status=%d\n",argv[i],status);
         if(!WIFEXITED(status)||WEXITSTATUS(status)!=0)poweroff(false);
     }

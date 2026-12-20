@@ -3,8 +3,8 @@
 setopt extendedglob
 set -euo pipefail
 umask 077
-[[ $# == 6 && $2 == journal-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-web.zsh directory journal-stem Image SDK-bin xlang3-source platform-data-deb'
+[[ ( $# == 6 || ( $# == 7 && $7 == --contracts ) ) && $2 == journal-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-web.zsh directory journal-stem Image SDK-bin xlang3-source platform-data-deb [--contracts]'
   exit 2
 }
 tools=${0:A:h}
@@ -59,3 +59,31 @@ printf '%s\n' 'XMIND KERNEL Linux 6.12.115-0-virt aarch64' 'XMIND START /web_ui'
   'XMIND WAIT /web_ui status=0' 'XMIND GUEST PASS' | cmp - "$tag.receipts"
 grep -q '^EDGE PASS ' "$tag.result"
 shasum -a256 -c "$tag.inputs"
+if [[ ${7:-} == --contracts ]]; then
+  # Keep the fault-injection binary out of the Edge test image.
+  ninja -f linux-journal.ninja -j 3 linux-commands
+  (
+    cd "$root"
+    print -l extensions extensions/vscode extensions/vscode/node_modules
+    find extensions/vscode/node_modules/{ajv,fast-deep-equal,fast-uri,json-schema-traverse,require-from-string} \
+      \( -name test -o -name tests -o -name .git \) -prune -o \
+      \( -type d -o -type f \( -name '*.js' -o -name '*.json' \) \) -print | LC_ALL=C sort
+  ) >"$tag.validator-list"
+  (cd "$root";tar --format=newc -cf "$d/$tag.validator" --no-recursion -T "$d/$tag.validator-list")
+  tar --format=newc -cf "$tag.contracts" --no-recursion -s ',^linux-commands$,commands,' \
+    linux-commands -C "$root" Tools Tools/application-{client,store}-v1.mjs \
+    doc doc/{watch,session-usage}-v1.schema.json Native Native/tests \
+    Native/tests/{posix_session_model,cli_host_retry,cli_a2a_resubscribe,application_cli_contract,edit_skip_replay}.mjs
+  cat "$tag.cpio" "$tag.contracts" "$tag.validator" >"$tag.tests.cpio"
+  shasum -a256 "$tag.tests.cpio" linux-commands >>"$tag.inputs"
+  for scenario in commands owner_loss server_owner_loss removal_before removal_rollback \
+      removal_collision removal_modified removal_missing edit_skip session_model application_cli; do
+    "$d/$base.vm" "$image" "$d/$tag.tests.cpio" "$scenario" >"$tag.$scenario.serial" 2>"$tag.$scenario.err"
+    ! grep -q 'Initramfs unpacking failed' "$tag.$scenario.serial" || exit 1
+    tr -d '\r' <"$tag.$scenario.serial" | grep '^XMIND ' | tee "$tag.$scenario.receipts"
+    printf '%s\n' 'XMIND KERNEL Linux 6.12.115-0-virt aarch64' "XMIND START /$scenario" \
+      "XMIND WAIT /$scenario status=0" 'XMIND GUEST PASS' | cmp - "$tag.$scenario.receipts"
+  done
+  grep -Fq 'Validated emitted JSONL records against watch-v1.schema.json' "$tag.application_cli.serial"
+  shasum -a256 -c "$tag.inputs"
+fi

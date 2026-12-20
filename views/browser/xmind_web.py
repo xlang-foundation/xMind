@@ -381,6 +381,9 @@ def prepare(port=0):
     _listener = socket.socket()
     _listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     _listener.bind(('127.0.0.1', port))
+    # The native launcher publishes this URL as soon as prepare returns.
+    # Queue immediate connections while Uvicorn initializes the application.
+    _listener.listen(2048)
     return _listener.getsockname()[1]
 
 

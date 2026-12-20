@@ -23,7 +23,11 @@ loader.initialRamdiskURL = URL(fileURLWithPath: args[2])
 loader.commandLine = "console=hvc0 panic=-1 rdinit=/init -- " + names.map { "/" + $0 }.joined(separator: " ")
 let config = VZVirtualMachineConfiguration()
 config.cpuCount = 2
-config.memorySize = (names.contains("web_ui") ? 1792 : names.contains("mcp_dispatch") ? 1280 : 768) * 1024 * 1024
+let webTests = ["web_ui", "session_model", "application_cli", "edit_skip"]
+let commandTests = ["commands", "owner_loss", "server_owner_loss", "mcp_dispatch"]
+let web = names.contains { webTests.contains($0) }
+let commands = names.contains { commandTests.contains($0) || $0.hasPrefix("removal_") }
+config.memorySize = (web ? 1792 : commands ? 1280 : 768) * 1024 * 1024
 config.bootLoader = loader
 config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 let port = VZVirtioConsoleDeviceSerialPortConfiguration()

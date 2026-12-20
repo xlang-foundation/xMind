@@ -39,7 +39,7 @@ rule link
 function compile(file, flags = '', base = xlang) {
   assert.match(file,/^[A-Za-z0-9_./+-]+\.c(pp)?$/);
   assert.ok(!file.includes('..'));
-  const out = prefix + (flags.includes('-DXMIND_UNIFIED_EXECUTABLE') ? '-unified-' : '-') + file.replaceAll('/','_') + '.o';
+  const out = prefix + (flags.includes('-DXMIND_REMOVAL_CRASH_CONTRACT') ? '-removal-' : flags.includes('-DXMIND_UNIFIED_EXECUTABLE') ? '-unified-' : '-') + file.replaceAll('/','_') + '.o';
   const rule = file.endsWith('.cpp') ? 'cpp' : 'cc';
   lines.push(`build ${out}: ${rule} ${base}/${file}\n  extra = ${flags}`);
   return out;
@@ -124,6 +124,12 @@ const agent = [
   'gemini_provider','responses_context_transport'
 ].map(name => http('src/'+name+'.cpp'));
 link('linux-xmind',[...entry,...agent,cli[1],...dispatch,...handlers,...yaml,...common,'libcurl.so.4'],
+  '-fexperimental-library -Wl,--gc-sections');
+// Compile the removal fault-injection hooks only into the test executable.
+const commands = ['tests/posix_commands_contract.cpp','src/posix_workspace_files.cpp',
+  'apps/posix_validation.cpp'].map(file=>compile('Native/'+file,httpFlags+' -DXMIND_REMOVAL_CRASH_CONTRACT',app));
+link('linux-commands',[...commands,agent.find(f=>f.endsWith('_skill_context.cpp.o')),
+  ...dispatch.filter(f=>!f.endsWith('_posix_workspace_files.cpp.o')),...yaml,...common,'libcurl.so.4'],
   '-fexperimental-library -Wl,--gc-sections');
 const webModules = [];
 function webModule(name, files, libs=[], options='') {
