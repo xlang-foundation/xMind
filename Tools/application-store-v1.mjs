@@ -10,7 +10,7 @@ const terminalCodes = new Map([['run.completed', 0], ['run.failed', 1], ['run.ca
 const providerCodes = new Map([
   [400, ['context_length_exceeded']], [401, ['invalid_api_key']], [404, ['model_not_found']],
   [429, ['rate_limit_exceeded','concurrency_limit_exceeded','insufficient_quota']],
-  [501, ['unsupported_capability']], [503, ['model_unavailable']]
+  [501, ['unsupported_capability']], [503, ['model_unavailable','service_unavailable']]
 ]);
 function recordHttpFailure(request, {status, provider_error_code, retry_at_ms}) {
   if (!Number.isInteger(status) || status < 400 || status > 599) return;

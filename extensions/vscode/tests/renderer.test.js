@@ -3366,7 +3366,7 @@ test('request details distinguish timeout evidence and partial cache coverage ac
   }
   for(const [status,code,label] of [[429,'insufficient_quota','Quota exhausted'],[429,'rate_limit_exceeded','Rate limited'],
     [429,'concurrency_limit_exceeded','Concurrency limit'],
-    [503,'model_unavailable','Model unavailable'],[400,'context_length_exceeded','Context limit'],
+    [503,'model_unavailable','Model unavailable'],[503,'service_unavailable','Service unavailable'],[400,'context_length_exceeded','Context limit'],
     [401,'invalid_api_key','Invalid API key'],[404,'model_not_found','Model not found'],[501,'unsupported_capability','Unsupported capability']]){
    show({failure:'provider_http_error',http_status:status,provider_error_code:code});
    for(const root of roots)assert.ok(root.textContent.includes('HTTP '+status+' · '+label));

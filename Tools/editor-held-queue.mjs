@@ -30,7 +30,8 @@ export function heldQueuePeer(editor,root){
         editor.started.resolve();
         await editor.release.promise;
         res.writeHead(503,{"Content-Type":"application/json"});
-        res.end('{"error":{"code":"model_unavailable"}}');
+        res.end(JSON.stringify({error:{code:"service_unavailable",type:"service_unavailable",
+          message:"Private upstream detail",param:null}}));
       }else send({content:answer});
     },
     audit(db,calls){
@@ -111,7 +112,16 @@ export async function driveHeldQueue(frame,editor,version){
   }
   const {session,ids:[id,request_id],enqueue}=editor;
   const list=()=>editor.command(["inbox",session]);
-  await q("run-failure").filter({hasText:"503"}).waitFor({timeout:7000});
+  const failure=q("run-failure");
+  await failure.filter({hasText:"service outage (HTTP 503)"}).waitFor({timeout:7000});
+  assert.match(await failure.textContent(),/Code: service_unavailable/);
+  assert.doesNotMatch(await failure.textContent(),/Private upstream detail|selected model is unavailable/i);
+  const usage=await editor.command(["usage",session,"--diagnostics"]);
+  const request=usage.turns[0].requests[0];
+  assert.equal(request.http_status,503);
+  assert.equal(request.provider_error_code,"service_unavailable");
+  assert.ok(!JSON.stringify(usage).includes("Private upstream detail"));
+  console.log("EDITOR SERVICE OUTAGE PASS",version,session);
   const held=rows.first().locator(".inbox-hold").filter({hasText:"An earlier turn failed"});
   await held.waitFor({timeout:6000});
   assert.equal(await q("sessions").inputValue(),session);
@@ -121,6 +131,10 @@ export async function driveHeldQueue(frame,editor,version){
   assert.deepEqual((await list()).items.map(i=>i.hold_reason),["previous_turn_failed","earlier_prompt"]);
   await q("new").click({timeout:5000});
   await rows.first().waitFor({state:"detached",timeout:5000});
+  // Clearing the old inbox precedes acknowledgement of the new session.
+  assert.match(session,/^[a-f0-9]{32}$/);
+  await q("sessions").locator('option:checked:not([value=""]):not([value="'+session+'"])')
+    .waitFor({state:"attached",timeout:5000});
   assert.notEqual(await q("sessions").inputValue(),session);
   await q("sessions").selectOption(session,{timeout:5000});
   await held.waitFor({timeout:5000});

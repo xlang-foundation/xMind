@@ -4274,7 +4274,7 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
     if(availability){
         const auto& a=*availability;
         const bool valid=(a.status==429&&(a.code.empty()||a.code=="insufficient_quota"||a.code=="rate_limit_exceeded"||a.code=="concurrency_limit_exceeded"))||
-            (a.status==503&&(a.code.empty()||a.code=="model_unavailable"));
+            (a.status==503&&(a.code.empty()||a.code=="model_unavailable"||a.code=="service_unavailable"));
         if(failure!=AgentWorkerModelFailure::provider_failure||!valid||
            (a.retry_at_ms&&(*a.retry_at_ms<0||*a.retry_at_ms>253402300799999LL)))
             throw std::invalid_argument("Invalid provider availability diagnostic");

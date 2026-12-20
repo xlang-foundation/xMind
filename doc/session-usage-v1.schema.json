@@ -294,7 +294,7 @@
           "required": ["http_status"],
           "oneOf": [
             {"properties":{"http_status":{"const":429},"provider_error_code":{"enum":["insufficient_quota","rate_limit_exceeded","concurrency_limit_exceeded"]}}},
-            {"properties":{"http_status":{"const":503},"provider_error_code":{"const":"model_unavailable"}}},
+            {"properties":{"http_status":{"const":503},"provider_error_code":{"enum":["model_unavailable","service_unavailable"]}}},
             {"properties":{"http_status":{"const":501},"provider_error_code":{"const":"unsupported_capability"}}},
             {"properties":{"http_status":{"const":400},"provider_error_code":{"const":"context_length_exceeded"}}},
             {"properties":{"http_status":{"const":401},"provider_error_code":{"const":"invalid_api_key"}}},

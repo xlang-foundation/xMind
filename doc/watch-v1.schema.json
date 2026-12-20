@@ -892,6 +892,7 @@
         "rate_limit_exceeded",
         "concurrency_limit_exceeded",
         "model_unavailable",
+        "service_unavailable",
         "unsupported_capability",
         "context_length_exceeded",
         "invalid_api_key",

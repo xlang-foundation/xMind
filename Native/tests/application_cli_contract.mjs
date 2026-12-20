@@ -1335,7 +1335,7 @@ if(process.platform!=='win32'){
    else if(http){
     events.splice(1,1); // The failed HTTP request has no token receipt.
     const failure=scenario==='retryDiskHttpLimit'?limited:{reason:'provider_http_error',status:503,
-     provider_error_code:scenario==='retryDiskHttpMismatch'?'insufficient_quota':'model_unavailable',
+     provider_error_code:scenario==='retryDiskHttpMismatch'?'insufficient_quota':scenario==='retryDiskHttpService'?'service_unavailable':'model_unavailable',
      retry_at_ms:scenario==='retryDiskHttpMismatch'?'30000':1900000000001};
     events.push(['run.failed',{...failure,body:token}]);
    }
@@ -1883,7 +1883,7 @@ if(process.platform!=='win32'){
        assert.equal(writes,0);
        assert.throws(()=>open().state(request_id),/Unknown request/);
       }
-      for(const name of ['retryDiskProtocol','retryDiskProtocolMalformed','retryDiskHttpLimit','retryDiskHttpUnavailable','retryDiskHttpMismatch','retryDiskSuccess','retryDiskFail','retryDiskFailEmpty','retryDiskFailMalformed','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
+      for(const name of ['retryDiskProtocol','retryDiskProtocolMalformed','retryDiskHttpLimit','retryDiskHttpUnavailable','retryDiskHttpService','retryDiskHttpMismatch','retryDiskSuccess','retryDiskFail','retryDiskFailEmpty','retryDiskFailMalformed','retryDiskTimeout','retryDiskEdit','retryDiskPlan','retryDiskStream']){
        const file=resolve('cli-retry-'+randomBytes(12).toString('hex')+'.sqlite');
        let disk;
        const reopenHost=()=>{
@@ -1925,7 +1925,7 @@ if(process.platform!=='win32'){
          const row=saved.requests[1],limited=name==='retryDiskHttpLimit',bad=name==='retryDiskHttpMismatch';
          assert.equal(row.failure,'provider_http_error');
          assert.equal(row.http_status,limited?429:503);
-         assert.equal(row.provider_error_code,bad?undefined:limited?'rate_limit_exceeded':'model_unavailable');
+         assert.equal(row.provider_error_code,bad?undefined:limited?'rate_limit_exceeded':name==='retryDiskHttpService'?'service_unavailable':'model_unavailable');
          assert.equal(row.retry_at_ms,bad?undefined:limited?1900000000000:1900000000001);
          assert.equal(row.input,undefined);
          assert.equal(row.output,undefined);

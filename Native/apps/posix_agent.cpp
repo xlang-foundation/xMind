@@ -1934,6 +1934,7 @@ class PosixAgent final : public RunExecutor {
             if ((error.status == 400 && error.code == "context_length_exceeded") ||
                 error.code == "insufficient_quota" || error.code == "rate_limit_exceeded" ||
                 (error.status == 429 && error.code == "concurrency_limit_exceeded") ||
+                (error.status == 503 && error.code == "service_unavailable") ||
                 error.code == "model_unavailable" || error.code == "unsupported_capability")
                 provider_error_code = error.code;
         } catch (const cantorserve::IncompleteAction& error) {

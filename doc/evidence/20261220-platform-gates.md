@@ -35,6 +35,12 @@ each supported release platform.
 
 ## Latest Vue availability check
 
+[Live readiness and service error](20261220-service-readiness.md#live-vue-check-in-edge)
+confirmed CantorServe HTTP 503 with `service_unavailable` in Edge and
+SQLite. The separate public readiness endpoint also returned HTTP 503.
+
+### Earlier request
+
 In live1715, Mac Edge submitted a read-only root package question in
 session `c387ba4b49e6971ef88c8bd1b46c46fc`. Run
 `069861d1997f4af6b5741f15ab335edb` recorded one read and zero effect
