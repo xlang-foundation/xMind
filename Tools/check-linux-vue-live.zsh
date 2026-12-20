@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --cleared || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--cleared|--timeout|--stall|--readonly|--stop-stall]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --cleared || $6 == --cleared-retry || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--cleared|--cleared-retry|--timeout|--stall|--readonly|--stop-stall]'
   exit 2
 }
 tools=${0:A:h}
@@ -54,8 +54,9 @@ elif [[ ${6:-} == --mixed ]]; then
 elif [[ ${6:-} == --send ]]; then
   extra=(check-vue-send.mjs)
   audit=SEND
-elif [[ ${6:-} == --cleared ]]; then
+elif [[ ${6:-} == --cleared* ]]; then
   extra=(check-vue-cleared.mjs check-edge-usage.mjs receipt-outage.mjs linux-receipt-fault.mjs)
+  if [[ $6 == --cleared-retry ]]; then extra+=(check-restored-usage.mjs); fi
   audit=CLEARED
 elif [[ ${6:-} == --receipt ]]; then
   extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)
@@ -74,7 +75,7 @@ fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
   -s ",^$binary$,xmind," "$tag.init" "$tag.files" "$binary" \
   -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs "${extra[@]}" -C "${ca:h}" cacert.pem
-if [[ ${6:-} == --cleared ]]; then
+if [[ ${6:-} == --cleared* ]]; then
   # This VM has no upstream relay. Trust only its own temporary test peer.
   trap 'rm -f "$tag.key" "$tag.crt"' EXIT
   "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \

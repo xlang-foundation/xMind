@@ -1,0 +1,45 @@
+Trial vue-live-20261220T054801Z-94357
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND 3f7fc91cb293442142a758f0a8d417c4f87afe4c4d6e289237a3dc912c071a53
+VUE DROPPED run POST 202
+VUE DROPPED run GET 200
+VUE DROPPED queue POST 202
+VUE DROPPED queue GET 200
+VUE RECEIPTS run {"attempts":3,"posts":3,"lookups":41}
+VUE RECEIPTS queue {"attempts":1,"posts":1,"lookups":22}
+VUE CLI partial totals and original 503 verified
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE CLEARED PASS 1d8e05c0bd72e7e3554d36cda64e76de
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS
+Trial recover937
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND 3f7fc91cb293442142a758f0a8d417c4f87afe4c4d6e289237a3dc912c071a53
+VUE DROPPED run POST 202
+VUE DROPPED run GET 200
+VUE DROPPED queue POST 202
+VUE DROPPED queue GET 200
+VUE RECEIPTS run {"attempts":3,"posts":3,"lookups":40}
+VUE RECEIPTS queue {"attempts":1,"posts":1,"lookups":23}
+VUE CLI partial totals and original 503 verified
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE CLEARED PASS 4fcc175e6a960849df63125c37bb94af
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS
+Trial recover938
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+VUE XMIND 3f7fc91cb293442142a758f0a8d417c4f87afe4c4d6e289237a3dc912c071a53
+VUE DROPPED run POST 202
+VUE DROPPED run GET 200
+VUE DROPPED queue POST 202
+VUE DROPPED queue GET 200
+VUE RECEIPTS run {"attempts":3,"posts":3,"lookups":41}
+VUE RECEIPTS queue {"attempts":1,"posts":1,"lookups":22}
+VUE CLI partial totals and original 503 verified
+VUE SOURCE unchanged b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d
+VUE CLEARED PASS 9426215fd30e09b4f564a8e6a5688313
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS

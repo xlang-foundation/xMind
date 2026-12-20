@@ -118,7 +118,7 @@ try {
   await ready();
   await outage?.configure(child);
   const audit = vue && existsSync("/linux-receipt-fault.mjs")
-    ? await (await import("./linux-receipt-fault.mjs")).receiptFault({withStop: !!outage})
+    ? await (await import("./linux-receipt-fault.mjs")).receiptFault({withStop: !!outage, withRetry: outage?.retry})
     : null;
   const stall = vue && existsSync("/provider-stall.mjs")
     ? (await import("./provider-stall.mjs")).providerStall("/tmp/state.sqlite")
@@ -129,7 +129,7 @@ try {
   try {
     await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined);
     audit?.();
-    outage?.close();
+    await outage?.close();
     stall?.audit();
   } finally {
     if(relay) relay.close();

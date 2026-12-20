@@ -22,7 +22,7 @@ export function macHeaders(req) {
   return headers;
 }
 
-export async function receiptFault({mac = false, withStop = false} = {}) {
+export async function receiptFault({mac = false, withStop = false, withRetry = false} = {}) {
   const port = mac ? 56384 : 56385;
   const host = '127.0.0.1:' + (mac ? 56386 : port);
   const records = new Map();
@@ -87,7 +87,7 @@ export async function receiptFault({mac = false, withStop = false} = {}) {
     for (const kind of ['run','queue']) {
       const row = records.get(kind);
       console.error('VUE RECEIPTS '+kind+' '+JSON.stringify(row));
-      const expected = withStop && kind === "run" ? 2 : 1;
+      const expected = withStop && kind === "run" ? (withRetry ? 3 : 2) : 1;
       assert.equal(row?.attempts,expected,kind+" submission count");
       assert.equal(row?.posts,expected,kind+" accepted count");
       assert.ok(row.lookups>=2,kind+' missing successful follow-up lookup');
