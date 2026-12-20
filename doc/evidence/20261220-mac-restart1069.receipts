@@ -1,0 +1,14 @@
+HANDOFF model 1
+HANDOFF CLI b8253592174898179762d67b894980c0 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF crash {"session":"b8253592174898179762d67b894980c0","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"7a2d01d0460acfd4ca9a5936fd663090"}
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF recovered {"session":"b8253592174898179762d67b894980c0","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"689e827e52f941a4bdb9add198058c96","creation":"7a2d01d0460acfd4ca9a5936fd663090","command":"fea916da9fc7dc7d3f04013e2bda1b63","sha256":"270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb","requests":["completed","interrupted","completed","completed"]}
+EDGE approve {"session":"b8253592174898179762d67b894980c0","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"7a2d01d0460acfd4ca9a5936fd663090"}
+EDGE approve {"session":"b8253592174898179762d67b894980c0","run":"689e827e52f941a4bdb9add198058c96","operation":"fea916da9fc7dc7d3f04013e2bda1b63"}
+EDGE restart metrics {"Turns":"2","Requests":"4","Failed turns":"1","Cancelled turns":"0","Retries":"0","Input":"≥308","Output":"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%","Model time":"≥0.02s","To first token":"0.01s","After first token":"0.01s"}
+EDGE restart requests {"turn":2,"cells":[["1","103","10","20"],["2","104","10","20"],["All","207","20","40"]]}
+EDGE restart requests {"turn":1,"cells":[["1","101","10","20"],["2","—","—","—"],["All","≥101","≥10","≥20"]]}
+EDGE resumed session {"session":"b8253592174898179762d67b894980c0","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"689e827e52f941a4bdb9add198058c96"}

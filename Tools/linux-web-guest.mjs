@@ -140,7 +140,13 @@ try {
   process.stdout.write("ready\n");
   try {
     await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined,
-      handoffCheck ? outage.changeDuringReview : undefined);
+      handoffCheck ? async mode=>{
+        if(mode!=="crash")return outage.changeDuringReview(mode);
+        await outage.interrupt(child);
+        child=start();
+        await ready();
+        await outage.configure(child,true);
+      } : undefined);
     audit?.();
     await outage?.close();
     stall?.audit();

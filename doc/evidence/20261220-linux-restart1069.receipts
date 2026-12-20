@@ -1,0 +1,18 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+LINUX UI READY
+HANDOFF model 1
+HANDOFF CLI 5cdd0c8e8811a4eeb34d85cacbca1b47 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF crash {"session":"5cdd0c8e8811a4eeb34d85cacbca1b47","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"cfc25efaf4d98610c14285ae03657c5e"}
+LINUX UI READY
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF recovered {"session":"5cdd0c8e8811a4eeb34d85cacbca1b47","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"47bbb335e8894d2399829bcdbc8afa89","creation":"cfc25efaf4d98610c14285ae03657c5e","command":"3c201baaf095d9b0340a77a3ab74208d","sha256":"270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb","requests":["completed","interrupted","completed","completed"]}
+XMIND GUEST PASS
+EDGE approve {"session":"5cdd0c8e8811a4eeb34d85cacbca1b47","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"cfc25efaf4d98610c14285ae03657c5e"}
+EDGE approve {"session":"5cdd0c8e8811a4eeb34d85cacbca1b47","run":"47bbb335e8894d2399829bcdbc8afa89","operation":"3c201baaf095d9b0340a77a3ab74208d"}
+EDGE restart metrics {"Turns":"2","Requests":"4","Failed turns":"1","Cancelled turns":"0","Retries":"0","Input":"≥308","Output":"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%","Model time":"≥0.01s","To first token":"0.01s","After first token":"0.00s"}
+EDGE restart requests {"turn":2,"cells":[["1","103","10","20"],["2","104","10","20"],["All","207","20","40"]]}
+EDGE restart requests {"turn":1,"cells":[["1","101","10","20"],["2","—","—","—"],["All","≥101","≥10","≥20"]]}
+EDGE resumed session {"session":"5cdd0c8e8811a4eeb34d85cacbca1b47","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"47bbb335e8894d2399829bcdbc8afa89"}

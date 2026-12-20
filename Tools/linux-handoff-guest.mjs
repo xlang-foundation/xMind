@@ -32,6 +32,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
   const fixed = source.replace(original, replacement);
   const file = root + "/clamp.cjs";
+  const crash = local ? local.crash : existsSync("/crash-after-write");
+  const waiting = Promise.withResolvers();
   writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
   writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
   if (local) {
@@ -122,7 +124,18 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
     if (step === 9) testsReported(1, 0);
     if (step === 10) testsReported(6, 0);
-    if (step === 2) assert.equal(readFileSync(file, "utf8"), source);
+    if (step === 2) {
+      assert.equal(readFileSync(file, "utf8"), source);
+      if (crash) {
+        // Do not send headers. The preceding native create has returned to the model.
+        waiting.resolve();
+        return;
+      }
+    }
+    if (crash && step === 3) {
+      assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
+      assert.equal(readFileSync(file, "utf8"), source);
+    }
     if (step === 4) testsReported(5, 0);
     const call = (name, args) => ({
       tool_calls: [
@@ -331,7 +344,27 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   return {
     auth,
     base: "https://127.0.0.1:" + peer.address().port + "/v1",
-    async configure(child) {
+    async interrupt(child) {
+      assert.ok(crash);
+      let timer;
+      try {
+        await Promise.race([waiting.promise,new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error("Model did not receive the created file result")),10000);
+        })]);
+      } finally { clearTimeout(timer); }
+      assert.equal(calls,2);
+      const db=new DatabaseSync(local?.db ?? "/tmp/state.sqlite",{readOnly:true});
+      try {
+        assert.equal(db.prepare("select state from runs where id=?").get(first).state,"running");
+        assert.equal(db.prepare("select state from operations where id=?").get(creation).state,"succeeded");
+      } finally { db.close(); }
+      const exit=once(child,"close");
+      assert.ok(child.kill("SIGKILL"));
+      assert.equal((await exit)[1],"SIGKILL");
+      console.error("HANDOFF crash",JSON.stringify({session,run:first,operation:creation}));
+    },
+    async configure(child, restart=false) {
+      port=undefined;
       let output = "";
       for await (const chunk of child.stdout.iterator({
         destroyOnReturn: false,
@@ -347,6 +380,14 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         }
       }
       assert.ok(port);
+      if (restart) {
+        assert.ok(crash && calls===2);
+        assert.equal(readFileSync(file,"utf8"),source);
+        const events=await cli([...scoped,"watch",first,"--after",String(cursor),"--jsonl","--diagnostics"],"",1);
+        assert.equal(events.at(-1).kind,"run.failed");
+        assert.equal(events.at(-1).payload.reason,"server_restart");
+        return;
+      }
       await cli([
         "save-profile",
         "handoff",
@@ -429,6 +470,31 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const ops = db
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
+      if (crash) {
+        try {
+          assert.equal(calls,4);
+          assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,"completed"]]);
+          assert.equal(runs[0].id,first);
+          assert.equal(ops[0].id,creation);
+          assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","succeeded"],[runs[1].id,"run_process","succeeded"]]);
+          const receipt=JSON.parse(db.prepare("select result from operations where id=?").get(creation).result);
+          assert.equal(receipt.after_sha256,createHash("sha256").update(source).digest("hex"));
+          assert.equal(readFileSync(file,"utf8"),source);
+          const independent=spawnSync(node,["--test","clamp.test.cjs"],{cwd:root,encoding:"utf8",timeout:10000});
+          assert.equal(independent.status,0);
+          assert.match(independent.stdout,/pass 5\b/);
+          const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
+          assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,2]);
+          assert.equal(usage.turns[0].failure_reason,"server_restart");
+          const requests=usage.turns.flatMap(t=>t.requests);
+          assert.deepEqual(requests.map(r=>[r.input??null,r.output??null,r.cache??null]),
+            [[101,10,20],[null,null,null],[103,10,20],[104,10,20]]);
+          assert.deepEqual(requests.map(r=>r.status),["completed","interrupted","completed","completed"]);
+          console.error("HANDOFF recovered",JSON.stringify({session,first,second:runs[1].id,creation,
+            command:ops[1].id,sha256:receipt.after_sha256,requests:requests.map(r=>r.status)}));
+          return;
+        } finally { db.close(); }
+      }
       const changes = db.prepare("select arguments,result from operations where tool='replace_file' and state='succeeded' order by rowid").all();
       const cycle = db.prepare("select id,result from operations order by rowid limit 3").all();
       db.close();

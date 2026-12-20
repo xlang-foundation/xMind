@@ -90,7 +90,7 @@ if (driver === "--mac") {
 
   try {
     const { promise, resolve } = Promise.withResolvers();
-    const conflict = ["handoff-delete", "handoff-recreate", "handoff-cli-deny"].includes(mode) ? mode.slice(8) : undefined;
+    const conflict = ["handoff-delete", "handoff-recreate", "handoff-cli-deny", "handoff-crash"].includes(mode) ? mode.slice(8) : undefined;
     const changed = Promise.withResolvers();
     const reader = bridge.read(resolve, undefined, conflict ? changed.resolve : undefined);
     await Promise.race([
@@ -109,7 +109,7 @@ if (driver === "--mac") {
         let timer;
         try {
           await Promise.race([changed.promise, new Promise((_, reject) => {
-            timer = setTimeout(() => reject(Error("No guest acknowledgement of developer edit")), 5000);
+            timer = setTimeout(() => reject(Error("No guest acknowledgement of "+action)), action==="crash"?20000:5000);
           })]);
         } finally {
           clearTimeout(timer);

@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "cli-deny", "catalogue"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "cli-deny", "catalogue", "crash"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -39,28 +39,37 @@ try {
     disposable.push(path);
   }
   const nodePath = realpathSync(process.execPath);
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files, catalogue:conflict === "catalogue"});
-  child = spawn(program, ["serve", "--workspace", root, "--db", db,
-    "--modules", sdk + "/modules", "--stdlib", sdk + "/lib/python3.14",
-    "--web-assets", dir + "/ui", "--web-module-dir", web,
-    "--web-packages", sdk + "/lib/worldsense-site-packages",
-    "--workspace-edits", "approved", "--web-commands", "approved",
-    "--port", "0", "--web-port", "0", "--web-provider-base", fixture.base],
-    { cwd: dirname(program), env: {...process.env, XMIND_AUTH_TOKEN:fixture.auth,
-      XMIND_CREDENTIAL_KEY_FILE:secret, XMIND_HANDOFF_CA:ca}, stdio:["ignore","pipe","inherit"] });
-  finished = once(child, "close");
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files, catalogue:conflict === "catalogue", crash:conflict === "crash"});
+  let output = "";
+  function start(webPort) {
+    output = "";
+    child = spawn(program, ["serve", "--workspace", root, "--db", db,
+      "--modules", sdk + "/modules", "--stdlib", sdk + "/lib/python3.14",
+      "--web-assets", dir + "/ui", "--web-module-dir", web,
+      "--web-packages", sdk + "/lib/worldsense-site-packages",
+      "--workspace-edits", "approved", "--web-commands", "approved",
+      "--port", "0", "--web-port", String(webPort), "--web-provider-base", fixture.base],
+      { cwd: dirname(program), env: {...process.env, XMIND_AUTH_TOKEN:fixture.auth,
+        XMIND_CREDENTIAL_KEY_FILE:secret, XMIND_HANDOFF_CA:ca}, stdio:["ignore","pipe","inherit"] });
+    finished = once(child, "close");
+    child.stdout.on("data", chunk => { output += chunk; });
+  }
+  start(0);
   deadline = setTimeout(stop, 90000);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-  let output = "";
-  child.stdout.on("data", chunk => { output += chunk; });
   await fixture.configure(child);
   const port = Number(output.match(/http:\/\/127\.0\.0\.1:(\d+)\/ui\//)?.[1]);
   assert.ok(port, "No local web address");
   if (conflict === "catalogue") {
     const {checkDiscovery} = await import("./check-discovery-edge.mjs");
     await checkDiscovery(port, true);
-  } else await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:fixture.changeDuringReview});
+  } else await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:async mode=>{
+    if (mode!=="crash") return fixture.changeDuringReview(mode);
+    await fixture.interrupt(child);
+    start(port);
+    await fixture.configure(child,true);
+  }});
   await fixture.close();
 } catch (error) {
   throw fixture?.failure ?? error;

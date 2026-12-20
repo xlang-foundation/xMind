@@ -188,6 +188,45 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
     };
     await allow("Allow creation", "clamp.cjs");
     if (crossClient) return;
+    if (conflict === "crash") {
+      await changeDuringReview("crash");
+      await p.reload();
+      await p.locator("#run-failure").getByText(/backend restarted/i).waitFor();
+      assert.equal(await p.locator("#sessions").inputValue(),session);
+      assert.equal(await p.locator("#runs").inputValue(),first);
+      assert.equal(await p.locator(".operation-actions .primary").count(),0);
+      await p.locator("#prompt").fill("Run node --test clamp.test.cjs and report the result. Do not edit any files.");
+      await p.locator("#send").click();
+      await allow("Allow command", "clamp.test.cjs");
+      await p.getByText("Five tests passed.",{exact:true}).first().waitFor();
+      assert.equal(await p.locator("#sessions").inputValue(),session);
+      const second=await p.locator("#runs").inputValue();
+      await p.reload();
+      await p.locator("#details-metrics").click();
+      const panel=p.locator("#inspector-metrics");
+      await panel.locator(".session-stat-grid").first().waitFor();
+      assert.equal(await p.locator("#sessions").inputValue(),session);
+      assert.equal(await p.locator("#runs").inputValue(),second);
+      const grid=await panel.locator(".session-stat-grid > div").evaluateAll(nodes=>
+        Object.fromEntries(nodes.map(n=>[n.querySelector("dt").innerText,n.querySelector("dd").innerText])));
+      console.log("EDGE restart metrics",JSON.stringify(grid));
+      const details=panel.locator("details.turn-usage");
+      assert.equal(await details.count(),2);
+      assert.match(await panel.innerText(),/Cache rate based on 3 of 4 requests\./);
+      for (const [index,row] of (await details.all()).entries()) {
+        if(!await row.evaluate(el=>el.open))await row.locator("summary").click();
+        const cells=await row.locator("tbody tr,tfoot tr").evaluateAll(rows=>
+          rows.map(tr=>Array.from(tr.cells,c=>c.innerText).slice(0,4)));
+        assert.deepEqual(cells,index===0?
+          [["1","103","10","20"],["2","104","10","20"],["All","207","20","40"]]:
+          [["1","101","10","20"],["2","—","—","—"],["All","≥101","≥10","≥20"]]);
+        if(index===1)assert.match(await row.innerText(),/#2 · Interrupted/);
+        console.log("EDGE restart requests",JSON.stringify({turn:2-index,cells}));
+      }
+      verifyRestartMetrics(grid);
+      console.log("EDGE resumed session",JSON.stringify({session,first,second}));
+      return;
+    }
     await p.getByText("Created clamp.cjs.", { exact: true }).first().waitFor();
     await restoreSaved(/Delete created file .*clamp\.cjs/);
     await allow("Allow deletion", "clamp.cjs");
@@ -299,7 +338,28 @@ const rows = (file, label) =>
     .split(/\r?\n/)
     .filter((line) => line.startsWith(label))
     .map((line) => JSON.parse(line.slice(label.length)));
-if (process.argv[2] === "--verify-external") {
+function verifyRestartMetrics(grid){
+  const expected={Turns:"2",Requests:"4","Failed turns":"1","Cancelled turns":"0",Retries:"0",
+    Input:"≥308",Output:"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%"};
+  for(const [key,value] of Object.entries(expected))assert.equal(grid[key],value,key);
+}
+if (process.argv[2] === "--verify-restart") {
+  const [log,edge]=process.argv.slice(3);
+  const recovered=rows(log,"HANDOFF recovered ");
+  assert.equal(recovered.length,1);
+  const {session,first,second,creation,command,sha256,requests}=recovered[0];
+  assert.ok(session && first && second && first!==second && creation && command && creation!==command);
+  assert.equal(sha256,createHash("sha256").update(original).digest("hex"));
+  assert.deepEqual(requests,["completed","interrupted","completed","completed"]);
+  const written={session,run:first,operation:creation};
+  assert.deepEqual(rows(log,"HANDOFF crash "),[written]);
+  assert.deepEqual(rows(edge,"EDGE approve "),[written,{session,run:second,operation:command}]);
+  assert.deepEqual(rows(edge,"EDGE resumed session "),[{session,first,second}]);
+  const totals=rows(edge,"EDGE restart metrics ");
+  assert.equal(totals.length,1);
+  verifyRestartMetrics(totals[0]);
+  console.log("HANDOFF MATCH restart preserved one creation and one command with partial usage");
+} else if (process.argv[2] === "--verify-external") {
   const decisions = rows(process.argv[3], "HANDOFF CLI DENY ");
   assert.equal(decisions.length, 1);
   const [decision] = decisions;

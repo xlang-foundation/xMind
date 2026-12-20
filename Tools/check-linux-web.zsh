@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-delete handoff-recreate handoff-cli-deny;do
+    for mode in catalogue retry-time handoff handoff-delete handoff-recreate handoff-cli-deny handoff-crash;do
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -90,15 +90,20 @@ if [[ ${7:-} == --contracts ]]; then
       else
         peer=linux-handoff-guest.mjs
         marker=()
+        if [[ $mode == handoff-crash ]];then
+          print -r -- "$mode" > "$tag.crash"
+          marker=("$tag.crash")
+        fi
       fi
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
-        -s ",^$tag.catalogue-check$,catalogue-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
+        -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
     grep -F "EDGE RETRY TIME PASS" "$tag.retry-time.result"
     grep -F "LINUX RETRY TIME PASS 1 inference call" "$tag.retry-time.console"
+    node "$tools/handoff-edge.mjs" --verify-restart "$tag.handoff-crash.console" "$tag.handoff-crash.result"
     node "$tools/handoff-edge.mjs" --verify-external "$tag.handoff-cli-deny.console" "$tag.handoff-cli-deny.result"
     for action in delete recreate;do
       node "$tools/handoff-edge.mjs" --verify-conflict "$tag.handoff-$action.console" "$tag.handoff-$action.result" "$action"
