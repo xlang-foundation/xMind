@@ -54,13 +54,15 @@ queue=false
 restart=false
 review=false
 changed=false
+stopReview=false
+if [[ ${EDITOR_TEST_QUEUE:-0} == stop ]]; then queue=true; restart=true; review=true; stopReview=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == changed ]]; then queue=true; restart=true; review=true; changed=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == review ]]; then queue=true; restart=true; review=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == restart ]]; then queue=true; restart=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == 1 ]]; then queue=true; fi
 delay=false
 if [[ ${EDITOR_TEST_DELAY:-0} == 1 ]]; then delay=true; fi
-print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"restartQueue\":$restart,\"reviewQueue\":$review,\"changedInput\":$changed,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
+print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"restartQueue\":$restart,\"reviewQueue\":$review,\"changedInput\":$changed,\"stopReview\":$stopReview,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
 tar --format=newc -cf "$tag.add" --no-recursion node_modules
 if [[ $# == 9 ]];then
   [[ $8 == [0-9]##.[0-9]##.[0-9]## && $8 != $6 && $9 == [a-f0-9](#c64) ]] || exit 2
@@ -89,7 +91,11 @@ XMIND_TEST_EDITOR_X11=1 "$PWD/$tag.vm" "$PWD/$image" "$PWD/$tag.cpio" web_ui </d
 for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' 'LINUX SIDEBAR OPEN' 'LINUX SIDEBAR PASS' 'XMIND WAIT /web_ui status=0' 'XMIND GUEST PASS';do
   grep -F "$line" "$tag.serial"
 done
-if [[ $changed == true ]]; then
+if [[ $stopReview == true ]]; then
+  grep -F "EDITOR STOP REVIEW PASS $version" "$tag.out"
+  grep -F "EDITOR INPUT RECOVERY PASS $version" "$tag.out"
+  grep -F "STOP REVIEW JOURNAL PASS" "$tag.serial"
+elif [[ $changed == true ]]; then
   grep -F "EDITOR CHANGED INPUT PASS $version" "$tag.out"
   grep -F "EDITOR INPUT RECOVERY PASS $version" "$tag.out"
   grep -F "CHANGED INPUT JOURNAL PASS" "$tag.serial"

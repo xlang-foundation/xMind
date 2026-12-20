@@ -482,7 +482,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
             if ((err?.code ?? 0) !== expected)
               console.error(args[0], stderr.slice(0, 170));
             assert.equal(err?.code ?? 0, expected);
-            if(expected===1&&args.includes("enqueue")){
+            if(expected===1&&(args.includes("enqueue")||args.includes("decide"))){
               assert.equal(out,"");
               return resolve([]);
             }

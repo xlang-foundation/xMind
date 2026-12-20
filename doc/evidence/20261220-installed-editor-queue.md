@@ -193,3 +193,47 @@ partial reporting independently of live CantorServe availability.
 
 Both passed on the 0.1.171 installations and test runtimes identified
 above. The backend remained running through both editor launches.
+
+## Stop while a command awaits approval
+
+Use the installed sidebar procedure above with `EDITOR_TEST_QUEUE=stop`
+and the matching extension version. In the first editor process, submit
+a question and queue the sum test request. Once VS Code exits, the CLI
+approves the queued file creation and records the pending command's
+review ID. Leave the file unchanged. In the second process, inspect
+the exact Node argument vector and click Stop on the run that owns
+the command. The Stop and Allow buttons must disappear.
+
+After cancellation appears in Metrics, submit the original approval
+from the CLI. It must exit 1 with empty stdout. Require a cancelled
+operation, no decision actor and a transition directly from awaiting
+approval to cancellation in the journal. The prior file creation
+must remain successful. The follow-up reads back the first line from
+the same file. Reject unmatched tool calls and extra model requests.
+Switch sessions and reopen the original session to check usage again.
+Expect three turns with one cancellation, no failures, five requests,
+515 input, 60 output and at least 164 cached tokens.
+
+The controlled TLS peer supplies the proposals and answer. The native
+runtime, CLI, installed VS Code processes, SQLite and workspace file
+are real. Both machines use ARM64 and Linux runs in a guest on the Mac.
+The backend stays up throughout the editor restart.
+
+| Runtime | Extension | Trial | Cancelled operation |
+| --- | --- | --- | --- |
+| Mac | 0.1.172 | editor1723 | 5b6ba4efd3dbc1bdd31d29150d0afc7a |
+| Linux | 0.1.172 | sidebar-20261220T171620Z-91273 | 628bd8340dc63fef0407dc7fa6a47657 |
+| Mac | 0.1.173 | editor1727 | 3f80cb8772c125929f148ea030d6bf9b |
+| Linux | 0.1.173 | sidebar-20261220T171725Z-93708 | 1d6224f95ad98891d534b59a5bf91813 |
+
+All four trials passed. Both Linux trials also verified upgrade,
+rollback to the prior version and uninstall. The Mac installs used
+the isolated benchmark profile and emitted Node DEP0169. The 0.1.173
+client digest was
+`a5f6ec86cf57f031c29d89ce983c574dd7a142cbae13aa3e672ac6a04553708b`.
+The Linux x64 package was built without running it.
+
+As a positive control on 0.1.173, repeat with `EDITOR_TEST_QUEUE=review`.
+Mac editor1729 and Linux sidebar-20261220T171818Z-95237 approved the
+creation and the command separately in VS Code. The two Node tests
+passed in xMind and independently on each platform.

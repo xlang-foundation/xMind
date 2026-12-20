@@ -18,8 +18,6 @@ const first="No tools. What should a sum of an empty list return?";
 const task="Create queued-sum.test.cjs with a sum function and Node tests for empty and signed lists. Run node --test queued-sum.test.cjs and report the result.";
 const answer="Both tests passed.";
 const note="// User change while approval is pending.\n";
-const follow="Read queued-sum.test.cjs again and quote its final comment. Do not run anything or edit the file.";
-const quoted=note.trim();
 const counts=[[101,10,0],[102,11,35],[103,12,null],[104,13,64]];
 // A permissive test provider could accept an orphaned command call that
 // a real chat-completions endpoint would reject on the next turn.
@@ -40,6 +38,11 @@ function checkToolPairs(messages){
   assert.equal(pending.size,0,"Missing final tool result");
 }
 export function reviewPeer(editor,root,local){
+  const stop=editor.stopReview,interrupted=stop||editor.changedInput;
+  const finalSource=editor.changedInput?source+note:source;
+  const follow="Read queued-sum.test.cjs again and quote its "+(stop?"first line":"final comment")+". Do not run anything or edit the file.";
+  const quoted=stop?source.split("\n")[0]:note.trim();
+  let pendingReview;
   const path=join(root,file),node=local?.node??"/node";
   const journal=local?.db??"/tmp/state.sqlite";
   const absent=()=>assert.equal(lstatSync(path,{throwIfNoEntry:false}),undefined);
@@ -70,7 +73,7 @@ export function reviewPeer(editor,root,local){
       const args=JSON.parse(review.arguments_json);
       assert.deepEqual([args.path,args.after_content],[file,source]);
       absent();
-      if(editor.changedInput){
+      if(interrupted){
         const decision=await editor.command(["decide",run,creation,"--stdin"],
           JSON.stringify({review_id:review.review_id,decision:"allow"}));
         assert.equal(decision.operation_id,creation);
@@ -83,6 +86,10 @@ export function reviewPeer(editor,root,local){
         const proposal=await editor.command(["review",run,command]);
         assert.equal(proposal.tool,"run_process");
         assert.deepEqual(JSON.parse(proposal.arguments_json).arguments,["--test",file]);
+        pendingReview=proposal.review_id;
+        assert.ok(pendingReview);
+      }
+      if(editor.changedInput){
         const fd=openSync(path,constants.O_RDWR|constants.O_APPEND|constants.O_NOFOLLOW);
         try{
           assert.equal(readFileSync(fd,"utf8"),source);
@@ -114,7 +121,7 @@ export function reviewPeer(editor,root,local){
       assert.equal((await receipt()).state,"queued");
       return;
     }
-    for(const name of editor.changedInput?["Allow command"]:["Allow creation","Allow command"]){
+    for(const name of interrupted?["Allow command"]:["Allow creation","Allow command"]){
       await frame.getByRole("button",{name:"Review pending action",exact:true}).first().click({timeout:9000});
       const allow=frame.getByRole("button",{name,exact:true});
       const card=allow.locator("xpath=ancestor::section[@data-operation-id]");
@@ -130,21 +137,29 @@ export function reviewPeer(editor,root,local){
         assert.equal(await card.locator("pre.after").textContent(),source);
         absent();
       }else{
-        if(editor.changedInput)assert.equal(operation,command);
+        if(interrupted)assert.equal(operation,command);
         else command=operation;
         assert.ok(command&&command!==creation);
-        assert.equal(readFileSync(path,"utf8"),editor.changedInput?source+note:source);
+        assert.equal(readFileSync(path,"utf8"),finalSource);
         const argv=text.match(/Executable and literal argument vector\s*(\[[^\]]+\])/);
         assert.ok(argv);
         assert.deepEqual(JSON.parse(argv[1]),[node,"--test",file]);
       }
-      await allow.click({timeout:5000});
+      if(stop){
+        assert.equal(await q("cancel").getAttribute("data-run-id"),run);
+        await q("cancel").click({timeout:5000});
+        await q("cancel").waitFor({state:"hidden",timeout:7000});
+      }else await allow.click({timeout:5000});
       await allow.waitFor({state:"detached",timeout:6000});
     }
-    if(editor.changedInput){
-      await q("run-failure").filter({hasText:"command did not start"}).waitFor({timeout:7000});
-      assert.equal(readFileSync(path,"utf8"),source+note);
-      console.log("EDITOR CHANGED INPUT PASS",version,session,run,command);
+    if(interrupted){
+      if(stop){
+        await q("inspector-metrics").getByText("Turn 2 · cancelled",{exact:false}).first().waitFor({state:"attached",timeout:7000});
+        await editor.command(["decide",run,command,"--stdin"],
+          JSON.stringify({review_id:pendingReview,decision:"allow"}),1);
+      }else await q("run-failure").filter({hasText:"command did not start"}).waitFor({timeout:7000});
+      assert.equal(readFileSync(path,"utf8"),finalSource);
+      console.log(stop?"EDITOR STOP REVIEW PASS":"EDITOR CHANGED INPUT PASS",version,session,run,command);
       recovering=true;
       await submit(follow);
       await frame.getByText(quoted,{exact:true}).first().waitFor({timeout:9000});
@@ -154,7 +169,7 @@ export function reviewPeer(editor,root,local){
       await q("run-failure").waitFor({state:"hidden",timeout:5000});
       const metrics=q("inspector-metrics").locator("details.turn-usage");
       await metrics.first().filter({hasText:"Turn 3 · completed"}).waitFor({state:"attached",timeout:5000});
-      assert.match(await metrics.nth(1).textContent(),/Turn 2 · failed/);
+      assert.match(await metrics.nth(1).textContent(),stop?/Turn 2 · cancelled/:/Turn 2 · failed/);
       const totals=await checkEditorUsage(frame,journal,session);
       await q("new").click({timeout:5000});
       await metrics.first().waitFor({state:"detached",timeout:5000});
@@ -206,12 +221,12 @@ export function reviewPeer(editor,root,local){
         checkToolPairs(messages);
         assert.ok(messages.filter(m=>m.role==="user").at(-1).content.includes(follow));
         assert.ok(messages.some(m=>m.role==="assistant"&&m.content?.includes("Zero.")));
-        assert.equal(readFileSync(path,"utf8"),source+note);
+        assert.equal(readFileSync(path,"utf8"),finalSource);
         if(step===4)return send(call("read_file",{path:file}));
         assert.equal(step,5);
         const result=JSON.parse(messages.at(-1).content);
         assert.equal(messages.at(-1).role,"tool");
-        assert.equal(result.content,source+note);
+        assert.equal(result.content,finalSource);
         return send({content:quoted});
       }
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(step===1?first:task));
@@ -225,7 +240,7 @@ export function reviewPeer(editor,root,local){
         assert.ok(body.messages.some(m=>m.role==="assistant"&&m.content.includes("Zero.")));
         return send(call("create_file",{path:file,content:source}));
       }
-      assert.ok(!editor.changedInput||step===3,"Unexpected model request after stale command approval");
+      assert.ok(!interrupted||step===3,"Unexpected model request after interrupted command");
       assert.equal(readFileSync(path,"utf8"),source);
       if(step===3)return send(call("run_command",{executable:"node",arguments:["--test",file]}));
       assert.equal(step,4);
@@ -234,19 +249,24 @@ export function reviewPeer(editor,root,local){
       send({content:answer});
     },
     async audit(db,calls){
-      if(editor.changedInput){
+      if(interrupted){
         assert.equal(calls,5);
         const rows=db.prepare("select id,state,result from operations order by rowid").all();
-        assert.deepEqual(rows.map(o=>[o.id,o.state]),[[creation,"succeeded"],[command,"failed"]]);
-        assert.equal(JSON.parse(rows[1].result).reason,"command_input_changed");
+        const terminal=stop?"cancelled":"failed";
+        assert.deepEqual(rows.map(o=>[o.id,o.state]),[[creation,"succeeded"],[command,terminal]]);
+        if(stop){
+          assert.equal(db.prepare("select decision_actor from operations where id=?").get(command).decision_actor,"");
+          const events=db.prepare("select kind from events where run_id=? and kind like 'operation.%' order by seq").all(run);
+          assert.deepEqual(events.slice(-2).map(e=>e.kind),["operation.awaiting_approval","operation.cancelled"]);
+        }else assert.equal(JSON.parse(rows[1].result).reason,"command_input_changed");
         const usage=await editor.command(["usage",session,"--diagnostics"]);
         assert.deepEqual(usage.turns.map(t=>[t.run_id,t.state,t.requests.length]),
-          [[firstRun,"completed",1],[run,"failed",2],[recoveryRun,"completed",2]]);
-        assert.equal(usage.turns[1].failure_reason,"command_input_changed");
+          [[firstRun,"completed",1],[run,terminal,2],[recoveryRun,"completed",2]]);
+        if(!stop)assert.equal(usage.turns[1].failure_reason,"command_input_changed");
         assert.deepEqual(usage.turns.flatMap(t=>t.requests.map(r=>[r.input,r.output,r.cache??null])),
           [...counts,[105,14,65]]);
-        assert.equal(readFileSync(path,"utf8"),source+note);
-        console.error("CHANGED INPUT JOURNAL PASS",session,run,command);
+        assert.equal(readFileSync(path,"utf8"),finalSource);
+        console.error(stop?"STOP REVIEW JOURNAL PASS":"CHANGED INPUT JOURNAL PASS",session,run,command);
         return;
       }
       assert.equal(calls,4);
