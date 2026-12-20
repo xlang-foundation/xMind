@@ -308,6 +308,16 @@ export async function resumeEdge(chromium,port){
         await prompt.press("Enter");
         assert.equal(await prompt.inputValue(),restored);
         await q("retry-draft-wait").waitFor();
+        const extended=restored+" Only verify the export.";
+        await prompt.fill(extended);
+        assert.ok(await q("send").isDisabled(),"Same-line addition bypassed Retry-After");
+        await prompt.press("Enter");
+        assert.equal(await prompt.inputValue(),extended);
+        await prompt.fill("Unrelated question");
+        assert.ok(await q("send").isEnabled());
+        await prompt.fill("  "+restored+"  ");
+        assert.ok(await q("send").isDisabled(),"Whitespace bypassed Retry-After");
+        await prompt.fill(restored);
         assert.equal(await q("runs").inputValue(),first);
       }
       if(reload)assert.equal(restored,draft);

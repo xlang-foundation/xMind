@@ -867,7 +867,13 @@ test('restoring an HTTP failure respects retry time without sending or holding u
    assert.ok(send().disabled&&!q('retry-draft-wait').hidden);
    prompt.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
    assert.ok(!r.posted.some(m=>m.type==='send'));
-   fill('Build\nOnly remaining steps');assert.ok(send().disabled);
+   for(const text of ['Build\nOnly remaining steps','Build only the tests','  Build  ','\tBuild\tplease','Build\u3000测试']){
+    fill(text);
+    assert.ok(send().disabled&&!q('retry-draft-wait').hidden);
+    prompt.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    assert.equal(prompt.value,text);
+    assert.ok(!r.posted.some(m=>m.type==='send'));
+   }
    fill('Buildkite status');assert.ok(!send().disabled&&q('retry-draft-wait').hidden);
    fill('Build');assert.ok(send().disabled);
    q('model').value='two';q('model').onchange();assert.ok(!send().disabled);

@@ -1973,7 +1973,7 @@ function restoreFailedText(text,retryAt){
   const prompt=byId('prompt');
   // Restoring journal text must never turn a literal into a local action.
   prompt.value=text.startsWith('/')?'/'+text:text;++draftRevision;rejectedDraft=false;submissionNotice.hidden=true;
-  retryDraft=retryAt>Date.now()?{text:prompt.value,until:retryAt,model:byId('model').value,
+  retryDraft=retryAt>Date.now()?{text:prompt.value.trim(),until:retryAt,model:byId('model').value,
     provider:byId('footer-provider').value,key:draftKey}:undefined;
   commandMenu.close();resizePrompt();refreshSendControl();prompt.focus();
   byId('status').textContent='Original text restored. Review previous actions and reattach any files before sending.';
@@ -3735,10 +3735,13 @@ let retryDraft,retryDraftTimer;
 function waitingToRetry(){
   if(!retryDraft)return false;
   if(Date.now()>=retryDraft.until){retryDraft=undefined;return false;}
-  const text=byId('prompt').value;
+  // Match on a whitespace boundary so "Build again" keeps the wait,
+  // while "Buildkite status" is an independent prompt. Preserve the draft.
+  const text=byId('prompt').value.trimStart(),original=retryDraft.text;
   return retryDraft.key===draftKey&&!byId('workflow').value&&
     retryDraft.provider===byId('footer-provider').value&&retryDraft.model===byId('model').value&&
-    (text===retryDraft.text||text.startsWith(retryDraft.text+'\n'));
+    original.length>0&&text.startsWith(original)&&
+    (text.length===original.length||/\s/u.test(text[original.length]));
 }
 // Local shortcuts and receipt lookups are handled before this admission
 // guard. A doubled slash is a literal prompt in decodeChatPrompt.

@@ -219,3 +219,51 @@ The Mac service initially returned an older in-memory chat.js. After
 backups and an idle restart, both database counts matched and the
 served script matched the tested SHA-256
 `03863823c8e8365c69f044ce51cdb21d2f51f260cf970f6336a2dff987ef7673`.
+
+## Same-line changes during Retry-After
+
+On 0.1.176, Mac retry1783 reproduced an enabled Send button after
+appending a space and another sentence to a restored follow-up during
+a controlled HTTP 503 wait. The test stopped at the enabled button.
+It did not send the early request.
+
+Repeat the Edge handoff exercise with EDGE_TEST_LOST_REPLY=retry on
+0.1.177. Restore the follow-up after a recorded file change, append
+a same-line instruction, press Enter, replace it with an unrelated
+question, then restore the text surrounded by spaces. Repeat after
+reloading at 390 px width. Expect only the unrelated question to be
+sendable before the deadline. Verify the original run remains selected
+until an explicit submission, that the peer receives no early retry and
+that the recovered answer and operation history survive reload.
+
+| Backend | External Edge 159.0.4402.72 on Mac | Session |
+| --- | --- | --- |
+| macOS ARM64 | retry1788 passed | 9a5bf193c050431d4678e1923020f034 |
+| Linux ARM64 guest | switch1789 passed | 1b3dbcc836375857db69a071e5f597d2 |
+
+The composer checks for the restored text at a whitespace boundary.
+It leaves the actual draft intact. A new prompt like “Buildkite status”
+can still be sent during a wait for “Build”. Renderer tests cover both
+429 and 503, including tabs and Unicode whitespace. This check is local
+to a restored draft. It does not impose a provider-wide cooldown.
+
+Run the installed editor procedure above with EDITOR_TEST_QUEUE=restart
+and append “ Answer briefly.” after choosing Edit prompt. Confirm Enter
+preserves the edited text, an independent prompt enables Send, restoring
+the first prompt reactivates the wait and the journal shows only the
+explicitly submitted recovery. Mac editor1790 and Linux gui1791 passed
+on 0.1.177. Linux also passed rollback to 0.1.176 and uninstall.
+
+The first suite invocation, suites1784, omitted the UI and embedded
+host configuration (97 missing asset errors and 21 missing host setup
+errors). For suites1787 set XMIND_BROWSER_TEST_ASSETS, HOST, MODULES,
+STDLIB and PACKAGES (each with the XMIND_BROWSER_TEST_ prefix) to the
+staged UI, native ASGI fixture and fixed Mac SDK directories. Run
+`node --test --test-concurrency=1 extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs`.
+All 1,287 passed with zero skips. The installed Mac renderer separately
+passed 351 tests. Linux x64 was packaged only. The Mac service retained
+both database counts across idle restart after before1792 backups.
+The served chat.js matched the tested SHA-256
+`50d733cfa671ecf85de7fc74235881c92fa0c8050365ce92b8a3770a4c837009`.
+The separate live CantorServe readiness request returned HTTP 503 in
+30.29 seconds. The deterministic recovery checks use a local peer.

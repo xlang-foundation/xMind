@@ -159,6 +159,15 @@ export async function driveHeldQueue(frame,editor,version){
   await q("prompt").press("Enter");
   assert.equal(await q("prompt").inputValue(),first);
   await q("retry-draft-wait").waitFor({timeout:3000});
+  const extended=first+" Answer briefly.";
+  await q("prompt").fill(extended);
+  assert.ok(await q("send").isDisabled(),"Same-line addition bypassed Retry-After");
+  await q("prompt").press("Enter");
+  assert.equal(await q("prompt").inputValue(),extended);
+  await q("prompt").fill(last);
+  assert.ok(await q("send").isEnabled());
+  await q("prompt").fill(first);
+  assert.ok(await q("send").isDisabled());
   await q("retry-draft-wait").waitFor({state:"hidden",timeout:24000});
   assert.ok(Date.now()>=request.retry_at_ms);
   assert.ok(await q("send").isEnabled());
