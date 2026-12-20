@@ -110,6 +110,6 @@ for(const surface of ['direct','chat','client']){
       fixture.stdin.write('done\n');
     }
     assert.deepEqual(await closed,[0,null]);
-    assert.deepEqual(modes,['peer-error','disconnect','inherited-write','process']);
+    assert.deepEqual(modes,['peer-error','disconnect','inherited-write','form-lost','process']);
   }finally{fixture.stdin.end();await closed;}
 }

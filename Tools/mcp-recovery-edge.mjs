@@ -113,6 +113,7 @@ try {
     "peer-error",
     "disconnect",
     "inherited-write",
+    "form-lost",
     "process",
   ]);
 } finally {

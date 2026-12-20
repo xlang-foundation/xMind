@@ -117,7 +117,7 @@ if [[ ${7:-} == --contracts ]]; then
     grep -F "LINUX CLI CATALOGUE PASS 4 reads 0 profile or session changes" "$tag.catalogue.console"
     grep -F "LINUX CATALOGUE PASS 2 active reads 1 alternate read 0 inference calls" "$tag.catalogue.console"
   )
-  for mode in peer-error disconnect inherited-write;do
+  for mode in peer-error disconnect inherited-write form-lost;do
     print -r -- "$mode" > "$tag.mode"
     tar --format=newc -cf "$tag.mcp-add" --no-recursion -s ",^$tag.mode$,mcp-mode," "$tag.mode" -C "$tools" linux-mcp-guest.mjs mcp-review-journal.mjs linux-web-guest.mjs
     cat "$tag.tests.cpio" "$tag.mcp-add" >"$tag.mcp.cpio"
@@ -139,6 +139,7 @@ if [[ ${7:-} == --contracts ]]; then
   grep -Fq 'CLI locked-key diagnostic, rejected admission and saved-key recovery passed' "$tag.session_model.serial"
   grep -Fq 'Validated emitted JSONL records against watch-v1.schema.json' "$tag.application_cli.serial"
   for surface in direct chat client;do
+    grep -Fq "$surface form-lost still quarantined" "$tag.mcp_recovery.serial"
     grep -Fq "$surface inherited-write still quarantined" "$tag.mcp_recovery.serial"
   done
   shasum -a256 -c "$tag.inputs"

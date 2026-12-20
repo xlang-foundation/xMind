@@ -15,7 +15,7 @@ export async function review(page, mode) {
   const resolve = ops.getByRole("button", {
     name: "Resolve recorded MCP error",
   });
-  assert.ok(["peer-error", "disconnect", "inherited-write"].includes(mode));
+  assert.ok(["peer-error", "disconnect", "inherited-write", "form-lost"].includes(mode));
   if (mode === "peer-error") {
     await resolve.waitFor();
     assert.ok(await resolve.isDisabled());

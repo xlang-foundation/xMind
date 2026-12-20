@@ -7,6 +7,7 @@
 #include "../src/cantorserve_actions.hpp"
 #include "agentflow/http_server.hpp"
 #include "httplib.h"
+#include <cerrno>
 #include <random>
 #include <fstream>
 #include <iostream>
@@ -240,7 +241,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
                     decided=true;
                 }
             }catch(const NotFound&){}
-            if(form&&decided&&answered.empty()){
+            if(form&&!restarted&&decided&&answered.empty()){
                 const auto pending=store.mcp_input_requests("run").get();
                 if(pending.empty())continue;
                 const auto& q=pending.front();
@@ -249,7 +250,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
                     marker.lines().size()==1,"wrong form binding or premature write");
                 const auto response=mode=="form-cancel"?R"({"action":"cancel"})":
                     mode=="form-decline"?R"({"action":"decline"})":
-                    Json{{"action","accept"},{"content",{{"approved",mode=="form-accept"}}}}.dump();
+                    Json{{"action","accept"},{"content",{{"approved",mode=="form-accept"||mode=="form-lost"}}}}.dump();
                 try{store.answer_mcp_input_request("other",q.id,response,"local-owner").get();
                     throw std::runtime_error("unrelated run answered form");}catch(const NotFound&){}
                 answered=answer_form(store,q.id,response);
@@ -260,7 +261,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         }
         return job.get();
     };
-    if(mode=="inherited-write"){
+    if(mode=="inherited-write"||mode=="form-lost"){
         if(!restarted){
             try{invoke("denied",OperationDecision::deny,registry);throw std::runtime_error("denied write accepted");}
             catch(const PermissionDenied&){}
@@ -277,6 +278,13 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         const auto lines=marker.lines();
         require(lines==std::vector<std::string>{"fixture","record "+record.at("request_id").get<std::string>()},
             "write count or dispatch identity changed");
+        if(form){
+            require(store.mcp_input_requests("run").get().empty()&&
+                (restarted||(!answered.empty()&&store.mcp_input_request(answered).get().state=="answered")),
+                "lost acknowledgement reopened the form");
+            require(saved.result_json.find("PRIVATE")==std::string::npos&&
+                saved.result_json.find("approved")==std::string::npos,"continuation leaked in uncertain receipt");
+        }
         if(!restarted)return;
         try{
             store.reconcile_acknowledged_mcp_error(mode,"local-owner","The peer exited before replying.").get();
@@ -288,7 +296,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         require(client.status().exit_code==0&&marker.lines()==lines&&
             store.operation("retry").get().state==OperationState::cancelled&&
             store.operation(mode).get().result_json==saved.result_json,"restart changed an uncertain write");
-        std::cout<<"Lost MCP write receipt survived owner restart and fresh approval without replay\n";
+        std::cout<<mode<<": Lost MCP write receipt survived owner restart and fresh approval without replay\n";
         return;
     }
     if(mode=="changed"||mode=="notify"||mode=="drift"||mode=="silent-schema"||mode=="duplicate"){
@@ -391,8 +399,8 @@ int main(int argc,char** argv){
     if(argc!=6&&!recovery)return 2;
     try{
         std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","silent-schema","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
-        if(recovery)modes={"peer-error","disconnect","inherited-write","process"};
-        else modes.insert(modes.end(),{"form-accept","form-no","form-decline","form-cancel","inherited-write"});
+        if(recovery)modes={"peer-error","disconnect","inherited-write","form-lost","process"};
+        else modes.insert(modes.end(),{"form-accept","form-no","form-decline","form-cancel","form-lost","inherited-write"});
         for(const auto& mode:modes){
             Temporary journal(argv[1]);
             Temporary marker(argv[1]);
@@ -419,7 +427,7 @@ int main(int argc,char** argv){
                 if(recovery&&mode!="peer-error")
                     store.transition("run",RunState::running,RunState::failed).get();
             }
-            if(mode=="inherited-write"){
+            if(mode=="inherited-write"||mode=="form-lost"){
                 PersistenceService reopened(journal.path,{argv[2],argv[3]});
                 require(reopened.run("run").get().state==RunState::failed,"interrupted run resumed");
                 PosixWorkspaceFiles workspace(argv[1]);
@@ -443,6 +451,9 @@ int main(int argc,char** argv){
                 servers.set_enabled(reopened,"fixture",8,4,true);
                 require(servers.access_state("fixture")==std::pair<bool,std::int64_t>{true,5},"explicit re-enable failed");
             }
+            // All owners have retired. Remove only this temporary journal's sidecars.
+            for(const auto* suffix:{"-wal","-shm"})
+                require(unlink((journal.path+suffix).c_str())==0||errno==ENOENT,"fixture sidecar cleanup failed");
             unlink(lock.c_str());
         }
         return 0;

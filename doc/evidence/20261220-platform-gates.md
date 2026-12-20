@@ -17,7 +17,7 @@ backend or a Linux desktop.
 | R5 approvals and undo | [Blocked action inspection](20261220-command-restart.md#inspect-the-earlier-operation) | [Blocked action inspection](20261220-command-restart.md#inspect-the-earlier-operation) | Repeat on a packaged release with live model calls, scoped grants, revocation and destructive-action checks. |
 | R6 long tasks | [Visible plan](20261216-work-plan.md) | [Restart after a write](20261220-crash-after-write.md) | Resume across context compaction with evidence of preserved instructions, file versions, plan, worker retirement and unfinished work. |
 | R7 usage | [CLI and installed editor](20261218-cli-editor-usage.md) | [Timeout and partial usage](20261219-linux-timeout.md) | Match live provider receipts across all clients after reload, including nonzero cached input, zero and unavailable values. |
-| R8 MCP | [Form and interruption](20261219-edge-mcp-form.md) | [Peer contracts](20261219-edge-mcp-form.md) | Exercise an interrupted remote write and verify no duplicate effect. Complete browser and desktop peer coverage. |
+| R8 MCP | [Form and interruption](20261219-edge-mcp-form.md) | [Lost form reply](20261220-mcp-form-lost.md) | Exercise an interrupted remote write and verify no duplicate effect. Complete browser and desktop peer coverage. |
 | R9 browser | [Managed Bing search](20261219-browser-search.md) | Guest UI exercised from Mac Edge | Run managed and attached browser interactions on both platforms. Driving the xMind interface externally does not qualify agent-controlled browsing. |
 | R10 desktop | [Locked desktop and missing permission](20261218-desktop-lock.md) | Native editor scenario unverified | Use the platform accessibility tools for save, reopen, independent content verification, lost focus and permission denial. |
 | R11 distribution | [Development upgrade and rollback](20261215-macos-upgrade.md) | [Editor package under emulation](20261219-linux-x64-editor.md) | Verify clean install, upgrade, offline launch, rollback, uninstall and client parity with a common release build. |
@@ -32,3 +32,11 @@ The [Vue build](20261219-linux-vue-live.md) needed assistance. The
 Cinema and Recovery. Keep these records separate from fresh attempts.
 All five tracks still require three consecutive unassisted passes on
 each supported release platform.
+
+## Latest Vue availability check
+
+Mac Edge run `8d219a0d87b1459f8869dfbe161edbb8` read 41 lines from
+`tsconfig.json` before inference. CantorServe request
+`1b22336dddf3460085cb208c9a4a10f3` returned HTTP 503 after 30.09 seconds.
+The journal recorded `provider_http_error` and no effect operations.
+The file read proves local context collection only.

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 export async function prepare(workspace) {
   const mode = readFileSync("/mcp-mode", "utf8").trim();
-  assert.ok(["peer-error", "disconnect", "inherited-write"].includes(mode));
+  assert.ok(["peer-error", "disconnect", "inherited-write", "form-lost"].includes(mode));
   const fixture = spawn(
     "/mcp_dispatch",
     [

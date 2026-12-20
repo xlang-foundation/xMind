@@ -5,6 +5,14 @@ export function observeJournal(db, mode) {
   function snapshot() {
     const journal = new DatabaseSync(db, { readOnly: true });
     try {
+      if (mode === "form-lost") {
+        const forms = journal.prepare(
+          "select run_id,operation_id,state,request_key from mcp_input_requests",
+        ).all();
+        assert.deepEqual(forms.map(row => ({ ...row })), [
+          { run_id: "run", operation_id: mode, state: "answered", request_key: "confirm-10" },
+        ]);
+      }
       return {
         row: journal
           .prepare("select state,result from operations where id=?")
