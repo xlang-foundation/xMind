@@ -1404,7 +1404,7 @@ class PosixAgent final : public RunExecutor {
                     }
                     diagnostic_lookup.project(request);
                 }
-                enum class Dispatch { accepted,rebuild,answer };
+                enum class Dispatch { accepted,rebuild,answer,smaller_context };
                 ChatProviderConfig provider;
                 std::string attempt;
                 Clock::time_point started;
@@ -1573,12 +1573,27 @@ class PosixAgent final : public RunExecutor {
                     } catch (const ProviderHttpError& error) {
                         (void)store_.finish_model_call(id, id, attempt).get();
                         if (read_retry || recovered_input_limit || first_token || cancel.stop_requested() || error.status != 400 ||
-                            !error.input_limit || error.input_limit->max_input_tokens > 4096) throw;
+                            turn+1>=max_calls || !error.input_limit || error.input_limit->max_input_tokens > 4096) throw;
+                        // Compact the rejected projection in place. Rebuilding the turn can
+                        // repeat automatic inspections or send the same oversized request.
+                        // Count model history bytes only, never infer a provider token count.
+                        const auto history_bytes=[&]{
+                            std::size_t bytes=0;
+                            for(const auto& message:request.messages){
+                                bytes+=message.content.size();
+                                for(const auto& call:message.tool_calls)bytes+=call.arguments_json.size();
+                            }
+                            return bytes;
+                        };
+                        const auto before=history_bytes();
+                        scope.recovering_provider_input_limit=true;
+                        if(!bound_historical_file_reads(request,nullptr,nullptr,true,&scope) ||
+                           history_bytes()>=before)throw;
                         recovered_input_limit = true;
                         input_limit = error.input_limit->max_input_tokens;
                         (void)store_.append_event(id,"agent.provider_context_retry",Json{
                             {"max_input_tokens",*input_limit},{"rejected_attempt",attempt}}.dump()).get();
-                        return Dispatch::rebuild;
+                        return Dispatch::smaller_context;
                     } catch (...) {
                         // A stopped stream can have measurable output without a
                         // committed reply. Keep only its clock, never partial tools.
@@ -1593,6 +1608,11 @@ class PosixAgent final : public RunExecutor {
                     return Dispatch::accepted;
                 };
                 auto result=dispatch();
+                if(result==Dispatch::smaller_context){
+                    if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                    ++turn;
+                    result=dispatch();
+                }
                 if(result==Dispatch::answer){
                     // Reuse this exact request. Re-entering the outer loop can
                     // run automatic source reads and other preparation again.
@@ -1863,7 +1883,8 @@ class PosixAgent final : public RunExecutor {
             failure = "provider_http_error";
             provider_status = error.status;
             retry_at_ms = error.retry_at_ms;
-            if (error.code == "insufficient_quota" || error.code == "rate_limit_exceeded" ||
+            if ((error.status == 400 && error.code == "context_length_exceeded") ||
+                error.code == "insufficient_quota" || error.code == "rate_limit_exceeded" ||
                 (error.status == 429 && error.code == "concurrency_limit_exceeded") ||
                 error.code == "model_unavailable" || error.code == "unsupported_capability")
                 provider_error_code = error.code;

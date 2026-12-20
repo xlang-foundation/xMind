@@ -2562,6 +2562,8 @@ function runFailure(data,runId,seq){
     ?turnStopLabels.get(data.reason)+' Check earlier tool results and refresh Skills before trying again.'
     :data?.reason==='skill_guidance_unavailable'
     ?turnStopLabels.get(data.reason)+' Refresh Skills and repair or remove the unavailable attachment.'
+    :data?.reason==='provider_http_error'&&status===400&&data.provider_error_code==='context_length_exceeded'
+    ?'The request exceeded the model context limit (HTTP 400). Reduce attached context or choose a model with a larger context window. Review earlier actions before retrying.'
     :data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
     :data?.reason==='provider_http_error'&&status===503&&data.provider_error_code==='model_unavailable'

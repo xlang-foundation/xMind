@@ -6187,3 +6187,16 @@ test('history reports only the final HTTP failure with its own verified timing a
   assert.doesNotMatch(show([error],{failure_reason:'permission_expired'}),/HTTP/);
  }finally{r.dom.window.close();}
 });
+
+test('the direct model context error requires the recorded 400 and matching provider code',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=(status,provider_error_code)=>{
+   r.send({type:'event',event:{kind:'run.failed',data:{reason:'provider_http_error',status,provider_error_code,message:'PRIVATE'}}});
+   return doc.getElementById('run-failure').textContent;
+  };
+  assert.match(show(400,'context_length_exceeded'),/exceeded the model context limit.*larger context window.*Review earlier actions/);
+  for(const [status,code] of [[400,'other'],[503,'context_length_exceeded'],['400','context_length_exceeded']])
+   assert.doesNotMatch(show(status,code),/exceeded the model context limit|PRIVATE/);
+ }finally{r.dom.window.close();}
+});

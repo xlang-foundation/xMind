@@ -164,6 +164,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (!existsSync("/usr/bin/node")) linkSync("/node", "/usr/bin/node");
     copyFileSync("/outage.crt", "/etc/ssl/certs/ca-certificates.crt");
   }
+  const context=(local?local.context:existsSync("/context-handoff.mjs"))?(await import("./context-handoff.mjs")).contextPeer(root,local,source,original,replacement,node):null;
   let port,
     catalogues = 0, secondReads = 0,
     calls = 0,
@@ -245,6 +246,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         },
       ],
     });
+    if(context)return context.respond(step,body,call,res,delta=>sendDelta(res,step,delta));
     if(discovery)return sendDelta(res,step,discovery.reply(step,body));
     if(remote)return sendDelta(res,step,remote.reply(step,body,call));
     if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
@@ -702,7 +704,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
         return;
       }
-      if(cpp||remote||discovery)return;
+      if(cpp||remote||discovery||context)return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -764,6 +766,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         return;
       }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
+      if(context){try{return await context.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(discovery){try{return discovery.audit(db,calls);}finally{db.close();}}
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}

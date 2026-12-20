@@ -112,6 +112,9 @@ if (driver === "--mac") {
     } else if(mode==="handoff-resume"){
       const {resumeEdge}=await import("./workspace-switch-edge.mjs");
       await resumeEdge(chromium,56385);
+    } else if(mode==="handoff-context"){
+      const {contextEdge}=await import("./context-handoff.mjs");
+      await contextEdge(chromium,56385);
     } else if(mode==="handoff-discovery"){
       const {discoverySendEdge}=await import("./discovery-send.mjs");
       await discoverySendEdge(chromium,56385);
