@@ -1258,6 +1258,9 @@ and `--timing`. The default snapshot omits these fields.
 - `retry_at_ms` is an optional absolute Unix time in milliseconds for
   429 or 503. Reopening the session does not reset it or schedule a retry.
   Check earlier effects before submitting work again.
+- A failed request with `failure: provider_transport_error` records a connection
+  failure immediately after that attempt finished. Missing counts stay
+  unavailable. Check earlier operations before repeating a command.
 - `protocol_error_code` can identify a known provider stream failure on
   the final failed request of a `provider_protocol_error` turn. For example,
   `chat_stream_error` means the stream reported an error. It does not

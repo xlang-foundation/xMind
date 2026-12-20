@@ -112,6 +112,12 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
           assert.equal(end.elapsed,null);
           labels.push('Interrupted');
         }
+        const transportFailure=failure==='provider_transport_error';
+        if(transportFailure){
+          assert.equal(state,'failed');
+          assert.equal(i,rows.length,'Transport failure must end the last attempt');
+          labels.push('Failed','Provider connection failed');
+        }
         const providerFailure=failure==='provider_http_error'||failure==='provider_protocol_error';
         if(providerFailure){
           assert.equal(state,'failed');
@@ -138,7 +144,7 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
           assert.equal(end.first_ms,null);
           assert.equal(rows[i]?.kind,'budget.model_call.started');
         }else if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&
-          (failure==='provider_timeout'||providerFailure||interrupted))),
+          (failure==='provider_timeout'||providerFailure||transportFailure||interrupted))),
           'Unexpected missing provider receipt');
         const {input,output,cache}=usage??{input:null,output:null,cache:null};
         if(!interrupted&&end.elapsed===null)assert.ok([start.at_ms,end.at_ms].every(Number.isSafeInteger));

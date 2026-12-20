@@ -506,7 +506,7 @@ int main(int argc,char** argv) {
             failed("unsafe-category","provider_incomplete_action");
             failed("stale-timing","provider_incomplete_action");
             failed("late-timing","provider_incomplete_action",true);
-            for(const std::string reason:{"provider_incomplete_action","provider_timeout","provider_protocol_error","provider_http_error"}){
+            for(const std::string reason:{"provider_incomplete_action","provider_timeout","provider_transport_error","provider_protocol_error","provider_http_error"}){
                 const auto last=failed(reason,reason);
                 require(last.at("status")=="failed" && last.at("failure")==reason,"Expected confirmed provider failure");
                 if(reason=="provider_timeout"){
@@ -522,6 +522,7 @@ int main(int argc,char** argv) {
             require(failed("unknown","PRIVATE").at("status")=="unconfirmed","Never expose unknown failure reasons");
             require(failed("loop","repeated_read",true).at("status")=="unconfirmed","Loop stop is not a provider error");
             require(failed("later","provider_timeout",true).at("status")=="unconfirmed","Intervening work breaks attribution");
+            require(failed("later-transport","provider_transport_error",true).at("status")=="unconfirmed","Intervening work breaks transport attribution");
             const auto blocked=[&](std::string id,std::string peer,std::string server,
                                    std::string reason,bool intervening=false){
                 store.create_session(id,id);

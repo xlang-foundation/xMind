@@ -32,7 +32,10 @@ export async function checkTokenRows(page,turns){
   assert.equal(stats.Requests,count(all.length));
   assert.equal(stats.Turns,count(turns.length));
   assert.deepEqual([stats.Input,stats.Output,stats["Cached input"]],totals(all));
-  assert.equal(stats["Total tokens"],count(sum(all,0)+sum(all,1)));
+  const knownTotals=all.map(([input,output])=>input===null||output===null?null:input+output);
+  const reported=knownTotals.filter(n=>n!==null);
+  assert.equal(stats["Total tokens"],reported.length?
+    (reported.length===all.length?"":"≥")+count(reported.reduce((a,b)=>a+b,0)):"—");
   assert.equal(stats["Cache hit rate"],(100*sum(paired,2)/sum(paired,0)).toFixed(1)+"%");
   if(paired.length<all.length){
     const zero=paired.filter(r=>r[2]===0).length;

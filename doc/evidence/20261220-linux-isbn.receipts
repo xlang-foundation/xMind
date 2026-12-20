@@ -1,0 +1,18 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /vue_live
+ISBN BASE 1c8b4e07b07bfa0cd0eab61cf42456341613a8ad29ffaf211229a9a198100a7d 1a472c437bce8d1e5122e492a27e0a58b62fe62dac49c4eb5fd76bd31f34245c
+ISBN RUNS 0058e7ce8c8a4b86994ea07f10cc13b2 [{"id":"a49838711d9f46ff90605251753907b6","state":"completed"}]
+ISBN FAILURES []
+ISBN OP 164864ec516441b4f1bedb45880623c4 create_file succeeded - - -
+ISBN OP 38447087c2dd6d985c6fa45f8ec4131f run_process succeeded 0 0 0
+ISBN OP 7556564c02a233e8f672fb312bbba5cb run_process succeeded 0 0 0
+ISBN OP d587b9db4530fca0ea0a364b0ac86e2b run_process succeeded 0 6 0
+ISBN OP fc7f21a596887bef36077800e9235a9f run_process succeeded 0 0 0
+ISBN SOURCE 1913 9f852ad9d4b86131db3cde09740baa75b51280de02750b12ee4527189a1ef9d1
+ISBN RECEIPTS {"build":true,"test":true,"demo":true}
+ISBN CLI PASS 11 valid 558 invalid
+ISBN INDEPENDENT PASS
+ISBN USAGE [{"state":"completed","calls":[{"input":605,"output":804,"cache":0,"ms":163011,"first":54364,"labels":[]},{"input":2597,"output":54,"cache":0,"ms":47214,"first":43708,"labels":[]},{"input":1399,"output":55,"cache":0,"ms":31856,"first":30904,"labels":[]},{"input":1550,"output":51,"cache":0,"ms":32101,"first":null,"labels":["Retried","Stream returned empty string"]},{"input":2550,"output":113,"cache":0,"ms":58715,"first":null,"labels":[]},{"input":1679,"output":23,"cache":0,"ms":27087,"first":null,"labels":[]},{"input":1795,"output":132,"cache":0,"ms":50432,"first":36130,"labels":[]}],"elapsed":432215,"retries":1}]
+ISBN LINUX PASS
+XMIND WAIT /vue_live status=0
+XMIND GUEST PASS

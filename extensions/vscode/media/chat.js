@@ -1340,7 +1340,7 @@ function normalizeTurns(records){
 const requestStates=new Map([['retried','Retried'],['completed','Completed'],['running','Running'],
   ['continued','Continued'],['unconfirmed','Unconfirmed'],['interrupted','Interrupted'],['failed','Failed']]);
 const requestFailures=new Map([['provider_incomplete_action','Incomplete reply'],['provider_timeout','Provider timeout'],
-  ['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
+  ['provider_transport_error','Provider connection failed'],['provider_http_error','Provider HTTP error'],['provider_protocol_error','Invalid provider response']]);
 const streamFailureLabels=new Map([
   ['chat_provider_error_event','Provider error event'],['chat_event_invalid','Invalid stream event'],
   ['chat_stream_error','Provider stream error'],['chat_tool_truncated','Truncated tool call'],

@@ -13,16 +13,18 @@ import {join,basename} from 'node:path';
 const model='gpt-oss-120b-4080x2';
 const path='empty-value.cpp',before='int value = 1;\n',after='int value = 2;\n';
 function scenario(mode){
-  assert.match(mode,/^empty(?:-short|-edit(?:-short|-failed)?)?$/);
+  assert.match(mode,/^empty(?:-short|-edit(?:-short|-failed|-disconnect)?)?$/);
   const edit=mode.startsWith('empty-edit'),short=mode.endsWith('-short'),again=mode.endsWith('-failed');
-  const count=edit?3:2;
-  return {edit,short,again,failed:short||again,count,expected:Array.from({length:count},()=>[12,4,6]),
+  const count=edit?3:2,disconnect=mode.endsWith('-disconnect');
+  const expected=Array.from({length:count},()=>[12,4,6]);
+  if(disconnect)expected[count-1]=[null,null,null];
+  return {edit,short,again,disconnect,failed:short||again||disconnect,count,expected,
     answer:edit?'Updated the value. Verification was not run.':'Recovered from the empty response.'};
 }
 const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
 const target='empty-reply-must-not-exist.txt';
 export async function emptyFixture(root,local,program,mode){
-  const {edit,short,again,failed,count,expected,answer}=scenario(mode);
+  const {edit,short,again,disconnect,failed,count,expected,answer}=scenario(mode);
   if(local){
     assert.equal(process.platform,'darwin');
     assert.equal(basename(program),'xmind-empty-only');
@@ -73,6 +75,7 @@ export async function emptyFixture(root,local,program,mode){
     assert.ok(!body.stream&&!body.stream_options);
     pending.resolve();
     await release.promise;
+    if(disconnect){res.destroy();return;}
     res.writeHead(200,{'Content-Type':'application/json','X-Request-ID':'empty-'+calls});
     const content=again?'':!short?answer:edit?'EDIT '+path+'\nOLD\n'+after+'NEW\nint value = 3;\nEND_EDIT':
       'CREATE '+target+'\nnever execute\nEND_CREATE';
@@ -157,13 +160,19 @@ export async function emptyFixture(root,local,program,mode){
         assert.equal(retry.length,1);assert.equal(retry[0].payload.rejected_attempt,attempts.at(-2));
         assert.equal(retry[0].payload.retry_format,'json');assert.equal(retry[0].payload.action_error,'empty');
         const charges=of('model.usage').map(r=>r.payload);
-        assert.deepEqual(charges.map(v=>[v.prompt_tokens,v.completion_tokens,v.prompt_tokens_details.cached_tokens]),expected);
+        assert.deepEqual(charges.map(v=>[v.prompt_tokens,v.completion_tokens,v.prompt_tokens_details.cached_tokens]),disconnect?expected.slice(0,-1):expected);
         const stable=list=>list.map(r=>[r.seq,r.kind,r.payload]);
         assert.deepEqual(stable(await watch(0)),stable(rows));
         assert.deepEqual(await watch(rows.at(-1).seq),[]);
         const [report]=await collect([...scoped,'usage',session,'--limits','--timing','--diagnostics','--json']);
-        assert.deepEqual(report.turns.map(t=>t.requests.map(r=>[r.input,r.output,r.cache])),[expected]);
-        assert.deepEqual(['input','output','cache','total'].map(k=>report.summary[k].value),[12,4,6,16].map(n=>n*count));
+        assert.deepEqual(report.turns.map(t=>t.requests.map(r=>[r.input??null,r.output??null,r.cache??null])),[expected]);
+        assert.deepEqual(['input','output','cache','total'].map(k=>report.summary[k].value),[12,4,6,16].map(n=>n*(count-Number(disconnect))));
+        if(disconnect){
+          const last=report.turns[0].requests.at(-1);
+          assert.equal(last.status,'failed');
+          assert.equal(last.failure,'provider_transport_error');
+          assert.equal(report.summary.cache_rate_requests,count-1);
+        }
         const db=new DatabaseSync(local?.db??'/tmp/state.sqlite',{readOnly:true});
         try{
           for(const [table,n] of [['runs',1],['sessions',1],['operations',Number(edit)],["messages where role='user'",1]])
@@ -183,8 +192,8 @@ export async function emptyFixture(root,local,program,mode){
           assert.equal(last.kind,rows.at(-1).kind);
           if(failed){
             const failure=JSON.parse(last.payload);
-            assert.equal(failure.reason,'provider_incomplete_action');
-            assert.equal(failure.action_error,again?'empty':'output_limit');
+            assert.equal(failure.reason,disconnect?'provider_transport_error':'provider_incomplete_action');
+            if(!disconnect)assert.equal(failure.action_error,again?'empty':'output_limit');
           }
         }finally{db.close();}
         assert.ok(!existsSync(join(root,target)));
@@ -195,7 +204,7 @@ export async function emptyFixture(root,local,program,mode){
 }
 
 export async function emptyEdge(chromium,port,mode,release){
-  const {edit,failed,again,expected,answer}=scenario(mode);
+  const {edit,failed,again,disconnect,expected,answer}=scenario(mode);
   const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-mock-keychain']});
   try{
     const p=await browser.newPage({viewport:{width:1520,height:920}});
@@ -224,7 +233,7 @@ export async function emptyEdge(chromium,port,mode,release){
     await release();
     for(const reload of [false,true]){
       if(reload)await p.reload();
-      if(failed)await q('run-failure').filter({hasText:again?/empty/i:/output limit/i}).waitFor();
+      if(failed)await q('run-failure').filter({hasText:disconnect?/connection/i:again?/empty/i:/output limit/i}).waitFor();
       else await q('history').getByText(answer).first().waitFor();
       await q('status').filter({hasText:failed?/^failed$/:/^completed$/}).waitFor({state:'attached'});
       assert.equal(await q('sessions').inputValue(),session);
@@ -237,6 +246,7 @@ export async function emptyEdge(chromium,port,mode,release){
       await checkTokenRows(p,[expected]);
       const table=panel.locator('details.turn-usage');
       const statuses=await table.locator('.request-meta').allInnerTexts();
+      if(disconnect)assert.match(statuses.at(-1),/Failed · Provider connection failed/);
       if(edit)assert.match(statuses[0],/Completed/);
       assert.match(statuses.at(-2),/Retried/);
       assert.match(statuses.at(-1),failed?/Failed/:/Completed/);

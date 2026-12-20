@@ -121,3 +121,15 @@ test('local server receipts bind the approval and port to one activity',()=>{
     assert.throws(check,assert.AssertionError);
   }finally{db.close();unlinkSync(file)}
 });
+
+test('transport failure belongs only to the adjacent last attempt, even without headers',()=>{
+  const failure={reason:'provider_transport_error'};
+  for(const statuses of [[],[200]])for(const receipt of [false,true]){
+    const [first,last]=audit({failure,statuses,receipt});
+    assert.deepEqual(first.labels,[]);
+    assert.deepEqual(last.labels,['Failed','Provider connection failed']);
+    assert.equal(last.input,receipt?12:null);
+  }
+  for(const change of [{state:'completed'},{gap:true},{missingFirst:true}])
+    assert.throws(()=>audit({failure,statuses:[],...change}),assert.AssertionError);
+});

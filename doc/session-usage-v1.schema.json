@@ -406,6 +406,7 @@
         "failure": {
           "enum": [
             "provider_timeout",
+            "provider_transport_error",
             "provider_protocol_error",
             "provider_http_error",
             "provider_incomplete_action"

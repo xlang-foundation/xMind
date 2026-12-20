@@ -3401,7 +3401,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
             const auto& raw=raw_failure;
             const auto reason=safe.value("reason","");
             if(reason=="provider_incomplete_action" || reason=="provider_timeout" ||
-               reason=="provider_http_error" || reason=="provider_protocol_error"){
+               reason=="provider_http_error" || reason=="provider_protocol_error" || reason=="provider_transport_error"){
                 call["status"]="failed";
                 call["failure"]=reason;
                 if(reason=="provider_incomplete_action"){

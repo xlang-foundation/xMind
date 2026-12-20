@@ -102,7 +102,7 @@ inline Json request_row(const Json& raw,bool include_limits,bool diagnostics,boo
     label("retry_reason",{"read_answer_timeout","context_limit","browser_evidence","command_evidence","incomplete_action"});
     label("action_error",watch_protocol::action_errors);
     label("retry_format",{"stream","json"});
-    label("failure",{"provider_timeout","provider_protocol_error","provider_http_error","provider_incomplete_action"});
+    label("failure",{"provider_timeout","provider_transport_error","provider_protocol_error","provider_http_error","provider_incomplete_action"});
     if(row.value("action_error","")=="empty" &&
        ((row.at("status")=="retried" && row.at("kind")=="retry" && row.value("retry_reason","")=="incomplete_action") ||
         (row.at("status")=="failed" && row.value("failure","")=="provider_incomplete_action"))){
