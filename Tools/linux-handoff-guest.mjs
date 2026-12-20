@@ -92,6 +92,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 }
 
 export async function handoff(root, local) {
+  const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
   const program = local?.program ?? "/xmind", node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),
     secondKey = randomBytes(32).toString("hex"),
@@ -149,13 +150,13 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const addition='module.exports.unit = "degrees";\n';
   const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
-  writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
-  writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
-  if (local) {
+  if(!cpp)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
+  if(!cpp)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
+  if (local && !cpp) {
     local.files.set("clamp.test.cjs", [test]);
     local.files.set("reversed.test.cjs", [reversed]);
     local.files.set(relative, [source, fixed]);
-  } else {
+  } else if(!local) {
     assert.equal(process.platform, "linux");
     mkdirSync("/usr/bin", { recursive: true });
     if (!existsSync("/usr/bin/node")) linkSync("/node", "/usr/bin/node");
@@ -216,7 +217,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     assert.ok(body.stream);
     const step = ++calls;
     console.error("HANDOFF model", step);
-    assert.ok(step <= 10);
+    assert.ok(step <= (cpp?13:10));
     const previousResult = () => {
       const results = body.messages.filter(m => m.role === "tool");
       const result = results.find(m => m.tool_call_id === "handoff-" + (step - 1));
@@ -230,6 +231,17 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.equal(exit_code, failed ? 1 : 0);
       assert.deepEqual([counts.passed, counts.failed, counts.total], [passed, failed, passed + failed]);
     };
+    const call = (name, args) => ({
+      tool_calls: [
+        {
+          index: 0,
+          id: "handoff-" + step,
+          type: "function",
+          function: { name, arguments: JSON.stringify(args) },
+        },
+      ],
+    });
+    if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
     if(stopCommand&&step>=4){
       assert.ok(step<=6);
       if(step===4){
@@ -337,16 +349,6 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.ok(interrupted);
       assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
     } else if (!resume && !guidance && step === 4) testsReported(5, 0);
-    const call = (name, args) => ({
-      tool_calls: [
-        {
-          index: 0,
-          id: "handoff-" + step,
-          type: "function",
-          function: { name, arguments: JSON.stringify(args) },
-        },
-      ],
-    });
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
@@ -392,6 +394,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       tests("clamp.test.cjs", "reversed.test.cjs"),
       { content: "Reversed bounds failed before the fix. All six tests now pass." },
     ][step-1];
+    sendDelta(res,step,delta);
+  }
+  function sendDelta(res,step,delta){
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "X-Request-ID": "fixture-" + step,
@@ -685,6 +690,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
         return;
       }
+      if(cpp)return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -745,6 +751,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         return;
       }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
+      if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}
       if (conflict) {
         try { return await auditConflict(db); } finally { db.close(); }
       }

@@ -82,7 +82,8 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-stop-command;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-stop-command handoff-cpp;do
+      if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -111,6 +112,15 @@ if [[ ${7:-} == --contracts ]]; then
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
         -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," -s ",^$tag.resume$,resume-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
+      if [[ $mode == handoff-cpp ]];then
+        tar --format=newc -cf - -C "$tools" cpp-handoff.mjs -C "$d/vue-benchmark" \
+          intervals.cpp intervals.hpp intervals_test.cpp intervals.mk >>"$tag.catalogue.cpio"
+        while read -r name relative digest;do
+          pkg=${relative:t}
+          print "$digest  $pkg" | shasum -a256 -c -
+          ar -p "$pkg" data.tar.xz | tar --format=newc -cf - --exclude './usr/share/*' @- >>"$tag.catalogue.cpio"
+        done <"$tools/linux-build-packages.txt"
+      fi
       if [[ $mode == handoff-nested || $mode == handoff-checkout || $mode == handoff-worktree || $mode == handoff-origin ]];then
         while read -r name rel hash;do
           case $name in
@@ -132,6 +142,10 @@ if [[ ${7:-} == --contracts ]]; then
       fi
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+      if [[ $mode == handoff-cpp ]];then
+        grep -F 'CPP EDGE PASS' "$tag.$mode.result"
+        grep -F 'CPP JOURNAL PASS' "$tag.$mode.console"
+      fi
     done
     grep -F "EDGE COMMAND STOP PASS" "$tag.handoff-stop-command.result"
     grep -F "COMMAND STOP JOURNAL PASS" "$tag.handoff-stop-command.console"
