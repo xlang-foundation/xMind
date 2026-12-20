@@ -44,7 +44,12 @@ export async function outage(){
     req.resume();
     // A reverse proxy may reject a request before assigning a request ID.
     res.writeHead(503,{'Content-Type':'application/json'});
-    res.end('{"error":{"message":"Controlled test outage","type":"server_error"}}');
+    const finish=()=>res.end('{"error":{"message":"Controlled test outage","type":"server_error"}}');
+    if(retry){
+      // Keep the response open past Activity's 15-second silence threshold.
+      res.flushHeaders();
+      setTimeout(finish,20000);
+    }else finish();
   });
   peer.listen(0,'127.0.0.1');
   await once(peer,'listening');

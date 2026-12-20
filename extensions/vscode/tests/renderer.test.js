@@ -5596,3 +5596,30 @@ test('provider interruption retains only the selected earlier read on replay',()
   read(12,'again');r.send({type:'reset-run'});assert.doesNotMatch(fail(13),/Last read/);
  }finally{r.dom.window.close();}
 });
+
+test('pending HTTP error replaces first-token wait without settling or retrying the call',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  const attempt_id='a'.repeat(32),run_id='pending-http';
+  const event=(seq,kind,data)=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const phase=()=>doc.getElementById('turn-progress-text').textContent;
+  const clock=doc.getElementById('model-call-clock'),turn=doc.getElementById('turn-clock');
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'running'}]});
+  event(1,'budget.model_call.started',{attempt_id,at_ms:now});
+  now+=20000;tick();assert.match(turn.textContent,/First token pending/);
+  event(2,'model.http_response',{status:'503'});assert.equal(phase(),'Waiting for model…');
+  event(3,'model.http_response',{status:503,request_id:'PRIVATE',message:'PRIVATE'});
+  assert.equal(phase(),'Provider HTTP 503 · Waiting for backend…');
+  assert.doesNotMatch(turn.textContent,/First token pending/);
+  now+=16000;tick();
+  assert.match(turn.textContent,/No update for 16s/);
+  assert.match(clock.textContent,/Model call 36s/);
+  assert.doesNotMatch(turn.textContent+phase()+clock.textContent,/PRIVATE|First token pending/);
+  event(4,'budget.model_call.finished',{attempt_id});assert.equal(clock.hidden,true);
+  event(5,'budget.model_call.started',{attempt_id:'b'.repeat(32),at_ms:now});
+  event(3,'model.http_response',{status:503});assert.equal(phase(),'Waiting for model…');
+  assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
+ }finally{win.close();}
+});

@@ -587,6 +587,16 @@ test('Activity separates connection from first token and restores the backend st
   emit(sequence++,'model.tool_delta');tick();
   assert.equal(doc.getElementById('activity-now').dataset.stalled,'false');
   assert.doesNotMatch(clock(),/Awaiting/);
+  emit(sequence++,'budget.model_call.finished',{attempt_id});
+  emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now});
+  emit(sequence++,'model.http_response',{status:503.5});assert.equal(phase(),'Waiting for model…');
+  emit(sequence++,'model.http_response',{status:429,request_id:'SECRET',message:'SECRET'});
+  assert.equal(phase(),'Provider HTTP 429 · Waiting for backend…');
+  now+=16000;tick();assert.match(clock(),/No update for 16s/);
+  assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET|Awaiting first output/);
+  emit(sequence++,'budget.model_call.finished',{attempt_id});
+  emit(sequence++,'budget.model_call.started',{attempt_id:'a'.repeat(32),at_ms:now});
+  emit(sequence-3,'model.http_response',{status:429});assert.equal(phase(),'Waiting for model…');
   emit(sequence,'run.completed');assert.equal(tick,undefined);
  }finally{win.close();}
 });

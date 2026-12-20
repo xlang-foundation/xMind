@@ -392,7 +392,13 @@ function observeTurn(event,lastObservedMs){
       finishedAttempt=event.kind==='budget.model_call.finished'?currentCall?.id:undefined;
       clearCallClock();tickTurn();turnStage='Working…';break;
     case 'model.http_response':
-      if(!(data.status>=200&&data.status<300))return;
+      if(!Number.isInteger(data.status))return;
+      if(data.status>=400&&data.status<=599&&currentCall){
+        // Headers precede the final error, retry hint or transport failure.
+        turnStage='Provider HTTP '+data.status+' · Waiting for backend…';
+        tickTurn();break;
+      }
+      if(data.status<200||data.status>=300)return;
       // fall through
     case 'model.http_first_body':turnStage=documentCall?'Receiving complete reply…':'Waiting for first token…';break;
     case 'model.reasoning':turnStage='Thinking…';break;

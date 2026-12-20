@@ -1003,7 +1003,12 @@
       backendStart=data.started_ms;
     if(!child&&['model.text','model.reasoning','model.tool_delta','model.refusal','model.usage','model.finish'].includes(kind))
       awaitingSince=undefined;
-    if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&data.status>=200&&data.status<300))){
+    if(!child&&kind==='model.http_response'&&liveAttempt&&Number.isInteger(data.status)&&data.status>=400&&data.status<=599){
+      // Stop the first-output wait, but leave settlement to the native run.
+      awaitingSince=undefined;
+      activityStage='Provider HTTP '+data.status+' · Waiting for backend…';syncActivity();return;
+    }
+    if(!child&&(kind==='model.http_first_body'||(kind==='model.http_response'&&Number.isInteger(data.status)&&data.status>=200&&data.status<300))){
       activityStage=documentCall?'Receiving complete reply…':'Waiting for first token…';syncActivity();return;
     }
     if(!child&&kind==='agent.model_call_limits'&&formatAttempt&&formatAttempt===data.attempt_id){

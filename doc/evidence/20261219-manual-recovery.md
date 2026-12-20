@@ -47,3 +47,32 @@ gpt-oss-120b-4080x2 produced another 503. The journal showed 30,125 ms and
 30,095 ms for the two requests, no automatic retries, two completed reads
 and no operations. Edge retained two failed turns and two unavailable
 cache counts after reload. A successful live retry remains unverified.
+
+## Delayed HTTP error body
+
+The updated `--cleared-retry` peer flushes a 503 header without a request
+ID and waits 20 seconds before sending the JSON error. Repeat the exercise
+above with Activity open. On Linux ARM64 session
+`b132ae443548b62b21928546ab2d6488`, Edge on the Mac showed “Provider HTTP
+503 · Waiting for backend…” at 0 seconds. At 15 seconds Activity retained
+the status and showed “Request 1 · No update for 15s”. Queue was still
+available. At 20.01 seconds the failed turn displayed the recovery message
+and the last read. Edit prompt and one manual Send returned the synthetic
+es2016 answer. After stopping the server and reloading, Metrics retained
+both attempts and partial usage. The guest independently verified CLI usage,
+the original 503, unchanged Vue source and process retirement.
+
+The following focused tests failed before the UI change and passed after it.
+All 1,223 browser and editor tests passed on macOS with the native fixture.
+
+```sh
+node --test --test-name-pattern='Activity separates connection|pending HTTP error' extensions/vscode/tests/renderer.test.js views/browser/tests/layout.test.cjs
+```
+
+After deployment the Mac served both updated scripts and both workspace
+journal snapshots matched. Live CantorServe attempt `f9fd1d10` in session
+`765b5669` showed a first-output wait at 21 seconds, then HTTP 503. The
+journal recorded a single call lasting 30,157 ms and zero operations.
+There was no provider error code or retry hint. The Linux delay was
+controlled. No prolonged gap between headers and body was established
+for the live service.
