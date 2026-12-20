@@ -456,6 +456,37 @@ inline bool project_test_sources(std::string_view intent){
     return false;
 }
 
+// Give explicit build invocations the same wire-format guidance as "run".
+// This selects an example only. Never construct argv or infer approval here.
+inline bool explicit_project_build(std::string_view task){
+    if(!task.starts_with("build ")&&!task.starts_with("rebuild "))return false;
+    for(auto restriction:{"do not run","don't run","without running","no commands","no tools",
+                          "do not execute","don't execute","plan only","from scratch","new project"})
+        if(task.find(restriction)!=task.npos)return false;
+    task=task.substr(task.find(' ')+1);
+    if(!task.starts_with("this ")&&!task.starts_with("the ")&&!task.starts_with("my "))return false;
+    const auto end=task.find_first_of(".!?;\r\n");
+    for(std::string_view marker:{" with "," using "}){
+        const auto pos=task.find(marker);
+        if(pos==task.npos||pos>=end)continue;
+        const auto target=task.substr(0,pos);
+        if(!target.ends_with(" project")&&!target.ends_with(" workspace")&&!target.ends_with(" package")&&
+           !target.ends_with(" project here"))continue;
+        auto command=task.substr(pos+marker.size());
+        if(command.starts_with("`"))command.remove_prefix(1);
+        if(command.starts_with("node ")){
+            auto script=command.substr(5);
+            script=script.substr(0,script.find_first_of(" \t\r\n`"));
+            if(script.ends_with('.'))script.remove_suffix(1);
+            return script.ends_with(".js")||script.ends_with(".mjs")||script.ends_with(".cjs");
+        }
+        for(std::string_view tool:{"npm run ","pnpm run ","yarn run ","bun run "}){
+            if(command.starts_with(tool)&&command.size()>tool.size())return true;
+        }
+    }
+    return false;
+}
+
 inline bool project_creation(std::string_view intent){
     const auto first=intent.find_first_not_of(" \t\r\n");
     if(first==intent.npos)return false;
@@ -3676,7 +3707,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }(command_task);
     const bool command_lead=(ctest_request&&(command_task.starts_with("rerun ")||command_task.starts_with("re-run ")))||
                             command_task.starts_with("run ")||command_task.starts_with("build and run ")||
-                            command_task.starts_with("compile and run ");
+                            command_task.starts_with("compile and run ")||explicit_project_build(command_task);
     const bool command_prompt=can_run && !project_mode && !browser_example && source.unfinished_file.empty() &&
         wire.messages.back().role==MessageRole::user && command_lead;
     // Retrying an empty stream with the same competing ACTION and RUN

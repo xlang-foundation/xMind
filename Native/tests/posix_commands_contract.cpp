@@ -935,11 +935,33 @@ void compiler_followup_contract(){
                     wire.messages.front().content.find("edit_file")!=text.npos,"lost compiler follow-up or available fixes");
         }
     }
+    const auto build=[](const ModelRequest& req,bool retry){
+        const auto wire=cantorserve::text_actions(req,false,retry);
+        const auto& prompt=wire.messages.back().content;
+        return prompt.starts_with(req.messages.back().content) &&
+            prompt.find("If the next step is a foreground command")!=prompt.npos;
+    };
+    for(const auto* task:{"Build the entire Vue project here with node scripts/build.js once. Dependencies are installed. Leave source files unchanged and tell me briefly whether the build succeeded.",
+                          "Next, rebuild this workspace using pnpm run build. Report any errors."}){
+        request.messages={{MessageRole::system,"rules"},{MessageRole::user,task}};
+        for(bool retry:{false,true})require(build(request,retry),"explicit project build lost command guidance");
+    }
+    for(const auto* task:{"Explain how to build this project with node scripts/build.js.",
+                          "Build a new project with node scripts/build.js from scratch.",
+                          "Build this package with node scripts/build.js. Do not run commands.",
+                          "Build the project with Node support.",
+                          "Build this project later. Show an example with node scripts/build.js."}){
+        request.messages.back().content=task;
+        require(!build(request,false)&&!build(request,true),"unrequested project command guidance");
+    }
     request.messages.back().content="Explain how to compile example.cc with clang++. No commands.";
     require(cantorserve::text_actions(request).messages.back().content.find("If ready to compile")==std::string::npos,
             "compile example became an instruction");
     request.messages.back().content="Now compile main.cpp with clang++. Run tests.";
     request.tools.erase(request.tools.begin());
+    request.messages.back().content="Build this project with node scripts/build.js. Report errors.";
+    require(!build(request,false)&&!build(request,true),"build guidance leaked into restricted tools");
+    request.messages.back().content="Now compile main.cpp with clang++. Run tests.";
     require(cantorserve::text_actions(request).messages.back().content.find("If ready to compile")==std::string::npos,
             "compiler guidance leaked into restricted tools");
 }
