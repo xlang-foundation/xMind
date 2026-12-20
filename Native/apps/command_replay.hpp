@@ -85,6 +85,11 @@ class CommandReplay {
         bool retried = false;
     };
     std::map<std::string, Receipt> failed_;
+    // Retain a no-argument check only across successful examples of
+    // the same freshly built executable in this turn.
+    bool test_and_example_=false;
+    struct Check { std::string program, key; Receipt receipt; };
+    std::optional<Check> check_;
     // Separate from normal retry eligibility. A read, edit or setup command
     // does not revoke an explicit no-retry instruction in this user turn.
     bool no_retry_=false;
@@ -544,6 +549,11 @@ public:
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
         const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
+        auto mentions=[&](std::string_view word){return question.find(word)!=question.npos;};
+        test_and_example_=(mentions("built-in test")||mentions("self-test")||mentions("self test")) &&
+            (mentions("demonstrat")||mentions("example")||mentions("sample"));
+        for(auto word:{"repeat","twice","again","rerun","re-run","before","after","each","multiple","times","loop","recheck"})
+            if(mentions(word))test_and_example_=false;
         verify_build_=(question.starts_with("verify ")||question.starts_with("check "))&&
             (question.find("run the build")!=question.npos||question.find("run the production build")!=question.npos||
              question.find("run a production build")!=question.npos);
@@ -940,6 +950,8 @@ public:
         if(!id.empty()&&!test_package_.empty()&&call.name=="run_command"&&outside_package(Json::parse(call.arguments_json)))
             return {{"executed",false},{"error",{{"code","test_scope_mismatch"},
                 {"message","No process started. Use only the requested test selector "+test_package_+" or clarify the command."}}}};
+        std::string program;
+        bool no_args=false;
         if(!id.empty() && call.name=="run_command" && (!builds_.empty()||!no_argument_program_.empty())){
             const auto proposal=Json::parse(call.arguments_json);
             const auto& exe=proposal.at("executable").get_ref<const std::string&>();
@@ -948,6 +960,11 @@ public:
                     {"message","No command ran. The requested program takes no arguments for this invocation. Propose it again with an empty arguments array."}}}};
             const bool local=exe.starts_with("./")||(!workspace_prefix_.empty()&&exe.starts_with(workspace_prefix_));
             const auto found=builds_.find(relative(exe));
+            if(single && test_and_example_ && file_changes_ && local && found!=builds_.end() &&
+               !found->second.historical_change && !found->second.failed && !found->second.stale){
+                program=exe;
+                no_args=proposal.at("arguments").empty();
+            }
             if(local && found!=builds_.end() && found->second.failed)
                 return {{"executed",false},{"error",{{"code","build_failed"},
                     {"message","The compiler failed for this output. Rebuild successfully before testing. No command was launched."}}}};
@@ -958,6 +975,7 @@ public:
         const auto prior = failed_.find(id);
         Receipt* skip = nullptr;
         if (prior != failed_.end() && !prior->second.retry_available) skip = &prior->second;
+        else if (check_ && check_->key==id && check_->program==program) skip=&check_->receipt;
         else if (success_ && success_->first == id &&
                  (recovering_success_ || (single && immediate_success_))) skip = &success_->second;
         if(auto once=no_retry_receipts_.find(id);once!=no_retry_receipts_.end()){
@@ -982,6 +1000,7 @@ public:
                         "The identical command returned a nonzero exit. Compare the earlier result with the expected behavior. Diagnose a mismatch or report the observed result."}};
         }
 
+        if(check_ && check_->program!=program)check_.reset();
         immediate_success_=false;
         if(call.name!="read_file" && call.name!="list_files" && call.name!="search_files" &&
            call.name!="read_command_output"){
@@ -1023,6 +1042,7 @@ public:
             return result;
         }
         const auto code = exit_code(result);
+        if(!code || *code!=0)check_.reset();
         if (!code) return result;
         latest_exit_=*code;
         // A program can also explicitly exit 128+N. Require the actual
@@ -1061,6 +1081,7 @@ public:
         if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};
+        if(no_args && *code==0)check_=Check{program,id,receipt};
         if(no_retry_){
             no_retry_receipts_.emplace(id,receipt);
             // Only an appended display flag on an observed CTest run.

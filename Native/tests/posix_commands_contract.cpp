@@ -3,6 +3,7 @@
 #include "../apps/source_observation.hpp"
 #include "../apps/provider_timing.hpp"
 #include "../apps/command_replay.hpp"
+#include "example_replay_contract.hpp"
 #include "../apps/posix_prompt_files.hpp"
 #include "../apps/read_progress.hpp"
 #include "../apps/work_plan.hpp"
@@ -2698,6 +2699,7 @@ int main(int argc,char** argv){
         work_plan_progress_contract();
         read_progress_contract();
         command_replay_contract();
+        agentflow::example_replay_contract();
         if(argc==4)search_contract(root);
         const auto exe=std::filesystem::canonical(argv[0]).string();
         const bool server_crash=argc==5&&std::string_view(argv[4])=="--server-owner-loss";
