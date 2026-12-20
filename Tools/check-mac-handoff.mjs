@@ -30,6 +30,7 @@ const pem = execFileSync(process.env.OPENSSL || "openssl", [
 ], { encoding: "utf8" });
 const tls = { key: pem.match(/-----BEGIN PRIVATE KEY-----[^]+?-----END PRIVATE KEY-----/)[0],
   cert: pem.match(/-----BEGIN CERTIFICATE-----[^]+?-----END CERTIFICATE-----/)[0] };
+const editor=conflict==="discovery"&&process.env.EDITOR_TEST_VERSION?{}:undefined;
 const files = new Map(), disposable = [];
 let browserTest,fixture, child, finished, deadline;
 const stop = () => child?.kill();
@@ -58,7 +59,7 @@ try {
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
   if(conflict?.startsWith("browser-"))browserTest=await (await import("./browser-handoff.mjs")).browserFixture(chromium,conflict==="browser-existing",undefined,{root,files});
-  fixture = await handoff(root, {browserTest,queueStop:conflict==="queue-stop",sourceTest:conflict==="source",server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {editor,browserTest,queueStop:conflict==="queue-stop",sourceTest:conflict==="source",server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -97,6 +98,11 @@ try {
   } else if(conflict?.startsWith("context")){
     const {contextEdge}=await import("./context-handoff.mjs");
     await contextEdge(chromium,port,conflict==="context-restart"?restart:null);
+  } else if(editor){
+    const api=Number(output.match(/Server listening on http:\/\/127\.0\.0\.1:(\d+)/)?.[1]);
+    assert.ok(api);
+    const {editorDiscovery}=await import("./editor-discovery.mjs");
+    await editorDiscovery({chromium,api,auth:fixture.auth,root,prefix,editor});
   } else if(conflict==="discovery"){
     const {discoverySendEdge}=await import("./discovery-send.mjs");
     await discoverySendEdge(chromium,port);

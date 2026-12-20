@@ -114,7 +114,7 @@ class BrowserController {
     try{await this.agentController.read();}catch(error){if(!this.disposed)this.post({type:'agent-selection-error',text:error.message});}
   }
   constructor(client,post,{save=()=>{},review=()=>{},clearReview=()=>{},copy,link=()=>{},confirm=()=>false,workspaceId,workspaceChanged=()=>{},subscriptionFactory=options=>new EventStreamSubscription(options)}={}){this.client=client;this.post=post;this.workspaceId=workspaceId;this.workspaceChanged=workspaceChanged;this.completedWorkspaceEffects=new Set();this.save=save;this.review=review;this.clearReview=clearReview;this.copy=copy;this.link=link;this.confirm=confirm;this.subscriptionFactory=subscriptionFactory;this.historyPager=new SessionHistoryPager(client);this.generation=0;this.cursor=0;this.runs=[];this.inbox=[];this.inboxDispatching=false;this.graphs=[];this.children=new Map();this.graphPaths=new Map();this.graphOwners=new Map();this.operations=new Map();this.runOperations=new Map();this.approvalHistory=new ApprovalHistory();this.sessionPermissionRequests=new Map();this.sessionPermissionsLoaded=false;this.models={models:[]};this.queue=Promise.resolve();this.sessionRefreshTimer=undefined;this.sessionCatalogueSignature=undefined;this.inboxSelection=new QueuedRunSelection();}
-  stop(){this.setRefreshFailure('permissions',false);clearTimeout(this.snapshotTimer);this.snapshotTimer=undefined;clearTimeout(this.permissionTimer);this.permissionTimer=undefined;clearTimeout(this.inboxObservationTimer);this.inboxObservationTimer=undefined;this.subscription?.stop();this.contextController?.invalidate();this.skillController?.invalidate();this.agentController?.invalidate();this.pendingTreeEvents=false;const hadPlan=!!this.planObservation||this.pendingPlanObservation;this.pendingPlanObservation=false;this.planReadConflicts=0;this.planObservation=undefined;if(hadPlan)this.post({type:'plan-clear'});this.clearReview();this.generation++;this.profileController?.invalidate();}
+  stop({sameSession=false}={}){this.setRefreshFailure('permissions',false);clearTimeout(this.snapshotTimer);this.snapshotTimer=undefined;clearTimeout(this.permissionTimer);this.permissionTimer=undefined;clearTimeout(this.inboxObservationTimer);this.inboxObservationTimer=undefined;this.subscription?.stop();this.contextController?.invalidate();this.skillController?.invalidate();this.agentController?.invalidate();this.pendingTreeEvents=false;const hadPlan=!!this.planObservation||this.pendingPlanObservation;this.pendingPlanObservation=false;this.planReadConflicts=0;this.planObservation=undefined;if(hadPlan)this.post({type:'plan-clear'});this.clearReview();this.generation++;this.profileController?.invalidate({sameSession});}
   pendingStops=new Map();
   dispose(){
     this.disposed=true;
@@ -396,7 +396,7 @@ class BrowserController {
         if(run.id!==item.run_id||run.session_id!==session||run.parent_id)return;
         const runs=await this.client.runs(session);if(!this.current(version)||this.runId!==selected)return;
         if(!runs.some(value=>value.id===run.id&&value.session_id===session&&!value.parent_id))return;
-        this.stop();this.inboxSelection.advance(item.id,session,version,this.generation);const adopted=this.generation;observationVersion=adopted;
+        this.stop({sameSession:true});this.inboxSelection.advance(item.id,session,version,this.generation);const adopted=this.generation;observationVersion=adopted;
         this.runs=runs;this.runId=run.id;this.cursor=0;this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.post({type:'reset-run'});this.present();this.remember();this.post({type:'queued-started',item,run});
         if(this.snapshotPromise)await this.snapshotPromise;
         if(this.current(adopted)){await this.poll();this.watch();this.schedulePermissionRefresh(adopted);}
@@ -542,9 +542,9 @@ class BrowserController {
   }
   handle(message){
     if(message?.type==='retry-model-list'){
-      const version=this.generation;
-      return this.profileController?.retrySavedList(message.lookup,()=>{
-        if(this.current(version))this.showSelectedModel();
+      const owner=this.profileController,session=this.session;
+      return owner?.retrySavedList(message.lookup,()=>{
+        if(!this.disposed&&owner===this.profileController&&session===this.session)this.showSelectedModel();
       });
       return;
     }

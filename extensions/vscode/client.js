@@ -2264,7 +2264,13 @@ class ProviderProfileController {
   }
   constructor(client,post,guard=()=>true){this.client=client;this.post=post;this.guard=guard;this.epoch=0;this.metadataRead=0;}
   clearDraft(){clearTimeout(this.timer);if(this.draft)this.draft.key=undefined;this.draft=undefined;}
-  invalidate({catalogue=false}={}){this.epoch++;this.clearDraft();if(catalogue)this.savedCatalogue=undefined;else if(!this.disposed&&this.guard()&&!this.models())this.configuredModels();}
+  invalidate({catalogue=false,sameSession=false}={}){
+    // Following a new run retires run observations, but an active saved
+    // profile lookup still belongs to this conversation.
+    const pending=this.savedLookup;
+    if(sameSession&&!catalogue&&!this.draft&&pending&&this.current(pending.epoch)&&
+       pending.binding.id===this.state?.active&&this.bound(pending.binding))return;
+    this.epoch++;this.clearDraft();if(catalogue)this.savedCatalogue=undefined;else if(!this.disposed&&this.guard()&&!this.models())this.configuredModels();}
   dispose(){this.disposed=true;this.invalidate({catalogue:true});}
   current(epoch){return !this.disposed&&this.epoch===epoch&&this.guard();}
   present(){if(this.state)this.post({type:'provider-profiles',profiles:this.state.profiles,routes:this.state.routes,active:this.state.active});}

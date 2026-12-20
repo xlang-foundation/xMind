@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Installed editor retry — 2026-12-20
+
+[VS Code on Mac](evidence/20261220-editor-retry.md) completed two
+turns in the installed 0.1.169 sidebar while model discovery and its
+retry were pending. The model responses were scripted. Each package
+suite passed 578 tests on Mac ARM64, Linux ARM64 and emulated Linux
+x64. A graphical Linux editor and live inference remain open.
+
 ## Model list retry during chat — 2026-12-20
 
 [Edge on Mac and Linux ARM64](evidence/20261220-send-during-discovery.md#retry-from-the-composer)

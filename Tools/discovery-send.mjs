@@ -8,16 +8,22 @@ for(let i=1;i<=sampleSize;i++){
   answers.push("The result for "+i+" is "+(46+i)+".");
 }
 
-export function discoveryPeer(){
+export function discoveryPeer(editor){
   let reads=0,closed=false;
+  const prompts=editor?questions.slice(0,2):questions;
+  if(editor)Object.assign(editor,{prompts,replies:answers.slice(0,2),retry:Promise.withResolvers(),release:Promise.withResolvers()});
   return {
-    models(res){
+    async models(res){
       if(++reads===1){
         res.once("close",()=>{closed=true;});
         return; // let the native deadline retire this connection
       }
       assert.equal(reads,2);
       assert.ok(closed);
+      if(editor){
+        editor.retry.resolve();
+        await editor.release.promise;
+      }
       res.writeHead(200,{"Content-Type":"application/json"});
       res.end(JSON.stringify({object:"list",data:["handoff-test","alternate-test"].map(id=>({id,object:"model"}))}));
     },
@@ -30,19 +36,19 @@ export function discoveryPeer(){
       return {content:answers[step-1]};
     },
     audit(db,calls){
-      assert.equal(calls,questions.length);
+      assert.equal(calls,prompts.length);
       assert.equal(reads,2);
       assert.ok(closed);
       const runs=db.prepare("SELECT id,session_id,state FROM runs ORDER BY rowid").all();
-      assert.deepEqual(runs.map(r=>r.state),questions.map(()=>"completed"));
+      assert.deepEqual(runs.map(r=>r.state),prompts.map(()=>"completed"));
       assert.equal(new Set(runs.map(r=>r.session_id)).size,1);
-      assert.equal(new Set(runs.map(r=>r.id)).size,questions.length);
+      assert.equal(new Set(runs.map(r=>r.id)).size,prompts.length);
       const messages=db.prepare("SELECT json_extract(payload,'$.content') content FROM messages WHERE role=? AND session_id=? ORDER BY seq");
-      for(const [role,expected] of [["user",questions],["assistant",answers]])
+      for(const [role,expected] of [["user",prompts],["assistant",answers.slice(0,prompts.length)]])
         assert.deepEqual(messages.all(role,runs[0].session_id).map(m=>m.content),expected);
       assert.equal(db.prepare("SELECT count(*) AS n FROM session_inbox").get().n,0);
       assert.equal(db.prepare("SELECT count(*) AS n FROM operations").get().n,0);
-      console.error("DISCOVERY SEND JOURNAL PASS",runs[0].session_id,runs.length,runs[2].id,runs.at(-1).id);
+      console.error("DISCOVERY SEND JOURNAL PASS",runs[0].session_id,runs.length,runs[editor?0:2].id,runs.at(-1).id);
     }
   };
 }

@@ -6,7 +6,10 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = require('../client');
+const installed=process.env.XMIND_TEST_RENDERER_ROOT;
+const entry=path.join(installed?fs.realpathSync(installed):path.resolve(__dirname,'..'),'extension.js');
+const requireExtension=require('node:module').createRequire(entry);
+const { actionError,BackendClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory } = requireExtension('./client');
 const {planFixture,inputMessage,nestedWaitPlanFixture}=require('./plan-fixture');
 
 function harness(options={}) {
@@ -103,6 +106,9 @@ function harness(options={}) {
       }else data=options.providerSetup;
     }
     else if(target.pathname==='/v1/sessions/active') data={data:options.activeSessions||{}};
+    else if(target.pathname==='/v1/sessions'&&requestOptions.method==='POST'&&options.firstSession){
+      data=options.firstSession;options.sessions=[data];
+    }
     else if(target.pathname==='/v1/sessions'&&requestOptions.method==='POST'&&options.rejectCreation)
       return {ok:false,status:409,json:async()=>({detail:'Creation rejected'})};
     else if(target.pathname==='/v1/sessions') data=options.deletedSession?[]:(options.sessions||[{id:'saved',title:options.savedTitle||'Saved session'},...(options.createdFork?[{id:'forked',title:'Saved session (fork #1)'}]:[])]);
@@ -214,13 +220,12 @@ function harness(options={}) {
     dispose(){languageServerEditorCalls.push({type:'dispose'});}
   }
   let intervalID=0;
-  const requireExtension=name=>require(name.startsWith('./')?'../'+name.slice(2):name);
-  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:require('../client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
+  const sandbox={module:{exports:{}},URL,require:name=>name==='vscode'?vscode:name==='./client'?{copyToClipboard:requireExtension('./client').copyToClipboard,actionError,BackendClient:TestClient,SessionHistoryPager,backendOrigin,validateToken,validateEditInspection,providerEnrollmentWire,ProviderProfileController,observeOwnedRun,observeGraphTree,validatePlanObservation,validatePlanInputText,ContextViewController,validateGraphContext,SkillViewController,AgentSelectionController,EventStreamSubscription,eventRequiresSnapshot,McpAuthorizationController,decodeChatPrompt,parseWorkspaceCommand,QueuedRunSelection,ApprovalHistory}:name==='./webview'?require('../webview'):requireExtension(name),
     setTimeout:(callback,delay)=>{bootstrapTasks.push(callback);scheduledTasks.push({callback,delay});return scheduledTasks.length;},clearTimeout(){},setInterval:callback=>{const id=++intervalID;intervals.set(id,callback);return id;},clearInterval:id=>intervals.delete(id)};
   if(options.bootstrap)sandbox.process={env:{XMIND_UI_BACKEND_ORIGIN:'http://localhost:8765',XMIND_UI_BOOTSTRAP_TOKEN:token,XMIND_UI_READY_FILE:'labeled-fixture-marker'}};
   const originalRequire=sandbox.require;sandbox.require=name=>name==='./workspace-backend'?{WorkspaceBackend:TestWorkspaceBackend,machineSetting:(_,key)=>key==='backendMode'&&options.external?'external':key==='backendUrl'?(options.backendUrl??'http://localhost:8765'):key==='openOnStartup'&&options.openOnStartup===true?true:undefined}:name==='./language-server-editor'?{LanguageServerEditor:TestLanguageServerEditor}:name==='./native-runtime'?{resolveNativeRuntime:async()=>{throw new Error('No actual runtime in mocked host');}}:name==='./editor-selection'?{captureEditorSelection:options.captureSelection??require('../editor-selection').captureEditorSelection}:name==='./browser-view'?require('../browser-view'):name==='./terminal'?require('../terminal'):name==='./patch-review'?require('../patch-review'):name==='./edit-review'?require('../edit-review'):name==='./git-changes-tree'?require('../git-changes-tree'):name==='node:fs'?{writeFileSync:(file,data)=>{const value=JSON.parse(data);if(file==='labeled-fixture-marker')ready.push(value);else previewFailures.push(value);}}:originalRequire(name);
   if(options.now)sandbox.Date=class extends Date{static now(){return options.now();}};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../extension.js'),'utf8'),sandbox,{filename:'extension.js'});
+  vm.runInNewContext(fs.readFileSync(entry,'utf8'),sandbox,{filename:'extension.js'});
   const activation=sandbox.module.exports.activate(context);
   return {token,commands,secrets,requests,views,connectCalls,intervals,streams,scheduledTasks,state,errors,warnings,information,vcsInitializations,openedDocuments,shownDocuments,context,renameRequests,forkRequests,decisions,sessionPermissionReplies,comparisons,activation,bootstrapTasks,ready,previewFailures,providerRequests,discoveryRequests,connectionUpdates,inputPrompts,pickers,graphRequests,humanInputs,planInputs,planResumes,contextRequests,graphResumes,commandRequests,restoreRequests,languageServerEditorCalls,bootstrapEnvironment:sandbox.process?.env,reviewText:uri=>documentProvider.provideTextDocumentContent(uri),gitTreeProvider:()=>gitTreeProvider,
     resolveSidebarView(){const view=makeView();sidebarProvider.resolveWebviewView(view);return view;},
@@ -1998,6 +2003,50 @@ test('VS Code Send uses the restored session and profile while a slow saved cata
  }finally{release([]);view.close();}
 });
 
+test('VS Code retries a timed-out saved catalogue without delaying Send or changing the selected model',async()=>{
+ const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
+ const discoveries=[],admissions=[];
+ let release;
+ const retry=new Promise(resolve=>{release=resolve;});
+ const h=harness({health:{agent_execution:true,provider_profile_admission:true},initialSessionId:'restored',
+  sessions:[{id:'restored',title:'Restored'}],runs:[],catalogue:{models:[{id:'fixture-current'}],default_model:'fixture-current'},
+  profileRegistry:()=>registry,profileDiscovery:body=>{
+   discoveries.push(body);
+   if(discoveries.length===1)throw Object.assign(Error('Model discovery timed out'),{status:504});
+   return retry;
+  },
+  onAdmission:body=>{
+   admissions.push(body);
+   return {ok:true,status:202,json:async()=>({id:body.id,session_id:'restored',state:'queued',graph_root:false,parent_id:'',node_id:''})};
+  }});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  const timeout=()=>view.posted.find(m=>m.type==='settings-state'&&m.timedOut);
+  await until(timeout);
+  const lookup=timeout().activeLookup;
+  view.receive({type:'retry-model-list',lookup:{...lookup,revision:0}});
+  view.receive({type:'retry-model-list',lookup});
+  view.receive({type:'retry-model-list',lookup});
+  await until(()=>discoveries.length===2);
+  view.receive({type:'send',prompt:'Check the current build',ticket:'during-retry'});
+  await until(()=>admissions.length===1);
+  assert.equal(admissions[0].session_id,'restored');
+  assert.equal(admissions[0].provider_profile_id,'saved');
+  assert.equal(admissions[0].expected_provider_revision,4);
+  assert.equal(admissions[0].model_id,'fixture-current');
+  assert.ok(!view.posted.some(m=>m.type==='model-list-retry-ended'));
+  release([{id:'alternate'},{id:'fixture-current'}]);
+  await until(()=>view.posted.some(m=>m.type==='model-list-retry-ended'));
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='during-retry'&&m.accepted));
+  const list=view.posted.filter(m=>m.type==='model-list').at(-1);
+  assert.equal(list.model,'fixture-current');
+  assert.ok(list.models.some(m=>m.id==='alternate'));
+  assert.deepEqual(discoveries,Array(2).fill({id:'saved',route_id:'openai.responses',expected_revision:4}));
+  assert.equal(admissions.length,1);assert.deepEqual(h.errors,[]);
+ }finally{release([]);view.close();}
+});
+
 test('VS Code reopened model lookup finishes before discarded and startup replies',async()=>{
  const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
  const pending=[],writes=[];
@@ -2029,6 +2078,25 @@ test('VS Code reopened model lookup finishes before discarded and startup replie
  }finally{for(const resolve of pending)resolve([]);view.close();}
 });
 
+test('VS Code first Send shares the startup lookup while creating its conversation',async()=>{
+ const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
+ let release,reads=0;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const h=harness({health:{agent_execution:true,provider_profile_admission:true},sessions:[],firstSession:{id:'saved',title:'Inspect this project'},runs:[],
+  catalogue:{models:[{id:'fixture-current'}],default_model:'fixture-current'},profileRegistry:()=>registry,
+  profileDiscovery:()=>{reads++;return gate;},
+  onAdmission:body=>({ok:true,status:202,json:async()=>({id:body.id,session_id:'saved',state:'queued',graph_root:false,parent_id:'',node_id:''})})});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>reads===1);
+  view.receive({type:'send',prompt:'Inspect this project',ticket:'first-send'});
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='first-send'));
+  assert.ok(view.posted.some(m=>m.type==='submission-result'&&m.ticket==='first-send'&&m.accepted));
+  assert.equal(reads,1);
+  release([{id:'fixture-current'},{id:'alternate'}]);
+  await until(()=>view.posted.some(m=>m.type==='model-list'&&m.models.some(model=>model.id==='alternate')));
+ }finally{release([]);view.close();}
+});
 test('VS Code first conversation reaches native creation before a slow saved catalogue returns',async()=>{
  const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
  let release,started=false;

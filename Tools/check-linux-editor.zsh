@@ -125,6 +125,7 @@ for(const field of ['pass','tests'])assert.ok(lines.includes('ℹ '+field+' '+pa
 for(const field of ['fail','skipped','cancelled','todo'])assert.ok(lines.includes('ℹ '+field+' 0'));
 for(const prefix of ['queue cancellation rejects workspace switch during receipt authentication',
     'confirmed queue cancellation survives local receipt update failure','VS Code Send uses the restored session and profile','VS Code reopened model lookup',
+    'VS Code first Send shares the startup lookup','VS Code retries a timed-out saved catalogue','background catalogue timeout stays scoped',
     'model discovery dialog releases discarded requests']){
   assert.ok(passed.some(s=>s.startsWith('✔ '+prefix)),prefix);
 }

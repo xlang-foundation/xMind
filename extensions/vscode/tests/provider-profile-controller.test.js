@@ -2,9 +2,29 @@
 // Host-controller fixtures only; actual native API/persistence has independent
 // contracts. These tests never install credentials into the product preview.
 const test=require('node:test'),assert=require('node:assert/strict');
-const {ProviderProfileController}=require('../client');
+const {ProviderProfileController}=require(process.env.XMIND_TEST_RENDERER_ROOT?
+ require('node:path').resolve(process.env.XMIND_TEST_RENDERER_ROOT,'client.js'):'../client');
 const registry=()=>({revision:4,active:'openai',profiles:[{id:'openai',route_id:'openai.responses',provider:'openai',model:'fixture-openai',revision:4}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true},{id:'openai.chat',provider:'openai',wire:'chat-completions',discovery:true},{id:'anthropic.messages',provider:'anthropic',wire:'anthropic-messages',discovery:true}]});
 
+test('same-session run adoption retains only current active saved model discovery',async()=>{
+ for(const mode of ['saved','other-session','draft','revision','discard']){
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const state=registry(),posted=[];
+  const owner=new ProviderProfileController({providerProfiles:async()=>state,discoverProfileModels:()=>gate},m=>posted.push(m));
+  try{
+   await owner.refresh();
+   const pending=owner.discover(mode==='draft'?'unsaved':undefined);
+   if(mode==='revision')state.revision++;
+   if(mode==='discard')owner.discardDiscovery();
+   owner.invalidate({sameSession:mode!=='other-session'});
+   release({models:[{id:'alternate'}]});
+   await pending;
+   assert.equal(posted.some(m=>m.type==='model-list'&&m.models.some(item=>item.id==='alternate')),mode==='saved',mode);
+   assert.equal(owner.draft?.key,undefined);
+  }finally{owner.dispose();}
+ }
+});
 test('new workspace with imported keys asks for a saved provider without discovery, activation or another key',async()=>{
  const state={...registry(),active:'',profiles:[{...registry().profiles[0],model:''},{id:'claude',route_id:'anthropic.messages',provider:'anthropic',model:'',revision:1}]},posted=[],calls=[];
  const controller=new ProviderProfileController({providerProfiles:async()=>state,discoverProfileModels:async()=>{calls.push('discover');},selectProviderProfile:async()=>{calls.push('select');},saveProviderProfile:async()=>{calls.push('save');}},value=>posted.push(value));

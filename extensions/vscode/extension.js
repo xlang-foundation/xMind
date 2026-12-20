@@ -136,7 +136,7 @@ async function activate(context) {
     if(!agentController||agentController.client!==target)agentController=new AgentSelectionController(target,post,()=>({session:sessionId,generation,enabled:!!panel&&client===target&&health?.agent_selection===true}));
     try{await agentController.read();}catch(error){if(client===target&&version===generation)post({type:'agent-selection-error',text:error.message});}
   }
-  const stop = () => { clearTimeout(snapshotTimer);snapshotTimer=undefined;clearTimeout(permissionTimer);permissionTimer=undefined;clearTimeout(inboxObservationTimer);inboxObservationTimer=undefined;eventSubscription?.stop();generation++;contextController?.invalidate();skillController?.invalidate();agentController?.invalidate();profileController?.invalidate(); };
+  const stop = ({sameSession=false}={}) => { clearTimeout(snapshotTimer);snapshotTimer=undefined;clearTimeout(permissionTimer);permissionTimer=undefined;clearTimeout(inboxObservationTimer);inboxObservationTimer=undefined;eventSubscription?.stop();generation++;contextController?.invalidate();skillController?.invalidate();agentController?.invalidate();profileController?.invalidate({sameSession}); };
   function scheduleSessionRefresh(){clearTimeout(sessionRefreshTimer);if(!panel||health?.active_session_map!==true)return;sessionRefreshTimer=setTimeout(async()=>{sessionRefreshTimer=undefined;if(!panel)return;try{await refresh({followExternal:true});}catch{}if(panel)scheduleSessionRefresh();},5000);}
   const streamCurrent=pin=>!!panel&&panel===pin.view&&generation===pin.generation&&client===pin.client&&sessionId===pin.session&&configuredOrigin()===pin.origin;
   function watch(){
@@ -217,7 +217,7 @@ async function activate(context) {
         if(run.id!==item.run_id||run.session_id!==session||run.parent_id)return;
         const runs=await target.runs(session);if(target!==client||session!==sessionId||version!==generation||runId!==selected)return;
         if(!runs.some(value=>value.id===run.id&&value.session_id===session&&!value.parent_id))return;
-        stop();inboxSelection.advance(item.id,session,version,generation);const adopted=generation;observationVersion=adopted;
+        stop({sameSession:true});inboxSelection.advance(item.id,session,version,generation);const adopted=generation;observationVersion=adopted;
         runId=run.id;cursor=0;clearGraph();reviewed.clear();post({type:'operations',operations:[]});post({type:'reset-run'});sessionRuns=runs;presentRuns();await context.workspaceState.update(runStateKey,{...connectionState(),session_id:session,id:run.id});
         if(target!==client||session!==sessionId||adopted!==generation||!panel)return;
         post({type:'queued-started',item,run});await poll();watch();
@@ -284,7 +284,7 @@ async function activate(context) {
       const binding=health.provider_profile_admission===true?await profileController.admission():undefined;
       if(target!==client||session!==sessionId||version!==generation||busySession())return;
       const run=await target.run(session,item.content,selectedModel,binding,item.id,item.files||[],item.workspace_revision);if(target!==client||session!==sessionId||version!==generation||busySession())return;
-      stop();clearGraph();runId=run.id;cursor=0;sessionRuns=[...sessionRuns.filter(value=>value.id!==run.id),run];presentRuns();
+      stop({sameSession:true});clearGraph();runId=run.id;cursor=0;sessionRuns=[...sessionRuns.filter(value=>value.id!==run.id),run];presentRuns();
       await context.workspaceState.update(runStateKey,{...connectionState(),session_id:session,id:run.id});
       if(!panel||target!==client||session!==sessionId)return;
       reviewed.clear();post({type:'operations',operations:[]});post({type:'user',text:item.content});post({type:'queued-started',item,run});
@@ -463,8 +463,10 @@ async function activate(context) {
     if(saved.session_id!==sessionId||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
     sessionModelState=saved;return true;
   }
-  async function selectSession(id,preferredRun,inspect=false,{discover=true}={}) {
-    stop();
+  async function selectSession(id,preferredRun,inspect=false,{discover=true,firstSend=false}={}) {
+    // The first prompt creates its own session. Reuse the startup lookup
+    // only when there is no previous conversation to retire.
+    stop({sameSession:firstSend&&!sessionId});
     const version = generation;
     clearGraph();
     sessionId = id;
@@ -593,7 +595,7 @@ async function activate(context) {
           messages=messages.then(async()=>{
             if(!panel||target!==client||session!==sessionId||version!==generation||
                loadingSession!==undefined||previous!==runId||previous===inspectedRun||busySession())return;
-            stop();
+            stop({sameSession:true});
             await selectRun(next.id,false,{followExternal:true});
           }).catch(error=>{if(panel&&target===client&&session===sessionId)post({type:'error',text:error.message});});
           await messages;
@@ -668,7 +670,7 @@ async function activate(context) {
   async function refreshSavedModels(){
     // Send checks the saved profile revision at admission. Listing other
     // models must not occupy the message queue while the provider responds.
-    const owner=profileController,version=generation;
+    const owner=profileController,version=generation,conversation=sessionId;
     if(owner&&!owner.state&&health?.provider_profile_admission===true){
       try{await owner.refresh();}catch{
         if(owner===profileController&&version===generation&&panel)
@@ -683,7 +685,7 @@ async function activate(context) {
       return;
     }
     void configureModel().then(()=>{
-      if(owner===profileController&&version===generation&&owner.state?.active===active.id&&
+      if(owner===profileController&&conversation===sessionId&&owner.state?.active===active.id&&
          owner.choice()?.savedCredential&&owner.choice().id===active.id&&
          sessionModelState?.selected?.provider_profile_id===active.id&&
          sessionModelState.selected.provider_route_id===active.route_id)owner.models(selectedModel);
@@ -801,10 +803,10 @@ async function activate(context) {
         return;
       }
       if(message?.type==='retry-model-list'){
-        const owner=profileController,version=generation;
+        const owner=profileController,conversation=sessionId;
         if(panel===view&&workspaceBackend.epoch===workspaceEpoch&&vscode.workspace.isTrusted)
           void owner?.retrySavedList(message.lookup,()=>{
-            if(panel===view&&owner===profileController&&version===generation&&workspaceBackend.epoch===workspaceEpoch)
+            if(panel===view&&owner===profileController&&conversation===sessionId&&workspaceBackend.epoch===workspaceEpoch)
               owner.models(selectedModel);
           });
         return;
@@ -1217,7 +1219,7 @@ async function activate(context) {
           if (!sessionId) {
             const session = await submissionClient.createSession(prompt.slice(0, 80));
             if (panel !== view||generation!==admissionVersion||client!==submissionClient) return;
-            await selectSession(session.id);
+            await selectSession(session.id,undefined,false,{firstSend:true});
             await refresh();
             if(panel!==view||client!==submissionClient)return;
           }
@@ -1242,7 +1244,7 @@ async function activate(context) {
           // A successful receipt belongs to the original ticket even if the view moved on.
           acknowledge(true);
           if (panel !== view||generation!==runVersion||client!==admissionClient) return;
-          stop();clearGraph();runId = run.id; cursor = 0;
+          stop({sameSession:true});clearGraph();runId = run.id; cursor = 0;
           sessionRuns=[...sessionRuns.filter(item=>item.id!==run.id),run];presentRuns();
           await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id:run.id});
           if(panel!==view||client!==admissionClient) return;
@@ -1300,7 +1302,7 @@ async function activate(context) {
           if(!canRestoreFileOperation(current))throw new Error('Only a successful saved file change in this conversation can be restored.');
           const run=await target.restoreOperation(current.id,sessionId);
           if(panel!==view||version!==generation||client!==target)return;
-          stop();clearGraph();runId=run.id;cursor=0;sessionRuns=[...sessionRuns.filter(value=>value.id!==run.id),run];presentRuns();
+          stop({sameSession:true});clearGraph();runId=run.id;cursor=0;sessionRuns=[...sessionRuns.filter(value=>value.id!==run.id),run];presentRuns();
           await context.workspaceState.update(runStateKey,{...connectionState(),session_id:sessionId,id:run.id});
           if(panel!==view||client!==target)return;
           reviewed.clear();post({type:'operations',operations:[]});post({type:'status',text:'Restore started · review the proposed inverse in Operations'});watch();await poll();
