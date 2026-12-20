@@ -50,7 +50,7 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,workspace-switch-edge,http-write-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,workspace-switch-edge,http-write-handoff,discovery-send}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
 ! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-http-write handoff-stop-command handoff-cpp;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-discovery handoff-http-write handoff-stop-command handoff-cpp;do
       if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
@@ -112,6 +112,9 @@ if [[ ${7:-} == --contracts ]]; then
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
         -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," -s ",^$tag.resume$,resume-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
+      if [[ $mode == handoff-discovery ]];then
+        tar --format=newc -cf - -C "$tools" discovery-send.mjs >>"$tag.catalogue.cpio"
+      fi
       if [[ $mode == handoff-http-write ]];then
         tar --format=newc -cf - -C "$tools" http-write-handoff.mjs >>"$tag.catalogue.cpio"
       fi
@@ -145,6 +148,10 @@ if [[ ${7:-} == --contracts ]]; then
       fi
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+      if [[ $mode == handoff-discovery ]];then
+        grep -F 'DISCOVERY SEND EDGE PASS' "$tag.$mode.result"
+        grep -F 'DISCOVERY SEND JOURNAL PASS' "$tag.$mode.console"
+      fi
       if [[ $mode == handoff-http-write ]];then
         grep -F 'HTTP WRITE EDGE PASS' "$tag.$mode.result"
         grep -F 'HTTP WRITE JOURNAL PASS' "$tag.$mode.console"

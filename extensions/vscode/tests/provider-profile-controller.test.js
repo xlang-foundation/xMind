@@ -301,3 +301,19 @@ test('pending discovery cannot absorb a replacement key, route or profile revisi
   }finally{first.resolve({models:[]});controller.dispose();}
  }
 });
+
+test('only saved active credential discovery can report a background timeout',async()=>{
+ const posted=[],error=new DOMException('Expired','TimeoutError');
+ const controller=new ProviderProfileController({providerProfiles:async()=>registry(),
+   discoverProfileModels:async()=>{throw error;}
+ },m=>posted.push(m));
+ try{
+  await assert.rejects(controller.discover(),e=>e===error);
+  const terminal=()=>posted.findLast(m=>m.type==='settings-state'&&!m.busy);
+  assert.deepEqual(terminal().activeLookup,{id:'openai',route:'openai.responses',revision:4});
+  assert.equal(terminal().timedOut,true);
+  await assert.rejects(controller.discover('temporary-key','openai','openai.responses'),e=>e===error);
+  assert.equal(terminal().activeLookup,undefined);
+  assert.ok(!JSON.stringify(posted).includes('temporary-key'));
+ }finally{controller.dispose();}
+});

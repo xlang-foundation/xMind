@@ -2326,6 +2326,7 @@ class ProviderProfileController {
     if(!this.state&&!await this.refresh())return false;
     if(this.epoch!==before||this.disposed||!this.state)return true;
     this.invalidate({catalogue:true});const epoch=this.epoch;
+    let activeLookup;
     try{
       if(!this.current(epoch))return true;
       if(id===undefined&&route_id===undefined&&key===undefined&&!this.state.active){
@@ -2345,6 +2346,8 @@ class ProviderProfileController {
       this.post({type:'settings-state',busy:true,text:'Fetching models from '+(route.provider==='anthropic'?'Claude':route.provider)+'…'});
       if(!this.current(epoch))throw new Error('Backend changed during provider setup');
       let captured=this.binding(id);const savedCredential=!!saved&&key===undefined;let catalogue;
+      if(savedCredential&&id===this.state.active&&saved.route_id===route_id)
+        activeLookup={id,revision:saved.revision,route:route_id};
       if(savedCredential&&lookup){
         Object.assign(lookup,{epoch,binding:captured,route:route_id});
         this.savedLookup=lookup;
@@ -2365,6 +2368,7 @@ class ProviderProfileController {
           if(this.state.active!==active||!latest||latest.route_id!==saved.route_id||latest.provider!==saved.provider)
             throw new Error('Provider settings changed. Review the selected profile and fetch models again.');
           captured=this.binding(id);
+          if(activeLookup)activeLookup.revision=latest.revision;
           catalogue=await this.client.discoverProfileModels(id,latest.route_id,undefined,this.state.revision);
         }else if(savedCredential&&ProviderProfileController.retryDiscovery(error)){
           // A just-selected saved profile can race native/provider readiness on
@@ -2392,10 +2396,17 @@ class ProviderProfileController {
       if(!catalogue.models.length)throw new Error('The provider returned no models');
       this.draft={...captured,route_id,key,savedCredential,ids:catalogue.models.map(value=>value.id),expires:key===undefined?Infinity:Date.now()+300000};key=undefined;
       if(savedCredential)this.savedCatalogue={...captured,route_id:saved.route_id,ids:[...this.draft.ids],expires:Infinity,savedCredential:true};
-      this.models(saved?.model);const confirmation=savedCredential?`Fetched ${this.draft.ids.length} ${saved.provider} models using this profile's saved key. The key stays in local xMind.`:'Choose a model below to save this profile';this.post({type:'settings-state',busy:false,complete:true,text:confirmation});if(savedCredential)this.post({type:'status',text:confirmation});
+      this.models(saved?.model);const confirmation=savedCredential?`Fetched ${this.draft.ids.length} ${saved.provider} models using this profile's saved key. The key stays in local xMind.`:'Choose a model below to save this profile';this.post({type:'settings-state',busy:false,complete:true,text:confirmation,...(activeLookup?{activeLookup}:{})});if(savedCredential)this.post({type:'status',text:confirmation});
       if(this.draft.key!==undefined)this.timer=setTimeout(()=>{if(this.current(epoch)){this.invalidate();this.post({type:'settings-state',busy:false,text:'Unsaved key expired · fetch models again'});}},300000);
       return true;
-    }catch(error){if(this.current(epoch)){this.post({type:'settings-state',busy:false,text:error.message});this.post({type:'status',text:error.code==='provider_key_unavailable'?error.message:`Model discovery failed: ${error.message} Open Settings to retry.`});}throw error;}finally{key=undefined;}
+    }catch(error){
+      if(this.current(epoch)){
+        const timedOut=error.status===504||error.name==='TimeoutError';
+        this.post({type:'settings-state',busy:false,text:error.message,...(activeLookup?{activeLookup,timedOut}:{})});
+        this.post({type:'status',text:error.code==='provider_key_unavailable'?error.message:`Model discovery failed: ${error.message} Open Settings to retry.`});
+      }
+      throw error;
+    }finally{key=undefined;}
   }
   sessionChoice(model){
     const choice=this.choice();

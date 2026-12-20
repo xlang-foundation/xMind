@@ -6141,3 +6141,28 @@ test('queued file paths stay reviewable across failure, cancellation and draft r
   notice.querySelector('button').click();assert.equal(notice.hidden,true);
  }finally{r.dom.window.close();}
 });
+
+test('background catalogue timeout stays scoped to the active saved profile and preserves the composer',()=>{
+ const r=renderer(),doc=r.dom.window.document,notice=doc.getElementById('catalogue-timeout');
+ const routes=[{id:'openai.compatible',provider:'openai-compatible',wire:'chat-completions',discovery:true}];
+ const select=(active,revision)=>r.send({type:'provider-profiles',active,routes,profiles:['one','two'].map(id=>({id,provider:'openai-compatible',route_id:routes[0].id,model:'example',revision}))});
+ const result=(id,revision,timedOut)=>r.send({type:'settings-state',busy:false,activeLookup:{id,revision,route:routes[0].id},timedOut,text:'PRIVATE'});
+ try{
+  select('one',2);
+  doc.getElementById('prompt').value='Unsent work';
+  result('two',2,true);result('one',1,true);
+  assert.ok(notice.hidden);
+  result('one',2,true);
+  assert.match(notice.textContent,/Model list timed out/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE/);
+  result('two',2,false);
+  assert.equal(notice.hidden,false);
+  select('one',3);
+  assert.ok(notice.hidden);
+  result('one',3,true);select('two',3);
+  assert.ok(notice.hidden);
+  result('two',3,true);result('two',3,false);
+  assert.ok(notice.hidden);
+  assert.equal(doc.getElementById('prompt').value,'Unsent work');
+ }finally{r.dom.window.close();}
+});

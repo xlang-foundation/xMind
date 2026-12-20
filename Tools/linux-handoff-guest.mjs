@@ -93,6 +93,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 
 export async function handoff(root, local) {
   const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
+  const discovery=(local?local.discovery:existsSync("/discovery-send.mjs"))?(await import("./discovery-send.mjs")).discoveryPeer():null;
   const httpWrite=(local?local.httpWrite:existsSync("/http-write-handoff.mjs"))?(await import("./http-write-handoff.mjs")).httpWritePeer:null;
   const program = local?.program ?? "/xmind", node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),
@@ -151,9 +152,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const addition='module.exports.unit = "degrees";\n';
   const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
-  if(!cpp&&!httpWrite)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
-  if(!cpp&&!httpWrite)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
-  if (local && !cpp && !httpWrite) {
+  if(!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
+  if(!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
+  if (local && !cpp && !httpWrite && !discovery) {
     local.files.set("clamp.test.cjs", [test]);
     local.files.set("reversed.test.cjs", [reversed]);
     local.files.set(relative, [source, fixed]);
@@ -192,6 +193,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     }
     assert.ok(req.headers.authorization === "Bearer " + key);
     if (req.method === "GET" && req.url === "/v1/models") {
+      if(discovery)return discovery.models(res);
       if (local?.catalogue) {
         const firstRead = ++catalogues === 1;
         await new Promise(resolve => setTimeout(resolve, firstRead ? 3000 : 12000));
@@ -243,6 +245,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         },
       ],
     });
+    if(discovery)return sendDelta(res,step,discovery.reply(step,body));
     if(remote)return sendDelta(res,step,remote.reply(step,body,call));
     if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
     if(stopCommand&&step>=4){
@@ -699,7 +702,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
         return;
       }
-      if(cpp||remote)return;
+      if(cpp||remote||discovery)return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -761,6 +764,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         return;
       }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
+      if(discovery){try{return discovery.audit(db,calls);}finally{db.close();}}
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}
       if (conflict) {
