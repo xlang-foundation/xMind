@@ -2931,6 +2931,9 @@ function operations(items){
       const decide=(decision,options={})=>{
         if(!section.isConnected||operationRows.get(item.id)?.section!==section)return;
         if(!(Date.now()<item.expires_unix_ms)){tickApprovals();return;}
+        const row=operationRows.get(item.id);
+        if(row.deciding)return;
+        row.deciding=true;
         for(const control of section.querySelectorAll('button'))control.disabled=true;
         api.postMessage({type:'decide',id:item.id,decision,...options});
       };
@@ -3745,7 +3748,33 @@ if(workspaceControl){
 // A background read or another control's failure never acknowledges a write.
 function releaseFailedAction(action,text){
   const {type,root,plan_id,request}=action;
-  if(type==='restore-operation'){
+  if(type==='decide'||type==='check-decision'){
+    const row=operationRows.get(action.id);
+    if(!row?.deciding||!row.section.isConnected)return;
+    if(type==='check-decision'){
+      if(row.checkTicket!==action.ticket||!row.checkButton)return;
+      delete row.checkTicket;
+      row.checkButton.disabled=false;
+      row.checkNote.textContent='Could not check the approval. Refresh history or check again.';
+      tickApprovals();
+      return;
+    }
+    if(row.checkButton)return;
+    const note=node('p','Decision unconfirmed. Check the saved approval before deciding again.','inspection-note');
+    note.setAttribute('role','alert');
+    const check=node('button','Check approval');
+    row.checkButton=check;
+    row.checkNote=note;
+    check.onclick=()=>{
+      if(check.disabled||row!==operationRows.get(action.id)||!check.isConnected||switchingWorkspace()||pendingSelection)return;
+      check.disabled=true;
+      const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
+      row.checkTicket=ticket;
+      api.postMessage({type:'check-decision',id:action.id,ticket});
+    };
+    (row.section.querySelector('.operation-actions')||row.section).append(note,check);
+    tickApprovals();
+  }else if(type==='restore-operation'){
     for(const section of document.querySelectorAll('.operation')){
       if(section.dataset.operationId!==action.id)continue;
       const restore=section.querySelector('.operation-restore');
@@ -4869,6 +4898,16 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='cancel-error'&&cancellingRun===m.run_id){
     stopPending();progress('Stop unconfirmed');byId('status').textContent='Stop was not confirmed. Check the selected run before trying again.';
+  }
+  else if(m.type==='approval-pending'){
+    const row=operationRows.get(m.id);
+    if(row?.deciding&&row.checkTicket&&row.checkTicket===m.ticket&&row.runId===m.run_id){
+      // Rebuild from the reviewed proposal so expiry and malformed-preview
+      // safeguards still apply. Never replay a decision on receipt loss.
+      row.signature=undefined;
+      operations(currentOperations);
+      byId('status').textContent='Still awaiting approval. Review the action before deciding.';
+    }
   }
   else if(m.type==='status')showRunStatus(m.text);
   else if(m.type==='error'){

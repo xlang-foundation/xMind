@@ -899,6 +899,9 @@ test('selection intent invalidates queued human input before another conversatio
 });
 test('graph child approval retains exact current operation review and uses the shared decision endpoint',async()=>{
  const options=graphFixture();options.graphRoot.run.state='running';options.graphChildren[0].state='running';options.graphRoot.checkpoint.nodes[0].state='running';options.operations=[{...pendingEdit,run_id:'child-a',arguments_json:JSON.stringify({...JSON.parse(pendingEdit.arguments_json),path:'file.cpp'})}];const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='graph'));
+ view.receive({type:'check-decision',id:'edit',ticket:'check-one'});
+ await until(()=>view.posted.some(m=>m.type==='approval-pending'&&m.run_id==='child-a'&&m.id==='edit'&&m.ticket==='check-one'));
+ assert.equal(h.comparisons.length,0);assert.equal(h.decisions.length,0);
  view.receive({type:'review',id:'edit'});await until(()=>h.comparisons.length===1);assert.equal(h.decisions.length,0);view.receive({type:'decide',id:'edit',decision:'allow'});await until(()=>h.decisions.length===1);assert.deepEqual(h.decisions,[{decision:'allow'}]);view.close();
 });
 test('session approval from an older run is surfaced and replied to through the selected session API',async()=>{

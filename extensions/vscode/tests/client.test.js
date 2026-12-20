@@ -264,6 +264,10 @@ test('action error scope omits provider keys, submitted answers and remote messa
   const result=actionError({type,id:'op',root:'run',request:'question',input_json:'PRIVATE',key:'PRIVATE',message:'PRIVATE'},'Rejected');
   assert.equal(result.action.type,type);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
  }
+ for(const type of ['decide','check-decision']){
+  const result=actionError({type,id:'op',decision:'allow',grantResource:true,ticket:'t',key:'PRIVATE'},'Failed');
+  assert.deepEqual(result.action,type==='decide'?{type,id:'op'}:{type,id:'op',ticket:'t'});
+ }
  assert.deepEqual(actionError({type:'send'},'Failed'),{type:'error',text:'Failed'});
 });
 

@@ -612,6 +612,50 @@ test('recorded GenerateContent response and run context retain their native iden
 
 const processProposalFixture=()=>({id:'fixture-command',tool:'run_process',state:'awaiting_approval',workspace_id:'fixture-root',expires_unix_ms:Date.now()+60000,
   arguments_json:JSON.stringify({profile_id:'fixture-profile',profile_revision:2,executable:'C:/fixture/tool.exe',executable_id:'opaque-fixture-backend-executable-binding',arguments:['space argument','<script>fixtureAttack()</script>','trailing\\'],workdir:'src',directory_id:'fixture-directory',timeout_ms:120000,output_limit:65536}),result_json:'{}'});
+test('a dropped decision requires a matching read-only check and a new explicit click',()=>{
+ const r=renderer(),doc=r.dom.window.document,item={...processProposalFixture(),run_id:'run'};
+ try{
+  const render=operation=>r.send({type:'operations',operations:[operation]});
+  const button=label=>[...doc.querySelectorAll('#operations button')].find(b=>b.textContent===label);
+  const failure=action=>r.send({type:'error',action,text:'Unavailable'});
+  const decisions=()=>r.posted.filter(m=>m.type==='decide');
+  render(item);
+  button('Allow command').click();
+  failure({type:'decide',id:'other'});
+  assert.equal(button('Check approval'),undefined);
+  failure({type:'decide',id:item.id});
+  render(item);
+  assert.ok(button('Deny').disabled);
+  button('Check approval').click();
+  const check=r.posted.at(-1);
+  assert.equal(check.type,'check-decision');
+  assert.equal(check.id,item.id);
+  assert.ok(check.ticket);
+  assert.equal(check.decision,undefined);
+  failure(check);
+  assert.ok(!button('Check approval').disabled);
+  button('Check approval').click();
+  const fresh=r.posted.at(-1);
+  assert.notEqual(fresh.ticket,check.ticket);
+  const confirm=(ticket,run_id='run')=>r.send({type:'approval-pending',run_id,id:item.id,ticket});
+  confirm(check.ticket);confirm(fresh.ticket,'other');
+  assert.ok(button('Allow command').disabled);
+  confirm(fresh.ticket);
+  assert.equal(button('Check approval'),undefined);
+  assert.equal(decisions().length,1);
+  assert.ok(!button('Deny').disabled);
+  button('Deny').click();
+  assert.equal(decisions().length,2);
+  assert.equal(decisions()[1].decision,'deny');
+  failure({type:'decide',id:item.id});
+  button('Check approval').click();
+  const stale=r.posted.at(-1);
+  render({...item,state:'denied'});
+  confirm(stale.ticket);
+  assert.equal(button('Allow command'),undefined);
+  assert.equal(button('Check approval'),undefined);
+ }finally{r.dom.window.close();}
+});
 test('editor distinguishes CLI sessions and keeps original titles and selection identities',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

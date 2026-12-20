@@ -15,7 +15,39 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
   try {
     await p.goto("http://127.0.0.1:" + port + "/ui/");
     let session, first;
-    let lastEdit;
+    let lastEdit, lostDecision, lostReceipt;
+    const decisionFaults = new Map();
+    if (!conflict) {
+      // Abort the actual browser request or its response. Reissuing it
+      // through a separate HTTP client changes same-origin credentials.
+      const cdp = await p.context().newCDPSession(p);
+      cdp.on("Fetch.requestPaused", async ({requestId, request, responseStatusCode, responseErrorReason}) => {
+        const id = new URL(request.url).pathname.split("/").at(-2);
+        const fault = decisionFaults.get(id);
+        let drop = false;
+        if (lostDecision && request.method === "GET" && !responseStatusCode && !responseErrorReason &&
+            new URL(request.url).pathname.endsWith("/operations/" + lostDecision.operation) &&
+            lostDecision.attempts === 1 && lostDecision.checks < 2) {
+          drop = ++lostDecision.checks === 1;
+        }
+        if (fault && request.method === "POST" && new URL(request.url).pathname.endsWith("/decision")) {
+          if (responseStatusCode || responseErrorReason) {
+            if (fault.drop === "response" && !fault.status && responseStatusCode) {
+              fault.status = responseStatusCode;
+              drop = true;
+            }
+          } else {
+            fault.attempts++;
+            drop = fault.attempts === 1 && fault.drop === "request";
+            if (!drop) fault.forwarded++;
+          }
+        }
+        if (drop) await cdp.send("Fetch.failRequest", {requestId, errorReason:"Failed"});
+        else await cdp.send("Fetch.continueRequest", {requestId});
+      });
+      await cdp.send("Fetch.enable", {patterns:["Request","Response"].map(requestStage =>
+        ({urlPattern:"*/operations/*", requestStage}))});
+    }
     const repaired = "module.exports = (value, min, max) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), value));\n";
     const allow = async (name, ...targets) => {
       await p
@@ -68,6 +100,34 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       if ((conflict === "delete" && name === "Allow deletion") ||
           (conflict === "recreate" && name === "Allow creation" && run !== first)) {
         await changeDuringReview(conflict);
+      }
+      if (!conflict && !lostDecision && name === "Allow creation") {
+        lostDecision = {operation, drop:"request", attempts:0, forwarded:0, checks:0};
+        decisionFaults.set(operation, lostDecision);
+        await button.click();
+        const check = section.getByRole("button", {name:"Check approval", exact:true});
+        try {
+          await check.waitFor();
+        } catch (err) {
+          console.error("EDGE missing recovery", JSON.stringify(lostDecision), "disabled", await button.isDisabled());
+          throw err;
+        }
+        assert.equal(await button.isDisabled(), true);
+        await check.click();
+        await section.getByText(/Could not check the approval/).waitFor();
+        assert.equal(await button.isDisabled(), true);
+        assert.equal(lostDecision.attempts, 1);
+        assert.equal(lostDecision.checks, 1);
+        await check.click();
+        await check.waitFor({state:"hidden"});
+        assert.equal(await section.getAttribute("data-operation-id"), operation);
+        assert.equal(await section.locator("pre.after").textContent(), original);
+        assert.equal(lostDecision.attempts, 1);
+        assert.equal(lostDecision.forwarded, 0);
+        assert.equal(lostDecision.checks, 2);
+      } else if (!conflict && !lostReceipt && name === "Allow command") {
+        lostReceipt = {operation, drop:"response", attempts:0, forwarded:0};
+        decisionFaults.set(operation, lostReceipt);
       }
       await button.click();
       await p.locator('section[data-operation-id="' + operation + '"]')
@@ -195,6 +255,12 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         console.log("EDGE RESTORE", action, lastEdit);
       }
     }
+    assert.equal(lostDecision.attempts, 2);
+    assert.equal(lostDecision.forwarded, 1);
+    assert.equal(lostReceipt.attempts, 1);
+    assert.equal(lostReceipt.forwarded, 1);
+    assert.equal(lostReceipt.status, 200);
+    console.log("EDGE recovery", JSON.stringify([lostDecision, lostReceipt]));
     console.log("EDGE HANDOFF PASS", browser.version());
   } catch (error) {
     console.error(error.message.slice(0,300));
@@ -278,6 +344,16 @@ if (process.argv[2] === "--verify-conflict") {
     // Historical repair-only receipts.
     assert.equal(journal.ops.length, 6);
     assert.equal(journal.runs.length, 3);
+  }
+  if (process.argv.includes("--decision-loss")) {
+    assert.ok(cycle);
+    assert.deepEqual(rows(process.argv[4], "EDGE recovery "), [[
+      {operation:journal.ops[0].id, drop:"request", attempts:2, forwarded:1, checks:2},
+      {operation:journal.ops[3].id, drop:"response", attempts:1, forwarded:1, status:200},
+    ]]);
+    assert.equal(journal.ops[0].tool, "create_file");
+    assert.equal(journal.ops[3].tool, "run_process");
+    console.log("HANDOFF MATCH lost decision, failed lookup and lost command acknowledgement verified");
   }
   if (process.argv[5] === "--decisions") {
     assert.equal(journal.ops.length, 8 + offset);

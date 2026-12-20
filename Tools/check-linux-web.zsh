@@ -104,7 +104,7 @@ if [[ ${7:-} == --contracts ]]; then
     done
     grep -F "EDGE HANDOFF PASS" "$tag.handoff.result"
     grep -F "HANDOFF PASS 3 turns 10 requests 6 tests + undo and redo" "$tag.handoff.console"
-    node "$tools/handoff-edge.mjs" --verify "$tag.handoff.console" "$tag.handoff.result" --decisions --cycle
+    node "$tools/handoff-edge.mjs" --verify "$tag.handoff.console" "$tag.handoff.result" --decisions --cycle --decision-loss
     grep -F "EDGE DISCOVERY RECOVERY PASS" "$tag.catalogue.result"
     grep -F "LINUX CLI CATALOGUE PASS 4 reads 0 profile or session changes" "$tag.catalogue.console"
     grep -F "LINUX CATALOGUE PASS 2 reads 0 inference calls" "$tag.catalogue.console"

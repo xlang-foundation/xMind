@@ -823,7 +823,17 @@ class BrowserController {
 
     if(message.type==='copy')return copyToClipboard(message,this.copy,receipt=>{if(!this.disposed)this.post(receipt);});
     if(message.type==='openLink'){const url=new URL(message.url);if(!['http:','https:'].includes(url.protocol))throw new Error('Only HTTP/HTTPS links are supported');this.link(url.href);return;}
-    if(['decide','review','inspect-edit','restore-operation','inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task','process-output','reconcile-process','reconcile-mcp-error','reconcile-worker'].includes(message.type)){const observed=this.operations.get(message.id),sessionPermission=this.sessionPermissionRequests.get(message.id);if(!observed||observed.run_id!==this.runId&&!this.children.has(observed.run_id)&&!(sessionPermission&&['decide','review'].includes(message.type)))throw new Error('Select an observed operation');const current=await this.client.operation(message.id,{session_id:this.session,run_id:observed.run_id});if(!this.current(version))return;
+    if(['decide','check-decision','review','inspect-edit','restore-operation','inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task','process-output','reconcile-process','reconcile-mcp-error','reconcile-worker'].includes(message.type)){const observed=this.operations.get(message.id),sessionPermission=this.sessionPermissionRequests.get(message.id);if(!observed||observed.run_id!==this.runId&&!this.children.has(observed.run_id)&&!(sessionPermission&&['decide','check-decision','review'].includes(message.type)))throw new Error('Select an observed operation');const current=await this.client.operation(message.id,{session_id:this.session,run_id:observed.run_id});if(!this.current(version))return;
+      if(message.type==='check-decision'){
+        if(!ApprovalHistory.sameProposal(observed,current,this.workspaceId)||
+           !Number.isSafeInteger(current.expires_unix_ms)||Date.now()>=current.expires_unix_ms){
+          if(sessionPermission)await this.refreshSessionPermissions(version);
+          if(this.current(version))await this.poll();
+          throw new Error("The approval changed. Inspect its current state in Activity.");
+        }
+        this.post({type:'approval-pending',id:current.id,run_id:current.run_id,ticket:message.ticket});
+        return;
+      }
       if(['review','decide'].includes(message.type)){
         if(!ApprovalHistory.sameProposal(observed,current,this.workspaceId))throw new Error('Operation changed · refresh before reviewing');
       }else for(const field of operationFields)if(current[field]!==observed[field])throw new Error('Operation changed · refresh before reviewing');

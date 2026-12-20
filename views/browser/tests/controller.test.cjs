@@ -762,6 +762,28 @@ test('a delayed status in the same session cannot settle the next run',async()=>
 });
 test('an obsolete view response cannot overwrite the next selection',async()=>{let release;const waiting=new Promise(resolve=>release=resolve),posted=[];const client={status:()=>waiting};const view=new BrowserController(client,value=>posted.push(value));view.runId='old';view.session='old-session';const poll=view.poll();view.dispose();release({id:'old',state:'completed'});await poll;assert.deepEqual(posted,[]);});
 test('provider key is consumed privately, IDs must come from discovery, disposal clears unsaved state',async()=>{const key='synthetic-browser-fixture-key',posted=[],calls=[];const client={providerConfiguration:async()=>({provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',revision:3,configured:false}),discoverProviderModels:async(...args)=>{calls.push(args);return {models:[{id:'actual-fixture-model'}]};},configureProvider:async(...args)=>{calls.push(args);return {revision:4};},health:async()=>({agent_execution:true}),models:async()=>({default_model:'actual-fixture-model',models:[{id:'actual-fixture-model'}]}),graphs:async()=>({graphs:[]})};const view=new BrowserController(client,value=>posted.push(value));const message={type:'saveProviderKey',key};await view.handle(message);assert.ok(!('key' in message));assert.ok(!JSON.stringify(posted).includes(key));await view.handle({type:'model',id:'forged'});assert.equal(calls.length,1);await view.handle({type:'model',id:'actual-fixture-model'});assert.deepEqual(calls[1],['actual-fixture-model',key,3]);assert.equal(view.selection.key,undefined);view.dispose();assert.equal(view.selection,undefined);});
+test('checking a decision reopens only the identical pending proposal without writing',async()=>{
+ const posted=[],proposal={id:'op',run_id:'run',workspace_id:'workspace',tool:'create_file',
+  state:'awaiting_approval',arguments_json:'{}',expires_unix_ms:Date.now()+60000};
+ let current=proposal,reads=0,writes=0;
+ const view=new BrowserController({operation:async(id,scope)=>{
+   assert.equal(id,proposal.id);assert.deepEqual(scope,{session_id:'session',run_id:'run'});reads++;
+   return current;
+ },decide:async()=>{writes++;}},m=>posted.push(m),{workspaceId:'workspace'});
+ view.session='session';view.runId='run';view.operations.set('op',proposal);
+ view.poll=async()=>{};
+ try{
+  const check=ticket=>view.handle({type:'check-decision',ticket,id:'op'});
+  await check('same');
+  for(const changed of [{arguments_json:'{"other":1}'},{workspace_id:'other'},{state:'ready'},{resources:['other']}]){
+   current={...proposal,...changed};
+   await check('changed');
+  }
+  assert.equal(reads,5);assert.equal(writes,0);
+  assert.deepEqual(posted.filter(m=>m.type==='approval-pending'),[{type:'approval-pending',id:'op',run_id:'run',ticket:'same'}]);
+  assert.equal(posted.filter(m=>m.action?.type==='check-decision').length,4);
+ }finally{view.dispose();}
+});
 test('stale operation bytes cannot produce an approval request',async()=>{let decisions=0;const posted=[],original={id:'op',run_id:'run',workspace_id:'workspace',tool:'replace_file',state:'awaiting_approval',arguments_json:'{"after_content":"reviewed"}',expires_unix_ms:Date.now()+10000};const view=new BrowserController({operation:async()=>({...original,arguments_json:'{"after_content":"changed"}'}),decide:async()=>{decisions++;}},value=>posted.push(value));view.runId='run';view.operations.set(original.id,original);await view.handle({type:'decide',id:'op',decision:'allow'});assert.equal(decisions,0);assert.ok(posted.some(m=>m.type==='error'&&m.text.includes('changed')));view.dispose();});
 
 test('browser refreshes an A2A task only through its exact acknowledged saved operation',async()=>{

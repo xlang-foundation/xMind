@@ -12,6 +12,8 @@ function actionError(message,text){
   if(!message)return error;
   const {type,id,root,plan_id,request,revision,owner,node,owner_revision,session,model}=message;
   switch(type){
+    case 'check-decision':error.action={type,id,ticket:message.ticket};break;
+    case 'decide':
     case 'restore-operation':error.action={type,id};break;
     case 'process-output':return {type:'process-output-error',id,channel:message.channel,text};
     case 'graph-input':error.action={type,root,owner,node,revision,owner_revision};break;

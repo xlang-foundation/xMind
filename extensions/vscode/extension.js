@@ -1344,11 +1344,11 @@ async function activate(context) {
           if(panel!==view||version!==generation)return;
           if(!inspection||inspection.operation_id!==proposal.id||inspection.agent_id!==receipt.agent_id||inspection.task_id!==receipt.task_id||!inspection.task||typeof inspection.task!=='object'||Array.isArray(inspection.task)||!Number.isSafeInteger(inspection.follow_up_sequence)||inspection.follow_up_sequence<0||inspection.follow_up_sequence>64||typeof inspection.follow_up_state!=='string'||!Number.isSafeInteger(inspection.inspected_unix_ms))throw new Error('The remote task refresh did not match the saved A2A operation.');
           post({type:'a2a-task-inspection',id:proposal.id,inspection});
-        } else if (['decide','review'].includes(message.type) && typeof message.id === 'string') {
+        } else if (['decide','check-decision','review'].includes(message.type) && typeof message.id === 'string') {
           if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before deciding an operation.');
           if (message.type === 'decide' && message.decision !== 'allow' && message.decision !== 'deny') throw new Error('Decision must be allow or deny.');
           const proposal = reviewed.get(message.id),sessionApproval=sessionPermissionRequests.has(message.id);
-          if (!proposal || (!observedOperation(proposal.run_id)&&!(sessionApproval&&['decide','review'].includes(message.type))) || proposal.state !== 'awaiting_approval') throw new Error('Inspect a pending operation in the selected conversation before deciding.');
+          if (!proposal || (!observedOperation(proposal.run_id)&&!(sessionApproval&&['decide','check-decision','review'].includes(message.type))) || proposal.state !== 'awaiting_approval') throw new Error('Inspect a pending operation in the selected conversation before deciding.');
           const version = generation;
           const current = await client.operation(message.id,{session_id:sessionId,run_id:proposal.run_id});
           if (panel !== view || version !== generation) return;
@@ -1356,6 +1356,10 @@ async function activate(context) {
               !Number.isSafeInteger(current.expires_unix_ms)||Date.now()>=current.expires_unix_ms) {
             await poll();
             throw new Error('The operation changed since review. Inspect its current state before deciding.');
+          }
+          if(message.type==='check-decision'){
+            post({type:'approval-pending',id:current.id,run_id:current.run_id,ticket:message.ticket});
+            return;
           }
           if (message.type === 'review') {await showEditReview(current);return;}
           if(message.decision==='allow'&&current.tool==='patch_file')patchReview(current);
