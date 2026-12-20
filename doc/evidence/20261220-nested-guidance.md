@@ -43,3 +43,40 @@ The controlled Mac binary was `07d783f7ca97598de6a635f14f1b341d49e481976e2c353d7
 Linux used `d9862fbd3a445b4281777ca87ee43fcf594c2e4ae65743ff9fa16627fc0cd428`.
 Edge verified the updated Mac service on port 56384. The controlled
 runs do not establish live CantorServe availability or release readiness.
+
+## Follow-up · nested edit and both restore directions
+
+The same modes now continue through nine controlled requests. In the
+Linux guest, `check-linux-web.zsh` adds the pinned Debian Git and PCRE2
+binaries from `linux-vue-packages.txt` to the nested case only. Run
+the nested mode with the script's private TLS peer and guest setup.
+Git initialization, staging and the baseline commit run exclusively
+inside the disposable Linux workspace. No remote is contacted.
+
+5. After creation add packages/shared/AGENTS.md. Submit an Edge request
+   to support reversed bounds. Expect a read and a withheld edit.
+   Verify the next model request includes both files in ancestor order
+   before approving the new proposal.
+6. Add a root AGENTS.md after the edit. Restore the previous contents
+   in Activity. Restore that inverse once more. Compare both sides of
+   every preview and check that both restores now include all three
+   sources. Neither restore makes another model request.
+7. Inspect the journal for exactly one failed creation, one successful
+   creation and three successful replacements. Check each source's
+   path, workspace, size and SHA-256. Execute the resulting CommonJS
+   module independently with Node. The call with (0, 3, -2) returned 0.
+
+| Platform | Session | Result |
+| --- | --- | --- |
+| macOS 1160 | a2d4d1bf0247d02c97c87e01ddd92c3c | Edit, undo and redo passed. Vue and xlang3 HEAD, status and diff hashes were unchanged after fixture cleanup. |
+| Linux ARM64 1159 | 4a6afa7cdf4ac20481040f29822b5963 | Edit, undo and redo passed. Branch review/nested remained at d676469516e3593d432cfa7585d2d8f3822b67ea. |
+
+The Linux check compared the absolute root, configured fixture URL,
+branch, revision, staged entries, staged and unstaged diffs, and
+untracked note contents before and after. The same file with a space
+in its name retained both staged and unstaged changes. The new module
+remained untracked. These are independent harness checks. They do
+not establish that the agent itself reviewed Git state before editing.
+The earlier Linux runs 1157 and 1158 covered the workflow without Git.
+The 3,109 validation inputs matched after both final runs. These focused
+runs used the same binaries as the original nested test.

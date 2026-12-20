@@ -50,7 +50,7 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,workspace-switch-edge}.mjs "$tools/check-linux-web.zsh" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,workspace-switch-edge}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
 ! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
@@ -78,8 +78,8 @@ if [[ ${7:-} == --contracts ]]; then
   shasum -a256 "$tag.tests.cpio" linux-commands linux-mcp_dispatch >>"$tag.inputs"
   # Private loopback TLS peers for discovery and CLI handoff. The guest has no upstream relay.
   (
-    for part in key crt catalogue.cpio catalogue-add;do [[ ! -e "$tag.$part" ]] || exit 1;done
-    trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
+    for part in key crt catalogue.cpio catalogue-add git-bin;do [[ ! -e "$tag.$part" ]] || exit 1;done
+    trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
     for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
@@ -102,9 +102,29 @@ if [[ ${7:-} == --contracts ]]; then
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
         -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
+      if [[ $mode == handoff-nested ]];then
+        while read -r name rel hash;do
+          case $name in
+            git) member=./usr/bin/git; target=git ;;
+            libpcre2-8-0) member=./usr/lib/aarch64-linux-gnu/libpcre2-8.so.0.11.2; target=lib/libpcre2-8.so.0 ;;
+            *) continue ;;
+          esac
+          pkg=$(basename "$rel")
+          if [[ ! -f $pkg ]];then
+            curl -fsSL --max-time 90 "https://deb.debian.org/debian/$rel" -o "$tag.git-bin"
+            print "$hash  $tag.git-bin"|shasum -a256 -c -
+            mv "$tag.git-bin" "$pkg"
+          fi
+          print "$hash  $pkg"|shasum -a256 -c -
+          ar -p "$pkg" data.tar.xz|tar -xOf - "$member" >"$tag.git-bin"
+          chmod 755 "$tag.git-bin"
+          tar --format=newc -cf - -s ",^$tag.git-bin$,$target," "$tag.git-bin" >> "$tag.catalogue.cpio"
+        done < "$tools/linux-vue-packages.txt"
+      fi
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
+    grep -F "GIT PRESERVATION PASS" "$tag.handoff-nested.console"
     grep -F "EDGE GUIDANCE PASS" "$tag.handoff-nested.result"
     grep -F "GUIDANCE JOURNAL PASS" "$tag.handoff-nested.console"
     grep -F "EDGE GUIDANCE PASS" "$tag.handoff-guidance.result"

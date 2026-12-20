@@ -15,6 +15,55 @@ import { once } from "node:events";
 import { randomBytes, createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 
+// The guest workspace is disposable. Never seed or stage in the Mac checkout.
+function guestGit(root) {
+  assert.equal(process.platform,"linux");
+  assert.equal(root,"/tmp/vue-benchmark");
+  assert.ok(!existsSync(root+"/.git"));
+  const git=(...args)=>{
+    const result=spawnSync("/git",args,{cwd:root,encoding:"utf8",timeout:10000,
+      env:{HOME:"/tmp",PATH:"/usr/bin:/bin",GIT_CONFIG_NOSYSTEM:"1",GIT_OPTIONAL_LOCKS:"0"}});
+    assert.ifError(result.error);
+    assert.equal(result.status,0,result.stderr);
+    return result.stdout;
+  };
+  git("init","--template=","-b","review/nested");
+  git("config","remote.origin.url","https://example.invalid/fixture/vue.git");
+  const target="packages/shared/user work.txt";
+  const extra="packages/shared/notes.txt";
+  writeFileSync(root+"/"+target,"baseline\n",{flag:"wx"});
+  git("add","--","package.json",target);
+  git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-m","Initial fixture");
+  writeFileSync(root+"/"+target,"staged\n");
+  git("add","--",target);
+  appendFileSync(root+"/"+target,"unstaged\n");
+  writeFileSync(root+"/"+extra,"untracked\n",{flag:"wx"});
+  const snapshot=()=>({
+    root:git("rev-parse","--show-toplevel").trim(),
+    branch:git("branch","--show-current").trim(),
+    remote:git("config","--get","remote.origin.url").trim(),
+    head:git("rev-parse","HEAD").trim(),
+    index:git("ls-files","--stage","-z"),
+    staged:git("diff","--cached","--binary"),
+    unstaged:git("diff","--binary"),
+    notes:readFileSync(root+"/"+extra,"utf8"),
+    status:git("status","--porcelain=v1","-z","-uall","--",target,extra)
+  });
+  const before=snapshot();
+  assert.equal(before.root,root);
+  assert.equal(before.branch,"review/nested");
+  assert.equal(before.remote,"https://example.invalid/fixture/vue.git");
+  assert.match(before.head,/^[0-9a-f]{40}$/);
+  assert.equal(before.status,"MM "+target+"\0?? "+extra+"\0");
+  assert.match(before.staged,/\+staged/);
+  assert.match(before.unstaged,/\+unstaged/);
+  return ()=>{
+    assert.deepEqual(snapshot(),before);
+    assert.equal(git("status","--porcelain=v1","-z","--","packages/shared/clamp.cjs"),"?? packages/shared/clamp.cjs\0");
+    console.error("GIT PRESERVATION PASS",before.branch,before.head);
+  };
+}
+
 export async function handoff(root, local) {
   const program = local?.program ?? "/xmind", node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),
@@ -46,7 +95,14 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const instructions=nested?"packages/AGENTS.md":"AGENTS.md";
   const file=root+"/"+relative;
   if(nested&&!local)mkdirSync(root+"/packages/shared",{recursive:true});
+  const verifyGit=nested&&!local?guestGit(root):null;
   const added="Preserve the Vue workspace convention QX-772.\n";
+  const leaf="Keep the shared module convention SL-831.\n";
+  const restoreRoot="Preserve the restored workspace convention RR-915.\n";
+  const addGuide=(path,text)=>{
+    writeFileSync(root+"/"+path,text,{flag:"wx"});
+    local?.files.set(path,[text]);
+  };
   const crash = local ? local.crash : !!crashMode;
   const offlineEdit=local ? local.offlineEdit : crashMode==="handoff-crash-edit";
   const addition='module.exports.unit = "degrees";\n';
@@ -137,30 +193,35 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.ok(step<=8);
       if(step===6||step===8)observed(original);
       assert.equal(readFileSync(file,"utf8"),source);
-    } else if (step === 6) {
+    } else if (!nested && step === 6) {
       testsReported(0, 1);
       observed("reversed bounds");
       assert.equal(readFileSync(file, "utf8"), source);
     }
     if (!commandCrash && step === 7) observed(original);
-    if (!commandCrash && step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
-    if (step === 9) testsReported(1, 0);
+    if (!nested && !commandCrash && step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
+    if (!nested && step === 9) testsReported(1, 0);
     if (step === 10) testsReported(6, 0);
     if(guidance){
-      assert.ok(step<=(nested?5:4));
+      assert.ok(step<=(nested?9:4));
       const guide=readFileSync(root+"/xlang3/AGENTS.md","utf8");
       const messages=body.messages.map(m=>m.content??"").join("\n");
       const hasGuide=text=>messages.includes(JSON.stringify(text).slice(1,-1));
       assert.equal(hasGuide(guide),step===2,"Secondary instructions crossed workspace boundary");
-      if(nested&&step===4)observed("repository_instructions_required");
-      assert.equal(hasGuide(added),step>=(nested?4:3),"Incorrect primary instruction snapshot");
+      if(nested&&(step===4||step===8))observed("repository_instructions_required");
+      assert.equal(hasGuide(added),nested?[4,5,8,9].includes(step):step>=3,"Incorrect primary instruction snapshot");
+      if(nested){
+        assert.equal(hasGuide(leaf),step>=8);
+        if(step>=8)assert.ok(messages.indexOf("QX-772")<messages.indexOf("SL-831"));
+        if(step===5)addGuide("packages/shared/AGENTS.md",leaf);
+        if(step===9)addGuide("AGENTS.md",restoreRoot);
+      }
       if(step===2){
         assert.ok(messages.includes("secondary policy example"));
-        writeFileSync(root+"/"+instructions,added,{flag:"wx"});
-        local?.files.set(instructions,[added]);
+        addGuide(instructions,added);
       }
       if(step<=(nested?4:3))assert.ok(!existsSync(file));
-      else assert.equal(readFileSync(file,"utf8"),source);
+      else assert.equal(readFileSync(file,"utf8"),step===9?fixed:source);
     } else if (step === 2) {
       assert.equal(readFileSync(file, "utf8"), source);
       if (crash && !commandCrash) {
@@ -191,7 +252,12 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
-    const delta = guidance ? (step===(nested?5:4)?{content:"Created clamp.cjs."}:
+    const delta = nested&&step>=6 ? [
+      call("read_file",{path:relative}),
+      call("edit_file",{path:relative,old_text:original,new_text:replacement}),
+      call("edit_file",{path:relative,old_text:original,new_text:replacement}),
+      {content:"Updated clamp.cjs for reversed bounds."}
+    ][step-6] : guidance ? (step===(nested?5:4)?{content:"Created clamp.cjs."}:
       call("create_file",{path:step===2?"clamp.cjs":relative,content:source})) : commandCrash && step>=5 ? [
       call("read_file",{path:"clamp.cjs"}),
       call("edit_file",{path:"clamp.cjs",old_text:original,new_text:replacement}),
@@ -567,14 +633,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(switching){
         try{
           if(guidance){
-            assert.equal(calls,nested?5:4);
+            assert.equal(calls,nested?9:4);
             const watch=await cli([...scoped,"watch",first,"--after","0","--jsonl","--diagnostics"],"",1);
             assert.equal(watch.at(-1).payload.reason,"repository_guidance_changed");
             const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
             assert.equal(usage.turns.find(t=>t.run_id===first).failure_reason,"repository_guidance_changed");
-            assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,"completed"]]);
+            assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],...Array(nested?4:1).fill([session,"completed"])]);
             assert.equal(runs[0].id,first);
-            assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","failed"],[runs[1].id,"create_file","succeeded"]]);
+            assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","failed"],[runs[1].id,"create_file","succeeded"],
+              ...runs.slice(2).map(r=>[r.id,"replace_file","succeeded"])]);
             assert.equal(ops[0].id,creation);
             assert.equal(JSON.parse(db.prepare("SELECT payload FROM events WHERE run_id=? AND kind='run.failed'").get(first).payload).reason,"repository_guidance_changed");
           }else{
@@ -587,7 +654,13 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           const [item]=rows;
           assert.deepEqual([item.session_id,item.workspace_id,item.state,item.run_id],[session,primaryId,"cancelled",null]);
           assert.equal(item.content,"Add a comment to clamp.cjs only in the original project.");
-          assert.equal(readFileSync(file,"utf8"),source);
+          assert.equal(readFileSync(file,"utf8"),nested?fixed:source);
+          if(nested){
+            const check=spawnSync(node,["-p","require('./packages/shared/clamp.cjs')(0,3,-2)"],{cwd:root,encoding:"utf8",timeout:10000});
+            assert.equal(check.status,0);
+            assert.equal(check.stdout.trim(),"0");
+            verifyGit?.();
+          }
           assert.ok(!existsSync(root+"/xlang3/clamp.cjs"));
           const identity=path=>{
             const s=statSync(path,{bigint:true});
@@ -610,18 +683,23 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
                   assert.equal(row.workspace,workspace);
                   const primaryNested=nested&&workspace===primaryId;
                   assert.equal(bound.directory,primaryNested?"packages/shared":".");
-                  assert.equal(bound.sources.length,expected[i]?1:0);
-                  if(!expected[i])continue;
-                  const [source]=bound.sources;
-                  assert.equal(source.workspace_id,workspace);
-                  assert.equal(source.path,primaryNested?instructions:"AGENTS.md");
-                  assert.equal(source.content_sha256,createHash("sha256").update(expected[i]).digest("hex"));
-                  assert.equal(source.byte_count,Buffer.byteLength(expected[i]));
-                  assert.equal(source.content,undefined);
+                  const rules=expected[i];
+                  assert.equal(bound.sources.length,rules.length);
+                  for(const [index,[path,text]] of rules.entries()){
+                    const source=bound.sources[index];
+                    assert.equal(source.workspace_id,workspace);
+                    assert.equal(source.path,path);
+                    assert.equal(source.content_sha256,createHash("sha256").update(text).digest("hex"));
+                    assert.equal(source.byte_count,Buffer.byteLength(text));
+                    assert.equal(source.content,undefined);
+                  }
                 }
               };
-              verify(db,primaryId,[null,added]);
-              verify(other,secondary,[readFileSync(root+"/xlang3/AGENTS.md","utf8")]);
+              const parent=[instructions,added];
+              const edit=[parent,["packages/shared/AGENTS.md",leaf]];
+              const restore=[["AGENTS.md",restoreRoot],...edit];
+              verify(db,primaryId,[[],[parent],...(nested?[edit,restore,restore]:[])]);
+              verify(other,secondary,[[["AGENTS.md",readFileSync(root+"/xlang3/AGENTS.md","utf8")]]]);
               assert.deepEqual(other.prepare("SELECT state FROM operations").all().map(o=>o.state),["denied"]);
               assert.deepEqual(other.prepare("SELECT state FROM runs").all().map(o=>o.state),["cancelled"]);
               assert.equal(other.prepare("SELECT count(*) n FROM session_inbox").get().n,0);

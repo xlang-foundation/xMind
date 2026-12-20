@@ -116,6 +116,43 @@ export async function switchEdge(chromium, port, guidance=false, nested=false) {
       await fresh.getByRole("button",{name:"Allow creation",exact:true}).click();
     }
     await p.getByText("Created clamp.cjs.",{exact:true}).first().waitFor();
+    if(nested){
+      const original="module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n";
+      const repaired="module.exports = (value, min, max) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), value));\n";
+      let last;
+      for(const action of ["edit","undo","redo"]){
+        const prior=await q("runs").inputValue();
+        if(action==="edit"){
+          await q("prompt").fill("Update packages/shared/clamp.cjs to handle reversed bounds. Only change the clamp expression.");
+          await q("send").click();
+        }else{
+          await q("details-activity").click();
+          const panel=q("operation-activity");
+          await panel.waitFor();
+          if(!await panel.evaluate(el=>el.open))await q("operation-activity-summary").click();
+          await p.locator('#operations section[data-operation-id="'+last+'"]')
+            .getByRole("button",{name:/Restore previous contents .*clamp\.cjs/}).click();
+        }
+        await p.waitForFunction(prev=>{
+          const id=document.querySelector("#runs").value;
+          return id && id!==prev;
+        },prior);
+        await review();
+        const button=p.getByRole("button",{name:"Allow edit",exact:true});
+        const proposal=button.locator("xpath=ancestor::section[@data-operation-id]");
+        await proposal.waitFor();
+        const binding=await proposal.locator(".guidance-binding").textContent();
+        assert.match(binding,/packages\/AGENTS\.md[^]*packages\/shared\/AGENTS\.md/);
+        assert.equal(binding.match(/AGENTS\.md/g).length,action==="edit"?2:3);
+        assert.equal(await proposal.locator("pre.before").textContent(),action==="undo"?repaired:original);
+        assert.equal(await proposal.locator("pre.after").textContent(),action==="undo"?original:repaired);
+        last=await proposal.getAttribute("data-operation-id");
+        await button.click();
+        await button.waitFor({state:"detached"});
+        if(action==="edit")await p.getByText("Updated clamp.cjs for reversed bounds.",{exact:true}).first().waitFor();
+        console.log("EDGE NESTED",action,last);
+      }
+    }
     assert.deepEqual(writes,["POST"]);
     if(routeFailure)throw routeFailure;
     console.log(guidance?"EDGE GUIDANCE PASS":"EDGE WORKSPACE PASS",browser.version(),JSON.stringify({primary,secondary,session,run,inbox}));
