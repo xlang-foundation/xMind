@@ -2646,8 +2646,11 @@ function runFailure(data,runId,seq){
      ['provider_http_error','provider_timeout','provider_failure','provider_incomplete_action','agent_timeout'].includes(data?.reason))
     card.append(node('p',selectedRead.label));
   failedActionList=node('section');failedActionList.hidden=true;
-  failedActionList.dataset.followUp=String(['provider_timeout','provider_incomplete_action'].includes(data?.reason)||
-    (data?.reason==='provider_http_error'&&status===503));
+  // Drafting is local. The user reviews confirmed actions before choosing
+  // whether to send. Preserve the normal auth, policy and quota guidance.
+  failedActionList.dataset.followUp=String(
+    ['provider_timeout','provider_incomplete_action','provider_transport_error'].includes(data?.reason)||
+    (data?.reason==='provider_http_error'&&[408,500,502,503,504].includes(status)));
   failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Run failed. '+providerTimeoutDetails(data):
     data?.reason==='provider_incomplete_action'?'Incomplete model response. Run failed.':'Run failed.';
   failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();syncFailedPrompt();

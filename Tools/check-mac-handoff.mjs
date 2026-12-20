@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -56,7 +56,7 @@ try {
   const branch=nested?execFileSync("/usr/bin/git",["branch","--show-current"],{cwd:root,encoding:"utf8"}).trim():"";
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
-  fixture = await handoff(root, {branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -82,6 +82,9 @@ try {
   if(switching){
     const {switchEdge}=await import("./workspace-switch-edge.mjs");
     await switchEdge(chromium,port,guidance,nested);
+  } else if(conflict==="resume"){
+    const {resumeEdge}=await import("./workspace-switch-edge.mjs");
+    await resumeEdge(chromium,port);
   } else if (conflict === "catalogue") {
     const {checkDiscovery} = await import("./check-discovery-edge.mjs");
     await checkDiscovery(port, true);

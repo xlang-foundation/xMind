@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -90,6 +90,10 @@ if [[ ${7:-} == --contracts ]]; then
       else
         peer=linux-handoff-guest.mjs
         marker=()
+        if [[ $mode == handoff-resume ]];then
+          print -r -- "$mode" > "$tag.resume"
+          marker=("$tag.resume")
+        fi
         if [[ $mode == handoff-switch || $mode == handoff-guidance || $mode == handoff-nested || $mode == handoff-checkout || $mode == handoff-worktree || $mode == handoff-origin ]];then
           print -r -- "$mode" > "$tag.switch"
           marker=("$tag.switch")
@@ -100,7 +104,7 @@ if [[ ${7:-} == --contracts ]]; then
         fi
       fi
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
-        -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
+        -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," -s ",^$tag.resume$,resume-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
       if [[ $mode == handoff-nested || $mode == handoff-checkout || $mode == handoff-worktree || $mode == handoff-origin ]];then
         while read -r name rel hash;do
@@ -124,6 +128,8 @@ if [[ ${7:-} == --contracts ]]; then
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
+    grep -F "EDGE RESUME PASS" "$tag.handoff-resume.result"
+    grep -F "RESUME JOURNAL PASS" "$tag.handoff-resume.console"
     grep -F "ORIGIN CHANGE PASS" "$tag.handoff-origin.console"
     grep -F "EDGE GUIDANCE PASS" "$tag.handoff-origin.result"
     grep -F "GUIDANCE JOURNAL PASS" "$tag.handoff-origin.console"

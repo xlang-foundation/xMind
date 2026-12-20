@@ -164,3 +164,60 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
     await browser.close();
   }
 }
+
+// Fail after a confirmed write. Only an explicit Send may start the next turn.
+export async function resumeEdge(chromium,port){
+  const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
+  try{
+    const p=await browser.newPage({viewport:{width:1460,height:940}});
+    p.setDefaultTimeout(12000);
+    const q=id=>p.locator("#"+id);
+    await p.goto("http://127.0.0.1:"+port+"/ui/");
+    await p.getByText("Review pending action",{exact:true}).first().click();
+    const allow=p.getByRole("button",{name:"Allow creation",exact:true});
+    await allow.waitFor();
+    const session=await q("sessions").inputValue(),first=await q("runs").inputValue();
+    assert.ok(session&&first);
+    assert.match(await allow.locator("xpath=ancestor::section[@data-operation-id]").innerText(),/clamp\.cjs/);
+    await allow.click();
+    const failure=q("run-failure"),prompt=q("prompt");
+    let draft;
+    for(const reload of [false,true]){
+      if(reload){
+        await p.setViewportSize({width:390,height:850});
+        await p.reload();
+      }
+      await failure.getByText(/HTTP 504/).first().waitFor();
+      await q("failure-review").click();
+      await q("failure-actions").getByText(/1 file change recorded/).first().waitFor();
+      assert.equal(await q("runs").inputValue(),first);
+      assert.equal(await q("sessions").inputValue(),session);
+      const follow=q("draft-follow-up");
+      await follow.waitFor();
+      await prompt.fill("Unsent draft");
+      await follow.click();
+      assert.equal(await prompt.inputValue(),"Unsent draft");
+      await prompt.fill("");
+      await follow.click();
+      const restored=await prompt.inputValue();
+      assert.match(restored,/1 file change recorded/);
+      assert.match(restored,/Original request\nCreate clamp\.cjs/);
+      assert.doesNotMatch(restored,/Private fixture/);
+      if(reload)assert.equal(restored,draft);
+      else draft=restored;
+      assert.equal(await q("runs").inputValue(),first);
+      console.log("EDGE DRAFT PASS",reload?"reload":"live");
+    }
+    await prompt.fill(draft+"\nRead clamp.cjs to confirm the export. Do not edit anything.");
+    await q("send").click();
+    const answer="Confirmed the clamp export without rewriting it.";
+    await p.getByText(answer,{exact:true}).first().waitFor();
+    const second=await q("runs").inputValue();
+    assert.ok(second&&second!==first);
+    await p.reload();
+    await p.getByText(answer,{exact:true}).first().waitFor();
+    assert.equal(await q("sessions").inputValue(),session);
+    assert.equal(await q("runs").inputValue(),second);
+    console.log("EDGE RESUME PASS",browser.version(),JSON.stringify({session,first,second}));
+  }finally{await browser.close()}
+}

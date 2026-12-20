@@ -114,6 +114,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const original = "Math.max(min, Math.min(max, value))";
   const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
   const fixed = source.replace(original, replacement);
+  const resume=local?local.resume:existsSync("/resume-check");
   const switching=local?local.switching:existsSync("/workspace-check");
   const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
   const linked=mode==="handoff-worktree";
@@ -272,6 +273,23 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         return;
       }
     }
+    if(resume){
+      assert.ok(step<=4);
+      if(step===2){
+        assert.ok(previousResult().includes("clamp.cjs"));
+        res.writeHead(504,{"Content-Type":"application/json"});
+        res.end(JSON.stringify({error:{message:"Private fixture diagnostic"}}));
+        return;
+      }
+      if(step===3){
+        const prompt=body.messages.filter(m=>m.role==="user").at(-1).content;
+        assert.match(prompt,/1 file change recorded/);
+        assert.match(prompt,/do not repeat completed actions/);
+        assert.match(prompt,/Read clamp.cjs to confirm the export/);
+        assert.doesNotMatch(prompt,/Private fixture|Unsent draft/);
+      }
+      if(step===4)observed(original);
+    }
     if (crash && step === 3) {
       const target=commandCrash?"reversed.test.cjs":"clamp.test.cjs";
       assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test "+target)));
@@ -280,7 +298,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (commandCrash && step===4) {
       assert.ok(interrupted);
       assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
-    } else if (!guidance && step === 4) testsReported(5, 0);
+    } else if (!resume && !guidance && step === 4) testsReported(5, 0);
     const call = (name, args) => ({
       tool_calls: [
         {
@@ -294,7 +312,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
-    const delta = nested&&step>=6 ? [
+    const delta = resume&&step>=3 ? (step===3?call("read_file",{path:relative}):
+      {content:"Confirmed the clamp export without rewriting it."}) : nested&&step>=6 ? [
       call("read_file",{path:relative}),
       call("edit_file",{path:relative,old_text:original,new_text:replacement}),
       call("edit_file",{path:relative,old_text:original,new_text:replacement}),
@@ -674,6 +693,25 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const ops = db
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
+      if(resume){
+        try{
+          assert.equal(calls,4);
+          assert.equal(first,runs[0].id);
+          assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,"completed"]]);
+          assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"]]);
+          const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
+          assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,2]);
+          assert.equal(usage.turns[0].failure_reason,"provider_http_error");
+          const failure=JSON.parse(db.prepare("SELECT payload FROM events WHERE kind='run.failed' AND run_id=?").get(first).payload);
+          assert.equal(failure.status,504);
+          assert.equal(readFileSync(file,"utf8"),source);
+          const result=spawnSync(node,["--test","clamp.test.cjs"],{cwd:root,encoding:"utf8",timeout:10000});
+          assert.equal(result.status,0);
+          assert.match(result.stdout,/pass 5/);
+          console.error("RESUME JOURNAL PASS",JSON.stringify({session,first,second:runs[1].id,creation,calls}));
+          return;
+        }finally{db.close();}
+      }
       if(switching){
         try{
           if(guidance){

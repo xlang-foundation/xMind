@@ -1120,7 +1120,13 @@ test('timeout follow-up uses confirmed outcomes only and never sends or overwrit
   prompt.value='';http(503);
   const before=r.posted.length;
   button().click();assert.equal(prompt.value,draft);assert.equal(r.posted.length,before);
-  http(401);assert.equal(button(),null);
+  for(const status of [408,500,502,504]){
+    prompt.value='';http(status);button().click();
+    assert.equal(prompt.value,draft);assert.equal(r.posted.length,before);
+  }
+  prompt.value='';fail('provider_transport_error');button().click();
+  assert.equal(prompt.value,draft);assert.equal(r.posted.length,before);
+  for(const status of [400,401,403,404,429,501,'504']){http(status);assert.equal(button(),null);}
   prompt.value='';fail('provider_incomplete_action');assert.ok(button());
   const old=button();r.send({type:'operations',operations:[]});assert.equal(button(),null);
   old.click();assert.equal(prompt.value,'');
