@@ -2047,7 +2047,20 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
   }
   if(item.tool!=='run_process'){
     const file=['create_file','replace_file','patch_file'].includes(item.tool);
-    return {unresolved:unresolved||(file&&item.state==='succeeded'&&!verifiedFile),changed:file&&verifiedFile&&item.state==='succeeded'};
+    const changed=file&&verifiedFile&&item.state==='succeeded';
+    const facts={unresolved:unresolved||(file&&item.state==='succeeded'&&!verifiedFile),changed};
+    if(changed&&['create_file','replace_file'].includes(item.tool)){
+      const proposal=JSON.parse(item.arguments_json),path=proposal.path;
+      // A plain review path can only designate a file in the current root.
+      // Never interpolate arbitrary tool arguments, output or model text.
+      if(proposal.workspace_id===item.workspace_id&&proposal.target_workspace_id===item.workspace_id&&
+         typeof path==='string'&&path===JSON.parse(item.result_json).path&&path.length<=200&&
+         path.split('/').every(part=>/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part)&&!part.endsWith('.'))){
+        facts.reviewPath=path;
+        facts.reviewWorkspace=item.workspace_id;
+      }
+    }
+    return facts;
   }
   if(!outcome||!['succeeded','failed'].includes(item.state))
     return {unresolved:unresolved||item.state==='succeeded'||item.state==='failed'};
@@ -2225,6 +2238,7 @@ function syncFailedActions(){
 }
 function appendRecordedActions(target,runId,actions){
   const list=node('ol');
+  const reviewed=new Set();
   for(const [id,label] of actions){
     const row=node('li'),button=node('button','Review');
     button.type='button';button.setAttribute('aria-label','Review action '+(list.childElementCount+1)+' · '+label);
@@ -2244,6 +2258,27 @@ function appendRecordedActions(target,runId,actions){
     if(target!==failedActionList&&facts.tests)
       receipt.append(node('br'),node('span',facts.tests,'reported-tests'));
     row.append(receipt,document.createTextNode(' '),button);
+    if(target===failedActionList&&facts.reviewPath&&!reviewed.has(facts.reviewPath)&&
+       facts.reviewWorkspace&&facts.reviewWorkspace===renderedWorkspace){
+      const path=facts.reviewPath,key=draftKey;
+      reviewed.add(path);
+      const review=node('button','Draft read-only review');
+      review.type='button';
+      review.setAttribute('aria-label','Draft read-only review of '+path);
+      review.title='Prepare a new request to inspect the current file. Nothing is sent automatically.';
+      review.onclick=()=>{
+        if(!review.isConnected||key!==draftKey||failedRun!==runId||pendingPrompt||
+           byId('runs').value!==runId||facts.reviewWorkspace!==renderedWorkspace||
+           operationRows.get(id)?.facts.reviewPath!==path)return;
+        if(!draftAvailable()){
+          byId('status').textContent='Your draft is kept. Finish or clear it before preparing a review.';
+          return;
+        }
+        restoreFailedText('Review `'+path+'`. Summarize the current implementation and flag any unfinished work. Read only, no commands or edits.');
+        byId('status').textContent='Read-only review drafted. Check the file path before sending.';
+      };
+      row.append(document.createTextNode(' '),review);
+    }
     const detail=target===failedActionList&&operationRows.get(id).facts.detail;
     if(detail)row.append(node('div',detail,'inspection-note'));
     if(target===failedActionList)for(const [channel,total] of facts.savedEndings||[])

@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Read-only review after a saved edit — 2026-12-19
+
+[Edge recovery from a failed turn](evidence/20261219-read-only-recovery.md)
+offered one review draft for two edits to the same file. Explicit Send
+produced one fresh read, no commands and no writes. The review completed
+in about three minutes. The extension and browser source suites passed
+847 and 359 tests respectively.
+
 ## Live command results in Activity — 2026-12-19
 
 The [Edge workflow](evidence/20261219-activity-command-result.md)
