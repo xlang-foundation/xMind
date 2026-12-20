@@ -2600,7 +2600,7 @@ function runFailure(data,runId,seq){
     :data?.reason==='dispatch_error'
     ?'A worker request failed before this run could finish. Completed edits and command results remain saved. Review the recorded activity and outcomes before sending a follow-up prompt.'
     :data?.reason==='workspace_effect_uncertain'
-    ?'An earlier operation has an uncertain outcome. xMind blocked this action before it started. Review the recorded results in Activity for the earlier run and inspect the workspace before acknowledging any side effects.'
+    ?'An earlier operation has an uncertain outcome. xMind blocked this action before it started. Review the recorded results in Activity for the earlier run and check the affected files or external service before trying again.'
     :data?.reason==='process_timeout_uncertain'
     ?turnStopLabels.get(data.reason)+' Review the recorded command output in Activity and inspect the workspace before acknowledging possible effects. xMind will not retry the command automatically.'
     :data?.reason==='process_effect_uncertain'
@@ -3211,6 +3211,11 @@ function operations(items){
         section.append(reconcile);
       }else{
         section.append(node('p','No verified tool error was recorded. The tool may have changed external data. Check the target before retrying.','inspection-note'));
+        if(receipt?.reason==='mcp_dispatch_outcome_unknown'&&typeof receipt.request_id==='string'&&/^xmind-[0-9a-f]{32}-[1-9][0-9]{0,15}$/.test(receipt.request_id)){
+          const lookup=node('p','Look up this request ID in the MCP server logs. xMind will not retry it automatically. ','inspection-note');
+          lookup.append(node('code',receipt.request_id,'mcp-request-id'));
+          section.append(lookup);
+        }
       }
     }
     if(fileReviewActions&&reviewable&&item.state==='denied'&&item.run_id){

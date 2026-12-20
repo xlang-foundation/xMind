@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","http-write"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -56,7 +56,7 @@ try {
   const branch=nested?execFileSync("/usr/bin/git",["branch","--show-current"],{cwd:root,encoding:"utf8"}).trim():"";
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
-  fixture = await handoff(root, {cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -67,7 +67,7 @@ try {
       ...(switching?["--web-workspaces",prefix+".json"]:[]),
       "--workspace-edits", "approved", "--web-commands", "approved",
       "--port", "0", "--web-port", String(webPort), "--web-provider-base", fixture.base],
-      { cwd: dirname(program), env: {...process.env, XMIND_AUTH_TOKEN:fixture.auth,
+      { cwd: dirname(program), env: {...process.env, ...fixture.mcpEnv, XMIND_AUTH_TOKEN:fixture.auth,
         XMIND_CREDENTIAL_KEY_FILE:secret, XMIND_HANDOFF_CA:ca}, stdio:["ignore","pipe","inherit"] });
     finished = once(child, "close");
     child.stdout.on("data", chunk => { output += chunk; });
@@ -82,6 +82,16 @@ try {
   if(switching){
     const {switchEdge}=await import("./workspace-switch-edge.mjs");
     await switchEdge(chromium,port,guidance,nested);
+  } else if(conflict==="http-write"){
+    const {httpWriteEdge}=await import("./http-write-handoff.mjs");
+    await httpWriteEdge(chromium,port,async()=>{
+      await fixture.interrupt(child);start(port);await fixture.configure(child,true);
+      for(let i=0;i<60;i++){
+        if(await fetch("http://127.0.0.1:"+port+"/ui/").then(r=>r.ok,()=>false))return;
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      throw Error("UI restart timed out");
+    });
   } else if(conflict==="cpp"){
     const {cppEdge}=await import("./cpp-handoff.mjs");
     await cppEdge(chromium,port);

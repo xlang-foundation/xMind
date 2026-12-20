@@ -68,6 +68,7 @@ const start = () => spawn(
   {
     env: {
       ...process.env,
+      ...outage?.mcpEnv,
       HOME: vue ? "/vue-home" : "/tmp",
       XMIND_AUTH_TOKEN: outage?.auth ?? randomBytes(32).toString("hex"),
       XMIND_CREDENTIAL_KEY_FILE: "/tmp/state.key",

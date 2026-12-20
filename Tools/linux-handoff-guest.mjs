@@ -93,6 +93,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 
 export async function handoff(root, local) {
   const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
+  const httpWrite=(local?local.httpWrite:existsSync("/http-write-handoff.mjs"))?(await import("./http-write-handoff.mjs")).httpWritePeer:null;
   const program = local?.program ?? "/xmind", node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),
     secondKey = randomBytes(32).toString("hex"),
@@ -150,9 +151,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const addition='module.exports.unit = "degrees";\n';
   const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
-  if(!cpp)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
-  if(!cpp)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
-  if (local && !cpp) {
+  if(!cpp&&!httpWrite)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
+  if(!cpp&&!httpWrite)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
+  if (local && !cpp && !httpWrite) {
     local.files.set("clamp.test.cjs", [test]);
     local.files.set("reversed.test.cjs", [reversed]);
     local.files.set(relative, [source, fixed]);
@@ -170,6 +171,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     cursor,
     creation, primaryId;
   let failure;
+  const remote=httpWrite?await httpWrite(local?.db??"/tmp/state.sqlite",local?.tls??{key:readFileSync("/outage.key"),cert:readFileSync("/outage.crt")}):null;
   const peer = createServer(
     local?.tls ?? { key: readFileSync("/outage.key"), cert: readFileSync("/outage.crt") },
     (req, res) => respond(req, res).catch(error => {
@@ -241,6 +243,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         },
       ],
     });
+    if(remote)return sendDelta(res,step,remote.reply(step,body,call));
     if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
     if(stopCommand&&step>=4){
       assert.ok(step<=6);
@@ -591,7 +594,12 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   return {
     auth,
     base: "https://127.0.0.1:" + peer.address().port + "/v1",
+    mcpEnv:remote?{XMIND_MCP_CONFIG:remote.config}:{},
     async interrupt(child) {
+      if(remote){
+        await remote.restart();
+        const done=once(child,"exit");child.kill();await done;return;
+      }
       assert.ok(crash||stopCommand);
       if(commandCrash){
         const alive=pid=>{
@@ -669,6 +677,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       assert.ok(port);
       if (restart) {
+        if(remote)return;
         assert.ok(crash && calls===(commandCrash?3:2));
         assert.equal(readFileSync(file,"utf8"),expectedFile);
         const events=await cli([...scoped,"watch",commandCrash?interrupted.run:first,"--after",commandCrash?"0":String(cursor),"--jsonl","--diagnostics"],"",1);
@@ -690,7 +699,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
         return;
       }
-      if(cpp)return;
+      if(cpp||remote)return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -737,6 +746,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     changeDuringReview,
     get failure() { return failure; },
     dispose() {
+      remote?.dispose();
       peer.close();
       peer.closeAllConnections();
     },
@@ -751,6 +761,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         return;
       }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
+      if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}
       if (conflict) {
         try { return await auditConflict(db); } finally { db.close(); }

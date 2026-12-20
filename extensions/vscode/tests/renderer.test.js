@@ -1990,6 +1990,17 @@ test('desktop approval names the exact check and rejects mixed input proposals',
   }
  }finally{r.dom.window.close();}
 });
+test('unknown MCP outcomes show only a valid xMind request ID for server log lookup',()=>{
+ const r=renderer(),doc=r.dom.window.document,id='xmind-'+'ab'.repeat(16)+'-4';
+ try{
+  for(const request_id of [id,id+' SECRET','SECRET',null,[id],id.replace(/-4$/,'-0')]){
+   const operation={id:'lost',run_id:'run',workspace_id:'fixture-root',tool:'mcp_tool',state:'uncertain',expires_unix_ms:0,arguments_json:'{}',result_json:JSON.stringify({reason:'mcp_dispatch_outcome_unknown',request_id})};
+   r.send({type:'operations',operations:[operation]});
+   assert.equal(doc.querySelector('#operations .mcp-request-id')?.textContent,request_id===id?id:undefined);
+   assert.doesNotMatch(doc.querySelector('#operations').textContent,/SECRET|Resolve recorded MCP error/);
+  }
+ }finally{r.dom.window.close();}
+});
 test('recorded MCP errors require a review note and acknowledgment while lost or mismatched replies remain blocked',()=>{
  const r=renderer(),doc=r.dom.window.document,receipt={reason:'mcp_peer_reported_tool_error',request_id:'request',response_json:JSON.stringify({jsonrpc:'2.0',id:'request',result:{isError:true,content:[{type:'text',text:'Browser startup failed'}]}})},operation={id:'mcp-review',run_id:'run',workspace_id:'fixture-root',tool:'mcp_tool',state:'uncertain',expires_unix_ms:0,arguments_json:'{}',result_json:JSON.stringify(receipt)};
  try{r.send({type:'operations',operations:[operation]});const button=[...doc.querySelectorAll('#operations button')].find(x=>x.textContent==='Resolve recorded MCP error'),note=doc.querySelector('textarea[aria-label="MCP error review note"]'),ack=doc.querySelector('#operations input[type="checkbox"]');assert.ok(button&&note&&ack);assert.equal(button.disabled,true);note.value='Reviewed browser startup error.';note.dispatchEvent(new r.dom.window.Event('input'));assert.equal(button.disabled,true);ack.checked=true;ack.dispatchEvent(new r.dom.window.Event('change'));assert.equal(button.disabled,false);button.click();assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'reconcile-mcp-error',id:operation.id,note:note.value});
