@@ -82,6 +82,23 @@ int main(int argc,char** argv) {
                       "/xmind","/","/stdlib",static_cast<char*>(nullptr));
                 perror("MCP recovery");_exit(127);
             }
+            // Dedicated diskless boot. Remove the system copy of the SDK so
+            // only the relocated package can satisfy the runtime dependency.
+            if(!std::strcmp(argv[i],"/application_bundle") && argc==2){
+                if(!start_loopback() || chdir("/tmp") || mkdir("vue-benchmark",0700) ||
+                   link("/package.json","vue-benchmark/package.json") || mkdir("stage",0755) ||
+                   mkdir("stage/bin",0755) || mkdir("stage/lib",0755) || mkdir("stage/modules",0755) ||
+                   rename("/xmind","stage/bin/xmind") ||
+                   rename("/lib/libxlang3_runtime.so","stage/lib/libxlang3_runtime.so") ||
+                   rename("/ui","stage/assets") || rename("/packages","stage/packages") ||
+                   rename("/stdlib","stage/stdlib") || rename("/web","stage/web")){
+                    perror("bundle staging");_exit(126);
+                }
+                setenv("HOME","/tmp",1);
+                unsetenv("LD_LIBRARY_PATH");
+                execl("/node","/node","/Tools/linux-bundle-guest.mjs",static_cast<char*>(nullptr));
+                perror("bundle contract");_exit(127);
+            }
             if(!std::strcmp(argv[i],"/edit_skip") || !std::strcmp(argv[i],"/session_model") ||
                !std::strcmp(argv[i],"/application_cli")){
                 if(!start_loopback() || mkdir("/tmp/vue-benchmark",0700) ||

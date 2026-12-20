@@ -393,6 +393,10 @@ if(WIN32)
 endif()
 add_executable(xmind apps/xmind_main.cpp apps/server_main.cpp apps/cli_main.cpp apps/schema_worker_main.cpp)
 target_compile_definitions(xmind PRIVATE XMIND_UNIFIED_EXECUTABLE)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # The installed bin/xmind must find its SDK after moving the package.
+  set_property(TARGET xmind APPEND PROPERTY INSTALL_RPATH "$ORIGIN/../lib")
+endif()
 if(APPLE)
   set(desktop_digest "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>/desktop_digest.hpp")
   add_custom_command(OUTPUT "${desktop_digest}"

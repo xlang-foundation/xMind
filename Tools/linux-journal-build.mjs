@@ -134,7 +134,8 @@ const agent = [
 ].map(name => http('src/'+name+'.cpp'));
 const unified = [...entry,...agent,cli[1],...dispatch,...handlers,...yaml,...common,'libcurl.so.4'];
 const unifiedFlags = '-fexperimental-library -Wl,--gc-sections';
-link('linux-xmind',unified,unifiedFlags);
+// Ninja escapes a dollar as $$ and the shell must pass $ORIGIN literally.
+link('linux-xmind',unified,unifiedFlags+" -Wl,-rpath,'$$ORIGIN/../lib'");
 // Never replace the normal executable or its object with the timeout peer.
 const peer = compile('Native/apps/posix_agent.cpp',httpFlags+
   ' -DXMIND_UNIFIED_EXECUTABLE -DXMIND_LIVE_READ_TIMEOUT -include '+app+

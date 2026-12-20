@@ -69,7 +69,7 @@ if [[ ${7:-} == --contracts ]]; then
   (cd "$root";tar --format=newc -cf "$d/$tag.validator" --no-recursion -T "$d/$tag.validator-list")
   tar --format=newc -cf "$tag.contracts" --no-recursion -s ',^linux-commands$,commands,' \
     -s ',^linux-mcp_dispatch$,mcp_dispatch,' linux-commands linux-mcp_dispatch -C "$root" Tools Tools/application-{client,store}-v1.mjs \
-    doc doc/{watch,session-usage}-v1.schema.json Native Native/tests \
+    Tools/linux-bundle-guest.mjs doc doc/{watch,session-usage}-v1.schema.json Native Native/tests \
     Native/tests/{posix_session_model,cli_host_retry,cli_a2a_resubscribe,application_cli_contract,edit_skip_replay,mcp_recovery_cli_contract,posix_mcp_dispatch_peer}.mjs
   cat "$tag.cpio" "$tag.contracts" "$tag.validator" >"$tag.tests.cpio"
   shasum -a256 "$tag.tests.cpio" linux-commands linux-mcp_dispatch >>"$tag.inputs"
@@ -272,7 +272,7 @@ if [[ ${7:-} == --contracts ]]; then
     node "$tools/check-linux-receipt.mjs" "$tag.$mode.console" web_ui "$mode" "$tag.$mode.result"
   done
   for scenario in commands owner_loss server_owner_loss removal_before removal_rollback \
-      removal_collision removal_modified removal_missing edit_skip session_model application_cli mcp_recovery; do
+      removal_collision removal_modified removal_missing edit_skip session_model application_cli application_bundle mcp_recovery; do
     "$d/$base.vm" "$image" "$d/$tag.tests.cpio" "$scenario" >"$tag.$scenario.serial" 2>"$tag.$scenario.err"
     node "$tools/check-linux-receipt.mjs" "$tag.$scenario.serial" "$scenario" | tee "$tag.$scenario.receipts"
   done
@@ -280,6 +280,9 @@ if [[ ${7:-} == --contracts ]]; then
   grep -Fq 'Stop before creation and during approved creation and shortening passed' "$tag.commands.serial"
   grep -Fq 'CLI locked-key diagnostic, rejected admission and saved-key recovery passed' "$tag.session_model.serial"
   grep -Fq 'Validated emitted JSONL records against watch-v1.schema.json' "$tag.application_cli.serial"
+  grep -Fq 'Validated emitted JSONL records against watch-v1.schema.json' "$tag.application_bundle.serial"
+  grep -Fq 'LINUX BUNDLE redirected assets rejected before database creation' "$tag.application_bundle.serial"
+  grep -Fq 'LINUX BUNDLE PASS ' "$tag.application_bundle.serial"
   for surface in direct chat client;do
     grep -Fq "$surface form-lost still quarantined" "$tag.mcp_recovery.serial"
     grep -Fq "$surface inherited-write still quarantined" "$tag.mcp_recovery.serial"

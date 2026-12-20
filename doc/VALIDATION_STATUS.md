@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Linux package relocation — 2026-12-20
+
+[Linux ARM64 offline launch](evidence/20261220-linux-bundle.md) passed
+after fixing SDK lookup relative to the executable. The packaged CLI
+served the UI and refused redirected assets. The separate live Mac
+request still returned HTTP 503 from CantorServe.
+
 ## Linux guest verification and CLI parity — 2026-12-20
 
 [Four Linux Edge scenarios and two CLI suites on each platform](evidence/20261220-linux-receipts.md)
