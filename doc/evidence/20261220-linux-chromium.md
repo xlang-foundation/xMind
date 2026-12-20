@@ -113,3 +113,35 @@ script was removed. Both Linux guests exited successfully.
 The separate live Edge check in `availability1377.result` returned
 HTTP 504 during CantorServe model discovery after 30.472 seconds.
 Send remained enabled and the selected model stayed unchanged.
+
+## Redirect and new tab
+
+The revised third turn injects an HTTP 302 from `/submitted` to
+`/moved`. The same click opens a new tab with a different heading
+and an identically labeled Continue link. The shared page leads to
+`/reveal`, while the other link records an incorrect action. The
+harness checks the exact route, one popup load, zero incorrect actions,
+and absence of the private heading from model requests and tool results.
+In existing mode it also checks the original target, unselected sibling
+and new tab after disconnect.
+
+The first Mac runs 1382 and 1383 passed. Linux 1384 stopped at the
+second click review. The Edge driver had assumed that control indices
+reset after a redirect. The new snapshot had assigned 2 to Continue,
+keeping it distinct from the field (0) and button (1). Both the
+scripted peer and the independent driver now check the fresh index.
+The final two steps add a click and another observation to turn three.
+
+| Runtime | Browser mode | Session | Requests by turn |
+| --- | --- | --- | --- |
+| Linux 1385 | Managed Chromium | 4923d2f5bdd0df61b5aaf99481512fd3 | 3, 5, 8, 0 |
+| Linux 1385 | Existing Chromium | 596ea628588aafe29a6b7822be0b2424 | 2, 5, 8, 0 |
+| Mac 1386 | Managed Edge | 60e45a6ddf5c2abcef297ea4ef62b8f0 | 3, 5, 8, 0 |
+| Mac 1387 | Existing Edge | fa9ab1b9aab55061c2ab73081b4cda26 | 2, 5, 8, 0 |
+
+All four passed with matching journal and UI sessions, CLI counts,
+and input hashes (24 Linux, 22 per Mac run). Both Mac benchmark states
+matched before and after. The same receipt naming convention applies.
+The same-origin redirect and popup exercise selection under navigation.
+They leave cross-origin behavior, hostile instructions and live model
+judgment unverified.

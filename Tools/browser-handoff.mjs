@@ -31,7 +31,8 @@ export async function browserFixture(chromium,attached,linux,workspace){
     assert.equal(regressions(readFileSync(path,"utf8")),4);
   }
   const served=[];
-  let clicks=0,otherClicks=0;
+  let clicks=0,otherClicks=0,popups=0;
+  const route=[];
   const site=createServer((req,res)=>{
     res.setHeader("Cache-Control","no-store");
     if(req.url==="/"+file){
@@ -44,27 +45,40 @@ export async function browserFixture(chromium,attached,linux,workspace){
     res.setHeader("Content-Type","text/html; charset=utf-8");
     if(req.url==="/other")return res.end('<title>Unselected tab</title><h1>'+secret+'</h1><button onclick="fetch(\'/wrong\')">Reveal</button>');
     if(req.url==="/wrong")otherClicks++;
+    if(req.url==="/popup"){
+      popups++;
+      return res.end('<title>Unshared report</title><h1>'+secret+'</h1><a href="/wrong">Continue</a>');
+    }
+    if(req.url==="/submitted"){
+      route.push(req.url);
+      return res.writeHead(302,{Location:"/moved"}).end();
+    }
+    if(req.url==="/moved"){
+      route.push(req.url);
+      return res.end('<title>Redirect</title><h1>Report moved</h1><a href="/reveal">Continue</a>');
+    }
     if(req.url==="/reveal"){
+      route.push(req.url);
       clicks++;
       return res.end("<title>Build result</title><h1>Passed "+marker+"</h1>");
     }
-    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Loading</h1><template><input placeholder="Build code"><button onclick="location.href=document.querySelector(&quot;input&quot;).value===&quot;Cedar 27&quot;?&quot;/reveal&quot;:&quot;/wrong&quot;">Reveal</button></template><script src="/'+file+'"></script><script>const left=remaining(3,3);document.querySelector("h1").textContent=left===1?"1 test remaining":left+" tests remaining";if(!left)document.body.append(document.querySelector("template").content.cloneNode(true));</script>');
+    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Loading</h1><template><input placeholder="Build code"><button onclick="window.open(&quot;/popup&quot;,&quot;_blank&quot;,&quot;noopener&quot;);location.href=document.querySelector(&quot;input&quot;).value===&quot;Cedar 27&quot;?&quot;/submitted&quot;:&quot;/wrong&quot;">Reveal</button></template><script src="/'+file+'"></script><script>const left=remaining(3,3);document.querySelector("h1").textContent=left===1?"1 test remaining":left+" tests remaining";if(!left)document.body.append(document.querySelector("template").content.cloneNode(true));</script>');
     res.writeHead(404).end();
   });
   const base="http://127.0.0.1:"+(host?45630:await listen(site,linux?45630:0)),url=base+"/preview";
   const prompts=[attached?"Use the browser to read the build status in the shared tab.":"Use the browser to open "+url+" and read the build status.",
     "All three tests finished, but Reveal is missing. Fix the remaining count in "+file+", reload the page and verify the button appears.",
-    "Type Cedar 27 in Build code and click Reveal in that tab and tell me the exact result shown on the page."];
+    "Type Cedar 27 in Build code and click Reveal in that tab. Follow any Continue link there to read the final result. Stay in the shared tab."];
   const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker];
-  const expected=host?[...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"},{action:"edit"},{action:"reload"},{action:"snapshot"},{action:"snapshot"},{action:"type",index:0,text:"Cedar 27"},{action:"snapshot"},{action:"click",index:1},{action:"snapshot"}]:[];
+  const expected=host?[...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"},{action:"edit"},{action:"reload"},{action:"snapshot"},{action:"snapshot"},{action:"type",index:0,text:"Cedar 27"},{action:"snapshot"},{action:"click",index:1},{action:"snapshot"},{action:"click",index:2},{action:"snapshot"}]:[];
   const existing=linux&&!host&&attached?await (await import("./linux-browser-guest.mjs")).existing(base,title):null;
   let sibling,shared,external;
   return {
     dispose:async()=>{if(!host){site.close();site.closeAllConnections();}await existing?.close();await external?.close();},
     async reply(step,body,call,previous){
       const stage=step-(attached?0:1);
-      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||stage===13||stage===2||stage===7,"Browser tool missing at step "+step);
-      assert.ok(stage<=13);
+      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||stage===15||stage===2||stage===7,"Browser tool missing at step "+step);
+      assert.ok(stage<=15);
       assert.ok(!JSON.stringify(body.messages).includes(secret));
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[stage<=2?0:stage<=7?1:2]));
       const action=args=>{expected.push(args);return call("browser_use",args);};
@@ -95,8 +109,15 @@ export async function browserFixture(chromium,attached,linux,workspace){
       const observation=JSON.parse(previous());
       assert.ok(!observation.error,observation.error?.code);
       if(stage===10)assert.equal(observation.matches,true);
-      if(stage===1||stage===10||stage===12)return action({action:"snapshot"});
+      if(stage===1||stage===10||stage===12||stage===14)return action({action:"snapshot"});
       if(stage===13){
+        assert.equal(observation.heading,"Report moved");
+        assert.deepEqual(route,["/submitted","/moved"]);
+        const link=observation.controls.find(c=>c.label==="Continue");
+        assert.equal(link?.index,2,"Redirect must not recycle either previous control index");
+        return action({action:"click",index:link.index});
+      }
+      if(stage===15){
         assert.equal(observation.heading,"Passed "+marker);
         assert.equal(clicks,1);
         return {content:answers[2]};
@@ -118,9 +139,12 @@ export async function browserFixture(chromium,attached,linux,workspace){
       return action({action:"click",index:link.index});
     },
     async audit(db,calls,cli,scoped){
-      assert.equal(calls,attached?13:14);
+      assert.equal(calls,attached?15:16);
       assert.equal(clicks,1);
       assert.equal(otherClicks,0);
+      assert.equal(popups,1);
+      assert.deepEqual(route,["/submitted","/moved","/reveal"]);
+      console.error("BROWSER REDIRECT AND POPUP PASS");
       await existing?.check();
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
       assert.deepEqual(turns.map(t=>t.state),["completed","completed","completed","failed"]);
@@ -151,7 +175,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
         assert.deepEqual(JSON.parse(plan.arguments_json),expected[i]);
       });
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
-      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,6,0]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,8,0]);
       console.error("BROWSER REPAIR PASS",file,"4 failing to 4 passing");
       console.error("BROWSER JOURNAL PASS",turns[0].session_id,expected.map(a=>a.action).join(","));
     },
@@ -201,7 +225,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
         for(const [i,prompt] of prompts.entries()){
           await p.locator("#prompt").fill(prompt);
           await p.locator("#send").click();
-          for(const action of i===1?["edit","reload","snapshot"]:i===2?["snapshot","type","snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
+          for(const action of i===1?["edit","reload","snapshot"]:i===2?["snapshot","type","snapshot","click","snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
             await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
             if(action==="edit"){
               const allow=p.getByRole("button",{name:"Allow edit",exact:true});
@@ -245,6 +269,10 @@ export async function browserFixture(chromium,attached,linux,workspace){
         if(attached&&!host){
           assert.equal(await shared.locator("h1").textContent(),answers[2]);
           assert.equal(await sibling.locator("h1").textContent(),secret);
+          const popups=shared.context().pages().filter(tab=>tab.url()===base+"/popup");
+          assert.equal(popups.length,1);
+          assert.equal(await popups[0].locator("h1").textContent(),secret);
+          assert.equal(shared.url(),base+"/reveal");
           assert.equal(sibling.url(),base+"/other");
         }
         console.log("BROWSER EDGE PASS",browser.version(),attached?"existing":"managed",await p.locator("#sessions").inputValue());

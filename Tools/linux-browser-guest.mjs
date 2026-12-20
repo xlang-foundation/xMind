@@ -57,6 +57,7 @@ export async function existing(base,title){
   return {
     async check(){
       const pages=await get("list");
+      assert.equal(pages.filter(t=>t.url===base+"/popup"&&t.title==="Unshared report").length,1);
       assert.ok(pages.some(t=>t.id===sibling.id&&t.url===base+"/other"));
       assert.ok(pages.some(t=>t.id===report.id&&t.url===base+"/reveal"));
       console.error("EXISTING TABS PASS");

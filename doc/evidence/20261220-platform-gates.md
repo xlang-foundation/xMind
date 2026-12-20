@@ -18,7 +18,7 @@ backend or a Linux desktop.
 | R6 long tasks | [Visible plan](20261216-work-plan.md) | [Restart after a write](20261220-crash-after-write.md) | [Input-limit retry after a file change](20261220-context-retry.md) passed on both. [Restart at test approval](20261220-context-retry.md#restart-while-the-test-command-awaits-approval) passed on both. Resume across checkpoint compaction with evidence of preserved instructions, file versions, plan, worker retirement and unfinished work. |
 | R7 usage | [CLI and installed editor](20261218-cli-editor-usage.md) | [Timeout and partial usage](20261219-linux-timeout.md) | Match live provider receipts across all clients after reload, including nonzero cached input, zero and unavailable values. |
 | R8 MCP | [Form and interruption](20261219-edge-mcp-form.md), [HTTPS write](20261220-mcp-http-write.md) | [Lost form reply](20261220-mcp-form-lost.md), [HTTPS write](20261220-mcp-http-write.md) | Complete browser and desktop peer coverage and verify external service recovery. |
-| R9 browser | [Managed Bing search](20261219-browser-search.md) | Guest UI exercised from Mac Edge | [Reviewed fixture repair, form entry and revocation](20261220-linux-chromium.md) passed in managed and existing Edge on Mac and Chromium in Linux ARM64. Verify live model decisions, public search, hostile pages, unexpected redirects, new tabs and full application repair. |
+| R9 browser | [Managed Bing search](20261219-browser-search.md) | Guest UI exercised from Mac Edge | [Reviewed repair, redirect, new tab and revocation](20261220-linux-chromium.md) passed in managed and existing Edge on Mac and Chromium in Linux ARM64. Verify live model decisions, public search, hostile pages, cross-origin navigation and full application repair. |
 | R10 desktop | [Locked desktop and missing permission](20261218-desktop-lock.md) | Native editor scenario unverified | Use the platform accessibility tools for save, reopen, independent content verification, lost focus and permission denial. |
 | R11 distribution | [Development upgrade and rollback](20261215-macos-upgrade.md) | [Editor package under emulation](20261219-linux-x64-editor.md) | Verify clean install, upgrade, offline launch, rollback, uninstall and client parity with a common release build. |
 
@@ -40,3 +40,14 @@ Mac Edge run `8d219a0d87b1459f8869dfbe161edbb8` read 41 lines from
 `1b22336dddf3460085cb208c9a4a10f3` returned HTTP 503 after 30.09 seconds.
 The journal recorded `provider_http_error` and no effect operations.
 The file read proves local context collection only.
+
+## Live C++ retry on Mac
+
+Edge submitted a new Roman numeral program, build and automated test
+request in the existing Vue workspace. Run
+`a71bf5e5a5e846a0922eedae997be6de` reached running, then failed with
+`provider_http_error` (HTTP 503) from CantorServe after 30.11 seconds
+on `gpt-oss-120b-4080x2`. The UI showed the status and elapsed time.
+There were zero journaled operations and no Git state changes. The
+runtime and UI hash checks matched (`roman1388.verified`). This tests
+the inference path separately from the HTTP 504 model catalogue lookup.
