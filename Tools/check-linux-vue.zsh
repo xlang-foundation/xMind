@@ -65,20 +65,26 @@ done <"$tools/linux-vue-npm.txt"
 ) >>"$tag.cpio"
 shasum -a256 "$tag.cpio" "$tag.vm" "$image" linux-vue-command "$tools"/linux-vue-* "$tools/check-linux-vue.zsh" >"$tag.inputs"
 "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_build >"$tag.serial" 2>"$tag.err"
-tr -d '\r' <"$tag.serial" | grep -E '^(XMIND |VUE |Approved node)' | tee "$tag.receipts"
+tr -d '\r' <"$tag.serial" | sed $'s/^\033\\[?25h//' | grep -E '^(XMIND |VUE |Approved node)' | tee "$tag.receipts"
 ! grep -q 'Initramfs unpacking failed' "$tag.serial" || exit 1
 grep -qx 'Approved node scripts/build.js' "$tag.receipts"
+grep -qx 'VUE REBUILD 62 identical JS files' "$tag.receipts"
 grep -q '^VUE PASS ' "$tag.receipts"
 grep -qx 'XMIND GUEST PASS' "$tag.receipts"
+for phase in source emit bundle built-consumer type-tests; do
+  grep -Fxq "VUE TYPES $phase passed" "$tag.receipts"
+done
 (
   cd vue-benchmark
   export CI=1 NO_COLOR=1
   node "$tools/linux-vue-inputs.mjs" >/dev/null 2>"$d/$tag.mac-source"
   cmp "$d/$tag.source" "$d/$tag.mac-source"
+  node node_modules/typescript/bin/tsc --noEmit --tsBuildInfoFile "$d/$tag.mac.tsbuildinfo"
+  node node_modules/typescript/bin/tsc -p packages-private/dts-test/tsconfig.test.json
   node node_modules/vitest/vitest.mjs run packages/ --project 'unit*' --maxWorkers=2 \
     --reporter=dot --reporter=json --outputFile.json="$d/$tag.mac.json" >"$d/$tag.mac.log" 2>&1
   node "$tools/linux-vue-report.mjs" "$PWD" "$d/$tag.mac.json" | tee "$d/$tag.mac-inventory"
-  grep '^VUE INVENTORY ' "$d/$tag.receipts" | cmp - "$d/$tag.mac-inventory"
+  grep '^VUE INVENTORY ' "$d/$tag.receipts" | cmp - <(cat "$d/$tag.mac-inventory" "$d/$tag.mac-inventory")
   node node_modules/vitest/vitest.mjs run packages/reactivity/__tests__/gc.spec.ts \
     --config vitest.reactivity-gc.config.ts --reporter=json --outputFile="$d/$tag.mac-gc.json" >"$d/$tag.mac-gc.log" 2>&1
   node -e 'const r=require(process.argv[1]); if(!r.success||r.numPassedTests!==4)process.exit(1)' "$d/$tag.mac-gc.json"

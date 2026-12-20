@@ -8,8 +8,11 @@ Vitest results matched by test name and status, with 4,192 passes and
 six skips. Four GC cases passed separately on both. This used a test
 approval. A subsequent [live Edge session](evidence/20261219-linux-vue-live.md)
 built and tested the same Vue project through CantorServe after a failed
-first turn. Both Linux inventories matched macOS. Linux desktop testing
-and release qualification remain open.
+first turn. A [three-turn replay](evidence/20261219-linux-vue-candidate.md)
+completed the original build, unit tests and type check in Edge. An
+offline Linux rebuild matched all 62 bundles after fixing the verifier's
+Rollup lookup. Native macOS and Linux agreed on all test outcomes.
+Linux desktop testing and release qualification remain open.
 
 ## Linux and macOS C++ verification — 2026-12-19
 

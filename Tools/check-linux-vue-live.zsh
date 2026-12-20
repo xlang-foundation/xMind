@@ -18,27 +18,39 @@ tag=vue-live-$(date -u +%Y%m%dT%H%M%SZ)-$$
 print "Evidence in $d/$tag.*"
 [[ ${ca:t} == cacert.pem ]]
 grep -qx 'XMIND GUEST PASS' "$base.receipts"
-grep '^VUE INVENTORY ' "$base.receipts" | cmp - "$base.mac-inventory"
+# Older verified images have one inventory. Current images also repeat Vitest.
+count=$(grep -c '^VUE INVENTORY ' "$base.receipts")
+[[ $count == 1 || $count == 2 ]]
+grep '^VUE INVENTORY ' "$base.receipts" | uniq | cmp - "$base.mac-inventory"
 awk -v img="$base.cpio" '$2==img{print; found=1}END{if(!found)exit 1}' "$base.inputs" | shasum -a256 -c -
 print "ee66670649107e2efe319a436c9b9caf84b093d471f73577d54292e5c081b80b  $image" | shasum -a256 -c -
 (cd vue-benchmark; node "$tools/linux-vue-inputs.mjs" >"$d/$tag.files" 2>"$d/$tag.source")
 cmp "$tag.files" "$base.files"
 cmp "$tag.source" "$base.source"
+# Reuse the verified dependency image, but run the current native candidate.
+ninja -f linux-journal.ninja -j 2 linux-xmind
+candidate=$(shasum -a256 linux-xmind | cut -d' ' -f1)
 "$zig" c++ -target aarch64-linux-musl -static -Os -s "$tools/linux-contract-init.cpp" -o "$tag.init"
 swiftc "$tools/linux-contract-vm.swift" -o "$tag.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$tag.plist"
 codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
 export COPYFILE_DISABLE=1
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
-  "$tag.init" "$tag.files" -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs -C "${ca:h}" cacert.pem
+  -s ',^linux-xmind$,xmind,' "$tag.init" "$tag.files" linux-xmind \
+  -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs -C "${ca:h}" cacert.pem
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
-shasum -a256 "$tag.cpio" "$tag.vm" "$ca" "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
+shasum -a256 "$tag.cpio" "$tag.vm" "$ca" linux-xmind "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
 node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live 2>"$tag.console" | tee "$tag.host"
 # Vitest restores the terminal cursor without a trailing newline. Strip
 # only that control sequence at the beginning of a receipt line.
 tr -d '\r' <"$tag.console" | sed $'s/^\033\\[?25h//' | grep -E '^(XMIND |VUE )' | tee "$tag.receipts"
 ! grep -Eq 'Initramfs unpacking failed|Exception in ASGI application' "$tag.console" || exit 1
 grep -qx 'XMIND GUEST PASS' "$tag.receipts"
+for phase in source emit bundle built-consumer type-tests; do
+  grep -Fxq "VUE TYPES $phase passed" "$tag.receipts"
+done
+grep -Fxq "VUE XMIND $candidate" "$tag.receipts"
+grep -qx 'VUE REBUILD 62 identical JS files' "$tag.receipts"
 grep -qx 'VUE GC 4 passed' "$tag.receipts"
 grep -qx 'VUE PASS build and unit projects' "$tag.receipts"
 grep '^VUE INVENTORY ' "$tag.receipts" | cmp - <(cat "$base.mac-inventory" "$base.mac-inventory")

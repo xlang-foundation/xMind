@@ -20,7 +20,7 @@ linkSync('/node','/usr/bin/node');
 linkSync('/git','/usr/bin/git');
 mkdirSync(cwd+'/.git/refs',{recursive:true});
 function run(cmd,args){
-  const r=spawnSync(cmd,args,{cwd,stdio:['ignore',live?2:1,2],timeout:180000,env:{CI:'1',NO_COLOR:'1',HOME:process.env.HOME,PATH:'/usr/bin:/bin'}});
+  const r=spawnSync(cmd,args,{cwd,stdio:['ignore',live?2:1,2],timeout:180000,env:{CI:'1',NO_COLOR:'1',HOME:process.env.HOME,PATH:cwd+'/node_modules/.bin:/usr/bin:/bin'}});
   assert.ifError(r.error);
   assert.equal(r.status,0,cmd+' failed '+(r.signal||r.status));
 }
@@ -45,6 +45,7 @@ const dirs=readdirSync(cwd+'/packages',{withFileTypes:true}).filter(f=>f.isDirec
 assert.equal(dirs.length,11);
 for(const name of dirs)assert.ok(!existsSync(cwd+'/packages/'+name+'/dist'));
 if(live){
+  log('VUE XMIND '+createHash('sha256').update(readFileSync('/xmind')).digest('hex'));
   const digest=()=>{
     const hash=createHash('sha256');
     for(const file of readFileSync('/vue-files','utf8').split('\0').filter(Boolean)){
@@ -92,14 +93,24 @@ for(const suffix of ['global','global.prod','runtime.global','runtime.global.pro
   if(!suffix.startsWith('runtime'))assert.equal(v.compile('<p>{{ x }}</p>')({x:'ready'},[]).children,'ready');
 }
 log(`VUE BUILD ${version} ${dirs.length} packages ${count} JS files, four globals`);
-if(live){
-  run('/node',['/linux-vue-report.mjs',cwd,cwd+'/temp/xmind-unit.json']);
+if(!live)run('/vue-command',['--unit']);
+run('/node',['/linux-vue-report.mjs',cwd,live?cwd+'/temp/xmind-unit.json':'/tmp/unit.json']);
+{
+  const bundles=()=>dirs.flatMap(name=>{
+    const dir=cwd+'/packages/'+name+'/dist/';
+    return readdirSync(dir).filter(f=>f.endsWith('.js')).sort().map(file=>[
+      name+'/'+file,createHash('sha256').update(readFileSync(dir+file)).digest('hex')
+    ]);
+  });
+  const built=bundles();
+  log('VUE BUNDLES '+createHash('sha256').update(JSON.stringify(built)).digest('hex'));
+  // Vue removes its dist directories when no target formats are specified.
+  run('/node',['scripts/build.js']);
+  assert.deepEqual(bundles(),built);
+  log('VUE REBUILD '+built.length+' identical JS files');
   run('/node',['node_modules/vitest/vitest.mjs','run','packages/','--project','unit*',
     '--maxWorkers=2','--reporter=json','--outputFile=/tmp/independent.json']);
   run('/node',['/linux-vue-report.mjs',cwd,'/tmp/independent.json']);
-}else{
-  run('/vue-command',['--unit']);
-  run('/node',['/linux-vue-report.mjs',cwd,'/tmp/unit.json']);
 }
 run('/node',['node_modules/vitest/vitest.mjs','run','packages/reactivity/__tests__/gc.spec.ts',
              '--config','vitest.reactivity-gc.config.ts','--reporter=json','--outputFile=/tmp/gc.json']);
@@ -108,3 +119,24 @@ assert.equal(gc.success,true);
 assert.equal(gc.numPassedTests,4);
 log('VUE GC 4 passed');
 log('VUE PASS build and unit projects');
+{
+  // Match Vue's check, build-dts and test-dts-only scripts. Keep diagnostics
+  // from each independent check even if a different check failed.
+  const tsc='node_modules/typescript/bin/tsc';
+  const check=(name,...args)=>{
+    try{
+      run('/node',args);
+      log('VUE TYPES '+name+' passed');
+      return true;
+    }catch(e){
+      log('VUE TYPES '+name+' failed',e.message);
+      return false;
+    }
+  };
+  const source=check('source',tsc,'--incremental','--noEmit');
+  const emitted=check('emit',tsc,'-p','tsconfig.build.json','--noCheck');
+  const bundled=emitted&&check('bundle','node_modules/rollup/dist/bin/rollup','-c','rollup.dts.config.js');
+  const built=bundled&&check('built-consumer',tsc,'-p','packages-private/dts-built-test/tsconfig.json');
+  const tests=check('type-tests',tsc,'-p','packages-private/dts-test/tsconfig.test.json');
+  assert.ok(source&&built&&tests,'Vue TypeScript checks failed');
+}
