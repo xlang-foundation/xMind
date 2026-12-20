@@ -1338,8 +1338,8 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
             if(receipt->body.size()<=4096){
                 const auto problem=Json::parse(receipt->body,nullptr,false);
                 if(problem.is_object()&&problem.size()==2&&problem.contains("detail")&&problem["detail"].is_string()&&
-                   problem.contains("code")&&problem["code"]=="provider_key_unavailable")
-                    return fail(1,"provider_key_unavailable");
+                   problem.contains("code")&&(problem["code"]=="provider_key_unavailable"||problem["code"]=="provider_not_configured"))
+                    return fail(1,problem["code"]=="provider_not_configured"?"provider_not_configured":"provider_key_unavailable");
             }
             return fail(1,"submission_conflict");
         }

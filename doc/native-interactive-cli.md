@@ -857,6 +857,13 @@ the current revision before submission. It checks the local directory against
 the backend workspace. The limit including whitespace is 1,046,528 bytes.
 Unknown or duplicate fields and blank prompts are invalid.
 
+If no provider is selected, the backend rejects a new submission before
+creating a session or run. The CLI exits 1 with empty stdout and
+`provider_not_configured` on stderr. Select a provider in Settings before
+resubmitting. A saved credential that cannot be opened has a separate
+`provider_key_unavailable` diagnostic. Neither condition calls for an
+automatic retry.
+
 Save the original envelope and workspace before launching. If the receipt
 is lost, use the read-only recovery example below first. An exact retry
 on the same backend database replays the existing run from sequence zero.

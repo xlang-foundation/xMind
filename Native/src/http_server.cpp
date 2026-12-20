@@ -1733,19 +1733,26 @@ struct HttpServer::Impl {
                     throw Conflict("Application request identity is already in use");
                 (void)persistence.session(session).get();
             }else{
-                if(!executor->healthy()||!executor->available())throw RunUnavailable("Agent execution unavailable");
+                if(!executor->healthy())throw RunUnavailable("Agent execution unavailable");
                 std::optional<ProviderProfileAdmission> profile;
                 std::string model;
                 if(executor->supports_profile_admission()){
                     if(!provider_profiles)throw RunUnavailable("Provider profiles unavailable");
                     const auto current=provider_profiles->configuration();
-                    if(current.active.empty())throw RunUnavailable("Select a provider");
+                    if(current.active.empty()){
+                        reply(response,{{"code","provider_not_configured"},{"detail","Select a provider in Settings before submitting a run."}},409);
+                        return;
+                    }
                     profile=ProviderProfileAdmission{current.active,current.revision};
                 }else if(provider_setup){
                     const auto current=provider_setup->configuration();
-                    if(!current.configured)throw RunUnavailable("Configure a provider");
+                    if(!current.configured){
+                        reply(response,{{"code","provider_not_configured"},{"detail","Select a provider in Settings before submitting a run."}},409);
+                        return;
+                    }
                     model=current.model;
                 }
+                if(!executor->available())throw RunUnavailable("Agent execution unavailable");
                 if(!supplied.empty())(void)persistence.session(session).get();
                 if(receipt.is_null()){
                     if(session.empty())session=new_id();

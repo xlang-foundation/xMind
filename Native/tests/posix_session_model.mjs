@@ -58,7 +58,7 @@ try{
   });
   const done=once(server,'close');
   try{
-   let origin;
+   let origin,primaryWorkspace;
    const port=await new Promise((ok,fail)=>{
     let data='';
     const timer=setTimeout(()=>fail(Error('startup timeout')),12000);
@@ -83,6 +83,12 @@ try{
    const binding={provider_profile_id:'local',expected_provider_revision:1};
    const change=(model_id,expected_revision)=>({...binding,model_id,expected_revision});
    if(!pass){
+    const missing=spawnSync(program,['--port',port,'exec','--workspace',root,'--stdin','--jsonl','--protocol','1'],
+      {env,input:JSON.stringify({request_id:'missingProvider',prompt:'Read the project.'}),encoding:'utf8',timeout:10000});
+    assert.equal(missing.status,1);
+    assert.equal(missing.stdout,'');
+    assert.equal(missing.stderr.trim(),'provider_not_configured (request missingProvider)');
+    console.log('CLI missing provider rejected before admission');
     await api('provider/profiles',{id:'local',route_id:'openai.compatible',model:'original',api_key:key,activate:true,expected_revision:0});
     session=(await api('sessions',{title:'Model selection'})).id;
    }
@@ -102,7 +108,7 @@ try{
     await web('/ui/session',{});
     const catalogue=await web('/ui/workspaces');
     assert.equal(catalogue.require_workspace_header,true);
-    const first=catalogue.selected_workspace_id;
+    const first=catalogue.selected_workspace_id;primaryWorkspace=first;
     const second=catalogue.workspaces.find(w=>w.workspace_id!==first).workspace_id;
     assert.equal(catalogue.workspaces.length,2);
     const old=cookie;
@@ -229,6 +235,7 @@ try{
     assert.equal(login.status,200);
     await login.arrayBuffer();
     const headers={Cookie:login.headers.get('set-cookie').split(';')[0],'Sec-Fetch-Site':'same-origin'};
+    if(secondary)headers["X-XMind-Workspace"]=primaryWorkspace;
     for(let index=0;index<8;index++){
      const feed=await fetch(origin+'/v1/runs/'+run.id+'/events/stream?after=0',{
       headers,signal:AbortSignal.timeout(5000)});
