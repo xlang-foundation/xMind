@@ -96,6 +96,8 @@ try {
   await start();
   await idleConnectionFairness();
   assert.equal((await request('/v1/health')).data.agent_execution, false);
+  assert.equal((await request('/v1/health')).data.graph_catalogue, false);
+  assert.equal((await request('/v1/graphs')).status,404);
   const serverInfo=await request('/v1/info');
   assert.equal(serverInfo.status,200);
   assert.deepEqual(Object.keys(serverInfo.data).sort(),['capabilities','paths','pid','urls','version']);

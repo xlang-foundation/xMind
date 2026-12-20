@@ -18,6 +18,12 @@ async function exercise(port, workspace) {
   try {
     const page = await browser.newPage();
     const errors = [];
+    const health = page.waitForResponse(r =>
+      new URL(r.url()).pathname === "/v1/health" && r.status() === 200);
+    let graphRequests = 0;
+    page.on("request", request => {
+      if (new URL(request.url()).pathname === "/v1/graphs") graphRequests++;
+    });
     const required = new Set([
       "/ui/session",
       "/v1/health",
@@ -30,8 +36,6 @@ async function exercise(port, workspace) {
       const route = new URL(r.url()).pathname;
       if (r.status() === 200) required.delete(route);
       if (r.status() >= 500) errors.push("HTTP " + r.status());
-      if (route === "/v1/graphs")
-        console.log("Graph catalogue HTTP", r.status());
     });
     page.on("requestfailed", (r) =>
       console.error("FAILED", r.failure().errorText),
@@ -58,6 +62,9 @@ async function exercise(port, workspace) {
     }
     assert.deepEqual([...required], []);
     assert.deepEqual(errors, []);
+    // The default POSIX smoke owner has no graph executor.
+    assert.equal((await (await health).json()).graph_catalogue, false);
+    assert.equal(graphRequests, 0, "Unexpected graph discovery on an agent-only owner");
     console.log(
       "EDGE PASS",
       browser.version(),

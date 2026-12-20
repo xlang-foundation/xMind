@@ -6,6 +6,28 @@ const { BackendClient,SessionHistoryPager,parseWorkspaceCommand,EventStreamSubsc
 const { canRestoreFileOperation } = require('../patch-review');
 const {SkillViewController,validateSessionSkills}=require('../client');
 const skillWorkspace='windows-local-file-v1:synthetic-test-workspace',skillAuthority='a'.repeat(32);
+test('graph discovery skips disabled catalogues and rechecks availability on reconnect',async()=>{
+ const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long');
+ let health={graph_catalogue:false,agent_execution:true},requests=0;
+ const catalogue={graphs:[{id:'read',revision:1,executable:true}]};
+ client.request=async path=>{
+  if(path==='/v1/health')return health;
+  assert.equal(path,'/v1/graphs');requests++;return catalogue;
+ };
+ await client.health();
+ assert.deepEqual(await client.graphs(),{graphs:[]});
+ assert.equal(requests,0);
+ health={graph_catalogue:true,agent_execution:false};
+ await client.health();
+ assert.deepEqual(await client.graphs(),catalogue);
+ health={graph_catalogue:false};
+ await client.health();
+ assert.deepEqual(await client.graphs(),{graphs:[]});
+ health={};
+ await client.health();
+ assert.deepEqual(await client.graphs(),catalogue);
+ assert.equal(requests,2);
+});
 const skillState=(ids=[],revision=0,editable=true)=>({session_id:'session',workspace_id:skillWorkspace,authority_id:skillAuthority,revision,ids,manual_ids:ids,editable});
 const skillCatalogue={workspace_id:skillWorkspace,authority_id:skillAuthority,skills:[{id:'manual',name:'User guide',path:'.agents/skills/manual.md',model_invocable:false}]};
 test('process reconciliation validates UTF-8 byte limits before sending an audit note',async()=>{

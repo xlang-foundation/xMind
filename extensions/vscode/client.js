@@ -211,6 +211,7 @@ class BackendClient {
   #connectionAdmissionSupported=false;
   #connectionGraphAdmissionSupported=false;
   #connectionGraphReadSupported=false;
+  #graphCatalogueAvailable=true;
   #connectionGraphChildrenSupported=false;
   #connectionTreeStreamSupported=false;
   #connectionRunStreamSupported=false;
@@ -333,6 +334,9 @@ class BackendClient {
     if(this.#inboxReceipts&&health?.inbox_receipts!==true)throw Error('The queue receipt protocol changed. Reconnect before queuing.');
     this.#inboxReceipts=health?.inbox_receipts===true;
     this.#inboxClaimLookup=health?.inbox_claim_lookup===true;
+    // Older runtimes require discovery. Only an explicit negative means
+    // the backend has no graph routes, independent of agent availability.
+    this.#graphCatalogueAvailable=health?.graph_catalogue!==false;
     return health;
   }
   async #captureConnection(){
@@ -543,7 +547,10 @@ class BackendClient {
     if(!detail){if(!Array.isArray(value.graphs))throw new Error("Invalid captured graph catalog");return {graphs:value.graphs};}
     validateRunDTO(value.graph?.run);if(value.graph.run.id!==id||!value.graph.run.graph_root)throw new Error("Graph read receipt belongs to another run.");return value.graph;
   }
-  graphs() { return this.#connectionGraphReadSupported?this.#readCapturedGraph():this.request('/v1/graphs'); }
+  graphs() {
+    if(!this.#graphCatalogueAvailable)return Promise.resolve({graphs:[]});
+    return this.#connectionGraphReadSupported?this.#readCapturedGraph():this.request('/v1/graphs');
+  }
   delegation() { return this.request('/v1/agent/delegation'); }
   async planning() { return validatePlanning(await this.request('/v1/agent/planning')); }
   async plan(root) { executionIdentity(root);return validatePlanObservation(await this.request(`/v1/runs/${root}/plan`),root); }
