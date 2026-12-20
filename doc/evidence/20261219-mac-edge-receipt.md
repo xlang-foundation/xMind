@@ -54,3 +54,41 @@ and zero retries. The three proxy tests passed after extracting the Mac
 header mapping into a helper. This exercise covers response loss after
 acceptance. It does not establish recovery after a process crash or
 a connection failure before the request reaches the server.
+
+## Reload after clearing an unconfirmed Send or Queue
+
+With the updated browser assets, rerun the proxy above. Use a fresh Vue
+session in Edge. Send the following on one line.
+
+```text
+/server start 5179 /package.json node node_modules/serve/build/main.js --no-clipboard --no-port-switching -l tcp://127.0.0.1:5179 packages/shared
+```
+
+After Check run appears, clear the composer and reload within 60 seconds.
+Require an empty composer and click Check previous run. While approval
+is pending, queue “Check only the root tsconfig.json. What is the
+TypeScript target? No edits or commands.” After Check queue appears,
+clear the composer and reload again. Require an empty composer, click
+Check previous queue entry and verify exactly one queued prompt. Review
+the Vue working directory and all Node arguments before allowing once.
+Close the proxy tab after handoff. In the same session on the regular
+connection, wait for the queued turn to settle and use `/server stop 5179`.
+Stop the supervised proxy and check its receipts.
+
+On macOS session 7955e4cd the proxy dropped HTTP 202 and the first
+successful HTTP 200 lookup for each action. Each had one attempt and
+one accepted POST. The proxy passed. The journal showed one successful
+run_process operation, one claimed inbox entry, completed start e6a7eea2,
+failed follow-up f69f0a42 and completed stop 500a31f3. The follow-up read
+tsconfig.json and made one model request. CantorServe returned HTTP 503.
+No listener remained on port 5179. This verifies admission and recovery
+only. A preliminary run omitted launch arguments and failed before Queue,
+so it does not count as a pass.
+
+The eight new cases in views/browser/tests/connection.test.cjs failed on
+the old assets after correcting the fixture path. They passed with the fix.
+The full browser and editor suite passed 1,221 tests with no skips.
+Run with XMIND_BROWSER_TEST_ASSETS pointing to the staged UI and filter
+the Node test runner by “cleared draft reload during” for the focused set.
+The Linux ARM64 guest passed web_ui startup in Edge. This Linux check did
+not inject a lost acknowledgement.

@@ -669,7 +669,8 @@ test('session expiry during '+(queued?'Queue':'Send')+(rejected?' rejection perm
  }finally{f.close();}
 });
 
-for(const edited of [false,true])for(const literal of [false,true])for(const attached of [false,true])for(const queued of [false,true])test((edited?'edited draft ':'')+'reload during '+(literal?'literal slash ':'')+(queued?'Queue':'Send')+(attached?' with attached file':'')+' checks the dispatched ID without a second POST',async()=>{
+for(const mode of ['original','edited','cleared'])for(const literal of [false,true])for(const attached of [false,true])for(const queued of [false,true])test((mode==='original'?'':mode+' draft ')+'reload during '+(literal?'literal slash ':'')+(queued?'Queue':'Send')+(attached?' with attached file':'')+' checks the dispatched ID without a second POST',async()=>{
+ const edited=mode!=='original',nextText=mode==='cleared'?'':'New draft 检查';
  const text=literal?'//Users/me/目录 with spaces/file.cpp':'Review the current branch',wire=literal?text.slice(1):text,key='xmind.view.reloadCheck.v1';
  const busy={id:'busy',session_id:'existing',state:'running',parent_id:'',node_id:'',graph_root:false};
  let release,id,storage,reads=0,writes=0,confirmed=false;
@@ -732,7 +733,7 @@ for(const edited of [false,true])for(const literal of [false,true])for(const att
    prompt.value=text;prompt.dispatchEvent(new w.Event('input'));
   }
   if(edited){
-   first.element('prompt').value='New draft 检查';
+   first.element('prompt').value=nextText;
    first.element('prompt').dispatchEvent(new w.Event('input'));
   }
   w.dispatchEvent(new w.Event('pagehide'));
@@ -740,7 +741,7 @@ for(const edited of [false,true])for(const literal of [false,true])for(const att
   storage={...w.sessionStorage};
   const saved=JSON.parse(storage[key]);
   assert.equal(saved.text,text);
-  if(edited)assert.equal(saved.edited,'New draft 检查');
+  if(edited)assert.equal(saved.edited,nextText);
   if(attached)assert.deepEqual(saved.files,[{path:'README.md',folder_id:'windows-local-file-v1:synthetic',name:'README.md'}]);
   assert.equal(saved[queued?'checkQueue':'checkRun'],id);
  }finally{release?.({ok:false,status:408,json:async()=>({})});first.close();}
@@ -749,17 +750,17 @@ for(const edited of [false,true])for(const literal of [false,true])for(const att
   if(edited){
    const check=second.element('check-previous');
    await until(()=>!check.hidden&&!check.disabled);
-   assert.equal(second.element('prompt').value,'New draft 检查');
+   assert.equal(second.element('prompt').value,nextText);
    assert.equal(second.element('prompt-files').textContent,'');
    assert.equal(writes,1);
    const before=reads;
    check.click();check.click();
    await until(()=>reads>before&&!check.disabled);
    assert.equal(reads,before+1);
-   assert.equal(second.element('prompt').value,'New draft 检查');
+   assert.equal(second.element('prompt').value,nextText);
    second.window.dispatchEvent(new second.window.Event('pagehide'));
    const saved=JSON.parse(second.window.sessionStorage.getItem(key));
-   assert.equal(saved.edited,'New draft 检查');
+   assert.equal(saved.edited,nextText);
    assert.equal(saved[queued?'checkQueue':'checkRun'],id);
    assert.equal(writes,1);
    storage={...second.window.sessionStorage};
@@ -770,7 +771,7 @@ for(const edited of [false,true])for(const literal of [false,true])for(const att
     await until(()=>!retry.hidden&&!retry.disabled);
     retry.click();
     await until(()=>retry.hidden);
-    assert.equal(next.element('prompt').value,'New draft 检查');
+    assert.equal(next.element('prompt').value,nextText);
     assert.equal(writes,1);
    }finally{next.close();}
    return;

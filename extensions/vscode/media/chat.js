@@ -3470,11 +3470,13 @@ function browserReloadDraft(){
     if(promptFiles.length&&(!receipt||JSON.stringify(promptFiles)!==JSON.stringify(files)))return;
     if(!receipt&&!submissionNotice.hidden&&!rejectedDraft)return;
     const text=byId('prompt').value;
-    if(!text.trim()||text.length>262144)return;
+    // Clearing the composer does not cancel an already dispatched request.
+    // Keep a blank edit only alongside its scoped, read-only lookup.
+    if((!receipt&&!text.trim())||text.length>262144)return;
     // The original text belongs to the read-only receipt. Keep an edit
     // separate so a reload cannot turn the original POST into a fresh Send.
     const entry={scope:draftKey,at:Date.now(),text:receipt?.text??text};
-    if(entry.text!==text)entry.edited=text;
+    if(entry.text!==text)entry.edited=text.trim()?text:'';
     if(entry.text.length>262144||!entry.text.trim())return;
     if(receipt){
       if(files?.length){
@@ -3496,7 +3498,7 @@ function browserReloadDraft(){
        typeof entry.text!=='string'||entry.text.length>262144||!entry.text.trim()||
        prompt.value||promptFiles.length||pendingSend||checkReceipt)return;
     if(entry.edited!==undefined&&(!recovery||typeof entry.edited!=='string'||
-       !entry.edited.trim()||entry.edited.length>262144))return;
+       (entry.edited!==''&&!entry.edited.trim())||entry.edited.length>262144))return;
     if(entry.files!==undefined&&(!recovery||!receiptFilesValid(entry.files)))return;
     if(recovery){
       const {checkRun,checkQueue}=entry;
