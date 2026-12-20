@@ -1967,3 +1967,71 @@ test('editor rechecks the session grant ID before saving a resource permission',
   assert.equal(h.sessionPermissionReplies.length,0);assert.equal(h.decisions.length,0);
  }finally{view.close();}
 });
+
+test('VS Code Send uses the restored session and profile while a slow saved catalogue is still pending',async()=>{
+ const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
+ const run={id:'profile-turn',session_id:'restored',state:'queued',graph_root:false,parent_id:'',node_id:''};
+ const admissions=[],discoveries=[];
+ let release;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const h=harness({health:{agent_execution:true,provider_profile_admission:true},initialSessionId:run.session_id,sessions:[{id:run.session_id,title:'Restored'}],runs:[],
+  catalogue:{models:[{id:'fixture-current'}],default_model:'fixture-current'},profileRegistry:()=>registry,
+  profileDiscovery:body=>{discoveries.push(body);return pending;},
+  onAdmission:body=>{run.id=body.id;admissions.push(body);return {ok:true,status:202,json:async()=>run};}});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});
+  await until(()=>discoveries.length===1);
+  view.receive({type:'send',prompt:'Review the build configuration',ticket:'while-discovering'});
+  await until(()=>admissions.length===1);
+  assert.equal(admissions[0].session_id,run.session_id);
+  assert.equal(admissions[0].provider_profile_id,'saved');
+  assert.equal(admissions[0].expected_provider_revision,4);
+  assert.equal(admissions[0].model_id,'fixture-current');
+  release([{id:'another'},{id:'fixture-current'}]);
+  await until(()=>view.posted.some(m=>m.type==='submission-result'&&m.ticket==='while-discovering'&&m.accepted));
+  assert.equal(discoveries.length,1);assert.equal(admissions.length,1);assert.deepEqual(h.errors,[]);
+ }finally{release([]);view.close();}
+});
+
+test('VS Code reopened model lookup finishes before discarded and startup replies',async()=>{
+ const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
+ const pending=[],writes=[];
+ const h=harness({health:{agent_execution:true,provider_profile_admission:true},runs:[],
+  catalogue:{models:[{id:'fixture-current'}],default_model:'fixture-current'},profileRegistry:()=>registry,
+  profileDiscovery:()=>new Promise(resolve=>pending.push(resolve)),profileSave:body=>writes.push(body)});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ const lookup=()=>view.receive({type:'saveProviderKey',key:'',profile:'saved',route:'openai.responses'});
+ try{
+  view.receive({type:'ready'});await until(()=>pending.length===1);
+  lookup();await until(()=>pending.length===2);
+  view.receive({type:'discardProviderKey'});lookup();
+  await until(()=>pending.length===3);
+  pending[2]([{id:'alternate'},{id:'fixture-current'}]);
+  await until(()=>view.posted.some(m=>m.type==='settings-state'&&m.complete));
+  pending[1]([{id:'discarded'}]);pending[0]([{id:'background'}]);
+  await new Promise(resolve=>setImmediate(resolve));
+  const lists=view.posted.filter(m=>m.type==='model-list');
+  assert.equal(lists.at(-1).model,'fixture-current');
+  assert.ok(lists.at(-1).models.some(m=>m.id==='alternate'));
+  assert.ok(!lists.some(list=>list.models.some(m=>['discarded','background'].includes(m.id))));
+  assert.equal(view.posted.filter(m=>m.type==='settings-state'&&m.complete).length,1);
+  assert.deepEqual(writes,[]);assert.deepEqual(h.errors,[]);
+ }finally{for(const resolve of pending)resolve([]);view.close();}
+});
+
+test('VS Code first conversation reaches native creation before a slow saved catalogue returns',async()=>{
+ const registry={revision:4,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'fixture-current',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
+ let release,started=false;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const h=harness({health:{agent_execution:true,provider_profile_admission:true},sessions:[],rejectCreation:true,
+  catalogue:{models:[{id:'fixture-current'}],default_model:'fixture-current'},profileRegistry:()=>registry,
+  profileDiscovery:()=>{started=true;return pending;}});
+ await h.commands.get('agentflow.open')();const view=h.views[0];
+ try{
+  view.receive({type:'ready'});await until(()=>started);
+  view.receive({type:'new',creationTicket:'first'});
+  await until(()=>view.posted.some(m=>m.type==='creation-settled'&&m.creationTicket==='first'));
+  assert.ok(view.posted.some(m=>m.type==='error'&&/Creation rejected/.test(m.text)));
+ }finally{release([]);view.close();}
+});

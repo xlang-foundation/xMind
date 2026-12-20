@@ -11,6 +11,7 @@ export async function outage(){
   let calls=0,port;
   const retry=existsSync('/check-restored-usage.mjs');
   const slowCatalogue=existsSync('/slow-catalogue');
+  const refetch=slowCatalogue&&readFileSync('/slow-catalogue','utf8').trim()==='--cleared-refetch';
   let catalogues=0,lateReply=false;
   copyFileSync('/outage.crt','/etc/ssl/certs/ca-certificates.crt');
   const peer=createServer({key:readFileSync('/outage.key'),cert:readFileSync('/outage.crt')},(req,res)=>{
@@ -27,8 +28,13 @@ export async function outage(){
         },12000);
         return;
       }
+      const data=[{id:'outage-test',object:'model'}];
+      if(refetch&&catalogues>=3){
+        data.unshift({id:'alternate-test',object:'model'});
+        if(catalogues===3)console.error('VUE CATALOGUE replacement '+Date.now());
+      }
       res.writeHead(200,{'Content-Type':'application/json'});
-      res.end(JSON.stringify({object:'list',data:[{id:'outage-test',object:'model'}]}));
+      res.end(JSON.stringify({object:'list',data}));
       return;
     }
     assert.equal(req.method,'POST');

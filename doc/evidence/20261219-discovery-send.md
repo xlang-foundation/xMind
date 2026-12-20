@@ -55,3 +55,50 @@ extension-host exercise in this run.
 ```sh
 node --test --test-name-pattern='model discovery dialog|discard before dispatch|discarded discovery cannot|discarding slow saved' extensions/vscode/tests/{renderer,provider-profile-controller}.test.js views/browser/tests/controller.test.cjs
 ```
+
+## Immediate replacement and VS Code startup
+
+Use the same guest exercise with `--cleared-refetch`. After discarding
+the pending lookup, reopen Settings and click Fetch models immediately.
+Wait for the two-model confirmation before Send. The replacement list
+deliberately puts alternate-test first. After Stop, inspect the model
+picker for alternate-test and selected outage-test, with no retired-test.
+
+Linux ARM64 session 2ad2e26a08ad7adefc30917a584c4305 passed in Edge on
+the Mac. The guest emitted these markers in order. The proxy dropped
+the acknowledgements after native acceptance. The replacement marker
+records the peer writing its list, not end-to-end latency.
+
+```text
+VUE CATALOGUE pending 1797747244130
+VUE CATALOGUE replacement 1797747245338
+VUE DROPPED run POST 202
+VUE DROPPED run GET 200
+VUE DROPPED queue POST 202
+VUE DROPPED queue GET 200
+VUE CATALOGUE retired reply 1797747256132
+```
+
+The guest verified the unchanged Vue source, one queued read with the
+expected controlled 503 and process cleanup. This exercise includes
+reloads to recover both acknowledgements. The same-host test below
+separately checks out-of-order delivery without reloading.
+
+On macOS run the following from the repository root.
+
+```sh
+node --test --test-name-pattern='slow saved catalogue|reopened model lookup' extensions/vscode/tests/extension-host.test.js
+```
+
+Before the change, the restored-session test timed out before admission.
+After moving automatic lookup off the editor message queue, admission
+reached the fixture. Its first acknowledgement had a hard-coded run ID
+and xMind correctly withheld acceptance. The fixture now echoes the
+actual submitted ID. The tests check the session, profile, revision and
+model, native rejection of a first conversation while discovery is
+pending, and a reopened lookup that finishes ahead of two older replies.
+No model enrollment should occur.
+
+All 1,230 browser and editor tests passed with the native browser fixture.
+The editor checks used the VS Code host harness on macOS. They do not
+verify a packaged extension or live CantorServe generation.

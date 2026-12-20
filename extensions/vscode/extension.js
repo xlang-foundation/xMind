@@ -463,7 +463,7 @@ async function activate(context) {
     if(saved.session_id!==sessionId||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
     sessionModelState=saved;return true;
   }
-  async function selectSession(id,preferredRun,inspect=false) {
+  async function selectSession(id,preferredRun,inspect=false,{discover=true}={}) {
     stop();
     const version = generation;
     clearGraph();
@@ -498,7 +498,7 @@ async function activate(context) {
     // Native may have published a provider after its acknowledgement was
     // retired by a conversation switch. Re-discover that observed saved
     // profile without replaying selection or enrolling a model.
-    if(previousProfile&&!retainedCatalogue&&profileController?.state?.active){try{await configureModel();}catch{}}
+    if(discover&&previousProfile&&!retainedCatalogue&&profileController?.state?.active)await refreshSavedModels();
     if(version!==generation||!panel)return;
     const savedRun=context.workspaceState.get(runStateKey);
     const selected=preferredRun?sessionRuns.find(run=>run.id===preferredRun):
@@ -664,6 +664,30 @@ async function activate(context) {
       startupAuth.source.cancel();
     }
     return true;
+  }
+  async function refreshSavedModels(){
+    // Send checks the saved profile revision at admission. Listing other
+    // models must not occupy the message queue while the provider responds.
+    const owner=profileController,version=generation;
+    if(owner&&!owner.state&&health?.provider_profile_admission===true){
+      try{await owner.refresh();}catch{
+        if(owner===profileController&&version===generation&&panel)
+          post({type:'error',text:'Could not load saved provider settings. Refresh the connection to try again.'});
+        return;
+      }
+      if(owner!==profileController||version!==generation||!panel)return;
+    }
+    const state=owner?.state,active=state?.profiles.find(p=>p.id===state.active);
+    if(!active?.model){
+      try{await configureModel();}catch{}
+      return;
+    }
+    void configureModel().then(()=>{
+      if(owner===profileController&&version===generation&&owner.state?.active===active.id&&
+         owner.choice()?.savedCredential&&owner.choice().id===active.id&&
+         sessionModelState?.selected?.provider_profile_id===active.id&&
+         sessionModelState.selected.provider_route_id===active.route_id)owner.models(selectedModel);
+    }).catch(()=>{}); // The profile controller reports discovery errors in Settings.
   }
   async function configureModel(key,profile,route) {
     if(!vscode.workspace.isTrusted)throw new Error('Trust the workspace before configuring xMind.');
@@ -875,11 +899,11 @@ async function activate(context) {
           // Restore the saved inspected run before periodic discovery can
           // adopt an external run and overwrite that persisted selection.
           await refresh({reconcileRuns:false});
-          if (sessionId) await selectSession(sessionId);
+          if (sessionId) await selectSession(sessionId,undefined,false,{discover:false});
           scheduleSessionRefresh();
           await refreshGraphs();
           // Fetch with the saved backend key; settings handles a rejected key.
-          try{await configureModel();}catch{}
+          await refreshSavedModels();
           await readSkills();
           await readAgentSelection();
         } else if(message.type==='open-terminal'){
@@ -969,7 +993,7 @@ async function activate(context) {
             post({type:'capabilities',execution:health.agent_execution,renameSessions:health.session_rename===true,forkSessions:health.session_fork===true,models:modelCatalogue.models,model:selectedModel});
             await context.workspaceState.update(modelStateKey,{...connectionState(),id:selectedModel});
             if(panel!==view||version!==generation||configuredOrigin()!==client.baseUrl)return;
-            await configureModel();
+            await refreshSavedModels();
           });
         } else if (message.type === 'refresh') {
           providerSelection=undefined;
@@ -991,9 +1015,9 @@ async function activate(context) {
           post({type:'capabilities',execution:health.agent_execution,renameSessions:health.session_rename===true,forkSessions:health.session_fork===true,models:modelCatalogue.models,model:selectedModel});
           await refresh();
           if(panel!==view || version!==generation) return;
-          if(sessionId) await selectSession(sessionId);
+          if(sessionId) await selectSession(sessionId,undefined,false,{discover:false});
           else if(health.agent_execution) post({type:'status',text:'Ready'});
-          try{await configureModel();}catch{}
+          await refreshSavedModels();
           await refreshGraphs();
           await readSkills();
         }
