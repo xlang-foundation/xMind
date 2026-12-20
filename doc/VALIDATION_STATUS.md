@@ -6,7 +6,9 @@
 packages through the Linux xMind POSIX command runner. Linux and Mac
 Vitest results matched by test name and status, with 4,192 passes and
 six skips. Four GC cases passed separately on both. This used a test
-approval. Live model execution of the full build, Linux desktop testing
+approval. A subsequent [live Edge session](evidence/20261219-linux-vue-live.md)
+built and tested the same Vue project through CantorServe after a failed
+first turn. Both Linux inventories matched macOS. Linux desktop testing
 and release qualification remain open.
 
 ## Linux and macOS C++ verification — 2026-12-19

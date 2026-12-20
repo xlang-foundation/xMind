@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
 const workspace = "/tmp/vue-benchmark";
-mkdirSync(workspace);
+const vue = process.argv[2] === "--live-vue";
+if (!vue) mkdirSync(workspace);
 const live =
-  process.argv[2] === "--live-build"
+  vue || process.argv[2] === "--live-build"
     ? await import("./linux-build-guest.mjs")
     : null;
-if (live) live.prepare(workspace);
+if (vue) live.prepareProvider();
+else if (live) live.prepare(workspace);
 else copyFileSync("/package.json", workspace + "/package.json");
 const child = spawn(
   "/xmind",
@@ -42,7 +44,7 @@ const child = spawn(
   {
     env: {
       ...process.env,
-      HOME: "/tmp",
+      HOME: vue ? "/vue-home" : "/tmp",
       XMIND_AUTH_TOKEN: randomBytes(32).toString("hex"),
       XMIND_CREDENTIAL_KEY_FILE: "/tmp/state.key",
     },
@@ -72,4 +74,4 @@ try {
 } finally {
   child.kill();
 }
-if (live) live.verify(workspace);
+if (live && !vue) live.verify(workspace);

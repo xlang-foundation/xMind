@@ -1,7 +1,8 @@
-// Offline, diskless guest only. No package manager, host paths or credentials.
+// Diskless guest. Only the explicit vue_live boot enables the provider relay.
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync,symlinkSync,linkSync,readdirSync,existsSync,readFileSync} from 'node:fs';
+import {lstatSync,mkdirSync,symlinkSync,linkSync,readdirSync,existsSync,readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
 const cwd='/tmp/vue-benchmark';
@@ -9,7 +10,9 @@ assert.equal(process.platform,'linux');
 assert.equal(process.arch,'arm64');
 assert.equal(process.ppid,1);
 assert.equal(process.env.HOME,'/vue-home');
-assert.match(readFileSync('/proc/cmdline','utf8'),/rdinit=\/init -- \/vue_build/);
+const live=process.argv[2]==='--live-vue';
+assert.ok(readFileSync('/proc/cmdline','utf8').trim().endsWith('rdinit=/init -- /'+(live?'vue_live':'vue_build')));
+const log=live?console.error:console.log;
 mkdirSync('/bin');
 mkdirSync('/usr/bin',{recursive:true});
 for(const name of ['sh','dirname','sed','uname','readlink'])symlinkSync('/busybox','/bin/'+name);
@@ -17,7 +20,7 @@ linkSync('/node','/usr/bin/node');
 linkSync('/git','/usr/bin/git');
 mkdirSync(cwd+'/.git/refs',{recursive:true});
 function run(cmd,args){
-  const r=spawnSync(cmd,args,{cwd,stdio:'inherit',timeout:180000,env:{HOME:process.env.HOME,PATH:'/usr/bin:/bin'}});
+  const r=spawnSync(cmd,args,{cwd,stdio:['ignore',live?2:1,2],timeout:180000,env:{CI:'1',NO_COLOR:'1',HOME:process.env.HOME,PATH:'/usr/bin:/bin'}});
   assert.ifError(r.error);
   assert.equal(r.status,0,cmd+' failed '+(r.signal||r.status));
 }
@@ -41,7 +44,22 @@ const dirs=readdirSync(cwd+'/packages',{withFileTypes:true}).filter(f=>f.isDirec
   });
 assert.equal(dirs.length,11);
 for(const name of dirs)assert.ok(!existsSync(cwd+'/packages/'+name+'/dist'));
-run('/vue-command',[]);
+if(live){
+  const digest=()=>{
+    const hash=createHash('sha256');
+    for(const file of readFileSync('/vue-files','utf8').split('\0').filter(Boolean)){
+      if(file.startsWith('.git/'))continue;
+      const path=cwd+'/'+file;
+      if(lstatSync(path).isFile())hash.update(file+'\0').update(createHash('sha256').update(readFileSync(path)).digest());
+    }
+    return hash.digest('hex');
+  };
+  const before=digest();
+  assert.ok(!existsSync(cwd+'/temp/xmind-unit.json'));
+  await import('./linux-web-guest.mjs');
+  assert.equal(digest(),before);
+  log('VUE SOURCE unchanged',before);
+}else run('/vue-command',[]);
 let count=0;
 for(const name of dirs){
   const base=cwd+'/packages/'+name+'/dist/';
@@ -56,14 +74,14 @@ for(const name of dirs){
   }
   assert.deepEqual(files.sort(),expected.sort(),name);
   for(const file of files)assert.ok(readFileSync(base+file).length>100,file);
-  console.log('VUE PACKAGE '+name+' '+files.length);
+  log('VUE PACKAGE '+name+' '+files.length);
   count+=files.length;
 }
 const dist=cwd+'/packages/vue/dist/';
 const require=createRequire(cwd+'/package.json');
 const version=require('./package.json').version;
 for(const suffix of ['global','global.prod','runtime.global','runtime.global.prod']){
-  const context={console};
+  const context={console:{info:log,warn:log,log,error:log}};
   runInNewContext(readFileSync(dist+'vue.'+suffix+'.js','utf8'),context,{timeout:3000});
   const v=context.Vue;
   assert.equal(v.version,version);
@@ -73,13 +91,20 @@ for(const suffix of ['global','global.prod','runtime.global','runtime.global.pro
   assert.equal(doubled.value,14);
   if(!suffix.startsWith('runtime'))assert.equal(v.compile('<p>{{ x }}</p>')({x:'ready'},[]).children,'ready');
 }
-console.log(`VUE BUILD ${version} ${dirs.length} packages ${count} JS files, four globals`);
-run('/vue-command',['--unit']);
-run('/node',['/linux-vue-report.mjs',cwd,'/tmp/unit.json']);
+log(`VUE BUILD ${version} ${dirs.length} packages ${count} JS files, four globals`);
+if(live){
+  run('/node',['/linux-vue-report.mjs',cwd,cwd+'/temp/xmind-unit.json']);
+  run('/node',['node_modules/vitest/vitest.mjs','run','packages/','--project','unit*',
+    '--maxWorkers=2','--reporter=json','--outputFile=/tmp/independent.json']);
+  run('/node',['/linux-vue-report.mjs',cwd,'/tmp/independent.json']);
+}else{
+  run('/vue-command',['--unit']);
+  run('/node',['/linux-vue-report.mjs',cwd,'/tmp/unit.json']);
+}
 run('/node',['node_modules/vitest/vitest.mjs','run','packages/reactivity/__tests__/gc.spec.ts',
              '--config','vitest.reactivity-gc.config.ts','--reporter=json','--outputFile=/tmp/gc.json']);
 const gc=JSON.parse(readFileSync('/tmp/gc.json'));
 assert.equal(gc.success,true);
 assert.equal(gc.numPassedTests,4);
-console.log('VUE GC 4 passed');
-console.log('VUE PASS build and unit projects');
+log('VUE GC 4 passed');
+log('VUE PASS build and unit projects');

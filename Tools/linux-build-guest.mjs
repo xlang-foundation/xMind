@@ -38,6 +38,9 @@ export function prepare(workspace) {
   assert.equal(pre.status, 2);
   assert.match(pre.stderr, /clang\+\+: No such file or directory/);
   console.error("BASELINE make exit 2, missing clang++");
+  prepareProvider();
+}
+export function prepareProvider() {
   mkdirSync("/etc/ssl/certs", { recursive: true });
   writeFileSync("/etc/hosts", "127.0.0.1 localhost serve.cantorai.com\n");
   copyFileSync("/cacert.pem", "/etc/ssl/certs/ca-certificates.crt");

@@ -1,0 +1,45 @@
+#!/bin/zsh
+# Manual Edge exercise on a trusted, verified check-linux-vue image.
+set -euo pipefail
+setopt extendedglob
+umask 077
+[[ $# == 5 && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle'
+  exit 2
+}
+tools=${0:A:h}
+d=${1:A}
+base=$2
+zig=${3:A}
+image=${4:A}
+ca=${5:A}
+cd "$d"
+tag=vue-live-$(date -u +%Y%m%dT%H%M%SZ)-$$
+print "Evidence in $d/$tag.*"
+[[ ${ca:t} == cacert.pem ]]
+grep -qx 'XMIND GUEST PASS' "$base.receipts"
+grep '^VUE INVENTORY ' "$base.receipts" | cmp - "$base.mac-inventory"
+awk -v img="$base.cpio" '$2==img{print; found=1}END{if(!found)exit 1}' "$base.inputs" | shasum -a256 -c -
+print "ee66670649107e2efe319a436c9b9caf84b093d471f73577d54292e5c081b80b  $image" | shasum -a256 -c -
+(cd vue-benchmark; node "$tools/linux-vue-inputs.mjs" >"$d/$tag.files" 2>"$d/$tag.source")
+cmp "$tag.files" "$base.files"
+cmp "$tag.source" "$base.source"
+"$zig" c++ -target aarch64-linux-musl -static -Os -s "$tools/linux-contract-init.cpp" -o "$tag.init"
+swiftc "$tools/linux-contract-vm.swift" -o "$tag.vm"
+print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$tag.plist"
+codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
+export COPYFILE_DISABLE=1
+tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
+  "$tag.init" "$tag.files" -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs -C "${ca:h}" cacert.pem
+cat "$base.cpio" "$tag.add" >"$tag.cpio"
+shasum -a256 "$tag.cpio" "$tag.vm" "$ca" "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
+node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live 2>"$tag.console" | tee "$tag.host"
+# Vitest restores the terminal cursor without a trailing newline. Strip
+# only that control sequence at the beginning of a receipt line.
+tr -d '\r' <"$tag.console" | sed $'s/^\033\\[?25h//' | grep -E '^(XMIND |VUE )' | tee "$tag.receipts"
+! grep -Eq 'Initramfs unpacking failed|Exception in ASGI application' "$tag.console" || exit 1
+grep -qx 'XMIND GUEST PASS' "$tag.receipts"
+grep -qx 'VUE GC 4 passed' "$tag.receipts"
+grep -qx 'VUE PASS build and unit projects' "$tag.receipts"
+grep '^VUE INVENTORY ' "$tag.receipts" | cmp - <(cat "$base.mac-inventory" "$base.mac-inventory")
+shasum -a256 -c "$tag.inputs"

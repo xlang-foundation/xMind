@@ -5,8 +5,9 @@ import { once } from "node:events";
 import { channel } from "./linux-web-channel.mjs";
 import assert from "node:assert/strict";
 
-const [driver, kernel, archive] = process.argv.slice(2);
-const vm = spawn(driver, [kernel, archive, "build_live"], {
+const [driver, kernel, archive, mode="build_live"] = process.argv.slice(2);
+assert.ok(["build_live","vue_live"].includes(mode));
+const vm = spawn(driver, [kernel, archive, mode], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 const exited = once(vm, "exit");
