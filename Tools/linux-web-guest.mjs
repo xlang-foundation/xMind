@@ -8,6 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 if(existsSync("/linux-browser-guest.mjs"))(await import("./linux-browser-guest.mjs")).prepare();
 const workspace = "/tmp/vue-benchmark";
+const bundled = process.argv[2] === "--bundle-web";
+const program = bundled ? "/tmp/xmind" : "/xmind";
 const vue = process.argv[2] === "--live-vue";
 if (existsSync("/source-handoff.mjs")) renameSync("/vue-benchmark",workspace);
 else if (!vue) mkdirSync(workspace);
@@ -26,7 +28,7 @@ if (catalogueCheck || handoffCheck) {
 }
 let outage;
 if (handoffCheck) {
-  outage = await (await import("./linux-handoff-guest.mjs")).handoff(workspace);
+  outage = await (await import("./linux-handoff-guest.mjs")).handoff(workspace, undefined, program);
 } else if ((vue || catalogueCheck) && existsSync("/receipt-outage.mjs")) {
   outage = await (await import("./receipt-outage.mjs")).outage();
 }
@@ -40,15 +42,12 @@ if(switching){
   writeFileSync("/tmp/workspaces.json",JSON.stringify([workspace+"/xlang3"]),{flag:"wx"});
 }
 const start = () => spawn(
-  "/xmind",
+  program,
   [
     "serve",
     "--db",
     recovery?.db ?? "/tmp/state.sqlite",
-    "--modules",
-    "/",
-    "--stdlib",
-    "/stdlib",
+    ...(bundled ? [] : ["--modules", "/", "--stdlib", "/stdlib"]),
     "--workspace",
     workspace,
     ...(switching?["--web-workspaces","/tmp/workspaces.json"]:[]),
@@ -60,12 +59,7 @@ const start = () => spawn(
     "--web-port",
     "56385",
     ...(outage ? ["--web-provider-base", outage.base] : []),
-    "--web-assets",
-    "/ui",
-    "--web-module-dir",
-    "/web",
-    "--web-packages",
-    "/packages",
+    ...(bundled ? [] : ["--web-assets", "/ui", "--web-module-dir", "/web", "--web-packages", "/packages"]),
   ],
   {
     env: {

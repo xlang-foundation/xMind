@@ -91,7 +91,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
   };
 }
 
-export async function handoff(root, local) {
+export async function handoff(root, local, program = local?.program ?? "/xmind") {
   const linuxBrowser=!local&&existsSync("/browser-mode")?JSON.parse(readFileSync("/browser-mode","utf8")):null;
   const browserTest=linuxBrowser?await (await import("./browser-handoff.mjs")).browserFixture(null,linuxBrowser.attached,linuxBrowser,{root}):local?.browserTest;
   const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
@@ -110,7 +110,7 @@ export async function handoff(root, local) {
   const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
   const discovery=(local?local.discovery:existsSync("/discovery-send.mjs"))?(await import("./discovery-send.mjs")).discoveryPeer():null;
   const httpWrite=(local?local.httpWrite:existsSync("/http-write-handoff.mjs"))?(await import("./http-write-handoff.mjs")).httpWritePeer:null;
-  const program = local?.program ?? "/xmind", node = local?.node ?? "/node";
+  const node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),
     secondKey = randomBytes(32).toString("hex"),
     auth = randomBytes(32).toString("hex");

@@ -63,3 +63,41 @@ Mac service. In session `61de83acb54d5967d2be4c1705a35571` CantorServe
 returned HTTP 503 after 30.10 seconds on gpt-oss-120b-4080x2. The UI
 retained the failed request and unavailable usage after reload. The
 second question required a successful answer and was skipped.
+
+## Edge coding workflow after relocation
+
+Rebuild the guest init and Swift driver with the journal launcher above.
+The web launcher with --contracts now runs handoff-bundle in its own
+bundle_ui boot. The guest removes the system SDK and moves the runtime,
+modules and assets as in the CLI case. The CLI and web owner both use
+the symlink to the relocated executable. The owner receives no explicit
+SDK, module, package or asset paths. The host drives external Edge over
+the guest console bridge. For Mac, run the existing check-mac-handoff.mjs
+with the handoff executable, SDK bin and views/browser, without a mode.
+Use the following check on each console and Edge result pair.
+
+```sh
+node Tools/handoff-edge.mjs --verify "$console" "$result" --decisions --cycle --decision-loss
+```
+
+| Runtime | Trial | Session |
+| --- | --- | --- |
+| Linux ARM64 relocated development package | switch1503.handoff-bundle | `bb4c19b8c6feb5282ce82d2597f2c3cb` |
+| Mac ARM64 [development handoff build](20261220-browser-command.md#controlled-results) | switch1504 | `5258c882a98144ad167282b2112c521d` |
+
+Both used Edge 159.0.4402.72 and a scripted TLS model. Three coding turns
+issued ten model requests. The CLI submitted the first task, Edge approved
+actions with default permissions, and both surfaces agreed with the
+journal. Edge repair receipts matched byte for byte. The reversed-bounds
+test failed, clamp.cjs changed, the focused test passed and all six tests
+passed. The guest and Mac independently reran the suite and compared 303
+inputs against the median of the argument and bounds. Undo, redo, lost
+approval and command acknowledgements, denial and an intervening developer
+edit all passed. Mac benchmark Git snapshots matched before and after.
+
+After shutdown the Linux package retained all 1,077 original file hashes.
+A separate application_bundle boot (bundle1505) passed with the same
+updated launcher. Mac trial mac1506 connected to the running service on
+port 56384 and opened workspace settings, Activity and Metrics. The Mac
+coding trial used a separate test runtime. Live inference, a relocated
+Mac package of this revision and a full release install remain open.

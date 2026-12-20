@@ -78,7 +78,8 @@ async function exercise(port, workspace) {
 if (driver === "--mac") {
   await exercise(56384, image);
 } else {
-  const vm = spawn(driver, [image, archive, "web_ui"], {
+  const bundled = mode === "handoff-bundle";
+  const vm = spawn(driver, [image, archive, bundled ? "bundle_ui" : "web_ui"], {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = once(vm, "exit");
@@ -146,7 +147,7 @@ if (driver === "--mac") {
     } else if(mode==="handoff-http-write"){
       const {httpWriteEdge}=await import("./http-write-handoff.mjs");
       await httpWriteEdge(chromium,56385,restart);
-    } else if (mode==="handoff" || conflict) {
+    } else if (mode==="handoff" || bundled || conflict) {
       const {handoffEdge}=await import("./handoff-edge.mjs");
       await handoffEdge(chromium, {conflict, async changeDuringReview(action) {
         assert.equal(action, conflict?.startsWith("crash") ? "crash" : conflict);

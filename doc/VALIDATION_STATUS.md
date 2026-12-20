@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Coding in Edge after Linux relocation — 2026-12-20
+
+[The relocated Linux package and Mac development runtime](evidence/20261220-linux-bundle.md#edge-coding-workflow-after-relocation)
+passed a controlled CLI-to-Edge coding workflow. Independent checks
+confirmed six tests and 303 input comparisons on each platform.
+
 ## Linux package relocation — 2026-12-20
 
 [Linux ARM64 offline launch](evidence/20261220-linux-bundle.md) passed

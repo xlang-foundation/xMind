@@ -24,7 +24,7 @@ loader.commandLine = "console=hvc0 panic=-1 rdinit=/init -- " + names.map { "/" 
 let config = VZVirtualMachineConfiguration()
 config.cpuCount = 2
 let liveBuild = names.elementsEqual(["build_live"]) || names.elementsEqual(["vue_live"])
-let webTests = ["web_ui", "session_model", "application_cli", "application_bundle", "edit_skip", "mcp_recovery"]
+let webTests = ["web_ui", "bundle_ui", "session_model", "application_cli", "application_bundle", "edit_skip", "mcp_recovery"]
 let commandTests = ["commands", "owner_loss", "server_owner_loss", "mcp_dispatch", "session_inbox", "permission_waiter", "http_cli", "usage_ledger"]
 let web = names.contains { webTests.contains($0) }
 let commands = names.contains { commandTests.contains($0) || $0.hasPrefix("removal_") }
@@ -36,7 +36,7 @@ config.bootLoader = loader
 config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 let port = VZVirtioConsoleDeviceSerialPortConfiguration()
 port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: .standardOutput)
-if liveBuild || names.contains("web_ui") {
+if liveBuild || names.contains("web_ui") || names.contains("bundle_ui") {
     port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: .standardError)
     let channel = VZVirtioConsoleDeviceSerialPortConfiguration()
     channel.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: .standardInput, fileHandleForWriting: .standardOutput)

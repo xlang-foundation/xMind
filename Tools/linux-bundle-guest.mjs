@@ -43,10 +43,15 @@ assert.match(redirected.stderr,/Missing or redirected package component: assets/
 assert.ok(!existsSync("reject.sqlite"));
 unlinkSync(target+"/assets");
 renameSync("detached-assets",target+"/assets");
-console.log("LINUX BUNDLE redirected assets rejected before database creation");
-const run=spawnSync("/node",["/Native/tests/application_cli_contract.mjs","xmind","--bundled","/tmp/vue-benchmark"],
-  {stdio:"inherit",env,timeout:180000});
-assert.equal(run.status,0,run.error?.message);
+// stdout carries the Edge bridge in web mode.
+console.error("LINUX BUNDLE redirected assets rejected before database creation");
+if(process.argv[2]==="--bundle-web"){
+  await import("/linux-web-guest.mjs");
+}else{
+  const run=spawnSync("/node",["/Native/tests/application_cli_contract.mjs","xmind","--bundled","/tmp/vue-benchmark"],
+    {stdio:"inherit",env,timeout:180000});
+  assert.equal(run.status,0,run.error?.message);
+}
 assert.equal(readFileSync(target+"/manifest.json","utf8"),manifest);
 assert.deepEqual(inventory(target),files);
-console.log("LINUX BUNDLE PASS "+Object.keys(files).length+" files unchanged");
+console.error("LINUX BUNDLE PASS "+Object.keys(files).length+" files unchanged");
