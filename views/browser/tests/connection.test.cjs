@@ -50,6 +50,9 @@ test('workspace switch locks the composer and a rejected switch restores live hi
  try{
   const w=f.window,prompt=f.element('prompt'),picker=f.element('workspace-picker');
   const publish=data=>w.dispatchEvent(new w.MessageEvent('message',{data,origin:w.location.origin,source:w}));
+  publish({type:'runs',selected:'old',busy:true,runs:[{id:'old',state:'paused'}]});
+  const stop=f.element('cancel');
+  assert.ok(!stop.hidden&&!stop.disabled);
   publish({type:'operations',operations:[{id:'pending',run_id:'old',tool:'create_file',state:'awaiting_approval',
     expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'hello.js',before_content:'',after_content:'hello'}),result_json:'{}'}]});
   publish({type:'inbox',items:[{id:'q',session_id:f.element('sessions').value,state:'queued',content:'Only in the original project'}]});
@@ -61,9 +64,10 @@ test('workspace switch locks the composer and a rejected switch restores live hi
   const draft='Keep this in the original project';
   prompt.value=draft;prompt.dispatchEvent(new w.Event('input'));
   picker.value='windows-local-file-v1:other';picker.dispatchEvent(new w.Event('change'));
-  allow.click();cancel.click();
+  allow.click();cancel.click();stop.onclick();
   await until(()=>rejectSwitch);
-  assert.deepEqual(attempts.filter(type=>['decide','cancel-inbox'].includes(type)),[]);
+  assert.deepEqual(attempts.filter(type=>['decide','cancel-inbox','cancel'].includes(type)),[]);
+  assert.equal(f.element('cancel').disabled,true);
   for(const id of ['operations','inbox-status'])assert.equal(f.element(id).inert,true);
   assert.equal(prompt.readOnly,true);
   assert.equal(f.element('send').disabled,true);
@@ -75,6 +79,7 @@ test('workspace switch locks the composer and a rejected switch restores live hi
   assert.equal(prompt.readOnly,false);
   assert.equal(prompt.value,draft);
   for(const id of ['operations','inbox-status'])assert.equal(f.element(id).inert,false);
+  assert.equal(f.element('cancel').disabled,false);
   assert.equal(picker.value,'windows-local-file-v1:synthetic');
   const prior=f.posted.filter(m=>m.type==='history').length;
   w.xMindView.postMessage({type:'refresh'});

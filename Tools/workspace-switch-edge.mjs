@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 export async function switchEdge(chromium, port, guidance=false, nested=false, changeBranch=false, changeOrigin=false) {
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   const release=Promise.withResolvers(), resumeRead=Promise.withResolvers();
+  const stopAcross=guidance&&!nested&&process.env.EDGE_TEST_SWITCH_STOP==="1";
+  const stopped=Promise.withResolvers(),releaseStop=Promise.withResolvers();
+  const stopPaths=[];
+  let stoppedRun,stoppedSession,oldStop;
   let routeFailure;
   const proceed=async route=>{
     try{await route.continue();}catch(error){routeFailure??=error;}
@@ -60,6 +64,7 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
     await Promise.race([blocked.promise,p.waitForTimeout(5000).then(()=>{throw Error("Missing workspace switch");})]);
     for(const id of ["operations","inbox-status"])assert.ok(await q(id).evaluate(el=>el.inert));
     assert.ok(await q("send").isDisabled());
+    assert.ok(await q("cancel").isDisabled(),"Stop must be disabled during workspace selection");
     const read=await recheck.promise;
     resumeRead.resolve();
     const response=await Promise.race([read.response(),p.waitForTimeout(5000).then(()=>{throw Error("Unsettled approval recheck");})]);
@@ -81,13 +86,47 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
       await allow.waitFor();
       const proposal=allow.locator("xpath=ancestor::section[@data-operation-id]");
       assert.match(await proposal.locator(".guidance-binding").textContent(),/AGENTS\.md/);
-      await proposal.getByRole("button",{name:"Deny",exact:true}).click();
-      await allow.waitFor({state:"detached"});
+      if(stopAcross){
+        stoppedRun=await q("runs").inputValue();
+        stoppedSession=await q("sessions").inputValue();
+        assert.ok(stoppedRun&&stoppedRun!==run&&stoppedSession&&stoppedSession!==session);
+        const stop=q("cancel");
+        await stop.waitFor();
+        assert.equal(await stop.getAttribute("data-run-id"),stoppedRun);
+        oldStop=await stop.elementHandle();
+        const cdp=await p.context().newCDPSession(p);
+        cdp.on("Fetch.requestPaused",async ({requestId,request,responseStatusCode})=>{
+          try{
+            const path=new URL(request.url).pathname;
+            stopPaths.push(path);
+            assert.equal(request.method,"POST");
+            assert.ok(path.endsWith("/runs/"+stoppedRun+"/cancel"));
+            assert.equal(responseStatusCode,202);
+            stopped.resolve();
+            await releaseStop.promise;
+          }catch(error){routeFailure??=error;stopped.resolve();}
+          try{await cdp.send("Fetch.continueRequest",{requestId});}catch(error){routeFailure??=error;}
+        });
+        await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/runs/*/cancel",requestStage:"Response"}]});
+        await stop.click();
+        await Promise.race([stopped.promise,p.waitForTimeout(5000).then(()=>{throw Error("Missing Stop response");})]);
+        if(routeFailure)throw routeFailure;
+      }else{
+        await proposal.getByRole("button",{name:"Deny",exact:true}).click();
+        await allow.waitFor({state:"detached"});
+      }
     }
     await q("prompt").fill("Second workspace draft");
     await select(primary);
     await ready(primary);
     await cancel.waitFor();
+    if(stopAcross){
+      releaseStop.resolve();
+      await oldStop.evaluate(el=>el.click());
+      await q("cancel").waitFor();
+      assert.equal(await q("cancel").getAttribute("data-run-id"),run);
+      assert.ok(await q("cancel").isEnabled());
+    }
     assert.equal(await cancel.getAttribute("data-inbox-id"),inbox);
     assert.equal(await q("sessions").inputValue(),session);
     assert.equal(await q("runs").inputValue(),run);
@@ -156,9 +195,21 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
       }
     }
     assert.deepEqual(writes,["POST"]);
+    if(stopAcross){
+      await select(secondary);
+      await ready(secondary);
+      assert.equal(await q("sessions").inputValue(),stoppedSession);
+      assert.equal(await q("runs").inputValue(),stoppedRun);
+      assert.equal(await q("prompt").inputValue(),"Second workspace draft");
+      assert.equal(await allow.count(),0);
+      assert.ok(await q("cancel").isHidden());
+      assert.equal(stopPaths.length,1);
+      console.log("EDGE SWITCH STOP PASS",JSON.stringify({run,stoppedRun,stoppedSession}));
+    }
     if(routeFailure)throw routeFailure;
     console.log(guidance?"EDGE GUIDANCE PASS":"EDGE WORKSPACE PASS",browser.version(),JSON.stringify({primary,secondary,session,run,inbox}));
   } finally {
+    releaseStop.resolve();
     resumeRead.resolve();
     release.resolve();
     await browser.close();

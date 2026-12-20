@@ -7,7 +7,7 @@ let cancellingRun;
 function stopPending(id){
   cancellingRun=id;
   const button=byId('cancel');
-  button.disabled=!!id;button.textContent=id?'Cancelling…':'Stop';
+  button.disabled=!!id||switchingWorkspace();button.textContent=id?'Cancelling…':'Stop';
   byId('operation-activity').inert=!!id;
   if(id){byId('status').textContent='Cancelling…';progress('Cancelling…');}
 }
@@ -3860,6 +3860,7 @@ if(workspaceControl){
   const syncWorkspaceLock=()=>{
     const switching=switchingWorkspace();
     byId('prompt').readOnly=switching;
+    byId('cancel').disabled=switching||!!cancellingRun;
     for(const id of ['operations','inbox-status','approval-notice'])byId(id).inert=switching;
     refreshSendControl();
   };
@@ -4100,7 +4101,7 @@ function syncStopControl(id){
     button.replaceWith(next);
     button=next;
     button.textContent='Stop';
-    button.disabled=false;
+    button.disabled=switchingWorkspace()||!!cancellingRun;
     delete button.dataset.runId;
   }
   button.hidden=!id;
@@ -4117,7 +4118,7 @@ function describeStopScope(){
 }
 function stopSelected(){
   const id=this.dataset.runId;
-  if(this!==byId('cancel')||!id||id!==turnOwner||id!==byId('runs').value||!activeRun||cancellingRun)return;
+  if(switchingWorkspace()||this!==byId('cancel')||!id||id!==turnOwner||id!==byId('runs').value||!activeRun||cancellingRun)return;
   stopPending(id);
   try{api.postMessage({type:'cancel',run_id:id});}
   catch{stopPending();byId('status').textContent='Could not reach xMind. Check run status before retrying Stop.';}

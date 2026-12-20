@@ -64,3 +64,45 @@ All 1,264 Mac browser and editor tests passed with zero skips. After
 an idle restart, both served scripts matched their tested files and
 Edge verified the session, workspace, composer, Activity and Metrics
 on port 56384 (switch1131).
+
+## Stop with two pending approvals
+
+Set `EDGE_TEST_SWITCH_STOP=1` and run the [root guidance
+scenario](20261220-root-guidance.md) with Mac mode `guidance` or
+Linux mode `handoff-guidance`. This variant uses the existing Vue
+benchmark and secondary workspace with a controlled TLS peer.
+
+1. Leave the primary approval and queued prompt pending. Hold the
+   workspace selection request and verify that Send and Stop are
+   disabled. The browser unit test also invokes the Stop handler
+   synchronously and checks recovery after a rejected switch.
+2. Start a secondary creation. Click Stop with the approval visible.
+   Edge intercepts HTTP 202 for the secondary run's cancellation.
+   Hold the response while switching back to the primary workspace.
+3. Release the response and click the retired control programmatically.
+   Check the primary run, enabled Stop, draft and inbox ID. Remove
+   the queued prompt separately. Use the original approval to verify
+   stale guidance rejection and approve the refreshed creation.
+4. Return to the secondary workspace. Check the saved draft, session
+   and run, with no active Stop or approval. Expect one cancellation
+   response. Inspect both databases, including a cancelled secondary
+   run and operation, no secondary inbox entry and no secondary file.
+   Check the primary file against the exact expected contents.
+
+| Backend | Primary session | Cancelled secondary run |
+| --- | --- | --- |
+| Mac 1217 | b985c96e88b8251ef97b4f909d197824 | 80d14b085a604f5fa10d989ccc05db93 |
+| Linux ARM64 1218 | 6f7a8dd1c0d39bab4e5c79d7adf43571 | 39b9d9248c69492091c787016a4cdca8 |
+
+Mac Edge 159.0.4402.72 passed both. The first test expected HTTP 200
+instead of 202 (1212). The old UI passed isolation (1213) but failed
+the explicit disabled check during selection (1214). The targeted
+test initially lacked the asset directory (1215) and passed with the
+configured assets (1216). All 1,265 browser and editor tests passed
+with zero skips (1219). All 3,109 manifest entries and 20 extra checks
+matched. The idle Mac service restarted and passed the Edge startup
+check (1220). Served chat.js SHA-256 was
+cd0abe9e96dfcf2f3ba88b8c18e47f5faae401fe8db51536e1cc40251335a605.
+
+This verifies cancellation during permission review. Cancellation
+during a running process or live generation needs separate evidence.

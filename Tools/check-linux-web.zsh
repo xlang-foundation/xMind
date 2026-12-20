@@ -96,6 +96,9 @@ if [[ ${7:-} == --contracts ]]; then
         fi
         if [[ $mode == handoff-switch || $mode == handoff-guidance || $mode == handoff-nested || $mode == handoff-checkout || $mode == handoff-worktree || $mode == handoff-origin ]];then
           print -r -- "$mode" > "$tag.switch"
+          if [[ $mode == handoff-guidance && ${EDGE_TEST_SWITCH_STOP:-} == 1 ]];then
+            print -r -- handoff-stop > "$tag.switch"
+          fi
           marker=("$tag.switch")
         fi
         if [[ $mode == handoff-crash || $mode == handoff-crash-edit || $mode == handoff-crash-command ]];then
