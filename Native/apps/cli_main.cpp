@@ -1,4 +1,5 @@
 #include "agentflow/watch_protocol.hpp"
+#include "agentflow/provider_diagnostics.hpp"
 #include "application_outcomes.hpp"
 #include "application_usage.hpp"
 #include "local_server_prompt.hpp"
@@ -602,7 +603,7 @@ struct ProviderDiscoveryTimeout {
 auto provider_discovery_request(agentflow::ConsoleTransport& client,const httplib::Headers& headers,const std::string& path,const nlohmann::json& body){
     ProviderDiscoveryTimeout timeout(client);return client.Post(path,headers,body.dump(),"application/json");
 }
-nlohmann::json provider_rejection(const std::string& source){
+nlohmann::json provider_rejection(int status,const std::string& source){
     using Json=nlohmann::json;
     const Json unavailable={{"detail","Backend returned invalid provider diagnostics"}};
     if(source.empty()||source.size()>16384)return unavailable;
@@ -616,6 +617,10 @@ nlohmann::json provider_rejection(const std::string& source){
             return true;
         });
         if(!value.is_object())return unavailable;Json result=Json::object();
+        // Only this native conflict carries a key diagnostic. Do not copy arbitrary
+        // conflict codes or potentially sensitive credential details into stdout.
+        if(status==409&&value.contains("code")&&value["code"]=="provider_key_unavailable")
+            return Json{{"code","provider_key_unavailable"},{"detail",agentflow::provider_key_unavailable_message}};
         // The native server already sanitizes provider bodies and credentials.
         // Retain only its public diagnostic fields, never request/raw-body data.
         for(const auto* name:{"detail","provider_error_type","provider_error_code","provider_error_param"})if(value.contains(name)){
@@ -2155,7 +2160,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             const auto response=client.Post("/v1/provider/profiles/select",headers,body.dump(),"application/json");
             if(!response)throw std::runtime_error("Cannot reach xMind Server for profile selection; outcome is unknown. Inspect /profiles before selecting again.");
             if(response->status<200||response->status>=300){
-                std::cout<<Json{{"type","provider_profile_rejected"},{"http_status",response->status},{"error",provider_rejection(response->body)}}.dump()<<'\n'<<std::flush;
+                std::cout<<Json{{"type","provider_profile_rejected"},{"http_status",response->status},{"error",provider_rejection(response->status,response->body)}}.dump()<<'\n'<<std::flush;
                 std::cerr<<"Backend rejected profile selection (HTTP "<<response->status<<"). Chat binding and model are unchanged; no automatic retry. Use /profiles to inspect the shared revision.\n";profile_result=1;continue;
             }
             const auto metadata=Json::parse(response->body);const auto committed=provider_admission_binding(metadata);
@@ -2177,7 +2182,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             const auto response=provider_discovery_request(client,headers,route,body);
             if(!response)throw std::runtime_error("Cannot reach xMind Server for provider discovery");
             if(response->status<200||response->status>=300){
-                std::cout<<Json{{"type","provider_models_rejected"},{"http_status",response->status},{"error",provider_rejection(response->body)}}.dump()<<'\n'<<std::flush;
+                std::cout<<Json{{"type","provider_models_rejected"},{"http_status",response->status},{"error",provider_rejection(response->status,response->body)}}.dump()<<'\n'<<std::flush;
                 std::cerr<<"Backend rejected provider discovery (HTTP "<<response->status<<"). Chat binding and model are unchanged; no automatic retry.\n";profile_result=1;continue;
             }
             const auto catalogue=Json::parse(response->body);
@@ -2416,8 +2421,10 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
         if(!admitted)throw std::runtime_error("Cannot reach xMind Server during run admission; admission outcome is unknown. Inspect /runs before resubmitting.");
         if(admitted->status==400||admitted->status==404||admitted->status==409||admitted->status==429||admitted->status==503||
            (admitted->status==403&&(validation||!repair_root.empty()))){
-            std::cout<<Json{{"type","run_rejected"},{"session_id",session},{"http_status",admitted->status},{"prompt",prompt},{"graph_id",graphSubmission?graphId:std::string{}},{"command_id",workspace_command?Json(*workspace_command):Json(nullptr)}}.dump()<<'\n'<<std::flush;
-            const auto diagnostic=provider_rejection(admitted->body);const auto detail=diagnostic.value("detail",std::string{});
+            const auto diagnostic=provider_rejection(admitted->status,admitted->body);const auto detail=diagnostic.value("detail",std::string{});
+            Json rejection={{"type","run_rejected"},{"session_id",session},{"http_status",admitted->status},{"prompt",prompt},{"graph_id",graphSubmission?graphId:std::string{}},{"command_id",workspace_command?Json(*workspace_command):Json(nullptr)}};
+            if(diagnostic.contains("code"))rejection["error"]=diagnostic;
+            std::cout<<rejection.dump()<<'\n'<<std::flush;
             std::cerr<<"Backend rejected run admission (HTTP "<<admitted->status<<")"<<(detail.empty()?std::string{}:": "+detail)<<". Request retained above; no automatic retry. Use /runs to inspect existing work.\n";
             last_result=1;continue;
         }
@@ -3303,7 +3310,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         }
         if(!response) throw std::runtime_error("Cannot reach xMind Server");
         if(response->status<200 || response->status>=300) {
-            if(profile_operation)std::cerr<<provider_rejection(response->body).dump()<<'\n'<<"Backend rejected provider profile request (HTTP "<<response->status<<"). No automatic retry or selection fallback.\n";
+            if(profile_operation)std::cerr<<provider_rejection(response->status,response->body).dump()<<'\n'<<"Backend rejected provider profile request (HTTP "<<response->status<<"). No automatic retry or selection fallback.\n";
             else {std::cerr<<Json::parse(response->body).dump()<<'\n';if(command=="set-skills")std::cerr<<"Backend rejected session skill change (HTTP "<<response->status<<"). No automatic retry.\n";if(connection_operation)std::cerr<<"Connection profile request was not applied; no fallback or implicit profile change occurred.\n";}
             return 1;
         }

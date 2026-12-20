@@ -4,7 +4,45 @@ import {createServer} from 'node:https';
 import {readFileSync,copyFileSync,existsSync} from 'node:fs';
 import {once} from 'node:events';
 import {randomBytes} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {spawnSync,execFile} from 'node:child_process';
+
+// Use asynchronous subprocesses so the same guest can answer HTTPS requests.
+async function verifyCliDiscovery(port,auth,key,reads){
+  function run(args,input='',expected=0){
+    return new Promise((resolve,reject)=>{
+      const child=execFile('/xmind',['--port',port,...args],{
+        timeout:15000,env:{...process.env,XMIND_AUTH_TOKEN:auth,XMIND_CLI_OUTPUT:'json'}
+      },(error,stdout,stderr)=>{
+        try{
+          assert.ok(![auth,key,'Test throttling'].some(text=>(stdout+stderr).includes(text)));
+          assert.equal(error?.code??0,expected,args[0]+' exit');
+          resolve({stdout,stderr});
+        }catch(failure){reject(failure);}
+      });
+      child.stdin.end(input);
+    });
+  }
+  const before=JSON.parse((await run(['provider-profiles'])).stdout);
+  const sessions=(await run(['sessions'])).stdout;
+  const rejected=await run(['provider-models'],'',1);
+  assert.equal(rejected.stdout,'');
+  assert.equal(JSON.parse(rejected.stderr.split(/\r?\n/)[0]).provider_status,429);
+  assert.equal(reads(),3);
+  const catalogue=JSON.parse((await run(['provider-models'])).stdout);
+  assert.deepEqual(catalogue.models.map(m=>m.id).sort(),['alternate-test','outage-test']);
+  assert.equal(reads(),4);
+  const chat=await run(['chat'],'/provider-models\n/provider-models\n/exit\n');
+  const records=chat.stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line));
+  const replies=records.filter(row=>row.type.startsWith('provider_models'));
+  assert.deepEqual(replies.map(row=>row.type),['provider_models_rejected','provider_models']);
+  assert.equal(replies[0].http_status,502);
+  assert.equal(replies[0].error.provider_status,429);
+  assert.deepEqual(replies[1].catalogue,catalogue);
+  assert.equal(reads(),6);
+  assert.deepEqual(JSON.parse((await run(['provider-profiles'])).stdout),before);
+  assert.equal((await run(['sessions'])).stdout,sessions);
+  console.error('LINUX CLI CATALOGUE PASS 4 reads 0 profile or session changes');
+}
 
 export async function outage(){
   const key=randomBytes(32).toString('hex');
@@ -21,12 +59,12 @@ export async function outage(){
       req.resume();
       if(catalogueCheck){
         assert.equal(req.headers.authorization,'Bearer '+key);
-        if(++catalogues===1){
+        if(++catalogues%2===1){
           // Allow Settings to join the startup request before the upstream refusal.
           setTimeout(()=>{
             res.writeHead(429,{'Content-Type':'application/json'});
             res.end('{"error":{"message":"Test throttling","type":"rate_limit_error"}}');
-          },3000);
+          },catalogues===1?3000:0);
           return;
         }
       }
@@ -103,13 +141,17 @@ export async function outage(){
       throw Error('Missing native port');
     },
     async close(){
-      peer.close();peer.closeAllConnections();
       if(catalogueCheck){
         assert.equal(catalogues,2);
         assert.equal(calls,0);
         console.error('LINUX CATALOGUE PASS 2 reads 0 inference calls');
+        try{
+          await verifyCliDiscovery(port,this.auth,key,()=>catalogues);
+          assert.equal(calls,0);
+        }finally{peer.close();peer.closeAllConnections();}
         return;
       }
+      peer.close();peer.closeAllConnections();
       assert.equal(calls,retry?2:1);
       if(slowCatalogue)assert.ok(lateReply&&catalogues>=2,'missing delayed catalogue');
       if(retry)(await import('./check-restored-usage.mjs')).verifyUsage(port,this.auth);

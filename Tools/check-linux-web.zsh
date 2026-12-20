@@ -88,6 +88,7 @@ if [[ ${7:-} == --contracts ]]; then
     cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
     node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" catalogue >"$tag.catalogue.result" 2>"$tag.catalogue.console"
     grep -F "EDGE DISCOVERY RECOVERY PASS" "$tag.catalogue.result"
+    grep -F "LINUX CLI CATALOGUE PASS 4 reads 0 profile or session changes" "$tag.catalogue.console"
     grep -F "LINUX CATALOGUE PASS 2 reads 0 inference calls" "$tag.catalogue.console"
     grep -F 'XMIND GUEST PASS' "$tag.catalogue.console"
   )
@@ -110,6 +111,7 @@ if [[ ${7:-} == --contracts ]]; then
   done
   grep -Fq 'Interrupted edit stayed uncertain across two restarts, blocked retry and preserved user correction' "$tag.commands.serial"
   grep -Fq 'Stop before creation and during approved creation and shortening passed' "$tag.commands.serial"
+  grep -Fq 'CLI locked-key diagnostic, rejected admission and saved-key recovery passed' "$tag.session_model.serial"
   grep -Fq 'Validated emitted JSONL records against watch-v1.schema.json' "$tag.application_cli.serial"
   for surface in direct chat client;do
     grep -Fq "$surface inherited-write still quarantined" "$tag.mcp_recovery.serial"

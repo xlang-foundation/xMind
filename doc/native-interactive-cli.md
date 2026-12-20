@@ -522,6 +522,16 @@ on a profile-capable backend. The older
 a generic provider-profile enrollment command. The legacy
 `configure-provider MODEL KEY_ENV REVISION` retains its existing scope.
 
+A locked saved credential returns HTTP 409 with the code
+`provider_key_unavailable`. One-shot profile discovery writes the diagnostic
+object to stderr and exits with status 1. In chat, read `error.code` on
+`provider_models_rejected` or `run_rejected`. Restore access to the saved
+credential or save it again in Settings before retrying. A revision
+conflict can also return 409. Check the code before prompting for a key.
+A provider refusal during discovery reports the upstream HTTP status in
+`provider_status` inside the diagnostic. See the [Mac and Linux CLI
+checks](evidence/20261220-cli-provider-errors.md).
+
 ### Live managed-profile discovery — 2026-10-17
 
 The managed CLI attached to the TestProj local profile without key entry.

@@ -5,19 +5,46 @@ import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {createServer} from 'node:http';
 import {rm,stat,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 const [program,modules,stdlib,assets,root,packages,browser,secondary]=process.argv.slice(2);
 const fresh=()=>randomBytes(24).toString('hex');
 const db=resolve('model-'+fresh()+'.sqlite'),key=fresh(),token=fresh();
 const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+'.key'};
+const locked={code:'provider_key_unavailable',detail:'xMind could not unlock the saved provider key. Restore access to the key or save it again in Settings, then retry.'};
+async function checkDiagnostics(){
+ const peer=createServer((req,res)=>{
+  req.resume();
+  assert.equal(req.url,'/v1/provider/profiles/models');
+  assert.equal(req.method,'POST');
+  res.writeHead(409,{'Content-Type':'application/json'});
+  res.end(JSON.stringify({code:locked.code,detail:key,provider_error_code:token}));
+ });
+ peer.listen(0,'127.0.0.1');
+ await once(peer,'listening');
+ try{
+  const child=spawn(program,['--port',String(peer.address().port),'profile-models','local','openai.compatible','1'],
+    {env,stdio:['ignore','pipe','pipe'],timeout:10000});
+  let out='',err='';
+  child.stdout.on('data',chunk=>out+=chunk);
+  child.stderr.on('data',chunk=>err+=chunk);
+  const [status]=await once(child,'close');
+  assert.ok(![key,token].some(secret=>(out+err).includes(secret)));
+  assert.equal(status,1);assert.equal(out,'');
+  assert.deepEqual(JSON.parse(err.split(/\r?\n/)[0]),locked);
+ }finally{peer.close();peer.closeAllConnections();}
+}
+await checkDiagnostics();
 let session,secondarySession,secondaryDb,consoleSession,otherSession;
 if(secondary){
  const info=await stat(secondary,{bigint:true});
  secondaryDb=db+'.posix-local-file-v1:'+info.dev+':'+info.ino+'.sqlite';
  await writeFile(db+'.json',JSON.stringify([secondary]),{flag:'wx',mode:0o600});
 }
-await writeFile(db+'.key',randomBytes(64),{flag:'wx',mode:0o600});
+const material=randomBytes(64);
+const unlock=()=>writeFile(db+'.key',material,{flag:'wx',mode:0o600});
+await unlock();
 try{
  for(let pass=0;pass<2;pass++){
   const server=spawn(program,['serve',...(secondary?['--web-workspaces',db+'.json']:[]),'--db',db,'--modules',modules,'--stdlib',stdlib,'--workspace',root,
@@ -158,11 +185,31 @@ try{
     await api('runs',{...local,model_id:'original'},409);
     await api('runs',{...local,expected_provider_revision:0},409);
     await api('runs',{session_id:session,prompt:'/server'},409);
-    const locked={code:'provider_key_unavailable',detail:'xMind could not unlock the saved provider key. Restore access to the key or save it again in Settings, then retry.'};
     assert.deepEqual(await api('runs',{...local,prompt:'ordinary model request'},409),locked);
     assert.deepEqual(await api(path,change('other',1),409),locked);
     const discovery={id:'local',route_id:'openai.compatible',expected_revision:1};
     assert.deepEqual(await api('provider/profiles/models',discovery,409),locked);
+    const inspect=(args,input='')=>{
+     const result=spawnSync(program,['--port',port,...args],{cwd:root,input,env:{...env,XMIND_CLI_OUTPUT:'json'},timeout:10000,encoding:'utf8'});
+     assert.ifError(result.error);
+     const output=result.stdout+result.stderr;
+     assert.ok(!output.includes(key)&&!output.includes(token)&&!output.includes(db+'.key'));
+     assert.equal(result.status,1,args[0]+' exit');
+     return result;
+    };
+    for(const args of [['provider-models'],['profile-models','local','openai.compatible','1']]){
+     const rejected=inspect(args);
+     assert.equal(rejected.stdout,'');
+     assert.deepEqual(JSON.parse(rejected.stderr.split(/\r?\n/)[0]),locked);
+    }
+    const records=inspect(['chat',session],'/provider-models\nordinary model request\n/exit\n')
+      .stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line));
+    const rejected=records.find(row=>row.type==='provider_models_rejected');
+    assert.equal(rejected.http_status,409);
+    assert.deepEqual(rejected.error,locked);
+    const admission=records.find(row=>row.type==='run_rejected');
+    assert.equal(admission.http_status,409);
+    assert.deepEqual(admission.error,locked);
     await api('provider/profiles/models',{...discovery,id:'new'},400);
     assert.deepEqual(await api(path),state);
     assert.deepEqual(await api('sessions/'+session+'/runs'),[]);
@@ -215,6 +262,12 @@ try{
     }
     assert.ok(items.some(item=>item.id===tail.id&&item.state==='claimed'));
     assert.equal((await api('sessions/'+session+'/runs')).length,2);
+    await unlock();
+    const after=inspect(['provider-models']);
+    assert.match(after.stderr,/HTTP 502/);
+    assert.doesNotMatch(after.stderr,/provider_key_unavailable/);
+    assert.equal((await api('sessions/'+session+'/runs')).length,2);
+    console.log('CLI locked-key diagnostic, rejected admission and saved-key recovery passed');
    }
    assert.equal((await api('provider/profiles')).profiles[0].model,'original');
   }finally{
