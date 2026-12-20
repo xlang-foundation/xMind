@@ -129,3 +129,42 @@ In check 1211 the live UI model discovery request returned HTTP 504
 after 30.47 seconds. The selected model stayed unchanged and Send
 remained enabled. The controlled denial covers two tabs in one
 workspace. Cross-workspace Stop and live provider recovery remain open.
+
+## Saved HTTP failures in conversation history
+
+The final failed request supplies the status and request duration in
+history. A validated provider code can distinguish quota, concurrency,
+rate limiting and model availability. A retry time is shown only for a
+qualifying 429 or 503. A prior failed attempt cannot supply the reason
+for a later result. Provider message bodies stay out of these summaries.
+
+On the running Mac service, Edge 159.0.4402.72 reopened the
+[real C++ request](20261220-send-during-discovery.md#mac-service-and-live-provider)
+at widths 1480 and 390. History and the selected failure notice both
+read “Service unavailable · HTTP 503 · Request 30.08s”. The text fit
+at both widths. The view made zero run submissions and the session's
+run identity, outcome, final event sequence and operation count remained
+unchanged (history1289). This checks saved evidence only.
+
+Repeat the controlled tests above with EDGE_TEST_LOST_REPLY set to
+`failed`, `1` and `denied`. Require EDGE HTTP HISTORY PASS in addition to
+the existing Edge and journal checks. The first activity must retain
+HTTP 504 after the follow-up and reload. In the two-failure case the
+second activity must retain HTTP 502. The Linux retry-time case also
+requires the HTTP 503 history line to agree with the selected failure
+notice and the local Retry-After time in request details on both loads.
+The retry-time run recorded one inference call in session
+`a970eabb4cf344a0f10ba2f51b9bd80f` (switch1288.retry-time).
+
+The shared renderer and browser suite passed 1,270 tests with zero skips.
+The Mac service served chat.js SHA-256
+`f9d353a62910ad9736b3f8142ea3c77d03ba54fee73cd6b8e4cda4971c2645ba`.
+
+| Runtime | Follow-up | Evidence stem | Session |
+| --- | --- | --- | --- |
+| Mac | Failed | switch1287 | b3c2f6d03ef8cdb7763edddbeb17f3f3 |
+| Linux ARM64 | Failed | switch1288.handoff-resume | 0c3ca64b7649c80891a78c3ecce3df99 |
+| Mac | Completed | switch1292 | 56a1c752ea82cee349a94b338aafa7a0 |
+| Linux ARM64 | Completed | switch1294.handoff-resume | 96e3bcdc5bcc0af3d3ebd371c25221d6 |
+| Mac | Denied | switch1293 | 997415eda44c3276943f258747d90693 |
+| Linux ARM64 | Denied | switch1295.handoff-resume | 80db5a5c65ce0f7b0da8833afd129181 |

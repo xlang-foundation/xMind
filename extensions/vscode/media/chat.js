@@ -1518,6 +1518,13 @@ const turnStopLabels=new Map([
 function stopExplanation(turn){
   if(turn.state!=='failed')return;
   const last=turn.requests.at(-1);
+  // Never attribute a previous attempt's HTTP response to the final failure.
+  if(failedHttpRequest(last)&&last.failure===turn.failure_reason){
+    const data={reason:last.failure,status:last.http_status,provider_error_code:last.provider_error_code};
+    const retry=providerRetryTime(data.status,data.provider_error_code,last.retry_at_ms);
+    return failureSummary(data,validCount(last.ms)?{elapsed:last.ms}:undefined)+
+      (retry?' · Retry after '+retry+' (local time)':'');
+  }
   if(turn.failure_reason==='provider_protocol_error'&&last?.status==='failed'&&last.failure===turn.failure_reason)
     return chatStreamMessages.get(last.protocol_error_code)||turnStopLabels.get(turn.failure_reason);
   if(turn.failure_reason==='provider_incomplete_action'&&last?.status==='failed'&&last.failure===turn.failure_reason){
@@ -2477,7 +2484,8 @@ function failureSummary(data,timing){
   const status=data?.status;
   if(data?.reason==='provider_http_error'&&Number.isInteger(status)&&status>=400&&status<=599){
     const label=providerHttpLabel(status,data.provider_error_code)||
-      (status===503?'Service unavailable':'Provider error');
+      (status===401?'Authentication failed':status===502?'Bad gateway':
+       status===503?'Service unavailable':status===504?'Gateway timed out':'Provider error');
     return label+' · HTTP '+status+(timing?' · Request '+duration(timing.elapsed):'');
   }
   switch(data?.reason){

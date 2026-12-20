@@ -6166,3 +6166,24 @@ test('background catalogue timeout stays scoped to the active saved profile and 
   assert.equal(doc.getElementById('prompt').value,'Unsent work');
  }finally{r.dom.window.close();}
 });
+
+test('history reports only the final HTTP failure with its own verified timing and retry hint',()=>{
+ const r=renderer(),doc=r.dom.window.document,session_id='saved';
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Saved'}]});
+  const history=[{id:'msg_1',seq:1,role:'user',data:{content:'Build this'}}];
+  const failure='provider_http_error',retry_at_ms=1900000000001;
+  const error={status:'failed',failure,http_status:503,provider_error_code:'model_unavailable',ms:30081,retry_at_ms};
+  const show=(requests,patch={})=>{
+   r.send({type:'transcript',history,turnMetrics:[{session_id,run_id:'saved-run',first:1,last:1,state:'failed',failure_reason:failure,requests,...patch}]});
+   return doc.querySelector('#history .turn-stop')?.textContent;
+  };
+  assert.equal(show([error]),'Model unavailable · HTTP 503 · Request 30.08s · Retry after '+new Date(1900000001000).toLocaleString()+' (local time)');
+  assert.equal(show([error,{...error,http_status:429,provider_error_code:'insufficient_quota',ms:0}]),'Quota exhausted · HTTP 429 · Request 0.00s');
+  assert.equal(show([{...error,http_status:401,provider_error_code:'PRIVATE',ms:-3}]),'Authentication failed · HTTP 401');
+  for(const last of [{status:'completed'},{...error,http_status:'503'},{...error,http_status:600},{...error,failure:'provider_timeout'}])
+   assert.equal(show([error,last]),'The provider returned an HTTP error.');
+  assert.equal(show([error],{state:'completed'}),undefined);
+  assert.doesNotMatch(show([error],{failure_reason:'permission_expired'}),/HTTP/);
+ }finally{r.dom.window.close();}
+});

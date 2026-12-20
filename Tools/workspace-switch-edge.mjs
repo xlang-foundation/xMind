@@ -267,13 +267,25 @@ export async function resumeEdge(chromium,port){
     assert.match(await allow.locator("xpath=ancestor::section[@data-operation-id]").innerText(),/clamp\.cjs/);
     await allow.click();
     const failure=q("run-failure"),prompt=q("prompt");
-    let draft;
+    const historyFailure=async(code,label)=>{
+      const row=p.locator("#history .turn-activity > summary, #history .turn-stop")
+        .filter({hasText:"HTTP "+code});
+      await row.waitFor({state:"attached"});
+      const text=await row.textContent();
+      assert.ok(text.includes(label+" · HTTP "+code+" · Request "),text);
+      assert.doesNotMatch(text,/Private fixture/);
+      return text;
+    };
+    let draft,originalFailure;
     for(const reload of [false,true]){
       if(reload){
         await p.setViewportSize({width:390,height:850});
         await p.reload();
       }
       await failure.getByText(/HTTP 504/).first().waitFor();
+      const saved=await historyFailure(504,"Gateway timed out");
+      originalFailure??=saved;
+      assert.equal(saved,originalFailure);
       await q("failure-review").click();
       await q("failure-actions").getByText(/1 file change recorded/).first().waitFor();
       assert.equal(await q("runs").inputValue(),first);
@@ -386,6 +398,8 @@ export async function resumeEdge(chromium,port){
       }));
       throw routeError??error;
     });
+    assert.equal(await historyFailure(504,"Gateway timed out"),originalFailure);
+    const followFailure=failed&&await historyFailure(502,"Bad gateway");
     const second=await q("runs").inputValue();
     assert.ok(second&&second!==first);
     if(loseReply){
@@ -395,6 +409,9 @@ export async function resumeEdge(chromium,port){
     }
     await p.reload();
     await observe();
+    assert.equal(await historyFailure(504,"Gateway timed out"),originalFailure);
+    if(failed)assert.equal(await historyFailure(502,"Bad gateway"),followFailure);
+    console.log("EDGE HTTP HISTORY PASS",originalFailure,followFailure||"");
     assert.equal(await q("sessions").inputValue(),session);
     assert.equal(await q("runs").inputValue(),second);
     if(loseReply){

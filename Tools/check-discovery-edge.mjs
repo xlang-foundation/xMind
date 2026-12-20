@@ -178,6 +178,9 @@ export async function checkRetryTime(port) {
           hint = match[0];
         }
         assert.equal(match[0],hint);
+        const historyStop=page.locator("#history .turn-stop");
+        await historyStop.waitFor({state:"attached"});
+        assert.equal(await historyStop.textContent(),summary+" · "+hint);
         assert.ok((await failure.innerText()).includes(hint));
         assert.doesNotMatch(text,/Private fixture/);
       }
