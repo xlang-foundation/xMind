@@ -4835,7 +4835,20 @@ Operation Repository::request_operation(const std::string& id,const OperationSpe
     const auto occupancy=check_before_review?effect_occupancy(db,resources,id):EffectOccupancy{};
     const bool blocked=!occupancy.uncertain_id.empty();
     const auto initial=blocked?OperationState::cancelled:OperationState::awaiting_approval;
-    const std::string receipt=blocked?R"({"reason":"workspace_effect_uncertain"})":"{}";
+    std::string receipt="{}";
+    if(blocked){
+        Json detail{{"reason","workspace_effect_uncertain"}};
+        // A shared profile may be held in another workspace or conversation.
+        // Only link an operation the current conversation can already inspect.
+        const auto earlier=db.execute("SELECT o.run_id FROM operations o JOIN runs r ON r.id=o.run_id "
+            "WHERE o.id=? AND o.workspace=? AND r.session_id=? AND o.state='uncertain'",
+            {occupancy.uncertain_id,spec.workspace,owner.session_id}).rows;
+        if(!earlier.empty()){
+            detail["blocking_run_id"]=text(earlier[0][0]);
+            detail["blocking_operation_id"]=occupancy.uncertain_id;
+        }
+        receipt=detail.dump();
+    }
     changed_one(db.execute("INSERT INTO operations(id,run_id,workspace,tool,arguments,state,expires_ms,result) VALUES(?,?,?,?,?,?,?,?)",{id,spec.run_id,spec.workspace,spec.tool,spec.arguments_json,to_string(initial),expiry,receipt}));
     const auto resource_offset=resources.size()&&!resources.front().starts_with("workspace:")?0:1;
     for(std::size_t index=0;index<resources.size();++index)changed_one(db.execute("INSERT INTO operation_resources(operation_id,resource,position,state) VALUES(?,?,?,?)",{id,resources[index],static_cast<std::int64_t>(index)-resource_offset,to_string(initial)}));

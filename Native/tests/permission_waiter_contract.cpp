@@ -123,6 +123,9 @@ int main(int argc,char** argv) {
         rejects<WorkspaceEffectUncertain>([&]{waiter.acquire("command-blocked",command,expiry(),{},"trusted-profile");});
         const auto blocked=store.operation("command-blocked").get();
         require(blocked.state==OperationState::cancelled&&blocked.decision_actor.empty(),"An existing quarantine issued a trusted grant");
+        require(blocked.result_json.find(R"("blocking_run_id":"owner")")!=std::string::npos &&
+                blocked.result_json.find(R"("blocking_operation_id":"waiting-workspace")")!=std::string::npos,
+                "Same-session hold lost its operation reference");
         rejects<Conflict>([&]{store.decide_operation("command-blocked",OperationDecision::allow,"late").get();});
         WaitingTask quarantined(waiter,"quarantined",spec);
         proposed(store,"quarantined");store.decide_operation("quarantined",OperationDecision::allow,"fixture-controller").get();
@@ -139,7 +142,14 @@ int main(int argc,char** argv) {
         store.transition("other",RunState::queued,RunState::running).get();
         OperationSpec remote{"other","other-workspace","run_process",command.arguments_json,shared.resources};
         rejects<WorkspaceEffectUncertain>([&]{store.request_operation("shared-profile",remote,expiry()).get();});
-        require(store.operation("shared-profile").get().decision_actor.empty(),"Profile quarantine prompted in a second workspace");
+        const auto cross=store.operation("shared-profile").get();
+        require(cross.decision_actor.empty()&&cross.result_json==R"({"reason":"workspace_effect_uncertain"})",
+                "Profile quarantine prompted or disclosed another workspace");
+        remote.workspace=spec.workspace;
+        rejects<WorkspaceEffectUncertain>([&]{store.request_operation("shared-workspace",remote,expiry()).get();});
+        require(store.operation("shared-workspace").get().result_json==cross.result_json,
+                "Workspace quarantine disclosed another conversation");
+        remote.workspace="other-workspace";
         remote.resources={"process-profile:independent"};
         require(store.request_operation("independent",remote,expiry()).get().state==OperationState::awaiting_approval,"Unrelated command was blocked");
         store.cancel_operation("independent",remote).get();

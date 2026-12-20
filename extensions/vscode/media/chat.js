@@ -462,7 +462,7 @@ function selectedApproval(pending){
   const selected=byId('runs').value;
   return selected&&activeRun&&pending.find(item=>item.run_id===selected);
 }
-function revealApproval(item){
+function revealOperation(item){
   const section=item&&operationRows.get(item.id)?.section;
   if(!section){refreshPendingApprovals();return;}
   // Reveal the pane before scrolling. Focus the review, never a decision.
@@ -473,7 +473,7 @@ function revealApproval(item){
   section.focus({preventScroll:true});
   section.scrollIntoView?.({block:'start',behavior:'auto'});
 }
-turnReview.onclick=()=>revealApproval(selectedApproval(pendingApprovals()));
+turnReview.onclick=()=>revealOperation(selectedApproval(pendingApprovals()));
 function syncOperationActivity(){
   const activity=byId('operation-activity');
   const empty=currentOperations.length===0&&processStreams.size===0;
@@ -536,7 +536,7 @@ function refreshPendingApprovals(){
 }
 byId('approval-review').onclick=()=>{
   const item=pendingApprovals()[0],area=byId('mcp-input-view');
-  if(item||area.hidden)return revealApproval(item);
+  if(item||area.hidden)return revealOperation(item);
   byId('details-activity')?.click();
   byId('run-activity').open=true;
   area.tabIndex=-1;
@@ -2842,6 +2842,43 @@ function syntaxReview(section,path,before,after){
   note(warning,true);return warning;
 }
 
+let blockerReview;
+function offerBlockerReview(section,item,receipt,back=false){
+  const run=receipt.blocking_run_id,id=receipt.blocking_operation_id;
+  const valid=value=>typeof value==='string'&&value.length<=256&&value.trim()===value&&value.length>0;
+  const listed=()=>Array.from(byId('runs').options).some(option=>option.value===run);
+  if(!valid(run)||!valid(id)||id===item.id||!listed())return;
+  const button=node('button',back?'Back to blocked action':'Inspect earlier operation',back?'return-blocked':'inspect-blocker');
+  button.type='button';
+  button.onclick=()=>{
+    if(!button.isConnected||operationRows.get(item.id)?.section!==section||
+        byId('runs').value!==item.run_id||!listed()||pendingSelection||switchingWorkspace())return;
+    blockerReview={id,run,from:item.run_id,origin:item.id,back,workspace:item.workspace_id,key:draftKey,until:Date.now()+15000};
+    if(run===item.run_id)finishBlockerReview();
+    else api.postMessage({type:'select-run',id:run});
+  };
+  if(back)section.querySelector('h4').after(button);
+  else section.append(button);
+}
+function finishBlockerReview(){
+  const target=blockerReview;
+  if(!target||byId('runs').value!==target.run)return;
+  const item=currentOperations.find(op=>op.id===target.id&&op.run_id===target.run);
+  if(!item)return;
+  blockerReview=undefined;
+  if(target.key!==draftKey||Date.now()>target.until||pendingSelection||switchingWorkspace()||
+      target.workspace!==item.workspace_id)return;
+  const section=operationRows.get(item.id)?.section;
+  if(!section)return;
+  if(target.back){
+    if(item.state!=='cancelled'||!section.querySelector('.blocked-effect'))return;
+  }else{
+    if(!['uncertain','failed'].includes(item.state))return;
+    section.querySelector('.return-blocked')?.remove();
+    offerBlockerReview(section,item,{blocking_run_id:target.from,blocking_operation_id:target.origin},true);
+  }
+  revealOperation(item);
+}
 function operations(items){
   currentOperations=items;
   const container=byId('operations'),ids=new Set(items.map(item=>item.id)),sections=[];
@@ -2872,9 +2909,9 @@ function operations(items){
               'tests failed · exit ':'exit ')+outcome.exit_code:'succeeded';
       }
     }
-    let blockedBeforeApproval=false;
+    let blockedBeforeApproval=false,blockedReceipt;
     if(item.state==='cancelled'&&!item.decision_actor&&['create_file','replace_file','patch_file','run_process'].includes(item.tool)){
-      try{blockedBeforeApproval=JSON.parse(item.result_json)?.reason==='workspace_effect_uncertain';}catch{}
+      try{blockedReceipt=JSON.parse(item.result_json);blockedBeforeApproval=blockedReceipt?.reason==='workspace_effect_uncertain';}catch{}
     }
     if(blockedBeforeApproval)displayState='blocked before approval';
     const check=browserCheckOutcome(item);
@@ -2885,6 +2922,7 @@ function operations(items){
       blockedBeforeApproval?'Approval not requested':'No decision recorded');
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+controller),node('pre',item.arguments_json));section.append(meta);
     if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
+    if(blockedBeforeApproval)offerBlockerReview(section,item,blockedReceipt);
     let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
     if(item.tool==='xlang3_tool')reviewable=xlangProposal(section,item);
@@ -3154,6 +3192,7 @@ function operations(items){
   pendingOperations=items.filter(item=>item.state==='awaiting_approval');
   syncOperationActivity();
   tickApprovals();
+  finishBlockerReview();
 }
 function operationExtras(section,item,reviewable=true,fileReviewActions=null){
   if(item.tool==='a2a_delegate'&&item.state==='uncertain'){
@@ -3471,6 +3510,7 @@ function settleCreation(ticket){
   refreshSendControl();
 }
 function loadConversation(id){
+  blockerReview=undefined;
   updateForkContext(id);
   syncStopControl();
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
@@ -3647,6 +3687,7 @@ function switchDraft(session,workspace,empty=false){
   const next=JSON.stringify([workspace??null,session??null]);
   const prompt=byId('prompt');
   if(next===draftKey)return;
+  blockerReview=undefined;
   clearInboxClaims();
   clearCompletedActions();failedPrompts.clear();cancelledPrompts.clear();resetFailure();historySignature=undefined;
   refreshActiveTurn();
@@ -4183,6 +4224,7 @@ byId('inbox-status').addEventListener('click',event=>{
   catch{pendingInboxCancels.delete(button.dataset.inboxId);settleInboxCancel(button);byId('status').textContent='Cancellation could not be sent. Check the queue.';}
 });
 byId('runs').onchange=()=>{
+  blockerReview=undefined;
   syncCompletedActions();
   api.postMessage({type:'select-run',id:byId('runs').value});
 };
@@ -4851,6 +4893,7 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='queued-started'){byId('status').textContent='Queued prompt started';}
   else if(m.type==='runs'){
+    if(blockerReview&&m.selected!==blockerReview.run&&m.selected!==blockerReview.from)blockerReview=undefined;
     sessionBusy=m.busy;refreshArchiveControls();refreshForkControls();refreshDeleteControls();skillControls();agentControls();byId('run-picker').hidden=!m.runs.length;
     const picker=byId('runs');
     const signature=JSON.stringify(m.runs.map(run=>[run.id,run.state]));
@@ -4984,6 +5027,7 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='status')showRunStatus(m.text);
   else if(m.type==='error'){
+    if(m.action?.type==='select-run')blockerReview=undefined;
     byId('status').textContent=m.text;
     if(m.action)releaseFailedAction(m.action,m.text);
   }

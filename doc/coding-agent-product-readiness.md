@@ -14,6 +14,8 @@ CantorServe at https://serve.cantorai.com/ is the project default on every OS. S
 
 ## Required workflows and acceptance gates
 
+The [Mac and Linux evidence index](evidence/20261220-platform-gates.md) lists focused results and the missing release checks for each gate.
+
 Each ID below is release blocking. Record a pass, failure or untested result for every supported platform. Targets below are proposed qualification criteria, not measurements of the current build.
 
 | ID | Developer outcome | Required evidence |

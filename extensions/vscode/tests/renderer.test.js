@@ -1991,6 +1991,44 @@ test('uncertain command stages use bound fixed labels without enabling reconcili
    assert.doesNotMatch(show(patch),/output capture stopped|lost contact|processes stopped/);
  }finally{r.dom.window.close();}
 });
+test('inspect earlier operation binds a single read-only jump to the same run, workspace and operation',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const runs=selected=>r.send({type:'runs',runs:['first','later'].map(id=>({id,state:'failed'})),selected,busy:false});
+ const render=(...operations)=>r.send({type:'operations',operations});
+ const source={...processProposalFixture(),id:'blocked',run_id:'later',state:'cancelled',decision_actor:''};
+ const target={...processProposalFixture(),id:'held',run_id:'first',state:'uncertain',result_json:'{"reason":"server_restart"}'};
+ const record=(patch={})=>({...source,result_json:JSON.stringify({reason:'workspace_effect_uncertain',blocking_run_id:'first',blocking_operation_id:'held',...patch})});
+ const button=()=>doc.querySelector('.inspect-blocker');
+ try{
+  runs('later');
+  for(const invalid of [{blocking_operation_id:null},{blocking_operation_id:'blocked'},{blocking_run_id:'other'}]){
+   render(record(invalid));assert.equal(button(),null);
+  }
+  render(record());
+  const stale=button();
+  render();stale.click();
+  assert.equal(r.posted.filter(m=>m.type==='select-run').length,0);
+  for(const patch of [{workspace_id:'different'},{state:'awaiting_approval'},{}]){
+   runs('later');render(record());const start=r.posted.length;button().click();
+   assert.deepEqual(r.posted.slice(start).map(m=>[m.type,m.id]),[['select-run','first']]);
+   runs('first');render();render({...target,...patch});
+   const section=doc.querySelector('[data-operation-id="held"]');
+   assert.equal(doc.activeElement===section,!Object.keys(patch).length);
+   assert.ok(!r.posted.some(m=>['decide','reconcile-process','restore-operation','send'].includes(m.type)));
+  }
+  const back=doc.querySelector('.return-blocked');
+  back.click();
+  assert.equal(r.posted.at(-1).type,'select-run');
+  assert.equal(r.posted.at(-1).id,'later');
+  runs('later');render(record());
+  assert.equal(doc.activeElement,doc.querySelector('[data-operation-id="blocked"]'));
+  assert.equal(doc.querySelector('.return-blocked'),null);
+  button().click();
+  doc.getElementById('runs').onchange();
+  runs('first');render(target);
+  assert.notEqual(doc.activeElement,doc.querySelector('[data-operation-id="held"]'));
+ }finally{r.dom.window.close();}
+});
 test('blocked operations explain the missing approval and distinguish ordinary cancellation',()=>{
  const r=renderer(),panel=r.dom.window.document.querySelector('#operations');
  try{

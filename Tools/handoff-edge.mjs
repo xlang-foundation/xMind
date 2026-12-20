@@ -316,6 +316,19 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       assert.equal(await proposal.locator("pre.after").textContent(),repaired);
       assert.equal(await proposal.locator(".operation-actions .primary").count(),0);
       const write=await proposal.getAttribute("data-operation-id");
+      await proposal.getByRole("button",{name:"Inspect earlier operation"}).click();
+      const held=p.locator("#operations section[data-operation-id]").filter({has:p.locator(".command-restart")});
+      await held.waitFor();
+      assert.equal(await p.locator("#sessions").inputValue(),session);
+      assert.equal(await p.locator("#runs").inputValue(),run);
+      assert.ok(await held.evaluate(el=>document.activeElement===el),"Expected focus on the interrupted operation");
+      console.log("EDGE inspected blocker",JSON.stringify({session,edit,write,run,operation:await held.getAttribute("data-operation-id")}));
+      await held.getByRole("button",{name:"Back to blocked action"}).click();
+      await proposal.waitFor();
+      assert.equal(await p.locator("#runs").inputValue(),edit);
+      assert.equal(await proposal.getAttribute("data-operation-id"),write);
+      assert.ok(await proposal.evaluate(el=>document.activeElement===el));
+      console.log("EDGE returned to blocked action",JSON.stringify({session,edit,write}));
       await p.locator("#prompt").fill("Read clamp.cjs again and tell me whether the original expression is still present. Do not edit anything.");
       await p.locator("#send").click();
       await p.getByText("The original clamp expression is still present.",{exact:true}).first().waitFor();
@@ -469,6 +482,10 @@ if(process.argv[2]==="--verify-command-crash"){
     assert.equal(new Set([first,run,blocked,edit,inspect]).size,5);
     assert.equal(new Set([creation,operation,attempt,write]).size,4);
     assert.deepEqual(reviews,[{session,edit,write,inspect}]);
+    if(process.argv[5]!=="--before-inspection"){
+      assert.deepEqual(rows(edge,"EDGE inspected blocker "),[{session,edit,write,run,operation}]);
+      assert.deepEqual(rows(edge,"EDGE returned to blocked action "),[{session,edit,write}]);
+    }
     assert.deepEqual(rows(log,"HANDOFF protected edit "),[{session,edit,write,inspect,writeEvents:["operation.cancelled"],sha256:createHash("sha256").update(original).digest("hex")}]);
   }
   assert.deepEqual(rows(log,"HANDOFF command recovery "),[{session,run,operation,blocked,attempt,calls:files?8:4,state:"uncertain",reason:"server_restart",tokens:files?916:450}]);

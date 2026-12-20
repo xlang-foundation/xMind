@@ -1,0 +1,34 @@
+# Mac and Linux release evidence · December 20
+
+**Release decision remains open.** This is an index of focused checks for
+the [coding agent specification](../coding-agent-product-readiness.md).
+Each link applies to the build and scenario in that record. No row has
+the required release-wide evidence. Windows is untested in this review.
+Linux refers to an ARM64 guest unless a record explicitly says otherwise.
+Edge ran on the Mac. An emulated x64 editor test cannot qualify an x64
+backend or a Linux desktop.
+
+| Gate | Mac evidence | Linux evidence | Remaining proof |
+| --- | --- | --- | --- |
+| R1 repository isolation | [Queued edit and reopen](20261218-queue-workspace-reopen.md) | [Session persistence](20261219-linux-arm64-journal.md) | Switch two live workspaces with queued edits and verify Git identity, instructions and dirty state before and after. |
+| R2 submission and recovery | [Local Send p95 454 ms](20261219-mac-linux-send.md) | [Local Send p95 309 ms](20261219-mac-linux-send.md) | Both latency samples used local commands. Repeat with live generation, lost acknowledgements and cross-workspace cancellation on the release builds. |
+| R3 repository editing | [Concurrent changes](20261220-review-conflicts.md) | [Concurrent changes](20261220-review-conflicts.md) | Combine symbol navigation, large-tree search, path edge cases, paging and reviewed multi-file changes. |
+| R4 execution | [Controlled repair](20261220-repair-handoff.md) | [C++ repair](20261219-linux-cpp-build.md) | Generate the complete C++ project in one request, compile, test, then change it. Verify service ownership and shutdown independently. |
+| R5 approvals and undo | [Blocked action inspection](20261220-command-restart.md#inspect-the-earlier-operation) | [Blocked action inspection](20261220-command-restart.md#inspect-the-earlier-operation) | Repeat on a packaged release with live model calls, scoped grants, revocation and destructive-action checks. |
+| R6 long tasks | [Visible plan](20261216-work-plan.md) | [Restart after a write](20261220-crash-after-write.md) | Resume across context compaction with evidence of preserved instructions, file versions, plan, worker retirement and unfinished work. |
+| R7 usage | [CLI and installed editor](20261218-cli-editor-usage.md) | [Timeout and partial usage](20261219-linux-timeout.md) | Match live provider receipts across all clients after reload, including nonzero cached input, zero and unavailable values. |
+| R8 MCP | [Form and interruption](20261219-edge-mcp-form.md) | [Peer contracts](20261219-edge-mcp-form.md) | Exercise an interrupted remote write and verify no duplicate effect. Complete browser and desktop peer coverage. |
+| R9 browser | [Managed Bing search](20261219-browser-search.md) | Guest UI exercised from Mac Edge | Run managed and attached browser interactions on both platforms. Driving the xMind interface externally does not qualify agent-controlled browsing. |
+| R10 desktop | [Locked desktop and missing permission](20261218-desktop-lock.md) | Native editor scenario unverified | Use the platform accessibility tools for save, reopen, independent content verification, lost focus and permission denial. |
+| R11 distribution | [Development upgrade and rollback](20261215-macos-upgrade.md) | [Editor package under emulation](20261219-linux-x64-editor.md) | Verify clean install, upgrade, offline launch, rollback, uninstall and client parity with a common release build. |
+
+## Qualification tracks
+
+The [Vue build](20261219-linux-vue-live.md) needed assistance. The
+[C++ trial](20261219-linux-cpp-build.md) began with existing files. The
+[xlang3 run](20261219-xlang3-optimized.md) continued an existing checkout.
+[Cinema counts](20261217-cinema-counts.md) and
+[read-only cancellation](20261219-linux-vue-recovery.md) cover parts of
+Cinema and Recovery. Keep these records separate from fresh attempts.
+All five tracks still require three consecutive unassisted passes on
+each supported release platform.

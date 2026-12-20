@@ -22,8 +22,13 @@ If an earlier uncertain operation holds a resource needed by a new
 `run_process`, `create_file`, `replace_file` or `patch_file` request,
 the backend records the new attempt as `cancelled` with reason
 `workspace_effect_uncertain`. There is no pending approval to answer.
-Activity shows **blocked before approval**. Inspect the earlier operation.
-You can still read the current file to compare it with the proposed change.
+Activity shows **blocked before approval**. When the earlier operation
+belongs to this workspace and conversation, new receipts include
+`blocking_run_id` and `blocking_operation_id`. In Activity, select
+**Inspect earlier operation**, then **Back to blocked action** to return.
+Both controls navigate saved records without issuing decisions. Older
+receipts and holds from another conversation may lack the link. You can
+still read the current file to compare it with the proposed change.
 Full Access and trusted profiles cannot override the hold. When the
 resource becomes uncertain during review, the final execution check
 still blocks the action. See the [Mac and Linux restart checks](evidence/20261220-command-restart.md#checking-before-approval).

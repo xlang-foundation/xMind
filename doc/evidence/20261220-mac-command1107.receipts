@@ -1,0 +1,23 @@
+HANDOFF model 1
+HANDOFF CLI 6985a3f00e81663dae2a1022b6cf9692 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF command exit {"session":"6985a3f00e81663dae2a1022b6cf9692","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","creation":"990cd9a31425017a9eedabb4d26b65bc","run":"2762789f3fd743cc9a802359c40b0080","operation":"dbc3428aa2afda4f840ae4ccb3e3f1a2","pids":[54313,54314],"elapsed":29}
+HANDOFF model 4
+HANDOFF model 5
+HANDOFF model 6
+HANDOFF model 7
+HANDOFF model 8
+HANDOFF protected edit {"session":"6985a3f00e81663dae2a1022b6cf9692","edit":"7549d9214c9c4981942cf896fda4cb89","write":"6388f640ac60289f8fb1b5834b4e32d5","inspect":"03ddf84c26d943b49d19248bbcdcefd0","writeEvents":["operation.cancelled"],"sha256":"270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb"}
+HANDOFF preflight {"blocked":"b37dc42770ff4c8d81402044c0b4d228","attempt":"9621d7db769cfb2433bfb7dd890287b3","events":["operation.cancelled"],"actor":""}
+HANDOFF command recovery {"session":"6985a3f00e81663dae2a1022b6cf9692","run":"2762789f3fd743cc9a802359c40b0080","operation":"dbc3428aa2afda4f840ae4ccb3e3f1a2","blocked":"b37dc42770ff4c8d81402044c0b4d228","attempt":"9621d7db769cfb2433bfb7dd890287b3","calls":8,"state":"uncertain","reason":"server_restart","tokens":916}
+EDGE approve {"session":"6985a3f00e81663dae2a1022b6cf9692","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"990cd9a31425017a9eedabb4d26b65bc"}
+EDGE approve {"session":"6985a3f00e81663dae2a1022b6cf9692","run":"2762789f3fd743cc9a802359c40b0080","operation":"dbc3428aa2afda4f840ae4ccb3e3f1a2"}
+EDGE interrupted command {"phase":"restart","session":"6985a3f00e81663dae2a1022b6cf9692","run":"2762789f3fd743cc9a802359c40b0080","operation":"dbc3428aa2afda4f840ae4ccb3e3f1a2"}
+EDGE interrupted command {"phase":"reload","session":"6985a3f00e81663dae2a1022b6cf9692","run":"2762789f3fd743cc9a802359c40b0080","operation":"dbc3428aa2afda4f840ae4ccb3e3f1a2"}
+EDGE blocked command {"phase":"live","session":"6985a3f00e81663dae2a1022b6cf9692","blocked":"b37dc42770ff4c8d81402044c0b4d228","attempt":"9621d7db769cfb2433bfb7dd890287b3"}
+EDGE blocked command {"phase":"reload","session":"6985a3f00e81663dae2a1022b6cf9692","blocked":"b37dc42770ff4c8d81402044c0b4d228","attempt":"9621d7db769cfb2433bfb7dd890287b3"}
+EDGE inspected blocker {"session":"6985a3f00e81663dae2a1022b6cf9692","edit":"7549d9214c9c4981942cf896fda4cb89","write":"6388f640ac60289f8fb1b5834b4e32d5","run":"2762789f3fd743cc9a802359c40b0080","operation":"dbc3428aa2afda4f840ae4ccb3e3f1a2"}
+EDGE returned to blocked action {"session":"6985a3f00e81663dae2a1022b6cf9692","edit":"7549d9214c9c4981942cf896fda4cb89","write":"6388f640ac60289f8fb1b5834b4e32d5"}
+EDGE protected edit {"session":"6985a3f00e81663dae2a1022b6cf9692","edit":"7549d9214c9c4981942cf896fda4cb89","write":"6388f640ac60289f8fb1b5834b4e32d5","inspect":"03ddf84c26d943b49d19248bbcdcefd0"}

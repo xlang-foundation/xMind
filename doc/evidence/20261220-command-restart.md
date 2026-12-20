@@ -196,7 +196,7 @@ token totals with
 for platform in mac linux; do
   for trial in 1098 1100; do
     log="doc/evidence/20261220-$platform-command$trial.receipts"
-    node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" || exit 1
+    node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" --before-inspection || exit 1
   done
 done
 ```
@@ -207,3 +207,55 @@ Activity, Metrics and composer. Live run
 `6e0db273753a40e4819a56e1090c229c` failed with CantorServe HTTP 503
 after 30.10 seconds, before a tool ran. This live run did not validate
 the scripted repair or file inspection.
+
+## Inspect the earlier operation
+
+[Mac ARM64](20261220-mac-command1107.receipts) and
+[Linux ARM64 guest](20261220-linux-command1107.receipts) ran the five
+turn crash exercise through external headless Edge on the Mac. After
+reloading the blocked edit, Edge clicked **Inspect earlier operation**.
+Focus moved to the exact interrupted command. **Back to blocked action**
+returned focus to the original proposed replacement. Edge verified both
+operation IDs, both run IDs and the conversation ID. The next read
+succeeded. The database still had five turns, four operations and two
+approvals. The fixture observed eight model calls with 916 tokens.
+
+The first attempt, Mac 1105, reached the interrupted command but timed
+out trying to return with the hidden run picker. The new return button
+removes that dependency. The Mac browser and extension suites passed
+1,262 tests. All 3,105 local inventory entries matched after the
+sequential Edge trials and suites.
+
+The native permission tests on Mac and Linux checked the reference in a
+same-session receipt and its omission across conversations and across
+workspaces with a shared profile. The renderer rejected unlisted runs,
+stale controls and mismatched workspace or operation state. A manual run
+change cancelled pending focus. The links use the existing select-run
+protocol. The reference is historical and cannot release a quarantine.
+
+| Input | SHA-256 |
+| --- | --- |
+| Mac test owner | 477d5831e10c849e15764af2a90c60999eb796cb7cb5ab7d37cff8f2df06ea00 |
+| Linux ARM64 | 979ad939886a5a2a0962a2ec4e3b9adeb068cd609f0a51b9b544d01452c50505 |
+| Mac service | cdd9767941a3febe60b6f55b360a25148325e930db2dfaa480eb4f0daeb59883 |
+| Shared renderer | 6e59d136bd7288ca12fb453c448ef0d4d9ef1f64f4efba2a13ca94eec91e34a3 |
+
+Use the same crash driver and check the new receipts with
+
+```sh
+for log in doc/evidence/20261220-*-command1107.receipts; do
+  node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" || exit 1
+done
+```
+
+After the Mac service restart, Edge verified the session, workspace,
+composer, Activity and Metrics. The installed service executable and
+served renderer matched the hashes above. The live Vue request
+`bc392008ffa941a2860e265d039100dc` reached CantorServe and failed with
+HTTP 503 after 30.09 seconds. The journal recorded no operation.
+The navigation exercise used the controlled peer.
+
+The 0.1.166 editor suite passed all 564 tests on Linux ARM64 and all
+564 on emulated Linux x64, with zero skipped on either target. The
+macOS ARM64 and both Linux VSIX packages were built. Installation
+in a clean editor remains unverified for this build.
