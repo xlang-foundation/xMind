@@ -20,6 +20,7 @@ struct Target {
 };
 struct Adapter {
     virtual ~Adapter()=default;
+    virtual std::string application() const {return "TextEdit";}
     virtual bool session_active() const=0;
     virtual bool permitted() const=0;
     virtual std::unique_ptr<Target> focused() const=0;
@@ -62,7 +63,7 @@ public:
         properties["action"]={{"type","string"},{"enum",actions}};
         return {{"name","desktop_use"},
                 {"description","Check desktop access with status. Target: "+
-                    (document.empty()?std::string("none"):"TextEdit / "+document)+
+                    (document.empty()?std::string("none"):adapter.application()+" / "+document)+
                     (writable&&!released?" Inspect the focused empty document before inserting non-sensitive fixture text once. Use its fresh ticket. Insertion does not confirm a disk save.":" Read only.")+
                     " Release stops access until restart."},
                 {"inputSchema",{{"type","object"},{"required",Json::array({"action"})},
@@ -101,7 +102,7 @@ private:
             if(!adapter.session_active())return error("session_unavailable");
             if(!adapter.permitted())return error("accessibility_denied");
             if(!target->current())return error("target_unavailable");
-            Json result={{"application","TextEdit"},{"document",document},{"empty",blank}};
+            Json result={{"application",adapter.application()},{"document",document},{"empty",blank}};
             if(blank&&writable){
                 ticket=adapter.nonce();
                 expires=now+std::chrono::seconds(30);
