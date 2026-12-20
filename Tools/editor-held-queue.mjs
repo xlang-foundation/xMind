@@ -51,7 +51,8 @@ export function heldQueuePeer(editor,root){
 }
 
 // Run only after the editor process has exited. The native owner stays up.
-export async function failWhileClosed(editor){
+export async function whileClosed(editor){
+  if(editor.reviewQueue)return editor.waitForReview();
   const list=()=>editor.command(["inbox",editor.session]);
   const before=await list();
   assert.deepEqual(before.items.map(i=>i.request_id),editor.ids);
@@ -96,6 +97,7 @@ async function startQueue(frame,editor,version,submit,rows){
 }
 
 export async function driveHeldQueue(frame,editor,version){
+  if(editor.reviewQueue)return editor.driveReview(frame,version);
   const q=id=>frame.locator("#"+id);
   const rows=frame.locator(".inbox-row[data-id]");
   const submit=async prompt=>{

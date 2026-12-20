@@ -63,3 +63,57 @@ does not test persistence of editor credentials.
 | Linux ARM64 | sidebar-20261220T164047Z-64590 | 692dd99b46729225ad024da16d807d41 | 0ad1a2b7e7894ebf96c4033682f99662 |
 
 Input inventories matched. These were controlled provider failures.
+
+## Approving queued code after an editor restart
+
+Use the same runtimes and installed VS Code 0.1.170 with
+`EDITOR_TEST_QUEUE=review`. The first editor sends a question and
+queues a request to write a small sum function and its tests in the
+existing Vue benchmark. Only after the editor process exits does the
+controlled provider finish its first answer and propose a file creation.
+The native backend stays running. The CLI checks the original inbox ID,
+its claimed run and the exact proposal. The file must still be absent.
+
+The second process must restore that session and queued run without a
+manual switch. Under Default access the test verifies the proposal ID
+and exact new file contents, approves creation and separately reviews
+the absolute executable and literal arguments for
+`node --test queued-sum.test.cjs`. Both tests must pass. The driver
+checks the model's tool receipt, verifies both approved operations
+against the journal and runs the two tests independently. The Mac
+driver only removes the temporary file when its contents match the
+fixture. The Linux VM discards its temporary storage on shutdown.
+
+The TLS fixture supplies the source, proposed actions and answer. This
+checks the editor, native runtime, actual command execution and approval
+flow. Live model generation is still required for qualification.
+
+Initial two-launch trials editor1680 and
+sidebar-20261220T164312Z-66293 passed. The extended trials also compare
+expanded request rows with SQLite and CLI usage. The first turn has
+one request. The queued coding turn has three.
+
+| Request | Input | Output | Cached input |
+| --- | ---: | ---: | ---: |
+| Initial answer | 101 | 10 | 0 |
+| Create file | 102 | 11 | 35 |
+| Run tests | 103 | 12 | omitted |
+| Report outcome | 104 | 13 | 64 |
+
+The coding turn must show 309 input, 36 output, 345 total and ≥99 cached.
+The session must show 410 input, 46 output, 456 total and ≥99 cached.
+Only 307 input tokens have corresponding cache counts. The check compares
+the CLI rate to 99 / 307, request durations and time to first token to
+the journal, and model time and total turn time to the sidebar.
+
+| Platform | Trial | Queued run | Model time | Total turn time |
+| --- | --- | --- | ---: | ---: |
+| Mac ARM64 | editor1682 | ae99d9e16b637dfb62e728ffd0324c91 | 580 ms | 2693 ms |
+| Linux ARM64 | sidebar-20261220T164419Z-67854 | 382f8e17ae78bd578d1de7140c8f32a0 | 1251 ms | 5266 ms |
+
+Both trials passed with matching input inventories. Times include the
+deliberate wait for the first editor to close. Total turn time also
+includes review waits. These figures do not measure live provider speed.
+
+After adding the review path, the failure-while-closed scenario passed
+again on Mac (editor1684) and Linux (sidebar-20261220T164507Z-69401).

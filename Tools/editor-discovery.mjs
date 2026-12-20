@@ -12,8 +12,8 @@ export async function editorDiscovery(options){
   try{
     await launchEditor(options);
     if(editor.restartQueue){
-      const {failWhileClosed}=await import("./editor-held-queue.mjs");
-      await failWhileClosed(editor);
+      const {whileClosed}=await import("./editor-held-queue.mjs");
+      await whileClosed(editor);
       await launchEditor(options,"-reopened");
     }
   }finally{editor.release.resolve();}

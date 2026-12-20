@@ -32,7 +32,8 @@ const tls = { key: pem.match(/-----BEGIN PRIVATE KEY-----[^]+?-----END PRIVATE K
   cert: pem.match(/-----BEGIN CERTIFICATE-----[^]+?-----END CERTIFICATE-----/)[0] };
 const queue=process.env.EDITOR_TEST_QUEUE;
 const editor=conflict==="discovery"&&process.env.EDITOR_TEST_VERSION?{
-  heldQueue:queue==="1"||queue==="restart",restartQueue:queue==="restart",delayCatalogue:process.env.EDITOR_TEST_DELAY==="1"
+  heldQueue:["1","restart","review"].includes(queue),restartQueue:["restart","review"].includes(queue),
+  reviewQueue:queue==="review",delayCatalogue:process.env.EDITOR_TEST_DELAY==="1"
 }:undefined;
 const files = new Map(), disposable = [];
 let browserTest,fixture, child, finished, deadline;
