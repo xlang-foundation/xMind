@@ -60,6 +60,11 @@ int main(int argc,char** argv) {
         std::printf("XMIND START %s\n",argv[i]);
         auto pid=fork();
         if(pid==0){
+#ifdef XMIND_TEST_QEMU_X64
+            execl("/qemu","/qemu",argv[i],static_cast<char*>(nullptr));
+            perror("exec qemu");
+            _exit(127);
+#endif
             const bool vue_live=!std::strcmp(argv[i],"/vue_live");
             if(vue_live || !std::strcmp(argv[i],"/vue_build")){
                 if(chmod("/",0755)||chmod("/tmp",01777)||mkdir("/vue-home",0700))_exit(126);

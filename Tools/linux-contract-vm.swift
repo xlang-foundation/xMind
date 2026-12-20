@@ -50,7 +50,7 @@ vm.delegate = guest
 vm.start { result in
     if case let .failure(error) = result { fail(error) }
 }
-DispatchQueue.main.asyncAfter(deadline: .now() + (liveBuild ? 1500 : vueBuild ? 240 : 90)) {
+DispatchQueue.main.asyncAfter(deadline: .now() + (liveBuild ? 1500 : editor ? 480 : vueBuild ? 240 : 90)) {
     FileHandle.standardError.write(Data("Test VM deadline expired\n".utf8))
     exit(124)
 }

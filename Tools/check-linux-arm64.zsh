@@ -3,8 +3,8 @@
 # supplies an existing output directory, the Zig executable and kernel Image.
 set -euo pipefail
 umask 077
-[[ ( $# == 3 || ( $# == 4 && $4 == --mcp ) ) && -d $1 && -x $2 && -f $3 && $(uname -sm) == 'Darwin arm64' ]] || {
-  print -u2 'Usage: check-linux-arm64.zsh existing-output-dir zig-path Image [--mcp]'
+[[ ( $# == 3 || ( $# == 4 && ( $4 == --mcp || $4 == --emulate-x64 ) ) ) && -d $1 && -x $2 && -f $3 && $(uname -sm) == 'Darwin arm64' ]] || {
+  print -u2 'Usage: check-linux-arm64.zsh existing-output-dir zig-path Image [--mcp|--emulate-x64]'
   exit 2
 }
 out=${1:A}
@@ -17,10 +17,20 @@ base="$out/$tag"
 print "Evidence in $base.*"
 inventory(){
   git ls-files -z Native | xargs -0 shasum -a256
-  shasum -a256 Tools/{linux-contract-init.cpp,linux-contract-vm.swift,check-linux-arm64.zsh,linux-mcp-peer.zsh} "$zig" "$image"
+  shasum -a256 Tools/{linux-contract-init.cpp,linux-contract-vm.swift,check-linux-arm64.zsh,linux-mcp-peer.zsh,linux-editor-x64.inputs} "$zig" "$image"
 }
 inventory >"$base.inputs"
-flags=(-target aarch64-linux-musl -std=c++20 -static -O1 -s -Werror=multichar -fexperimental-library
+target=aarch64-linux-musl
+init_flags=()
+if [[ ${4:-} == --emulate-x64 ]];then
+  target=x86_64-linux-musl
+  init_flags=(-DXMIND_TEST_QEMU_X64)
+  read -r hash url < <(grep '/qemu-user-static_.*_arm64.deb$' Tools/linux-editor-x64.inputs)
+  print -r -- "$hash  $out/${url:t}" | shasum -a256 -c -
+  ar -p "$out/${url:t}" data.tar.xz | tar -xOf - ./usr/bin/qemu-x86_64-static >"$base.qemu"
+  chmod 700 "$base.qemu"
+fi
+flags=(-target "$target" -std=c++20 -static -O1 -s -Werror=multichar -fexperimental-library
        -I Native/include -I Native/third_party -I Native/third_party/cpp-httplib -I Native/third_party/yaml-cpp/include)
 cases=(json_schema foreground_guard requested_source cli_plan_review model_stream mcp_wire)
 compile_case(){
@@ -28,8 +38,11 @@ compile_case(){
   shift
   print "Building $name"
   "$zig" c++ "${flags[@]}" "Native/tests/${name}_contract.cpp" "$@" -o "$base.$name"
+  if [[ $target == x86_64-linux-musl ]];then
+    file "$base.$name" | grep -F 'ELF 64-bit LSB executable, x86-64'
+  fi
 }
-"$zig" c++ -target aarch64-linux-musl -static -Os -s Tools/linux-contract-init.cpp -o "$base.init"
+"$zig" c++ -target aarch64-linux-musl "${init_flags[@]}" -static -Os -s Tools/linux-contract-init.cpp -o "$base.init"
 compile_case json_schema -I Native/third_party/jsoncons/include Native/src/{json_schema,mcp_wire}.cpp
 compile_case foreground_guard
 compile_case requested_source
@@ -45,6 +58,7 @@ swiftc Tools/linux-contract-vm.swift -o "$base.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$base.plist"
 codesign --force --sign - --entitlements "$base.plist" "$base.vm"
 members=("$tag.init")
+if [[ $target == x86_64-linux-musl ]];then members+=("$tag.qemu");fi
 for name in "${cases[@]}";do members+=("$tag.$name");done
 if [[ ${4:-} == --mcp ]]; then
   archive_mcp_peer
