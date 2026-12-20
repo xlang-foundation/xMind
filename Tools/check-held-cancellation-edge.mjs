@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 const { chromium } = createRequire(process.cwd() + "/package.json")(
   "playwright-core",
 );
-const [workspace, file] = process.argv.slice(2);
+const [workspace, file, mode] = process.argv.slice(2);
+const attached = mode === "--attach";
 const original = readFileSync(join(workspace, "tsconfig.json"));
 const db = new DatabaseSync(file, { readOnly: true });
 const browser = await chromium.launch({
@@ -62,10 +63,21 @@ try {
   );
   const question =
     "Read only the root tsconfig.json. What is moduleResolution? No edits or commands.";
+  if (attached) {
+    await page.locator("#details-files").click();
+    await page.getByRole("button", { name: "Attach tsconfig.json", exact: true }).click();
+    await page.locator("#prompt-files .prompt-file").filter({ hasText: "tsconfig.json" }).waitFor();
+  }
   await prompt.fill(question);
   await send.filter({ hasText: "Queue" }).click();
   const row = page.locator("#inbox-status .inbox-row");
   await row.waitFor();
+  const files = row.locator(".inbox-files");
+  if (attached) {
+    assert.equal(await files.locator("summary").innerText(), "Review file · tsconfig.json");
+    await files.locator("summary").click();
+    assert.equal(await files.locator("li").innerText(), "tsconfig.json");
+  }
   const [queued] = queue();
   assert.equal(queued.content, question);
   assert.equal(queued.state, "queued");
@@ -89,9 +101,11 @@ try {
   console.log("First turn", run.id, failure.reason, failure.status);
   assert.equal(failure.reason, "provider_http_error");
   assert.equal(failure.status, 503);
+  if (attached) assert.equal(await files.getAttribute("open"), "");
   await page.reload();
   await row.getByText(/An earlier turn failed/).waitFor();
   assert.equal(await sessions.inputValue(), id);
+  if (attached) assert.equal(await files.locator("li").textContent(), "tsconfig.json");
   const methods = [];
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Fetch.enable", {
@@ -124,6 +138,13 @@ try {
   await row.locator(".inbox-cancel").click();
   await page.getByRole("button", { name: "Edit cancelled prompt" }).click();
   assert.equal(await prompt.inputValue(), question);
+  if (attached) {
+    const reference = page.locator("#inbox-claims .inbox-files li");
+    await reference.waitFor();
+    assert.equal(await reference.innerText(), "tsconfig.json");
+    assert.equal(await page.locator("#prompt-files .prompt-file").count(), 0);
+    console.log("Restored text with a file reference and no staged attachment");
+  }
   assert.deepEqual(methods, ["DELETE", "GET"]);
   assert.deepEqual(codes, [204, 200]);
   assert.deepEqual(

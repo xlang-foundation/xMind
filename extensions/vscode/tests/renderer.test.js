@@ -5761,3 +5761,41 @@ test('MCP review rejects stale controls and ambiguous replies without displaying
     }
   }finally{r.dom.window.close();}
 });
+
+test('queued file paths stay reviewable across failure, cancellation and draft recovery',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  r.send({type:'sessions',sessions:[{id:'saved',title:'Current'}],selected:'saved'});
+  const files=['first','second'].map(folder_id=>({path:'src/<b>雪</b>\u202e.js',folder_id,name:'test.js'}));
+  const item={id:'q',session_id:'saved',state:'queued',content:'Review both files',files};
+  const refresh=()=>r.send({type:'inbox',items:[structuredClone(item)]});
+  item.files=[{path:'some/tsconfig.json',folder_id:'root',name:'tsconfig.json'}];refresh();
+  const file=doc.querySelector('#inbox-status .inbox-files');
+  assert.equal(file.querySelector('summary').textContent,'Review file · tsconfig.json');
+  assert.equal(file.querySelector('li').textContent,'some/tsconfig.json');
+  assert.equal(file.querySelector('li').title,'root');
+  item.files=[];refresh();assert.equal(doc.querySelector('.inbox-files'),null);
+  item.files=files;
+  refresh();
+  const details=doc.querySelector('#inbox-status .inbox-files');
+  details.open=true;details.firstChild.focus();
+  item.hold_reason='previous_turn_failed';refresh();
+  assert.equal(doc.activeElement,details.firstChild);
+  assert.equal(details.open,true);
+  const labels=section=>[...section.querySelectorAll('li')].map(li=>li.textContent);
+  assert.deepEqual(labels(details),['first / src/<b>雪</b>\\u202e.js','second / src/<b>雪</b>\\u202e.js']);
+  assert.equal(details.querySelector('b'),null);
+  doc.querySelector('.inbox-cancel').click();
+  const {ticket}=r.posted.at(-1),count=r.posted.length;
+  r.send({type:'inbox',items:[]});
+  r.send({type:'queued-input-cancelled',session:'saved',id:'q',ticket,heldText:item.content,heldFiles:files});
+  const notice=doc.getElementById('inbox-claims');
+  notice.querySelector('button').click();
+  assert.equal(notice.querySelector('details').open,true);
+  assert.deepEqual(labels(notice),labels(details));
+  assert.equal(doc.getElementById('prompt').value,item.content);
+  assert.equal(doc.querySelectorAll('.prompt-file').length,0);
+  assert.equal(r.posted.length,count);
+  notice.querySelector('button').click();assert.equal(notice.hidden,true);
+ }finally{r.dom.window.close();}
+});

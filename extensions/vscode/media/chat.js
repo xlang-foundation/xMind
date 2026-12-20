@@ -3996,7 +3996,26 @@ function showInboxClaim(run){
   row.append(node('span','The prompt already started. Queue cancellation did not stop run '+run+'.','inbox-text'),inspect,dismiss);
   inboxClaims.append(row);inboxClaims.hidden=false;
 }
-function offerHeldDraft(text){
+function showQueuedFiles(container,files){
+  let details=container.querySelector('.inbox-files');
+  if(!Array.isArray(files)||!files.length){details?.remove();return;}
+  if(!details){
+    details=node('details',undefined,'inbox-files');
+    details.append(node('summary'),node('ul'));
+    container.append(details);
+  }
+  // Show workspace identities too. Two project roots can have the same path.
+  const display=value=>String(value).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,
+    c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+  const paths=files.map(file=>display(file?.path||'Path unavailable')),folders=files.map(file=>display(file?.folder_id||''));
+  const label=paths.length===1?'Review file · '+paths[0].split('/').pop():'Review '+paths.length+' files';
+  if(details.firstChild.textContent!==label)details.firstChild.textContent=label;
+  const list=details.lastChild;
+  const labels=paths.map((path,i)=>folders[i]&&paths.indexOf(path)!==paths.lastIndexOf(path)?folders[i]+' / '+path:path);
+  if(list.children.length!==labels.length||labels.some((label,i)=>list.children[i].textContent!==label||list.children[i].title!==folders[i]))
+    list.replaceChildren(...labels.map((label,i)=>Object.assign(node('li',label),{title:folders[i]})));
+}
+function offerHeldDraft(text,files){
   const row=node('div',undefined,'inbox-row'),edit=node('button','Edit cancelled prompt'),dismiss=node('button','Dismiss');
   edit.type=dismiss.type='button';
   const close=()=>{row.remove();inboxClaims.hidden=!inboxClaims.childElementCount;};
@@ -4007,10 +4026,18 @@ function offerHeldDraft(text){
       byId('status').textContent='Finish or clear your current draft before restoring this prompt.';
       byId('prompt').focus();return;
     }
-    close();restoreFailedText(text);
+    if(files?.length){
+      edit.remove();
+      preview.firstChild.textContent='Text restored. Reattach any files you still need.';
+      preview.querySelector('details').open=true;
+    }else close();
+    restoreFailedText(text);
   };
-  row.append(node('span','Cancelled · '+text.slice(0,100)+(text.length>100?'…':'')+
-    ' · Text only. Reattach files before sending.','inbox-text'),edit,dismiss);
+  const preview=node('div',undefined,'inbox-text');
+  preview.append(node('span','Cancelled · '+text.slice(0,100)+(text.length>100?'…':'')+
+    (files?.length?' · Restores text only.':'')));
+  showQueuedFiles(preview,files);
+  row.append(preview,edit,dismiss);
   inboxClaims.append(row);inboxClaims.hidden=false;
 }
 let inboxDescription=0;
@@ -4049,6 +4076,7 @@ function describeQueuedPrompt(row,button,item,index,total,suffix){
     const full=text.querySelector('pre');
     if(full.textContent!==content)full.textContent=content;
   }
+  showQueuedFiles(text,item.files);
   return text;
 }
 function settleInboxCancel(button){
@@ -4708,7 +4736,7 @@ window.addEventListener('message',event=>{
         refreshSendControl();
       }
     }
-    if(typeof m.heldText==='string'&&m.heldText.trim()&&m.heldText.length<=1048576)offerHeldDraft(m.heldText);
+    if(typeof m.heldText==='string'&&m.heldText.trim()&&m.heldText.length<=1048576)offerHeldDraft(m.heldText,Array.isArray(m.heldFiles)?m.heldFiles:[]);
   }
   else if(m.type==='queued-started'){byId('status').textContent='Queued prompt started';}
   else if(m.type==='runs'){

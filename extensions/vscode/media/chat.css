@@ -64,6 +64,9 @@ footer>details{flex:0 1 auto;min-height:24px;overflow:auto}
 #inbox-claims .inbox-row{flex-wrap:wrap;align-items:center}
 #inbox-claims .inbox-text{flex:1 1 180px}
 #inbox-claims button{padding:4px 8px;font-size:12px}
+.inbox-files summary{cursor:pointer;font-weight:600}
+.inbox-files ul{margin:3px 0;padding-left:18px;max-height:120px;overflow:auto}
+.inbox-files li{font-family:var(--vscode-editor-font-family,monospace);white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:isolate;direction:ltr}
 .inbox-summary{font-weight:600;margin-bottom:4px}.inbox-row{display:flex;gap:8px;align-items:flex-start;padding:3px 0}.inbox-text{min-width:0;flex:1;overflow-wrap:anywhere}.inbox-cancel{flex:none;padding:2px 7px;font-size:10px}
 
 .permission-grant{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;border:1px solid var(--vscode-panel-border);border-radius:6px;padding:10px;margin:8px 0;overflow-wrap:anywhere}.permission-grant strong,.permission-grant p{grid-column:1}.permission-grant button{grid-column:2;grid-row:1/3;align-self:center}.permission-grants-dialog{width:min(680px,calc(100vw - 36px));max-height:80vh;overflow:auto}

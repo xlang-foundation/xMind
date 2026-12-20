@@ -1924,13 +1924,14 @@ test('confirmed cancellation survives a disconnected editor queue refresh',async
  const h=harness(options);await h.commands.get('agentflow.open')();const view=h.views[0];
  try{
   const receipt={id:'q1',session_id:'saved',state:'cancelled',workspace_id:h.backendOwners[0].metadata.workspace_id,workspace_revision:1,created_ms:10};
-  const item={...receipt,content:'edit this',state:'queued',hold_reason:'previous_turn_failed'};
+  const item={...receipt,content:'edit this',files:[{path:'src/example.js',folder_id:'root',name:'example.js'}],state:'queued',hold_reason:'previous_turn_failed'};
   options.inboxItems.push(item,{...item,id:'q2',content:'keep this'});
   options.cancelReceipt=receipt;
   view.receive({type:'ready'});await until(()=>view.posted.some(m=>m.type==='inbox'));
   view.receive({type:'cancel-inbox',expectedSession:'saved',id:item.id,ticket:'remove'});
   await until(()=>view.posted.some(m=>m.type==='inbox-cancel-settled'));
   assert.ok(options.inboxReadError);
+  assert.deepEqual(view.posted.find(m=>m.type==='queued-input-cancelled').heldFiles,item.files);
   assert.deepEqual(view.posted.filter(m=>m.type==='queued-input-cancelled').map(m=>m.heldText),[item.content]);
   assert.deepEqual(view.posted.findLast(m=>m.type==='inbox').items.map(i=>i.id),['q2']);
  }finally{view.close();}
