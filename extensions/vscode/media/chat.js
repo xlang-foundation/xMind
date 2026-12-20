@@ -1954,6 +1954,7 @@ function indexFailedPrompts(history,turns){
     const text=originalPromptText(message.data?.content,message.data?.files);
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
       (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text,deadline:turnDeadline(turn),
+        singleRequest:turn.first===turn.last&&turn.requests.length===1,
         followUp:turn.first===latestUser&&!text.trimStart().startsWith('/')&&
           (message.data.files==null||(Array.isArray(message.data.files)&&!message.data.files.length))});
   }
@@ -2006,6 +2007,33 @@ function receiveFailedPrompt(result){
   if(saved.revisionDraft)saved.revisionDraft(text);
   else restoreFailedText(text,failedRetryAt);
 }
+function syncTimeoutRecovery(){
+  const note=byId('turn-deadline-note'),button=byId('edit-failed-prompt');
+  if(!note||!failedActionList)return;
+  const run=failedRun,source=failedPrompts.get(run);
+  const scoped=run&&byId('runs').value===run&&!currentOperations.some(op=>op.run_id===run);
+  const retry=scoped&&source&&source.key===draftKey&&source.followUp&&source.singleRequest&&
+    source.deadline?.kind==='first'&&matchesTimeout(note.dataset,source.deadline);
+  if(button&&pendingPrompt?.button!==button){
+    button.textContent=retry?'Draft retry':'Edit prompt';
+    button.title=retry?'Restore the original prompt for review. Choose Send separately to retry.':
+      'Copy the original text into an empty draft. No files are attached or actions repeated.';
+  }
+  // A timeout can precede any operation snapshot. If an operation arrives
+  // later, use the existing action-aware report instead.
+  const previous=byId('copy-timeout-report');
+  if(!scoped){previous?.remove();return;}
+  if(previous)return;
+  const copy=node('button','Copy timeout report');
+  copy.id='copy-timeout-report';copy.type='button';
+  copy.title='Copy the recorded timeout and timing only. Excludes the prompt and tool data.';
+  copy.onclick=()=>{
+    if(!copy.isConnected||failedRun!==run||byId('runs').value!==run||currentOperations.some(op=>op.run_id===run))return;
+    requestCopy(copy,[failedActionList.dataset.reason,note.textContent,
+      note.dataset.elapsed?'Request duration '+note.dataset.elapsed+' ms':''].filter(Boolean).join('\n'));
+  };
+  failedActionList.before(copy);
+}
 function syncFailedPrompt(){
   const previous=byId('edit-failed-prompt'),source=failedPrompts.get(failedRun);
   syncFollowUp();
@@ -2014,6 +2042,7 @@ function syncFailedPrompt(){
     const deadline=source?.key===draftKey&&byId('runs').value===failedRun?source?.deadline:undefined;
     note.textContent=deadline&&matchesTimeout(note.dataset,deadline)?deadline.text:'';
     note.hidden=!note.textContent;
+    syncTimeoutRecovery();
   }
   if(!source||source.key!==draftKey||byId('runs').value!==failedRun){
     if(!pendingPrompt?.revisionDraft)clearPromptLookup();
@@ -2031,12 +2060,18 @@ function syncFailedPrompt(){
       byId('status').textContent='Your current draft is kept. Finish or clear it before editing this prompt.';
       prompt.focus();return;
     }
-    if(saved.text)return restoreFailedText(saved.text,failedRetryAt);
+    if(saved.text){
+      restoreFailedText(saved.text,failedRetryAt);
+      if(button.textContent==='Draft retry')
+        byId('status').textContent='Retry drafted. Review the prompt, then choose Send to start a new turn.';
+      return;
+    }
     lookupPrompt(button,failedRun,saved);
   };
   // Prompt metadata can arrive after Review is already clickable. Keep
   // the distance from those actions to the bottom of the chat stable.
   failedActionList.before(button);
+  syncTimeoutRecovery();
 }
 let failedRun,failedActionList,failedActionKey,failedRetryAt;
 function resetFailure(){
@@ -2406,6 +2441,7 @@ function syncFollowUp(){
 }
 function syncFailedActions(){
   if(!failedRun||!failedActionList)return;
+  syncTimeoutRecovery();
   const actions=recordedActions(failedRun);
   const signature=JSON.stringify(actions.map(([id,label])=>[id,label,operationRows.get(id).facts]));
   if(failedActionKey===signature){syncFollowUp();return;}
@@ -2593,6 +2629,7 @@ function runFailure(data,runId,seq){
     note.dataset.timeout=data.timeout_kind;
     note.dataset.output=typeof data.received_output==='boolean'?String(data.received_output):'unknown';
     note.dataset.silentStream=String(data.received_output===false&&data.response_format==='stream'&&!validCount(data.first_token_ms));
+    if(validCount(data.elapsed_ms))note.dataset.elapsed=String(data.elapsed_ms);
     card.append(note);
   }
   showInterruptedReply(card,runId,data);

@@ -27,6 +27,7 @@ backend or a Linux desktop.
 The [ISSN exercise](20261220-issn.md) verified a live stale-build refusal,
 a corrected build and a duplicate skip. The agent needed follow-up and
 the demonstration request timed out, so this is a failed C++ attempt.
+See the [timeout recovery checks](20261220-timeout-draft.md) for the separate retry.
 
 The [Vue build](20261219-linux-vue-live.md) needed assistance. The
 [C++ trial](20261219-linux-cpp-build.md) began with existing files. The

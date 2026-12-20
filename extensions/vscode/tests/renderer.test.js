@@ -5982,6 +5982,47 @@ test('cache rates preserve small hits, misses and incomplete reporting in both v
  }finally{r.dom.window.close();}
 });
 
+for(const order of ['event-first','metrics-first'])test('first output timeout prepares a local retry and a private report '+order,()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='a'.repeat(32),session_id='review';
+ const limits={first_output_ms:300000,deadline_ms:480000,idle_ms:60000,remaining_ms:569400,run_ms:600000};
+ const data={reason:'provider_timeout',timeout_kind:'deadline',deadline_ms:300000,received_output:false,
+  response_format:'stream',phase:'response_body',elapsed_ms:300163,message:'SECRET'};
+ const last={...data,limits,status:'failed',failure:'provider_timeout',ms:300163};
+ const message={id:'msg_5',seq:5,role:'user',data:{content:'Run ./PRIVATE'}};
+ const transcript=(changes={},history=[message])=>r.send({type:'transcript',history,
+  turnMetrics:[{session_id,run_id,first:5,last:5,state:'failed',failure_reason:'provider_timeout',requests:[last],...changes}]});
+ const fail=()=>r.send({type:'event',event:{run_id,seq:12,kind:'run.failed',data}});
+ const edit=()=>doc.getElementById('edit-failed-prompt'),prompt=doc.getElementById('prompt');
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Review'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  if(order==='event-first'){fail();transcript();}else{transcript();fail();}
+  assert.equal(edit().textContent,'Draft retry');
+  const copy=doc.getElementById('copy-timeout-report');
+  copy.click();
+  assert.equal(r.posted.at(-1).type,'copy');
+  const report=r.posted.at(-1).text;
+  assert.match(report,/first output limit of 300s/);
+  assert.match(report,/300163 ms/);
+  assert.doesNotMatch(report,/SECRET|PRIVATE|\.\//);
+  prompt.value='Existing draft';edit().click();assert.equal(prompt.value,'Existing draft');
+  prompt.value='';edit().click();assert.equal(prompt.value,message.data.content);
+  assert.match(doc.getElementById('status').textContent,/review.*send/i);
+  assert.ok(!r.posted.some(m=>m.type==='send'));
+  for(const changes of [{last:6},{requests:[last,last]},{requests:[{...last,received_output:true}]},
+    {requests:[{...last,deadline_ms:1000}]}]){
+   transcript(changes);assert.equal(edit().textContent,'Edit prompt');
+  }
+  transcript({},[message,{id:'msg_6',seq:6,role:'user',data:{content:'Next'}}]);
+  assert.equal(edit().textContent,'Edit prompt');
+  transcript();
+  r.send({type:'operations',operations:[{...processProposalFixture(),run_id,state:'uncertain'}]});
+  assert.equal(edit().textContent,'Edit prompt');
+  assert.ok(!doc.getElementById('copy-timeout-report'));
+  const n=r.posted.length;copy.click();assert.equal(r.posted.length,n);
+ }finally{r.dom.window.close();}
+});
+
 for(const order of ['event-first','metrics-first'])test('a matched silent stream identifies its first output deadline '+order,()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='a'.repeat(32),session_id='review';
  const limits={first_output_ms:300000,deadline_ms:480000,idle_ms:60000,remaining_ms:569400,run_ms:600000};
