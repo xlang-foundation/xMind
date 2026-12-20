@@ -1,4 +1,4 @@
-// For a trusted local benchmark with sequential calls, including stops and timeouts.
+// For a trusted local benchmark with sequential calls, including provider failures.
 // Pass an already connected Playwright Edge page. Read only outcome, timing and token
 // fields from the journal. Do not use browser API responses as ground truth.
 import assert from 'node:assert/strict';
@@ -31,10 +31,11 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
     const outcome=db.prepare(`SELECT kind,json_extract(payload,'$.action_error') error,
       json_extract(payload,'$.first_token_ms') first_ms,json_extract(payload,'$.received_output') received,
       json_extract(payload,'$.elapsed_ms') elapsed,
-      json_extract(payload,'$.reason') reason,json_extract(payload,'$.rejected_attempt') rejected
+      json_extract(payload,'$.reason') reason,json_extract(payload,'$.rejected_attempt') rejected,
+      json_extract(payload,'$.status') status,json_extract(payload,'$.protocol_error_code') protocol
       FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 1`);
-    const timeout=db.prepare(`SELECT 1 FROM events WHERE run_id=? AND kind='run.failed'
-      AND json_extract(payload,'$.reason')='provider_timeout'`);
+    const responses=db.prepare(`SELECT json_extract(payload,'$.status') status
+      FROM events WHERE run_id=? AND seq>? AND seq<? AND kind='model.http_response'`);
     return runs.map(({id,state})=>{
       assert.ok(['completed','failed','cancelled'].includes(state),'Wait until all turns settle');
       const calls=[],rows=events.all(id);
@@ -52,6 +53,27 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
         const end=rows[i++];
         assert.equal(end?.kind,'budget.model_call.finished');
         assert.ok(start.attempt && start.attempt===end.attempt);
+        const next=outcome.get(id,end.seq);
+        const failure=next?.kind==='run.failed'?next.reason:null;
+        const labels=[];
+        const providerFailure=failure==='provider_http_error'||failure==='provider_protocol_error';
+        if(providerFailure){
+          assert.equal(state,'failed');
+          assert.equal(i,rows.length,'Failure must terminate the last attempt');
+          const response=responses.all(id,start.seq,end.seq);
+          assert.equal(response.length,1,'Require one HTTP response on the failed attempt');
+          if(failure==='provider_http_error'){
+            assert.ok(Number.isInteger(next.status)&&next.status>=400&&next.status<=599,'Invalid HTTP error status');
+            assert.equal(response[0].status,next.status,'HTTP error status mismatch');
+            labels.push('Failed','Provider HTTP error','HTTP '+next.status);
+          }else{
+            // Only the observed stream failure is independently verified here.
+            // Never derive expected UI text from arbitrary provider strings.
+            assert.ok(next.protocol==='chat_stream_error','Unverified protocol failure');
+            assert.equal(response[0].status,200,'Expected successful HTTP transport');
+            labels.push('Failed','Provider stream error');
+          }
+        }
         if(rows[i]?.kind==='agent.read_answer_retry'){
           const retry=rows[i++];
           assert.equal(previous.get(id,retry.seq).seq,end.seq,'Retry must follow the rejected attempt');
@@ -59,7 +81,8 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
           assert.equal(retry.received,0);
           assert.equal(end.first_ms,null);
           assert.equal(rows[i]?.kind,'budget.model_call.started');
-        }else if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&timeout.get(id))),
+        }else if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&
+          (failure==='provider_timeout'||providerFailure))),
           'Unexpected missing provider receipt');
         const {input,output,cache}=usage??{input:null,output:null,cache:null};
         if(end.elapsed===null)assert.ok([start.at_ms,end.at_ms].every(Number.isSafeInteger));
@@ -73,9 +96,7 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
         let first=end.first_ms;
         const empty=emptyReply.all(id,start.seq,end.seq);
         assert.ok(empty.length<=1,'Ambiguous empty response');
-        const next=outcome.get(id,end.seq);
-        const labels=[];
-        if(next?.kind==='run.failed'&&next.reason==='provider_timeout'){
+        if(failure==='provider_timeout'){
           assert.equal(i,rows.length,'Timeout must terminate the last attempt');
           assert.equal(state,'failed');
           labels.push('Failed','Provider timeout');

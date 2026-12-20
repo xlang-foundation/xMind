@@ -118,6 +118,8 @@ int main(int argc,char** argv) {
                 execl(argv[i],argv[i],"/node","/peer.mjs","/tmp",static_cast<char*>(nullptr));
             else if(std::strcmp(argv[i],"/mcp_dispatch")==0)
                 execl(argv[i],argv[i],"/tmp","/","/tmp","/node","/dispatch.mjs",static_cast<char*>(nullptr));
+            else if(std::strcmp(argv[i],"/usage_ledger")==0)
+                execl("/node","/node","/check-edge-usage.test.mjs",static_cast<char*>(nullptr));
             else if(std::strcmp(argv[i],"/http_cli")==0){
                 execl("/node","/node","/http_cli_contract.mjs","/xmind_server","/xmind_cli","/","/tmp",static_cast<char*>(nullptr));
             }

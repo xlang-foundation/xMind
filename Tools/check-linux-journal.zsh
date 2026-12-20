@@ -60,6 +60,7 @@ while read -r sha package member soname;do
   extra+=("$soname")
 done <"$tools/linux-journal-libraries.txt"
 inventory(){
+  shasum -a256 "$tools"/check-edge-usage{,.test}.mjs
   (cd "$app"; find Native -type f ! -name .DS_Store -print0 | LC_ALL=C sort -z | xargs -0 shasum -a256)
   (cd "$xlang"; git ls-files -z src modules/{sqlite,ctypes} sdk third_party/{bzip2,zlib,sqlite,nlohmann_json} CMakeLists.txt | xargs -0 shasum -a256)
   shasum -a256 "$tools"/{linux-contract-init.cpp,linux-contract-vm.swift,linux-journal-build.mjs,check-linux-journal.zsh} "$zig" "$image" "$tools/linux-journal-libraries.txt" node-v26.12.0-linux-arm64 "${extra[@]}" ffi.h ffitarget.h openssl/*.h curl/*.h libffi.so.8 libcrypto.so.3
@@ -71,7 +72,7 @@ ninja -f linux-journal.ninja -j 4
 swiftc "$tools/linux-contract-vm.swift" -o "$tag.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$tag.plist"
 codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
-cases=(sqlite repository persistence_service session_inbox mcp_dispatch http_cli)
+cases=(sqlite repository persistence_service session_inbox mcp_dispatch http_cli usage_ledger)
 libs=(libffi.so.8 libcrypto.so.3 libxlang3_runtime.so "${extra[@]}")
 for lib in ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2; do
   extract_member libc6_2.36-9+deb12u14_arm64.deb "./lib/aarch64-linux-gnu/$lib" "$tag.$lib"
@@ -83,6 +84,11 @@ scripts=(http_cli_contract cli_chat_queue cli_usage_presentation)
 entries=()
 for name in "${scripts[@]}";do
   cp "$app/Native/tests/$name.mjs" "linux-$name.mjs"
+  entries+=("linux-$name.mjs")
+done
+for name in check-edge-usage check-edge-usage.test;do
+  cp "$tools/$name.mjs" "linux-$name.mjs"
+  scripts+=("$name")
   entries+=("linux-$name.mjs")
 done
 # Archive explicit files only. No host environment, database or mount.
