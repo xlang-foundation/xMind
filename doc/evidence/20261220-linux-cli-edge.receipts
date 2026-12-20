@@ -1,0 +1,15 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /web_ui
+HANDOFF model 1
+HANDOFF CLI 56edcdfecfc3b43eb9f7f418748abe50 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF journal {"runs":[{"id":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","session_id":"56edcdfecfc3b43eb9f7f418748abe50","state":"completed"},{"id":"c86ee7226705474b9a5229fc63f4936a","session_id":"56edcdfecfc3b43eb9f7f418748abe50","state":"completed"}],"ops":[{"id":"3091e7e82701a0901ad1632b3f0ed078","run_id":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","tool":"create_file","state":"succeeded"},{"id":"6a8987d83aa6011703a1005ddb1d0992","run_id":"c86ee7226705474b9a5229fc63f4936a","tool":"run_process","state":"succeeded"}],"calls":4}
+HANDOFF PASS 2 turns 4 requests 5 tests
+XMIND WAIT /web_ui status=0
+XMIND GUEST PASS
+EDGE approve {"session":"56edcdfecfc3b43eb9f7f418748abe50","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"3091e7e82701a0901ad1632b3f0ed078"}
+EDGE approve {"session":"56edcdfecfc3b43eb9f7f418748abe50","run":"c86ee7226705474b9a5229fc63f4936a","operation":"6a8987d83aa6011703a1005ddb1d0992"}
+EDGE HANDOFF PASS 159.0.4402.72

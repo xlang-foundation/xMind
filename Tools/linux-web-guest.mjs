@@ -17,12 +17,17 @@ if (vue) live.prepareProvider();
 else if (live) live.prepare(workspace);
 else copyFileSync("/package.json", workspace + "/package.json");
 const catalogueCheck = !live && existsSync("/catalogue-check");
-if (catalogueCheck) {
+const handoffCheck = !live && existsSync("/linux-handoff-guest.mjs");
+if (catalogueCheck || handoffCheck) {
   mkdirSync("/etc/ssl/certs", { recursive: true });
   writeFileSync("/tmp/state.key", randomBytes(64), { flag: "wx", mode: 0o600 });
 }
-const outage = (vue || catalogueCheck) && existsSync("/receipt-outage.mjs")
-  ? await (await import("./receipt-outage.mjs")).outage() : null;
+let outage;
+if (handoffCheck) {
+  outage = await (await import("./linux-handoff-guest.mjs")).handoff(workspace);
+} else if ((vue || catalogueCheck) && existsSync("/receipt-outage.mjs")) {
+  outage = await (await import("./receipt-outage.mjs")).outage();
+}
 const recovery = !live && existsSync("/mcp-mode")
   ? await (await import("./linux-mcp-guest.mjs")).prepare(workspace) : null;
 const start = () => spawn(
@@ -37,7 +42,7 @@ const start = () => spawn(
     "/stdlib",
     "--workspace",
     workspace,
-    ...(live && !existsSync("/check-vue-readonly.mjs")
+    ...((live || handoffCheck) && !existsSync("/check-vue-readonly.mjs")
       ? ["--workspace-edits", "approved", "--web-commands", "approved"]
       : []),
     "--port",

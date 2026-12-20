@@ -76,21 +76,33 @@ if [[ ${7:-} == --contracts ]]; then
     Native/tests/{posix_session_model,cli_host_retry,cli_a2a_resubscribe,application_cli_contract,edit_skip_replay,mcp_recovery_cli_contract,posix_mcp_dispatch_peer}.mjs
   cat "$tag.cpio" "$tag.contracts" "$tag.validator" >"$tag.tests.cpio"
   shasum -a256 "$tag.tests.cpio" linux-commands linux-mcp_dispatch >>"$tag.inputs"
-  # Private loopback TLS peer for saved-profile discovery. The guest has no upstream relay.
+  # Private loopback TLS peers for discovery and CLI handoff. The guest has no upstream relay.
   (
     for part in key crt catalogue.cpio catalogue-add;do [[ ! -e "$tag.$part" ]] || exit 1;done
     trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    touch "$tag.catalogue-check"
-    tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," -s ",^$tag.catalogue-check$,catalogue-check," "$tag.key" "$tag.crt" "$tag.catalogue-check" \
-      -C "$tools" receipt-outage.mjs linux-web-guest.mjs
-    cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
-    node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" catalogue >"$tag.catalogue.result" 2>"$tag.catalogue.console"
+    for mode in catalogue handoff;do
+      if [[ $mode == catalogue ]];then
+        peer=receipt-outage.mjs
+        touch "$tag.catalogue-check"
+        marker=("$tag.catalogue-check")
+      else
+        peer=linux-handoff-guest.mjs
+        marker=()
+      fi
+      tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
+        -s ",^$tag.catalogue-check$,catalogue-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs
+      cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
+      node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
+      grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+    done
+    grep -F "EDGE HANDOFF PASS" "$tag.handoff.result"
+    grep -F "HANDOFF PASS 2 turns 4 requests 5 tests" "$tag.handoff.console"
+    node "$tools/handoff-edge.mjs" --verify "$tag.handoff.console" "$tag.handoff.result"
     grep -F "EDGE DISCOVERY RECOVERY PASS" "$tag.catalogue.result"
     grep -F "LINUX CLI CATALOGUE PASS 4 reads 0 profile or session changes" "$tag.catalogue.console"
     grep -F "LINUX CATALOGUE PASS 2 reads 0 inference calls" "$tag.catalogue.console"
-    grep -F 'XMIND GUEST PASS' "$tag.catalogue.console"
   )
   for mode in peer-error disconnect inherited-write;do
     print -r -- "$mode" > "$tag.mode"

@@ -99,7 +99,10 @@ if (driver === "--mac") {
     ]);
     server.listen(56385, "127.0.0.1");
     await once(server, "listening");
-    if (mode==="catalogue") {
+    if (mode==="handoff") {
+      const {handoffEdge}=await import("./handoff-edge.mjs");
+      await handoffEdge(chromium);
+    } else if (mode==="catalogue") {
       const { checkDiscovery } = await import("./check-discovery-edge.mjs");
       await checkDiscovery(56385,true);
     } else if (mode) {
