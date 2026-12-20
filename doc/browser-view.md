@@ -14,6 +14,13 @@ current browser paint, layout, input or installed editor activation.
 
 xMind has a local HTML view using the same conversation renderer and native API client as the VS Code extension. The webpage places workspaces and their sessions on the left, the conversation in the middle, and optional Files, Changes and Activity views on the right. The global toolbar identifies the current workspace and session and toggles either sidebar. Both dividers support dragging and keyboard resizing; their widths are remembered as non-secret appearance preferences. Provider, model and permission controls sit beside the composer. The terminal opens at the bottom of the right sidebar.
 
+Open **Activity → Finished** to check a workspace search. The row shows
+matches and files scanned. Ignored entries matched repository ignore
+rules. Skipped entries could not be searched. On macOS and Linux, a
+partial result also gives the recorded limit when available. Narrow the
+directory or use a more specific search before relying on a reference
+count. The activity row omits the search string and matching source.
+
 If an open tab retains a session from a replaced web owner, it reconnects
 through the existing local session flow and restores its workspace and
 conversation. The draft stays in the composer. No failed command or message

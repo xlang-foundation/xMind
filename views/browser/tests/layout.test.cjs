@@ -195,7 +195,9 @@ test('Activity shows bounded search coverage without copying queries or source l
   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
   const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
   send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
-  for(const [id,stats] of [['root',{matches:1,scanned_files:2,skipped_entries:1,truncated:true}],
+  for(const [id,stats] of [['root',{matches:1,scanned_files:2,skipped_entries:1,ignored_entries:3,truncated:true,
+                                    limits:['matches','private-detail','matches','time','__proto__']}],
+                           ['legacy',{matches:2,scanned_files:4,truncated:true}],
                            ['sub',{matches:0,scanned_files:1,truncated:false}],
                            ['bad',{matches:'private',scanned_files:1,truncated:false}]]){
    const data={activity_id:id,name:'search_files',arguments:{path:id==='root'?'.':'src',query:'private-query'}};
@@ -203,9 +205,12 @@ test('Activity shows bounded search coverage without copying queries or source l
    send({type:'event',event:{run_id:'root',kind:'tool.completed',data:{...data,data:{...stats,text:'private-source'}}}});
   }
   const rows=[...doc.querySelectorAll('.activity-item')].map(e=>e.textContent);
-  assert.equal(rows.length,3);
-  assert.match(rows[0],/Workspace.*1 match · 2 files · 1 skipped · Partial results/);
-  assert.match(rows[1],/0 matches · 1 file/);assert.doesNotMatch(rows[1],/Partial results/);
+  assert.equal(rows.length,4);
+  assert.match(rows[0],/Workspace.*1 match · 2 files · 3 ignored · 1 skipped · Partial results \(match limit, time limit\)/);
+  assert.doesNotMatch(rows[0],/private-detail|__proto__/);
+  assert.match(doc.querySelector(".activity-item summary").getAttribute("aria-label"),/Partial results \(match limit, time limit\)/);
+  assert.match(rows[1],/2 matches · 4 files · Partial results/);
+  assert.match(rows[2],/0 matches · 1 file/);assert.doesNotMatch(rows[2],/Partial results/);
   assert.doesNotMatch(rows.join(' '),/private/);
  }finally{win.close();}
 });

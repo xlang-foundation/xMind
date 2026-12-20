@@ -406,6 +406,12 @@
   let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart,awaitingSince;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
+  const searchLimits=new Map([
+    ['matches','match limit'],['output','result size limit'],['time','time limit'],
+    ['bytes','file size budget'],['files','file count limit'],['entries','entry limit'],
+    ['directories','directory limit'],['listing','directory listing limit'],
+    ['ignore_metadata','ignore file limit'],['ignore_matching','ignore rule limit']
+  ]);
   const executingCommand=row=>row.kind==='command'&&row.state==='running'&&row.operationPhase==='executing'&&row.card.dataset.phase==='working';
   function tickActivity(){
     const time=Date.now(),active=[...activityRows.values()].filter(row=>row.state==='running');
@@ -647,7 +653,7 @@
     row.summary.title=(row.isMcp?row.card.querySelector('strong').textContent:row.label)+(row.resource?' · '+row.resource:'')+' · '+phaseLabel;
     const assertion=row.evidence?.browser_check;
     const detail=phase==='failed'&&assertion?.startsWith('failed')?assertion.slice('failed · '.length):assertion;
-    for(const field of [exit,processTime,toolTime,tests,row.readRange,detail])if(field)row.summary.title+=' · '+field;
+    for(const field of [exit,processTime,toolTime,tests,row.readRange,row.searchReport,detail])if(field)row.summary.title+=' · '+field;
     row.summary.setAttribute('aria-label',row.summary.title);row.card.classList.toggle('needs-review',phase==='waiting');
   }
   let stoppingRun,terminalSnapshot,streamNotice;
@@ -874,21 +880,28 @@
         if(typeof revision==='string'&&/^[0-9a-f]{64}$/.test(revision))evidence.content_sha256=revision;
       }
     }
-    if(row.name==='search_files'&&state==='completed'&&Number.isSafeInteger(result?.matches)&&result.matches>=0&&
+    if(row.name==='search_files'&&!row.isMcp&&state==='completed'&&Number.isSafeInteger(result?.matches)&&result.matches>=0&&
        Number.isSafeInteger(result.scanned_files)&&result.scanned_files>=0&&typeof result.truncated==='boolean'){
       const {matches,scanned_files,truncated}=result;
       const skipped=Number.isSafeInteger(result.skipped_entries)&&result.skipped_entries>0?result.skipped_entries:0;
+      const ignored=Number.isSafeInteger(result.ignored_entries)&&result.ignored_entries>=0?result.ignored_entries:undefined;
+      const limits=truncated&&Array.isArray(result.limits)?
+        [...new Set(result.limits.slice(0,10).filter(key=>searchLimits.has(key)))]:[];
       const report=matches+(matches===1?' match':' matches')+' · '+scanned_files+(scanned_files===1?' file':' files')+
-        (skipped?' · '+skipped+' skipped':'')+(truncated?' · Partial results':'');
+        (ignored?' · '+ignored+' ignored':'')+(skipped?' · '+skipped+' skipped':'')+
+        (truncated?' · Partial results':'')+(limits.length?' ('+limits.map(key=>searchLimits.get(key)).join(', ')+')':'');
+      row.searchReport=report;
       row.duration.before(make('small',report));
       Object.assign(evidence,{matches,scanned_files,truncated,skipped_entries:skipped});
+      if(ignored!==undefined)evidence.ignored_entries=ignored;
+      if(limits.length)evidence.limits=limits;
     }
     row.evidence=evidence;row.detail.textContent=JSON.stringify(evidence,null,2);
   };
   function saveEarlier(saved,row){
     if(saved.state==='failed')earlierFailures--;
     Object.assign(saved,{state:row.card.dataset.state,phase:row.card.dataset.phase,
-      toolState:row.state,resource:row.resource,elapsed:row.elapsed,readRange:row.readRange,
+      toolState:row.state,resource:row.resource,elapsed:row.elapsed,readRange:row.readRange,searchReport:row.searchReport,
       fixed:[...row.summary.querySelectorAll('small')].filter(el=>
         el!==row.duration&&el!==row.testLabel&&el!==row.checkLabel).map(el=>el.textContent),
       title:row.summary.querySelector('strong').textContent,
@@ -914,7 +927,7 @@
   function refreshEarlier(saved,completion){
     const row=makeActivityRow(saved.scope,{name:saved.name,operation_id:saved.boundId,arguments:{action:saved.action}});
     Object.assign(row,{state:saved.toolState,resource:saved.resource,elapsed:saved.elapsed,
-      readRange:saved.readRange,evidence:JSON.parse(saved.detail),operationPhase:saved.operationPhase,
+      readRange:saved.readRange,searchReport:saved.searchReport,evidence:JSON.parse(saved.detail),operationPhase:saved.operationPhase,
       receipt:saved.receipt,check:saved.check});
     row.card.dataset.state=saved.state;
     row.summary.querySelector('strong').textContent=saved.title;

@@ -58,3 +58,37 @@ runs verified all inputs (26 Mac and 19 Linux). The Mac workspace
 and nested checkout status and diff hashes matched before and after.
 All three temporary files were absent afterward. Private receipt stems
 are switch1421 and switch1420.handoff-source.
+
+## Activity search coverage
+
+The current replay first requests a single matching line across
+packages. The tool result must be truncated with the matches limit.
+The second search returns all four lines. Edge opens Activity and
+expands Finished. The first summary and its accessible name must say
+“Partial results (match limit)”. The next summary must show four matches
+and a positive ignored count without a partial warning. Repeat after
+reload. Neither row may contain the query or decoy. Check the search
+receipts in SQLite and complete the original conflict and recovery test.
+
+| Runtime | Session | Full search | Requests by turn |
+| --- | --- | --- | --- |
+| Mac 1424 | 3e8df030de3cac1a337e461832727a2f | 575 files, 12 ignored | 6, 4, 3 |
+| Linux 1426 | d6a86f4ccba7f5e7f4e05a98de6bb155 | 573 files, 1 ignored | 6, 4, 3 |
+
+The first Mac driver 1423 timed out looking for the hidden summary
+inside collapsed Finished. The final driver opens it through the UI.
+Both final runs recorded SOURCE COVERAGE RELOAD PASS and matching
+Edge and journal session IDs. The guest exited successfully. All 49
+layout tests passed, including legacy events and unknown limit strings.
+The controlled peer and benchmark scope described above still apply.
+
+Mac build 1422 and Linux build 1425 verified 1,028 and 1,081 inputs.
+The Mac service was updated and Edge reconnected to the selected
+benchmark with Send enabled.
+
+| Build | SHA-256 |
+| --- | --- |
+| Mac deployed | `4f9627ef1b1c07ad4e88afccf86bf47c1bc19c1f25a6d612da426ef8369608ed` |
+| Mac test runtime | `bcc4307391c68c141bc1b5b6ec57caae3d91ebc27f88b9ea6ebe2ad608d03bd3` |
+| Linux ARM64 | `558b41567ed81e0d7c0e222b727033310f1277369b7e7cc7bc9ace766c3ef99c` |
+| Browser layout | `5748c753533a18e17573f45768c259cc4adec5dd699ebc6a45c7a3ca90a3ce12` |

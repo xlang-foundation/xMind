@@ -30,12 +30,19 @@ export function sourcePeer(root,local){
   const original=get(vue);
   return {
     reply(step,body,call,previous){
-      const turn=step<=5?0:step<=9?1:2;
+      const turn=step<=6?0:step<=10?1:2;
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[turn]));
       assert.ok(!JSON.stringify(body.messages).includes("ignored-decoy"));
       const result=()=>JSON.parse(previous());
-      if(step===1)return call("search_files",{path:"packages",query:"xmindPreviewTotal"});
+      if(step===1)return call("search_files",{path:"packages",query:"xmindPreviewTotal",limit:1});
       if(step===2){
+        const limited=result();
+        assert.equal(limited.matches.length,1);
+        assert.equal(limited.truncated,true);
+        assert.deepEqual(limited.limits,["matches"]);
+        return call("search_files",{path:"packages",query:"xmindPreviewTotal"});
+      }
+      if(step===3){
         const data=result();
         console.error("SOURCE SEARCH",data.scanned_files,data.ignored_entries,data.skipped_entries,data.limits);
         assert.equal(data.truncated,false);
@@ -44,7 +51,7 @@ export function sourcePeer(root,local){
         assert.deepEqual(data.matches.map(m=>m.path+"@"+m.line).sort(),[lib+"@1",lib+"@4",consumer+"@1",consumer+"@2"].sort());
         return call("read_file",{path:vue,symbol:"makeMap",limit:2});
       }
-      if(step===3){
+      if(step===4){
         const page=result();
         assert.equal(page.declaration_hint,"makeMap");
         assert.match(page.content,/export function makeMap/);
@@ -53,28 +60,28 @@ export function sourcePeer(root,local){
         assert.equal(page.next_offset,page.offset+2);
         return call("read_file",{path:vue,offset:page.next_offset});
       }
-      if(step===4){
+      if(step===5){
         assert.match(result().content,/return val => val in map/);
         return call("read_file",{path:lib,symbol:"xmindPreviewTotal"});
       }
-      if(step===5){
+      if(step===6){
         assert.equal(result().content,before);
         return {content:answers[0]};
       }
-      if(step===6)return call("read_file",{path:lib});
-      if(step===7){
+      if(step===7)return call("read_file",{path:lib});
+      if(step===8){
         assert.equal(result().content,before);
         return call("edit_file",{path:lib,old_text:"n * 2",new_text:"n * 3"});
       }
-      if(step===8){
+      if(step===9){
         assert.equal(get(lib),after);
         return call("read_file",{path:consumer});
       }
-      if(step===9||step===11){
-        const expected=step===9?caller:updated;
+      if(step===10||step===12){
+        const expected=step===10?caller:updated;
         assert.equal(result().content,expected);
         assert.equal(get(consumer),expected);
-        if(step===9){
+        if(step===10){
           const fd=openSync(join(root,consumer),constants.O_RDWR|constants.O_APPEND|constants.O_NOFOLLOW);
           try{
             assert.equal(fstatSync(fd).nlink,1);
@@ -84,21 +91,27 @@ export function sourcePeer(root,local){
         }
         return call("edit_file",{path:consumer,old_text:" + 1",new_text:" + 2"});
       }
-      if(step===10){
+      if(step===11){
         assert.equal(get(consumer),updated);
         return call("read_file",{path:consumer});
       }
-      assert.equal(step,12);
+      assert.equal(step,13);
       assert.equal(get(consumer),final);
       return {content:answers[1]};
     },
     async audit(db,calls,cli,scoped){
-      assert.equal(calls,12);
+      assert.equal(calls,13);
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
       assert.deepEqual(turns.map(t=>t.state),["completed","failed","completed"]);
       assert.equal(new Set(turns.map(t=>t.session_id)).size,1);
       const reason=db.prepare("select payload from events where run_id=? and kind='run.failed'").get(turns[1].id);
       assert.equal(JSON.parse(reason.payload).reason,"file_version_conflict");
+      const coverage=db.prepare("select payload from events where run_id=? and kind='tool.completed' order by seq")
+        .all(turns[0].id).map(r=>JSON.parse(r.payload)).filter(e=>e.name==="search_files");
+      assert.equal(coverage.length,2);
+      assert.deepEqual(coverage.map(e=>e.data.limits),[["matches"],[]]);
+      assert.ok(coverage[1].data.ignored_entries>0);
+      assert.ok(!JSON.stringify(coverage).includes("xmindPreviewTotal"));
       const ops=db.prepare("select run_id,state,tool,arguments,decision_actor from operations order by rowid").all();
       assert.equal(ops.length,2);
       for(const [i,[path,prior,next]] of [[lib,before,after],[consumer,updated,final]].entries()){
@@ -118,7 +131,7 @@ export function sourcePeer(root,local){
       }});
       assert.deepEqual([0,2,9].map(n=>price(n)),[2,8,29]);
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
-      assert.deepEqual(usage.turns.map(t=>t.requests.length),[5,4,3]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[6,4,3]);
       console.error("SOURCE JOURNAL PASS",turns[0].session_id);
     }
   };
@@ -142,6 +155,24 @@ export async function sourceEdge(chromium,port){
     };
     await send(0);
     await p.getByText(answers[0],{exact:true}).first().waitFor();
+    const checkCoverage=async()=>{
+      await p.locator("#details-activity").click();
+      const finished=p.locator("#activity-finished");
+      await finished.waitFor();
+      if(!await finished.evaluate(el=>el.open))await finished.locator(":scope > summary").click();
+      const rows=p.locator(".activity-item").filter({hasText:"packages"});
+      const partial=rows.filter({hasText:"Partial results (match limit)"});
+      const full=rows.filter({hasText:/4 matches · [0-9]+ files · [0-9]+ ignored/});
+      await partial.locator("summary").waitFor();
+      await full.locator("summary").waitFor();
+      assert.match(await partial.locator("summary").getAttribute("aria-label"),/Partial results \(match limit\)/);
+      assert.doesNotMatch(await full.textContent(),/Partial results/);
+      for(const row of [partial,full])assert.doesNotMatch(await row.textContent(),/xmindPreviewTotal|ignored-decoy/);
+    };
+    await checkCoverage();
+    await p.reload();
+    await checkCoverage();
+    console.log("SOURCE COVERAGE RELOAD PASS");
     await send(1);
     await approve(lib,before,after);
     const conflict=p.locator("#run-failure").getByText(/The file changed or was busy/);

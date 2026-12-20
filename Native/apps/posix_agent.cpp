@@ -577,6 +577,8 @@ class PosixAgent final : public RunExecutor {
             receipt["matches"]=result.at("matches").size();
             receipt["scanned_files"]=result.at("scanned_files");
             receipt["skipped_entries"]=result.at("skipped_entries");
+            receipt["ignored_entries"]=result.at("ignored_entries");
+            receipt["limits"]=result.at("limits");
             receipt["truncated"]=result.at("truncated");
         }
         const auto reason=call.name=="browser_use" && result.contains("error") &&
