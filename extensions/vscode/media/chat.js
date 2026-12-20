@@ -2922,6 +2922,7 @@ function operations(items){
       // A successful process dispatch can have a failing or interrupted command.
       // Preserve an uncertain operation's quarantine and reconciliation controls.
       if(item.state==='failed'&&outcome?.termination==='timed_out')displayState='timed out';
+      if(item.state==='failed'&&outcome?.termination==='cancelled')displayState='cancelled';
       if(item.state==='succeeded'){
         displayState=!outcome?'outcome unavailable':outcome.termination==='cancelled'?'cancelled':
           outcome.termination==='timed_out'?'timed out':terminationSignal(outcome)?
@@ -2944,6 +2945,13 @@ function operations(items){
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+controller),node('pre',item.arguments_json));section.append(meta);
     if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
     if(blockedBeforeApproval)offerBlockerReview(section,item,blockedReceipt);
+    const review=outcome?.reconciliation;
+    if(item.tool==='run_process'&&item.state==='failed'&&outcome?.output_artifact?.state==='complete'&&
+       ['cancelled','timed_out'].includes(outcome.termination)&&review?.acknowledges_possible_side_effects===true&&
+       typeof review.actor==='string'&&review.actor.trim()&&typeof review.note==='string'&&review.note.trim().length>=16&&
+       Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0){
+      section.append(node('p','Review recorded. The hold for this command was released. Any changes it made may remain.','inspection-note command-reviewed'));
+    }
     let reviewable=true,diagnostic;
     if(item.tool==='run_process')reviewable=processProposal(section,item);
     if(item.tool==='xlang3_tool')reviewable=xlangProposal(section,item);

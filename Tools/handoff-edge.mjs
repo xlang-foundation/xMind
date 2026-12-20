@@ -251,11 +251,74 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       return;
     }
     await p.getByText("Created clamp.cjs.", { exact: true }).first().waitFor();
-    if(conflict==="crash-command"){
+    if(conflict==="crash-command"||conflict==="stop-command"){
       await p.locator("#prompt").fill("Run node --test reversed.test.cjs once and report the result. Do not change any files.");
       await p.locator("#send").click();
       await allow("Allow command","reversed.test.cjs");
       const run=await p.locator("#runs").inputValue();
+      if(conflict==="stop-command"){
+        await changeDuringReview("stop-command");
+        const stop=p.locator("#cancel");
+        assert.equal(await stop.getAttribute("data-run-id"),run);
+        const posts=[];
+        p.on("request",r=>{
+          if(r.method()==="POST"&&r.url().endsWith("/cancel"))posts.push(new URL(r.url()).pathname);
+        });
+        const start=Date.now();
+        await stop.click();
+        await stop.waitFor({state:"hidden",timeout:5000});
+        const elapsed=Date.now()-start;
+        for(const phase of ["live","reload"]){
+          if(phase==="reload")await p.reload();
+          await p.locator("#history .usage-toggle").filter({hasText:/Cancelled/}).first().waitFor();
+          assert.equal(await p.locator("#runs").inputValue(),run);
+          assert.equal(await p.locator("#sessions").inputValue(),session);
+          await p.locator("#details-activity").click();
+          const panel=p.locator("#operation-activity");
+          await panel.waitFor();
+          if(!await panel.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
+          const section=p.locator("#operations section[data-operation-id]").filter({hasText:"reversed.test.cjs"});
+          await section.waitFor();
+          assert.match(await section.innerText(),/cancelled/i);
+          assert.equal(await section.locator(".operation-actions .primary").count(),0);
+        }
+        const testPrompt="Run node --test clamp.test.cjs once. Do not change files.";
+        await p.locator("#prompt").fill(testPrompt);
+        await p.locator("#send").click();
+        await p.locator("#run-failure").getByText(/blocked this action before it started/i).waitFor();
+        await p.locator("#details-activity").click();
+        const panel=p.locator("#operation-activity");
+        if(!await panel.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
+        const blocked=p.locator("#operations section[data-operation-id]").filter({hasText:"clamp.test.cjs"});
+        assert.match(await blocked.locator(".blocked-effect").innerText(),/command did not run/);
+        await blocked.getByRole("button",{name:"Inspect earlier operation"}).click();
+        const held=p.locator("#operations section[data-operation-id]").filter({hasText:"reversed.test.cjs"});
+        const release=held.getByRole("button",{name:"Acknowledge and release workspace quarantine"});
+        await release.waitFor();
+        assert.equal(await p.locator("#runs").inputValue(),run);
+        assert.ok(await release.isDisabled());
+        assert.match(await held.innerText(),/stdout · \d+ bytes/);
+        await held.getByLabel("Process reconciliation note").fill("Checked PID marker and source contents after command cancellation.");
+        assert.ok(await release.isDisabled());
+        await held.getByLabel(/I inspected the workspace/).check();
+        await release.click();
+        await release.waitFor({state:"detached"});
+        await held.locator(".command-reviewed").waitFor();
+        assert.match(await held.locator("h4").innerText(),/cancelled/i);
+        await p.reload();
+        await p.locator("#history .usage-toggle").filter({hasText:/Cancelled/}).first().waitFor();
+        await p.locator("#details-activity").click();
+        if(!await panel.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
+        await held.locator(".command-reviewed").waitFor();
+        await p.locator("#prompt").fill(testPrompt);
+        await p.locator("#send").click();
+        await allow("Allow command","clamp.test.cjs");
+        await p.getByText("Five tests passed after review.",{exact:true}).first().waitFor();
+        assert.equal(posts.length,1);
+        assert.ok(posts[0].endsWith("/runs/"+run+"/cancel"));
+        console.log("EDGE COMMAND STOP PASS",JSON.stringify({session,run,elapsed}));
+        return;
+      }
       await changeDuringReview("crash");
       for(const phase of ["restart","reload"]){
         await p.reload();

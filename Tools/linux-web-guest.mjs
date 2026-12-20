@@ -149,6 +149,7 @@ try {
   try {
     await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined,
       handoffCheck ? async mode=>{
+        if(mode==="stop-command")return outage.interrupt(child);
         if(mode!=="crash")return outage.changeDuringReview(mode);
         await outage.interrupt(child);
         child=start();

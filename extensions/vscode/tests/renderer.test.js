@@ -1986,6 +1986,27 @@ const timedOutProcess=()=>{
   output_artifact:{operation_id:'fixture-command',stdout_bytes:90,stderr_bytes:4,state:'complete'}};
  return {...processProposalFixture(),run_id:'run',state:'uncertain',result_json:JSON.stringify(result)};
 };
+test('reviewed commands keep the actual termination and a receipt-bound review notice',()=>{
+ const r=renderer(),doc=r.dom.window.document,op=timedOutProcess();
+ const reconciliation={actor:'PRIVATE',note:'PRIVATE inspection details',acknowledges_possible_side_effects:true,reconciled_unix_ms:1000};
+ const show=(patch,state='failed')=>{
+  const result={...JSON.parse(op.result_json),reconciliation,...patch};
+  r.send({type:'operations',operations:[{...op,state,result_json:JSON.stringify(result)}]});
+  return doc.querySelector('#operations .command-reviewed');
+ };
+ try{
+  for(const termination of ['cancelled','timed_out']){
+   const notice=show({termination});
+   assert.match(notice.textContent,/hold for this command was released/);
+   assert.doesNotMatch(notice.textContent,/PRIVATE/);
+   assert.ok(doc.querySelector('#operations h4').textContent.includes(termination.replace('_',' ')));
+  }
+  assert.equal(show({},'uncertain'),null);
+  for(const patch of [{operation_id:'wrong'},{profile_id:'other'},{termination:'exited'},{output_artifact:undefined},
+    {reconciliation:{...reconciliation,acknowledges_possible_side_effects:false}},{reconciliation:undefined}])
+   assert.equal(show(patch),null);
+ }finally{r.dom.window.close();}
+});
 test('uncertain command stages use bound fixed labels without enabling reconciliation',()=>{
  const r=renderer(),doc=r.dom.window.document,operation=timedOutProcess();
  try{

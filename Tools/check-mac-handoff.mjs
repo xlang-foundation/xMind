@@ -10,13 +10,13 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
 const dir = process.cwd(), root = join(dir, "vue-benchmark");
 assert.equal(realpathSync(root), root);
-for (const name of ["clamp.cjs", "clamp.test.cjs", "reversed.test.cjs", ...(conflict==="crash-command"?["clamp-process.pids"]:[])])
+for (const name of ["clamp.cjs", "clamp.test.cjs", "reversed.test.cjs", ...((conflict==="crash-command"||conflict==="stop-command")?["clamp-process.pids"]:[])])
   assert.equal(lstatSync(join(root, name), { throwIfNoEntry: false }), undefined);
 for (const key of Object.keys(process.env))
   if (key.startsWith("XMIND_")) delete process.env[key];
@@ -56,7 +56,7 @@ try {
   const branch=nested?execFileSync("/usr/bin/git",["branch","--show-current"],{cwd:root,encoding:"utf8"}).trim():"";
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
-  fixture = await handoff(root, {resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -89,6 +89,7 @@ try {
     const {checkDiscovery} = await import("./check-discovery-edge.mjs");
     await checkDiscovery(port, true);
   } else await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:async mode=>{
+    if(mode==="stop-command")return fixture.interrupt(child);
     if (mode!=="crash") return fixture.changeDuringReview(mode);
     await fixture.interrupt(child);
     start(port);

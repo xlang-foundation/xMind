@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-stop-command;do
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -101,7 +101,7 @@ if [[ ${7:-} == --contracts ]]; then
           fi
           marker=("$tag.switch")
         fi
-        if [[ $mode == handoff-crash || $mode == handoff-crash-edit || $mode == handoff-crash-command ]];then
+        if [[ $mode == handoff-crash || $mode == handoff-crash-edit || $mode == handoff-crash-command || $mode == handoff-stop-command ]];then
           print -r -- "$mode" > "$tag.crash"
           marker=("$tag.crash")
         fi
@@ -131,6 +131,8 @@ if [[ ${7:-} == --contracts ]]; then
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
+    grep -F "EDGE COMMAND STOP PASS" "$tag.handoff-stop-command.result"
+    grep -F "COMMAND STOP JOURNAL PASS" "$tag.handoff-stop-command.console"
     grep -F "EDGE RESUME PASS" "$tag.handoff-resume.result"
     grep -F "RESUME JOURNAL PASS" "$tag.handoff-resume.console"
     grep -F "ORIGIN CHANGE PASS" "$tag.handoff-origin.console"
