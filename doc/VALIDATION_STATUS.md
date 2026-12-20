@@ -1,5 +1,13 @@
 # xMind validation status
 
+## macOS and Linux file write interruption — 2026-12-19
+
+[Stop and process loss](evidence/20261219-posix-write-interruption.md)
+reproduced two cancellation failures. After the fix all 60 Mac tests
+and nine focused Linux tests passed. An approved retry remained blocked
+after a hard crash and two restarts. Partial bytes can still require
+manual reconciliation. Edge timing during a write remains open.
+
 ## Linux Edge recovery replay — 2026-12-19
 
 [The same three messages](evidence/20261219-linux-vue-recovery.md) ran

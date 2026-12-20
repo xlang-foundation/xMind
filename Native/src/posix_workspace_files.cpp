@@ -21,6 +21,10 @@
 #include <utility>
 
 namespace agentflow {
+#ifdef XMIND_REMOVAL_CRASH_CONTRACT
+// Linked only in the POSIX command contract, never in the runtime.
+extern thread_local std::function<void()> after_first_file_effect;
+#endif
 std::string PosixEditVersions::edit_digest(std::string_view old_text,std::string_view new_text) {
     return context_digest(std::to_string(old_text.size())+":"+std::string(old_text)+std::string(new_text));
 }
@@ -501,19 +505,24 @@ WorkspaceSnapshot PosixWorkspaceFiles::execute_creation(PersistenceService& stor
         if (guidance.before_effect) guidance.before_effect(operation,cancel);
         const auto current=impl_->open(parent_path,O_DIRECTORY|O_RDONLY);
         if (file_identity(attributes(current))!=parent_id) throw ToolContentConflict("Parent changed");
+        check_cancel(cancel);
         const int fd=::openat(current.get(),name.c_str(),O_CREAT|O_EXCL|O_NOFOLLOW|O_RDWR|O_CLOEXEC,0600);
         if (fd<0 && errno==EEXIST) throw ToolCreationTargetExists("File already exists");
         FileHandle file(fd);
         created=true;
+#ifdef XMIND_REMOVAL_CRASH_CONTRACT
+        if(after_first_file_effect)after_first_file_effect();
+#endif
+        // O_EXCL already published a new file. Finish this bounded write and
+        // verify its receipt even if Stop arrives after creation.
         for (std::size_t pos=0;pos<content.size();) {
-            check_cancel(cancel);
             const auto n=::write(fd,content.data()+pos,content.size()-pos);
             if (n<0 && errno==EINTR) continue;
             if (n<=0) throw ToolFileError("Write failed");
             pos+=static_cast<std::size_t>(n);
         }
         if (::fsync(fd)!=0) throw ToolFileError("Sync failed");
-        actual=impl_->snapshot(path,file,cancel);
+        actual=impl_->snapshot(path,file,{});
         if (actual.content!=content) throw ToolContentConflict("Created file changed");
     } catch (...) {
         try {
@@ -704,18 +713,24 @@ WorkspaceSnapshot PosixWorkspaceFiles::apply_plan(const WorkspaceEditPlan& plan,
     bool attempted = false;
     try {
         std::size_t offset = 0;
+        // Stop is safe up to the first effect. After a successful pwrite,
+        // finish the bounded edit including any truncate. Otherwise an old
+        // suffix can remain attached to the newly written prefix.
         while (offset < plan.after_content.size()) {
-            check_cancel(cancel);
             revalidate();
+            if (!offset) check_cancel(cancel);
             attempted = true;
             const auto size = ::pwrite(file.get(), plan.after_content.data() + offset,
                 plan.after_content.size() - offset, static_cast<off_t>(offset));
             if (size < 0 && errno == EINTR) continue;
             if (size <= 0) throw ToolFileError("Cannot write the edit target");
+#ifdef XMIND_REMOVAL_CRASH_CONTRACT
+            if (!offset && after_first_file_effect) after_first_file_effect();
+#endif
             offset += static_cast<std::size_t>(size);
         }
-        check_cancel(cancel);
         revalidate();
+        if (!offset) check_cancel(cancel); // Empty replacement starts here.
         attempted = true;
         if (::ftruncate(file.get(), static_cast<off_t>(plan.after_content.size())) != 0 || ::fsync(file.get()) != 0)
             throw ToolFileError("Cannot finalize the edit target");

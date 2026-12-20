@@ -33,6 +33,7 @@
 #include <array>
 #include <sstream>
 using namespace agentflow;
+namespace agentflow { thread_local std::function<void()> after_first_file_effect; }
 using namespace std::chrono_literals;
 using Json=nlohmann::json;
 namespace {
@@ -2567,6 +2568,73 @@ int main(int argc,char** argv){
         const bool early=scenario=="--removal-before", late=scenario=="--removal-missing";
         const auto patch_id=(early?"deadcafe":late?"deadfade":"deadbeef")+std::to_string(getpid());
         const std::string filename="creation-contract-"+std::to_string(getpid())+".txt";
+        if(argc==4){
+            // Fork before any persistence threads start. Exit after pwrite
+            // and before truncate, while the approved operation is claimed.
+            const auto target=root+"/"+filename;
+            require(!std::filesystem::exists(target),"edit crash fixture collision");
+            Cleanup fixture{target},journal{db+".edit"};
+            const auto owner=fork();
+            require(owner>=0,"edit owner fork");
+            if(!owner){
+                try{
+                    std::ofstream(target)<<"original\n";
+                    PosixWorkspaceFiles workspace(root);
+                    PersistenceService child(journal.db,{argv[2],argv[3]});
+                    child.create_session("writer","contract").get();
+                    child.start_prompt_run("edit","writer",R"({"content":"shorten"})").get();
+                    child.transition("edit",RunState::queued,RunState::running).get();
+                    const auto plan=workspace.plan_replacement(filename,"original","new",1,{});
+                    const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+                        (std::chrono::system_clock::now()+10s).time_since_epoch()).count();
+                    auto job=std::async(std::launch::async,[&]{
+                        after_first_file_effect=[]{::_exit(87);};
+                        return workspace.execute_edit(child,"shorten","edit",plan,expiry);
+                    });
+                    while(job.wait_for(10ms)!=std::future_status::ready){
+                        try{
+                            if(child.operation("shorten").get().state!=OperationState::awaiting_approval)continue;
+                            child.decide_operation("shorten",OperationDecision::allow,"local-owner").get();
+                            break;
+                        }catch(const NotFound&){}
+                    }
+                    job.get();
+                }catch(...){}
+                ::_exit(88);
+            }
+            int status=0;
+            require(waitpid(owner,&status,0)==owner&&WIFEXITED(status)&&WEXITSTATUS(status)==87,"edit crash boundary missed");
+            PosixWorkspaceFiles workspace(root);
+            for(const std::string_view expected:{"new\ninal\n","user correction\n"}){
+                require(workspace.snapshot_file(filename).content==expected,"wrong bytes before restart");
+                {
+                    PersistenceService reopened(journal.db,{argv[2],argv[3]});
+                    workspace.recover_interrupted_removals(reopened);
+                    const auto op=reopened.operation("shorten").get();
+                    require(op.state==OperationState::uncertain&&reopened.run("edit").get().state==RunState::failed,
+                        "lost interrupted edit evidence");
+                    if(expected=="user correction\n"){
+                        reopened.start_prompt_run("retry","writer",R"({"content":"retry"})").get();
+                        reopened.transition("retry",RunState::queued,RunState::running).get();
+                        auto retry=op.spec;
+                        retry.run_id="retry";
+                        const auto until=std::chrono::duration_cast<std::chrono::milliseconds>(
+                            (std::chrono::system_clock::now()+10s).time_since_epoch()).count();
+                        reopened.request_operation("retry-edit",retry,until).get();
+                        reopened.decide_operation("retry-edit",OperationDecision::allow,"local-owner").get();
+                        try{
+                            reopened.claim_operation("retry-edit",retry).get();
+                            throw std::runtime_error("approval bypassed unresolved edit");
+                        }catch(const WorkspaceEffectUncertain&){}
+                        reopened.cancel_operation("retry-edit",retry).get();
+                        reopened.transition("retry",RunState::running,RunState::cancelled).get();
+                    }
+                    require(workspace.snapshot_file(filename).content==expected,"restart replayed the edit");
+                }
+                if(expected=="new\ninal\n")std::ofstream(target)<<"user correction\n";
+            }
+            std::cout<<"Interrupted edit stayed uncertain across two restarts, blocked retry and preserved user correction\n";
+        }
         if(removal_crash){
             const auto target=root+"/"+filename, staged=root+"/.xmind-restore-"+patch_id;
             require(!std::filesystem::exists(target)&&!std::filesystem::exists(staged),"fixture already present");
@@ -2694,8 +2762,11 @@ int main(int argc,char** argv){
             }
         }
         Cleanup cleanup_file{root+"/"+filename};
-        auto create=[&](std::string op,OperationDecision decision,InstructionPrecondition guidance={}){
-            auto job=std::async(std::launch::async,[&]{return files.execute_creation(store,op,"first",filename,"sample\n",expiry,{},guidance);});
+        auto create=[&](std::string op,OperationDecision decision,InstructionPrecondition guidance={},std::stop_source* stop=nullptr){
+            auto job=std::async(std::launch::async,[&]{
+                if(stop)after_first_file_effect=[stop]{stop->request_stop();};
+                return files.execute_creation(store,op,"first",filename,"sample\n",expiry,stop?stop->get_token():std::stop_token{},guidance);
+            });
             while(job.wait_for(10ms)!=std::future_status::ready){
                 try {
                     const auto proposal=store.operation(op).get();
@@ -2715,7 +2786,17 @@ int main(int argc,char** argv){
         catch(const ToolGuidanceChanged&){}
         require(!std::filesystem::exists(root+"/"+filename)&&store.operation("stale-create").get().state==OperationState::failed,
             "stale guide creation claim not settled");
-        require(create("create-allow",OperationDecision::allow).content=="sample\n","creation content mismatch");
+        std::stop_source before_create,after_create;
+        InstructionPrecondition stop_before;
+        stop_before.before_effect=[&](const auto&,auto){before_create.request_stop();};
+        try{create("cancel-create",OperationDecision::allow,stop_before,&before_create);
+            throw std::runtime_error("creation ignored stop before opening");}
+        catch(const ToolCancelled&){}
+        require(!std::filesystem::exists(root+"/"+filename)&&store.operation("cancel-create").get().state==OperationState::failed,
+            "stop before creation left a file or uncertain outcome");
+        require(create("create-allow",OperationDecision::allow,{},&after_create).content=="sample\n"&&
+            after_create.stop_requested()&&store.operation("create-allow").get().state==OperationState::succeeded,
+            "stop after exclusive creation lost approved content");
         bool conflict=false;
         try{files.execute_creation(store,"overwrite","first",filename,"different",expiry);}catch(const ToolCreationTargetExists&){conflict=true;}
         require(conflict && files.snapshot_file(filename).content=="sample\n","overwrote existing file");
@@ -2860,8 +2941,12 @@ int main(int argc,char** argv){
         catch (const ToolEditObservationStale&) {}
         const auto plan=propose();
         require(plan.after_content=="new\ntwo\n","fresh read did not allow new proposal");
+        std::stop_source after_write;
         auto approve=[&](const std::string& id,const WorkspaceEditPlan& edit,bool race){
-            auto job=std::async(std::launch::async,[&]{return files.execute_edit(store,id,"first",edit,expiry);});
+            auto job=std::async(std::launch::async,[&]{
+                if(id=="fresh-edit")after_first_file_effect=[&]{after_write.request_stop();};
+                return files.execute_edit(store,id,"first",edit,expiry,id=="fresh-edit"?after_write.get_token():std::stop_token{});
+            });
             while(job.wait_for(10ms)!=std::future_status::ready){
                 try{
                     const auto pending=store.operation(id).get();
@@ -2881,6 +2966,9 @@ int main(int argc,char** argv){
             files.snapshot_file(filename).content=="sample\nuser\n","user text or rejection receipt lost");
         versions.read(files.snapshot_file(filename));versions.advance();
         versions.written(approve("fresh-edit",propose(),false));
+        require(after_write.stop_requested()&&store.operation("fresh-edit").get().state==OperationState::succeeded&&
+            files.snapshot_file(filename).content=="new\nuser\n","stop after pwrite left old trailing bytes");
+        std::cout<<"Stop before creation and during approved creation and shortening passed\n";
         require(files.plan_replacement(filename,"new","updated",1,{},&versions).after_content=="updated\nuser\n",
                 "successful edit did not advance version");
         if (folded) versions.verify(files.snapshot_file(alias));

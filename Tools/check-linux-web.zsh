@@ -84,6 +84,8 @@ if [[ ${7:-} == --contracts ]]; then
     printf '%s\n' 'XMIND KERNEL Linux 6.12.115-0-virt aarch64' "XMIND START /$scenario" \
       "XMIND WAIT /$scenario status=0" 'XMIND GUEST PASS' | cmp - "$tag.$scenario.receipts"
   done
+  grep -Fq 'Interrupted edit stayed uncertain across two restarts, blocked retry and preserved user correction' "$tag.commands.serial"
+  grep -Fq 'Stop before creation and during approved creation and shortening passed' "$tag.commands.serial"
   grep -Fq 'Validated emitted JSONL records against watch-v1.schema.json' "$tag.application_cli.serial"
   shasum -a256 -c "$tag.inputs"
 fi
