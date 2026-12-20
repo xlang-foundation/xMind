@@ -1901,29 +1901,55 @@ inline void restrict_source_inspection(ModelRequest& request){
     mark_earlier_claims(request);
 }
 
-// Validate every name before dispatching even the first call in a batch.
-// The next user turn restores workspace discovery. Do not restore the page's
-// instructions with it. Preserve tool-call pairing and the local journal.
+// Workspace discovery returns on a new user turn. A model can quote or
+// paraphrase a page in any subsequent reply or tool argument. Keep the
+// original mixed batch paired, then collapse the rest of that turn to a
+// notice in the provider projection only. Never edit the saved transcript.
 inline void withhold_prior_browser_results(ModelRequest& request){
     auto& history=request.messages;
     const auto current=std::find_if(history.rbegin(),history.rend(),
         [](const auto& m){return m.role==MessageRole::user;});
     if(current==history.rend())return;
+    const auto boundary=current.base()-1;
+    auto output=history.begin();
     const ModelMessage* owner=nullptr;
-    for(auto it=history.begin();it!=current.base()-1;++it){
-        if(it->role!=MessageRole::tool){
-            owner=it->role==MessageRole::assistant?&*it:nullptr;
+    bool observed=false,withheld=false;
+    for(auto it=history.begin();it!=boundary;++it){
+        if(it->role==MessageRole::user){
+            // Direct page reads and comparisons project an observation into
+            // the request without storing a separate browser tool message.
+            // Use the same routing rules for these historical turns.
+            const auto& prompt=it->content;
+            observed=explicit_browser_only(prompt) ||
+                (prompt.find("://")!=std::string::npos && turn_limits(prompt).requires_browser());
+            withheld=false;
+        }else if(observed && it->role==MessageRole::assistant){
+            if(!withheld){
+                *output++=ModelMessage{MessageRole::assistant,
+                    "Browser-derived reply withheld. Request a fresh observation for page facts."};
+                withheld=true;
+            }
+            owner=nullptr;
+            continue;
+        }else if(withheld && it->role==MessageRole::tool){
             continue;
         }
-        if(!owner)continue;
-        if(std::ranges::any_of(owner->tool_calls,[&](const auto& call){
-            return call.id==it->tool_call_id && (call.name=="browser_use" || call.name=="browser_check");
+        if(output!=it)*output=std::move(*it);
+        auto& message=*output++;
+        if(message.role!=MessageRole::tool){
+            owner=message.role==MessageRole::assistant?&message:nullptr;
+            continue;
+        }
+        if(owner && std::ranges::any_of(owner->tool_calls,[&](const auto& call){
+            return call.id==message.tool_call_id && (call.name=="browser_use" || call.name=="browser_check");
         })){
-            it->content=R"({"prior_browser_result":"Withheld. Request a fresh observation for current page facts."})";
-            it->provider_items_json="[]";
-            it->refusal.clear();
+            observed=true;
+            message.content=R"({"prior_browser_result":"Withheld. Request a fresh observation for current page facts."})";
+            message.provider_items_json="[]";
+            message.refusal.clear();
         }
     }
+    if(output!=boundary)history.erase(output,boundary);
 }
 
 // A browser observation is not authority to discover new workspace data.

@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Browser instructions repeated in assistant replies — 2026-12-20
+
+[Four nine-turn Edge workflows](evidence/20261220-browser-reply-history.md)
+verified that prior browser instructions paraphrased in an assistant
+answer stayed out of later workspace requests. The saved answer remained
+visible. Managed and attached targets passed on Mac and Linux ARM64
+with a controlled provider. Live decisions and public search remain open.
+
 ## Stop acknowledgement loss — 2026-12-20
 
 [Two Edge failure cases](evidence/20261220-queue-stop.md#stop-request-and-acknowledgement-loss)

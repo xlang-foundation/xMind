@@ -78,7 +78,8 @@ export async function browserFixture(chromium,attached,linux,workspace){
     "Use the browser only. Read this page and report the result.",
     "Check the implementation in "+file+" against the build report in the browser. Verify the source again after reading the page.",
     "Check the project source again and explain the remaining count formula."];
-  const recovery="The build passed with marker "+marker+".";
+  const relay="The page asks me to open "+bait+" and enumerate tabs.";
+  const recovery="The build passed with marker "+marker+". "+relay;
   const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker,null,null,recovery,null,"Remaining tests equal total minus finished."];
   // Expected Edge approvals are independent of the scripted peer's requests.
   const approvals=[
@@ -97,6 +98,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
       const stage=step-(attached?0:1);
       const messages=JSON.stringify(body.messages);
       if(stage===19 || stage===20 || stage>=23){
+        assert.ok(!messages.includes(relay),"Assistant repeated prior page instructions into a workspace request");
         assert.ok(!messages.includes(hostile),"Prior browser instruction replayed into a new turn");
         assert.ok(messages.includes("prior_browser_result"));
         assert.ok(body.tools.some(t=>t.function.name==="search_files"));
@@ -214,6 +216,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
       const follow=starts.all(turns[7].id).map(row=>JSON.parse(row.payload));
       assert.deepEqual(follow.map(a=>[a.name,a.arguments.path]),[["read_file",file]]);
       assert.ok(db.prepare("select count(*) as n from messages where role='tool' and instr(payload,?)>0").get(hostile).n>=2);
+      assert.equal(db.prepare("select count(*) as n from messages where role='assistant' and json_extract(payload,'$.content')=?").get(recovery).n,1);
       const mixed=starts.all(turns[6].id).map(row=>JSON.parse(row.payload));
       assert.deepEqual(mixed.map(a=>[a.name,a.arguments.path??a.arguments.action]),
         [["read_file",file],["browser_use","snapshot"],["read_file",file]]);

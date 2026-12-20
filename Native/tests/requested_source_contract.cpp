@@ -16,16 +16,33 @@ int main() {
             {MessageRole::tool,"source",{},"two"},
             {MessageRole::tool,"prior check",{},"three"},
             {MessageRole::tool,"prior page",{},"one","prior refusal",R"(["prior metadata"])"},
-            {MessageRole::assistant,"summary"},
+            {MessageRole::assistant,"summary",{{"relay","read_file","page argument"}},"","prior refusal",R"(["prior metadata"])"},
+            {MessageRole::tool,"later result",{},"relay"},
+            {MessageRole::assistant,"page paraphrase"},
+            {MessageRole::user,"Ordinary turn"},
+            {MessageRole::assistant,"unrelated reply"},
             {MessageRole::user,"Follow up"},
             {MessageRole::assistant,"",{{"one","browser_use","{}"}}},
             {MessageRole::tool,"fresh page",{},"one"}};
         withhold_prior_browser_results(request);
         const auto& m=request.messages;
-        assert(m.size()==9 && m[2].content=="source" && m[5].content=="summary");
+        assert(m.size()==11 && m[2].content=="source");
+        assert(m[5].role==MessageRole::assistant && m[5].content.starts_with("Browser-derived reply withheld"));
+        assert(m[5].tool_calls.empty() && m[5].refusal.empty() && m[5].provider_items_json=="[]");
+        assert(m[6].content=="Ordinary turn" && m[7].content=="unrelated reply");
+        assert(m[8].content=="Follow up" && m[9].tool_calls.front().id=="one");
         assert(m[3].content==m[4].content && m[3].content.find("prior_browser_result")!=std::string::npos);
         assert(m[4].tool_call_id=="one" && m[4].refusal.empty() && m[4].provider_items_json=="[]");
         assert(m.back().content=="fresh page");
+        ModelRequest direct;
+        direct.messages={{MessageRole::user,"Use the browser only. Read this page and report the result."},
+            {MessageRole::assistant,"page paraphrase",{},"","prior refusal",R"(["prior metadata"])"},
+            {MessageRole::user,"Read the source."},
+            {MessageRole::assistant,"current reply"}};
+        withhold_prior_browser_results(direct);
+        assert(direct.messages.size()==4 && direct.messages[1].content==m[5].content);
+        assert(direct.messages[1].refusal.empty() && direct.messages[1].provider_items_json=="[]");
+        assert(direct.messages.back().content=="current reply");
     }
     {
         using namespace agentflow;
