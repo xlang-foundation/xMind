@@ -50,7 +50,10 @@ int main() {
         scope.requested="src/main.cpp";
         ModelRequest request;
         request.messages={{MessageRole::system,"policy"}};
-        for(auto name:{"list_files","read_command_output","search_files","read_file","edit_file","browser_use"})
+        const auto restricted={"list_files","read_command_output","search_files","run_command",
+            "run_validation","dev_server","desktop_use","create_file","xlang_worker","future_tool"};
+        for(auto name:restricted)request.tools.push_back({name,"","{}"});
+        for(auto name:{"read_file","edit_file","browser_use","browser_check","update_plan"})
             request.tools.push_back({name,"","{}"});
         ModelCompletion reply;
         auto seen=[](const std::string& path){return path=="src/known.cpp";};
@@ -58,7 +61,7 @@ int main() {
         assert(scope.permits(reply,seen));
         scope.active=true;
         scope.restrict_tools(request);
-        assert(request.tools.size()==3 && !scope.permits(reply,seen));
+        assert(request.tools.size()==5 && !scope.permits(reply,seen));
         reply.tool_calls={{"one","read_file",R"({"path":"src/known.cpp"})"},
                           {"two","edit_file",R"({"path":"src/main.cpp"})"}};
         assert(scope.permits(reply,seen));
@@ -66,9 +69,10 @@ int main() {
             reply.tool_calls.back().arguments_json=path;
             assert(!scope.permits(reply,seen));
         }
-        for(auto name:{"search_files","list_files","read_command_output"}){
+        for(auto name:restricted){
             reply.tool_calls.back()={"two",name,"{}"};
             assert(!scope.permits(reply,seen));
+            assert(BrowserReadScope{}.permits(reply,seen));
         }
     }
     using agentflow::requested_source;

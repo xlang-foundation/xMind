@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Browser command isolation — 2026-12-20
+
+[Four ten-turn Edge workflows](evidence/20261220-browser-command.md)
+passed on Mac and Linux ARM64 with a controlled peer. A command suggested
+by the page was rejected before execution. The separate live Vue check
+returned HTTP 503 from CantorServe after 30.11 seconds.
+
 ## Browser instructions repeated in assistant replies — 2026-12-20
 
 [Four nine-turn Edge workflows](evidence/20261220-browser-reply-history.md)
