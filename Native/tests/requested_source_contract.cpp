@@ -22,7 +22,26 @@ int main() {
         };
         const auto none=Json::array();
         CommandReplay pair;
-        pair.observe_request("Run ./unit and ./Calc 48 18 now. Report the actual output of both programs. No compilation or edits.");
+        const std::string task="Run ./unit and ./Calc 48 18 now. Report the actual output of both programs. No compilation or edits.";
+        pair.observe_request(task);
+        auto wire_check=[&](std::string argv){
+            ModelRequest source;
+            source.messages={{MessageRole::system,"Workspace restrictions."},{MessageRole::user,"Earlier request"},
+                {MessageRole::assistant,"Unrelated earlier answer"},{MessageRole::user,task}};
+            source.tools={{"run_command","Only approved commands","{}"},{"read_command_output","","{}"}};
+            for(bool retry:{false,true}){
+                auto request=source;
+                pair.defer_execution(request);
+                auto wire=cantorserve::text_actions(request,false,retry);
+                assert(wire.messages.front().content.find("Workspace restrictions.")!=std::string::npos);
+                assert(wire.messages.back().content.starts_with(task));
+                assert(wire.messages.back().content.find(argv)!=std::string::npos);
+            }
+            source.answer_only=true;
+            pair.defer_execution(source);
+            assert(source.messages.back().content==task);
+        };
+        wire_check(R"(["./unit"])");
         auto refused=[](const Json& result){
             assert(result.at("executed")==false && result.at("error").at("code")=="command_scope_mismatch");
         };
@@ -31,12 +50,29 @@ int main() {
         refused(attempt(pair,"./unit",{"48","18"}));
         assert(launches==0);
         assert(attempt(pair,"./unit",none).at("exit_code")==0);
+        wire_check(R"(["./Calc","48","18"])");
+        assert(pair.hold_execution_claims());
+        assert(pair.unsupported_execution("Both programs completed."));
+        assert(pair.unsupported_execution("The first command passed."));
+        ModelRequest pending;
+        pending.messages={{MessageRole::system,"Workspace rules."}};
+        pending.tools={{"run_command","","{}"},{"edit_file","","{}"}};
+        pending.answer_only=true;
+        assert(!pair.can_request_command(pending));
+        pending.answer_only=false;
+        assert(pair.can_request_command(pending));
+        pair.request_command(pending);
+        assert(!pair.can_request_command(pending));
+        assert(pending.tools.size()==1 && pending.tools.front().name=="run_command");
+        assert(pending.messages.front().content.find("remaining")!=std::string::npos);
         refused(attempt(pair,"./Calc",none));
         refused(attempt(pair,"./Calc",{"18","48"}));
         refused(attempt(pair,"./calc",{"48","18"}));
         refused(attempt(pair,"sh",{"-c","./Calc 48 18"}));
         assert(launches==1);
         assert(attempt(pair,"./Calc",{"48","18"}).at("exit_code")==0);
+        assert(!pair.unsupported_execution("Both programs completed."));
+        assert(!pair.can_request_command(pending));
         refused(attempt(pair,"./unit",none));
         CommandReplay exact;
         exact.observe_request("Run exactly ./unit and show its output.");
@@ -66,6 +102,59 @@ int main() {
         assert(attempt(direct,"./bin/Calc",{"-5","00"},2).at("exit_code")==2);
         refused(attempt(direct,"./bin/Calc",{"-5","00"}));
         assert(launches==4);
+        auto channel=[](std::string data){
+            return Json{{"data",data},{"encoding","utf-8"},{"byte_count",data.size()},{"retained_bytes",data.size()}};
+        };
+        auto receipt=[&](std::string id,std::string data){
+            return Json{{"operation_id",id},{"termination","exited"},{"process_tree_retired",true},
+                {"exit_code",0},{"profile_id","workspace-command"},{"truncated",false},
+                {"stdout",channel(data)},{"stderr",channel("")},
+                {"output_artifact",{{"operation_id",id},{"state","complete"},{"stdout_bytes",data.size()},{"stderr_bytes",0}}}};
+        };
+        const ModelToolCall unit{"first","run_command",R"({"executable":"./unit","arguments":[]})"};
+        auto record=[&](CommandReplay& guard,const ModelToolCall& call,Json result){
+            auto actual=guard.invoke(call,true,[&]{return result;},notify);
+            return guard.exit_report(call,actual);
+        };
+        auto first=receipt("one","Tests passed.\n"),second=receipt("two","17\n");
+        const auto sequence="Run ./unit and ./bin/Calc -5 00. Report both outputs.";
+        CommandReplay done;
+        done.observe_request(sequence);
+        assert(record(done,unit,first).empty());
+        auto summary=record(done,proposal,second);
+        assert(summary.find("Tests passed.")!=summary.npos && summary.find("17\n")!=summary.npos);
+        assert(summary.find("./unit")<summary.find("./bin/Calc") && summary.find("exit code 0")!=summary.npos);
+        for(const auto& change:{Json{{"exit_code",3}},Json{{"truncated",true}},Json{{"executed",false}},
+                Json{{"process_tree_retired",false}},Json{{"skipped","duplicate_command"}},
+                Json{{"stdout",channel("OTHER")}},Json{{"output_artifact",nullptr}},Json{{"stderr",channel("warning")}},
+                Json{{"operation_id","wrong"}},Json{{"error",Json::object()}}}){
+            auto bad=first; bad.update(change);
+            CommandReplay incomplete;
+            incomplete.observe_request(sequence);
+            assert(record(incomplete,unit,bad).empty());
+            if(change.contains("exit_code")||change.contains("error"))assert(!incomplete.remaining_launch());
+            assert(record(incomplete,proposal,second).empty());
+        }
+        for(const auto& data:{"\033[2J","\n```\n# private","\rhidden"}){
+            CommandReplay unsafe;
+            unsafe.observe_request("Run exactly ./unit and show its output.");
+            assert(record(unsafe,unit,receipt("unsafe",data)).empty());
+        }
+        CommandReplay duplicate;
+        duplicate.observe_request(sequence);
+        assert(record(duplicate,unit,first).empty());
+        assert(record(duplicate,proposal,first).empty());
+        CommandReplay single;
+        single.observe_request("Run ./bin/Calc -5 00. Show the actual stdout and exit code.");
+        auto text=record(single,proposal,second);
+        assert(text.find("17\n")!=text.npos && text.find("exit code 0")!=text.npos);
+        assert(single.exit_report(proposal,second).empty());
+        for(auto prompt:{"Run ./unit and show its stderr and stdout.","Run exactly ./unit.",
+                         "Run ./unit and explain its output."}){
+            CommandReplay other;
+            other.observe_request(prompt);
+            assert(record(other,unit,first).empty());
+        }
         for(auto prompt:{"Do not run ./unit.","Run ./unit and then fix it.","Run ./unit && ./other.",
                          "Run ./unit twice.","Build and run ./unit.","Run ./unit. Then run ./unit --help.",
                          "Run ./unit and ./unit.","Run ./unit and show its output then edit main.cpp.",

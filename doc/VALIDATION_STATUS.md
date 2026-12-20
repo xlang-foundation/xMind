@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Queued commands across reload — 2026-12-20
+
+The [ordered output exercise](evidence/20261220-ordered-output.md)
+recorded two completed Edge turns and three reviewed launches after
+an earlier failed attempt. Refreshing during the active turn preserved
+one queued calculation. Both answers matched stdout and persisted
+after a second refresh. Linux ARM64 passed native and CLI checks.
+The live browser ran on macOS.
+
 ## Command arguments and order — 2026-12-20
 
 The [literal command replay](evidence/20261220-literal-commands.md)

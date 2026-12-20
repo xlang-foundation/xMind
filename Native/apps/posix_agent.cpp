@@ -1714,9 +1714,10 @@ class PosixAgent final : public RunExecutor {
                 if(completion.tool_calls.empty() && completion.refusal.empty() &&
                    command_replay.unsupported_execution(completion.content)){
                     discard_reply();
-                    // One correction before any command attempt. Rebuild from
-                    // committed history with only the already permitted tool.
-                    if(!requesting_command && (initial_request||command_replay.verification_before_launch()) &&
+                    // One correction for a missing step. The ordered launch
+                    // guard still rejects any replay of the completed prefix.
+                    if(!requesting_command && (initial_request||command_replay.verification_before_launch()||
+                       command_replay.remaining_launch()) &&
                        !policy.plan_first && !(browser && browser->requested) && turn+2<max_calls &&
                        !cancel.stop_requested() && Clock::now()<deadline && command_replay.can_request_command(request)){
                         (void)store_.append_event(id,"agent.command_evidence_required","{}").get();

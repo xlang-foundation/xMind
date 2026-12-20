@@ -13,6 +13,9 @@ build on both targets, independent CLI results and the subsequent
 prompt and application CLI checks. Full project qualification remains open.
 The [command follow-up](20261220-literal-commands.md) covers argument
 preservation and ordered launches after both programs were built.
+The [queued follow-up](20261220-ordered-output.md) checks command
+order, scoped retries, receipt-based answers and reload during a
+live Mac turn. Linux desktop queue behavior remains unverified.
 
 | Gate | Mac evidence | Linux evidence | Remaining proof |
 | --- | --- | --- | --- |

@@ -28,7 +28,11 @@ class CommandReplay {
     struct Launch {std::string executable; std::vector<std::string> arguments;};
     std::vector<Launch> requested_;
     std::size_t next_=0;
-    static std::vector<Launch> launch_scope(std::string_view lower,std::string_view original){
+    std::optional<std::size_t> corrected_launch_;
+    bool report_output_=false;
+    std::string stdout_report_,last_report_id_;
+    std::set<std::string> report_ids_;
+    static std::vector<Launch> launch_scope(std::string_view lower,std::string_view original,bool& report_output){
         if(lower.size()!=original.size()||lower.size()>4096||!lower.starts_with("run "))return {};
         lower.remove_prefix(4);
         original.remove_prefix(4);
@@ -44,6 +48,7 @@ class CommandReplay {
                                     lower.find(" and show "),lower.find(" and report ")});
         if(report!=lower.npos){
             auto tail=lower.substr(report);
+            const bool needs_stderr=tail.find("stderr")!=tail.npos;
             for(std::string_view restriction:{". no compilation or edits",". no edits",". no compilation",". do not rebuild"})
                 if(tail.ends_with(restriction)){tail.remove_suffix(restriction.size());break;}
             tail.remove_prefix(tail.starts_with(". ")?2:5);
@@ -52,6 +57,7 @@ class CommandReplay {
                 const auto word=tail.substr(0,end);
                 constexpr std::string_view words=" show report me the its their actual of both programs and output outputs stdout stderr exit code codes status results ";
                 if(word.empty()||words.find(" "+std::string(word)+" ")==words.npos)return {};
+                if(!needs_stderr && (word=="output"||word=="outputs"||word=="stdout"))report_output=true;
                 if(end==tail.npos)break;
                 tail.remove_prefix(end+1);
             }
@@ -89,6 +95,35 @@ class CommandReplay {
         // Preserve the older no-argument and rebuild policy for bare runs.
         if(!exact && report==lower.npos && launches.size()==1 && launches.front().arguments.empty())return {};
         return launches;
+    }
+
+    // Format only complete, short stdout requested by the user. Never
+    // substitute a preview or provider text for a missing result.
+    static bool append_output(const Launch& launch,const Json& result,std::string& report){
+        if(!result.contains("profile_id")||result["profile_id"]!="workspace-command"||
+           !result.contains("truncated")||result["truncated"]!=false||
+           !result.contains("output_artifact")||!result.contains("stdout")||!result.contains("stderr"))return false;
+        const auto& artifact=result["output_artifact"];
+        if(!artifact.contains("operation_id")||artifact["operation_id"]!=result["operation_id"]||
+           !artifact.contains("state")||artifact["state"]!="complete")return false;
+        for(const auto* name:{"stdout","stderr"}){
+            const auto& channel=result[name];
+            if(!channel.contains("encoding")||channel["encoding"]!="utf-8"||channel.contains("excerpt")||
+               !channel.contains("data")||!channel["data"].is_string())return false;
+            const auto& bytes=channel["data"].get_ref<const std::string&>();
+            const auto field=std::string(name)+"_bytes";
+            if(bytes.size()>768||!channel.contains("byte_count")||channel["byte_count"]!=bytes.size()||
+               !channel.contains("retained_bytes")||channel["retained_bytes"]!=bytes.size()||
+               !artifact.contains(field)||artifact[field]!=bytes.size())return false;
+        }
+        const auto& out=result["stdout"]["data"].get_ref<const std::string&>();
+        if(result["stderr"]["data"]!=""||out.empty()||out.find("```")!=out.npos||
+           std::ranges::any_of(out,[](unsigned char c){return (c<32&&c!='\n'&&c!='\t')||c==127;}))return false;
+        if(!report.empty())report+="\n\n";
+        report+="`"+launch.executable+"` · exit code 0\n\n```text\n"+out;
+        if(!out.ends_with('\n'))report+='\n';
+        report+="```";
+        return true;
     }
 
     static std::string package_scope(std::string_view task){
@@ -202,8 +237,8 @@ class CommandReplay {
     };
     std::map<std::string,Build> builds_;
     const Build* blocked_program() const {
-        if(!direct_invocation_||no_argument_program_.empty())return nullptr;
-        const auto found=builds_.find(no_argument_program_);
+        if(next_>=requested_.size() && (!direct_invocation_||no_argument_program_.empty()))return nullptr;
+        const auto found=builds_.find(next_<requested_.size()?relative(requested_[next_].executable):no_argument_program_);
         if(found==builds_.end()||(!found->second.failed&&!found->second.stale))return nullptr;
         return &found->second;
     }
@@ -542,6 +577,9 @@ public:
     // Match the entire request against observed literal argv. This only
     // formats durable results. It never proposes or authorizes a command.
     std::string exit_report(const ModelToolCall& call,const Json& result){
+        if(report_output_ && !stdout_report_.empty() && next_==requested_.size() &&
+           call.name=="run_command" && result.contains("operation_id") && result["operation_id"]==last_report_id_)
+            return std::exchange(stdout_report_,{});
         if(exit_request_.empty())return {};
         auto request=std::exchange(exit_request_,{});
         const auto code=exit_code(result);
@@ -618,8 +656,13 @@ public:
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
         const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
-        requested_=launch_scope(question,command_instruction(prompt).substr(0,question.size()));
+        report_output_=false;
+        stdout_report_.clear();
+        report_ids_.clear();
+        last_report_id_.clear();
+        requested_=launch_scope(question,command_instruction(prompt).substr(0,question.size()),report_output_);
         next_=0;
+        corrected_launch_.reset();
         auto mentions=[&](std::string_view word){return question.find(word)!=question.npos;};
         test_and_example_=(mentions("built-in test")||mentions("self-test")||mentions("self test")) &&
             (mentions("demonstrat")||mentions("example")||mentions("sample"));
@@ -642,6 +685,27 @@ public:
             std::erase_if(request.tools,[&](const auto& tool){
                 return tool.name!="read_command_output" && (tool.name!="run_command" || next_>=requested_.size());
             });
+            // Keep user data in the user message. An ordinal alone can be
+            // ambiguous after earlier command receipts and failed proposals.
+            if(next_<requested_.size() && (!command_attempted_ || remaining_launch()) &&
+               !request.answer_only && !request.recovery_read &&
+               !blocked_program() && !edit_first_ && !saw_failure_ &&
+               std::ranges::all_of(requested_[next_].arguments,[](std::string_view arg){
+                   // Do not promote ambiguous prose after "exactly" into an argument hint.
+                   return arg.starts_with('-') || arg.starts_with("./") ||
+                       arg.find_first_not_of("0123456789.+")==arg.npos;
+               }) &&
+               std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";})){
+                auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
+                    [](const auto& m){return m.role==MessageRole::user;});
+                if(user!=request.messages.rend()){
+                    const auto& step=requested_[next_];
+                    auto argv=Json(step.arguments);
+                    argv.insert(argv.begin(),step.executable);
+                    user->content+="\nNext requested command for review (literal argv only): "+argv.dump()+
+                        "\nRespect all restrictions. Propose this step alone if permitted. Wait for its exit record.";
+                }
+            }
         }
         if(!edit_first_||file_changes_||request.messages.empty())return;
         const auto removed=std::erase_if(request.tools,[](const auto& tool){
@@ -651,18 +715,30 @@ public:
             " The user requested an edit before execution. Propose the file edit first. "
             "Wait for a successful file change receipt before requesting the command.";
     }
-    // Reject explicit opening execution claims only. Questions, refusals,
-    // examples and discussions of earlier turns can legitimately lack an exit.
+    // A clean prefix of an explicit sequence is not evidence for its
+    // remaining launches. Never request a retry of an uncertain process.
+    bool remaining_launch() const {
+        return next_>0 && next_<requested_.size() && latest_exit_==0 && !saw_failure_ && !blocked_program();
+    }
     bool awaiting_execution() const {
-        return command_requested_ && !command_attempted_ && !finished_;
+        return remaining_launch() || (command_requested_ && !command_attempted_ && !finished_);
     }
     bool can_request_command(const ModelRequest& request) const {
-        return awaiting_execution() && !blocked_program() && (!edit_first_||file_changes_) && !request.answer_only &&
+        return awaiting_execution() && corrected_launch_!=next_ && !blocked_program() &&
+            (!edit_first_||file_changes_) && !request.answer_only &&
             std::ranges::any_of(request.tools,[](const auto& tool){return tool.name=="run_command";});
     }
-    void request_command(ModelRequest& request) const {
+    void request_command(ModelRequest& request) {
         if(!can_request_command(request))throw std::logic_error("Command recovery is unavailable");
         std::erase_if(request.tools,[](const auto& tool){return tool.name!="run_command";});
+        if(remaining_launch()){
+            corrected_launch_=next_;
+            request.messages.front().content+=
+                " The previous reply stopped before all requested programs ran. Do not repeat a completed command. "
+                "Propose only the next remaining command for review with its literal arguments. "
+                "Wait for its actual result before reporting the outputs.";
+            return;
+        }
         request.messages.front().content+=
             " The previous reply claimed execution but no command was attempted. "
             "Propose the requested foreground program once using run_command and literal arguments. "
@@ -672,6 +748,7 @@ public:
     bool verification_before_launch() const {return verify_build_&&!finished_;}
     bool hold_execution_claims() const {return real_example_||awaiting_execution()||verification_before_launch();}
     bool unsupported_execution(std::string_view reply) const {
+        if(remaining_launch())return true;
         if(unsupported_example(reply))return true;
         if(!awaiting_execution()&&!verification_before_launch())return false;
         const auto first=reply.find_first_not_of(" \t\r\n*");
@@ -1134,8 +1211,16 @@ public:
             return result;
         }
         const auto code = exit_code(result);
-        if(scoped && code && !result.contains("skipped") && (!result.contains("executed")||result["executed"]==true))
+        if(scoped && (result.contains("skipped") || (result.contains("executed") && result["executed"]!=true)))
+            return result;
+        if(scoped && code){
+            if(report_output_){
+                last_report_id_=result["operation_id"].get<std::string>();
+                report_output_=*code==0 && report_ids_.insert(last_report_id_).second &&
+                    append_output(requested_[next_],result,stdout_report_);
+            }
             ++next_;
+        }
         if(!code || *code!=0)check_.reset();
         if (!code) return result;
         latest_exit_=*code;
