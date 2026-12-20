@@ -2,7 +2,7 @@ import { channel } from "./linux-web-channel.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes, createHash } from "node:crypto";
-import { mkdirSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -33,6 +33,8 @@ const recovery = !live && existsSync("/mcp-mode")
 const switching=handoffCheck&&existsSync("/workspace-check");
 if(switching){
   mkdirSync(workspace+"/xlang3");
+  if(readFileSync("/workspace-check","utf8").trim()==="handoff-guidance")
+    writeFileSync(workspace+"/xlang3/AGENTS.md","Keep guest policy 723 isolated.\n",{flag:"wx"});
   writeFileSync("/tmp/workspaces.json",JSON.stringify([workspace+"/xlang3"]),{flag:"wx"});
 }
 const start = () => spawn(

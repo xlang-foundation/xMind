@@ -40,6 +40,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const fixed = source.replace(original, replacement);
   const file = root + "/clamp.cjs";
   const switching=local?local.switching:existsSync("/workspace-check");
+  const guidance=local?local.guidance:switching&&readFileSync("/workspace-check","utf8").trim()==="handoff-guidance";
+  const added="Preserve the Vue workspace convention QX-772.\n";
   const crash = local ? local.crash : !!crashMode;
   const offlineEdit=local ? local.offlineEdit : crashMode==="handoff-crash-edit";
   const addition='module.exports.unit = "degrees";\n';
@@ -139,7 +141,21 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (!commandCrash && step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
     if (step === 9) testsReported(1, 0);
     if (step === 10) testsReported(6, 0);
-    if (step === 2) {
+    if(guidance){
+      assert.ok(step<=4);
+      const guide=readFileSync(root+"/xlang3/AGENTS.md","utf8");
+      const messages=body.messages.map(m=>m.content??"").join("\n");
+      const hasGuide=text=>messages.includes(JSON.stringify(text).slice(1,-1));
+      assert.equal(hasGuide(guide),step===2,"Secondary instructions crossed workspace boundary");
+      assert.equal(hasGuide(added),step>=3,"Incorrect primary instruction snapshot");
+      if(step===2){
+        assert.ok(messages.includes("secondary policy example"));
+        writeFileSync(root+"/AGENTS.md",added,{flag:"wx"});
+        local?.files.set("AGENTS.md",[added]);
+      }
+      if(step<=3)assert.ok(!existsSync(file));
+      else assert.equal(readFileSync(file,"utf8"),source);
+    } else if (step === 2) {
       assert.equal(readFileSync(file, "utf8"), source);
       if (crash && !commandCrash) {
         // Do not send headers. The preceding native create has returned to the model.
@@ -155,7 +171,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (commandCrash && step===4) {
       assert.ok(interrupted);
       assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
-    } else if (step === 4) testsReported(5, 0);
+    } else if (!guidance && step === 4) testsReported(5, 0);
     const call = (name, args) => ({
       tool_calls: [
         {
@@ -169,7 +185,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
-    const delta = commandCrash && step>=5 ? [
+    const delta = guidance ? (step===4?{content:"Created clamp.cjs."}:
+      call("create_file",{path:"clamp.cjs",content:source})) : commandCrash && step>=5 ? [
       call("read_file",{path:"clamp.cjs"}),
       call("edit_file",{path:"clamp.cjs",old_text:original,new_text:replacement}),
       call("read_file",{path:"clamp.cjs"}),
@@ -543,9 +560,22 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         .all();
       if(switching){
         try{
-          assert.equal(calls,2);
-          assert.deepEqual(runs.map(r=>[r.id,r.session_id,r.state]),[[first,session,"completed"]]);
-          assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"]]);
+          if(guidance){
+            assert.equal(calls,4);
+            const watch=await cli([...scoped,"watch",first,"--after","0","--jsonl","--diagnostics"],"",1);
+            assert.equal(watch.at(-1).payload.reason,"repository_guidance_changed");
+            const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
+            assert.equal(usage.turns.find(t=>t.run_id===first).failure_reason,"repository_guidance_changed");
+            assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,"completed"]]);
+            assert.equal(runs[0].id,first);
+            assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","failed"],[runs[1].id,"create_file","succeeded"]]);
+            assert.equal(ops[0].id,creation);
+            assert.equal(JSON.parse(db.prepare("SELECT payload FROM events WHERE run_id=? AND kind='run.failed'").get(first).payload).reason,"repository_guidance_changed");
+          }else{
+            assert.equal(calls,2);
+            assert.deepEqual(runs.map(r=>[r.id,r.session_id,r.state]),[[first,session,"completed"]]);
+            assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"]]);
+          }
           const rows=db.prepare("SELECT * FROM session_inbox").all();
           assert.equal(rows.length,1);
           const [item]=rows;
@@ -565,6 +595,32 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           assert.equal(JSON.parse(op.arguments).workspace_id,primaryId);
           const other=new DatabaseSync((local?.db??"/tmp/state.sqlite")+"."+secondary+".sqlite",{readOnly:true});
           try{
+            if(guidance){
+              const verify=(journal,workspace,expected)=>{
+                const rows=journal.prepare("SELECT arguments,workspace FROM operations ORDER BY rowid").all();
+                assert.equal(rows.length,expected.length);
+                for(const [i,row] of rows.entries()){
+                  const bound=JSON.parse(row.arguments).repository_guidance;
+                  assert.equal(row.workspace,workspace);
+                  assert.equal(bound.directory,".");
+                  assert.equal(bound.sources.length,expected[i]?1:0);
+                  if(!expected[i])continue;
+                  const [source]=bound.sources;
+                  assert.equal(source.workspace_id,workspace);
+                  assert.equal(source.path,"AGENTS.md");
+                  assert.equal(source.content_sha256,createHash("sha256").update(expected[i]).digest("hex"));
+                  assert.equal(source.byte_count,Buffer.byteLength(expected[i]));
+                  assert.equal(source.content,undefined);
+                }
+              };
+              verify(db,primaryId,[null,added]);
+              verify(other,secondary,[readFileSync(root+"/xlang3/AGENTS.md","utf8")]);
+              assert.deepEqual(other.prepare("SELECT state FROM operations").all().map(o=>o.state),["denied"]);
+              assert.deepEqual(other.prepare("SELECT state FROM runs").all().map(o=>o.state),["cancelled"]);
+              assert.equal(other.prepare("SELECT count(*) n FROM session_inbox").get().n,0);
+              console.error("GUIDANCE JOURNAL PASS",JSON.stringify({session,first,second:runs[1].id,creation,calls}));
+              return;
+            }
             for(const table of ["sessions","runs","operations","session_inbox"])
               assert.equal(other.prepare("SELECT count(*) n FROM "+table).get().n,0,table);
           }finally{other.close();}

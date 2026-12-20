@@ -1451,6 +1451,10 @@ const turnStopLabels=new Map([
   ['repeated_edit_conflict','The same edit failed to match three times.'],
   ['repeated_command','The model kept requesting the same command.'],
   ['requested_source_unavailable','The requested source file could not be read.'],
+  ['repository_guidance_changed','The project’s AGENTS.md changed or became unavailable.'],
+  ['repository_guidance_unavailable','xMind could not read the project’s AGENTS.md.'],
+  ['skill_guidance_changed','An attached guide changed or became unavailable.'],
+  ['skill_guidance_unavailable','xMind could not read an attached guide.'],
   ['attachment_required','No file was attached to this turn.'],
   ['file_version_conflict','The file changed or was busy during the edit.'],
   ['provider_incomplete_action','The model returned an empty or incomplete reply.'],
@@ -2507,10 +2511,14 @@ function runFailure(data,runId,seq){
     ?'Desktop status is unavailable in this runtime. Access was not checked.'
     :streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
+    :data?.reason==='repository_guidance_changed'
+    ?turnStopLabels.get(data.reason)+' Review the current instructions and earlier actions before requesting a new proposal.'
+    :data?.reason==='repository_guidance_unavailable'
+    ?turnStopLabels.get(data.reason)+' Check that it is a regular UTF-8 file with no links, at most 16 KiB.'
     :data?.reason==='skill_guidance_changed'
-    ?'An attached guide changed or became unavailable. Check earlier tool results and refresh Skills before trying again.'
+    ?turnStopLabels.get(data.reason)+' Check earlier tool results and refresh Skills before trying again.'
     :data?.reason==='skill_guidance_unavailable'
-    ?'xMind could not read an attached guide. Refresh Skills and repair or remove the unavailable attachment.'
+    ?turnStopLabels.get(data.reason)+' Refresh Skills and repair or remove the unavailable attachment.'
     :data?.reason==='provider_http_error'&&status===404
     ?'The model provider could not find the selected model or endpoint (HTTP 404). Choose another discovered model or check the provider route.'
     :data?.reason==='provider_http_error'&&status===503&&data.provider_error_code==='model_unavailable'

@@ -2087,6 +2087,36 @@ void search_contract(const std::string& root) {
     write("linked","foo.bar");fs::create_hard_link(dir/"linked",dir/"alias");
     fs::create_symlink(dir/".hidden.ts",dir/"link.ts");
     PosixWorkspaceFiles files(pattern);
+    // The root source is optional only when genuinely absent. Refuse
+    // indirection, non-text data and oversized sources before model use.
+    require(!files.root_instructions(),"absent guidance produced a snapshot");
+    const auto guide=dir/"AGENTS.md";
+    const auto reject=[&](){
+        try{(void)files.root_instructions();throw std::runtime_error("unsafe guidance accepted");}
+        catch(const ToolAccessDenied&){}catch(const ToolFileError&){}
+        fs::remove(guide);
+    };
+    fs::create_symlink(dir/"visible.ts",guide);reject();
+    fs::create_symlink(dir/"missing",guide);reject();
+    fs::create_hard_link(dir/"visible.ts",guide);reject();
+    fs::create_directory(guide);reject();
+    write("AGENTS.md",std::string("a\0b",3));reject();
+    write("AGENTS.md",std::string(1,char(0xff)));reject();
+    write("AGENTS.md",std::string(16385,'x'));reject();
+    write("AGENTS.md",std::string(16384,'x'));
+    const auto initial=files.root_instructions();
+    require(initial && initial->content.size()==16384 && initial->workspace_id==files.identity() &&
+        initial->path=="AGENTS.md","invalid root guidance snapshot");
+    write("replacement",initial->content);
+    fs::rename(dir/"replacement",guide);
+    const auto replaced=files.root_instructions();
+    require(replaced && replaced->file_id!=initial->file_id &&
+        replaced->content_sha256==initial->content_sha256,"same-text replacement lost identity");
+    std::stop_source interrupted;interrupted.request_stop();
+    try{(void)files.root_instructions(interrupted.get_token());throw std::runtime_error("guidance ignored stop");}
+    catch(const ToolCancelled&){}
+    fs::remove(guide);
+    std::cout<<"Root AGENTS.md identity, link refusal, size, encoding and cancellation passed\n";
     const auto hits=files.search_files("foo.bar");
     const auto scoped=PosixWorkspaceFiles(root).search_files("foo.bar",dir.filename().string());
     require(scoped.matches.size()==4&&scoped.matches[0].path==dir.filename().string()+"/keep.old","scoped search");

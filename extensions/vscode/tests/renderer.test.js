@@ -1367,6 +1367,15 @@ for(const reason of ['execution_budget_exhausted','model_turn_limit'])test(`exec
  }finally{r.dom.window.close();}
 });
 
+test('repository guidance failures distinguish a stale proposal from an unreadable source',()=>{
+ const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
+ try{
+  for(const [reason,expected] of [['repository_guidance_changed',/AGENTS.md changed/],['repository_guidance_unavailable',/AGENTS.md.*16 KiB/]]){
+   r.send({type:'event',event:{kind:'run.failed',data:{reason}}});
+   assert.match(card.textContent,expected);
+  }
+ }finally{r.dom.window.close();}
+});
 test('changed or unavailable skills point users to attachment recovery',()=>{
  const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
  try{

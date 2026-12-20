@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "switch", "crash", "crash-edit", "crash-command"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "switch", "guidance", "crash", "crash-edit", "crash-command"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -38,7 +38,8 @@ try {
     writeFileSync(path, data, {flag:"wx"});
     disposable.push(path);
   }
-  const switching=conflict==="switch";
+  const guidance=conflict==="guidance", switching=guidance||conflict==="switch";
+  if(guidance)assert.equal(lstatSync(join(root,"AGENTS.md"),{throwIfNoEntry:false}),undefined);
   if(switching){
     const secondary=join(root,"xlang3");
     assert.equal(realpathSync(secondary),secondary);
@@ -46,7 +47,7 @@ try {
     disposable.push(prefix+".json");
   }
   const nodePath = realpathSync(process.execPath);
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files, switching, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files, switching, guidance, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -71,7 +72,7 @@ try {
   assert.ok(port, "No local web address");
   if(switching){
     const {switchEdge}=await import("./workspace-switch-edge.mjs");
-    await switchEdge(chromium,port);
+    await switchEdge(chromium,port,guidance);
   } else if (conflict === "catalogue") {
     const {checkDiscovery} = await import("./check-discovery-edge.mjs");
     await checkDiscovery(port, true);

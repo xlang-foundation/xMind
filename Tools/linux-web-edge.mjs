@@ -101,9 +101,9 @@ if (driver === "--mac") {
     ]);
     server.listen(56385, "127.0.0.1");
     await once(server, "listening");
-    if (mode==="handoff-switch") {
+    if (mode==="handoff-switch"||mode==="handoff-guidance") {
       const {switchEdge}=await import("./workspace-switch-edge.mjs");
-      await switchEdge(chromium,56385);
+      await switchEdge(chromium,56385,mode==="handoff-guidance");
     } else if (mode==="handoff" || conflict) {
       const {handoffEdge}=await import("./handoff-edge.mjs");
       await handoffEdge(chromium, {conflict, async changeDuringReview(action) {

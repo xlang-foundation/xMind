@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function switchEdge(chromium, port) {
+export async function switchEdge(chromium, port, guidance=false) {
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   const release=Promise.withResolvers(), resumeRead=Promise.withResolvers();
   let routeFailure;
@@ -74,6 +74,16 @@ export async function switchEdge(chromium, port) {
     assert.equal(await cancel.count(),0);
     assert.equal(await allow.count(),0);
     assert.equal(await q("operations").locator("[data-operation-id]").count(),0);
+    if(guidance){
+      await q("prompt").fill("Create clamp.cjs as a secondary policy example. Leave other files unchanged.");
+      await q("send").click();
+      await review();
+      await allow.waitFor();
+      const proposal=allow.locator("xpath=ancestor::section[@data-operation-id]");
+      assert.match(await proposal.locator(".guidance-binding").textContent(),/AGENTS\.md/);
+      await proposal.getByRole("button",{name:"Deny",exact:true}).click();
+      await allow.waitFor({state:"detached"});
+    }
     await q("prompt").fill("Second workspace draft");
     await select(primary);
     await ready(primary);
@@ -89,10 +99,19 @@ export async function switchEdge(chromium, port) {
     const section=allow.locator("xpath=ancestor::section[@data-operation-id]");
     assert.equal(await section.locator("pre.after").textContent(),"module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n");
     await allow.click();
+    if(guidance){
+      await q("run-failure").getByText(/AGENTS.md changed/).waitFor();
+      await q("prompt").fill("Read the current project instructions and create clamp.cjs as originally requested.");
+      await q("send").click();
+      await review();
+      await allow.waitFor();
+      assert.match(await section.locator(".guidance-binding").textContent(),/AGENTS\.md/);
+      await allow.click();
+    }
     await p.getByText("Created clamp.cjs.",{exact:true}).first().waitFor();
     assert.deepEqual(writes,["POST"]);
     if(routeFailure)throw routeFailure;
-    console.log("EDGE WORKSPACE PASS",browser.version(),JSON.stringify({primary,secondary,session,run,inbox}));
+    console.log(guidance?"EDGE GUIDANCE PASS":"EDGE WORKSPACE PASS",browser.version(),JSON.stringify({primary,secondary,session,run,inbox}));
   } finally {
     resumeRead.resolve();
     release.resolve();

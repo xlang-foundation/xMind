@@ -198,6 +198,26 @@ PosixWorkspaceFiles::~PosixWorkspaceFiles() = default;
 const std::string& PosixWorkspaceFiles::identity() const { return impl_->id; }
 const std::string& PosixWorkspaceFiles::root_path() const { return impl_->root; }
 
+std::optional<WorkspaceSnapshot> PosixWorkspaceFiles::root_instructions(std::stop_token cancel) const {
+    check_cancel(cancel);
+    const auto parent = impl_->open(".", O_RDONLY | O_DIRECTORY);
+    constexpr auto name = "AGENTS.md";
+    struct stat entry{};
+    if (::fstatat(parent.get(), name, &entry, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno == ENOENT) return std::nullopt;
+        throw ToolFileError("Cannot inspect repository instructions");
+    }
+    if (!S_ISREG(entry.st_mode) || entry.st_nlink != 1 || entry.st_dev != impl_->device)
+        throw ToolAccessDenied("Unsafe repository instruction file");
+    const auto file = impl_->open(name, O_RDONLY);
+    const auto content = read_text(file, 16384, cancel);
+    const auto current = attributes(impl_->open(name, O_RDONLY));
+    if (file_identity(entry) != file_identity(attributes(file)) ||
+        file_identity(entry) != file_identity(current) || !same_file_version(entry, current))
+        throw ToolContentConflict("Repository instructions changed during observation");
+    return WorkspaceSnapshot{name, content, identity(), file_identity(entry), context_digest(content)};
+}
+
 WorkspaceListing PosixWorkspaceFiles::browse_files(const std::string& path, std::stop_token cancel) const {
     return enumerate(path, cancel, false);
 }

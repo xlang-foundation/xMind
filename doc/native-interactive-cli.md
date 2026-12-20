@@ -16,6 +16,26 @@ Managed profile startup on other operating systems remains unverified;
 agent-worker execution is pending.
 No legacy profile migration is required.
 
+## Project instructions on macOS and Linux
+
+For model-driven coding turns, the native agent reads `AGENTS.md` from
+the selected workspace root. Its text is included in the model request.
+Keep credentials out of this file. Use UTF-8 text without NUL bytes, at
+most 16 KiB. Symlinks, multiple hard links and non-regular files are
+refused. Nested directories do not yet add separate instruction scopes
+on these platforms. Local slash commands such as `/server` follow their
+own execution path.
+
+The approval includes source metadata and a content digest. If the
+file appears, disappears, changes identity or changes content during
+review, the pending edit cannot use the old approval. Check earlier
+actions and the current instructions before requesting another proposal.
+Use `watch RUN_ID --after 0 --jsonl --diagnostics` or
+`usage SESSION_ID --json --diagnostics` to distinguish
+`repository_guidance_changed` from `repository_guidance_unavailable`.
+Failures in separately attached skills use `skill_guidance_changed`
+or `skill_guidance_unavailable`.
+
 ## Recovering a command with an uncertain outcome
 
 If an earlier uncertain operation holds a resource needed by a new
