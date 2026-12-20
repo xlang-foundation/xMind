@@ -4,6 +4,48 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 
+// Recognize settled, local-only server turns without granting an exemption
+// to arbitrary tool activity or to a provider call with lost accounting.
+function serverTurn(db,id,state){
+  const events=db.prepare(`SELECT kind,json_extract(payload,'$.name') name,
+    json_extract(payload,'$.arguments.action') action,json_extract(payload,'$.arguments.port') port,
+    json_extract(payload,'$.activity_id') activity,json_extract(payload,'$.operation_id') operation,
+    json_extract(payload,'$.reason') reason,json_extract(payload,'$.port') target
+    FROM events WHERE run_id=? ORDER BY seq`).all(id);
+  const start=events[2];
+  if(start?.kind!=='tool.started'||start.name!=='dev_server')return false;
+  const {action,port,activity}=start;
+  assert.ok(activity&&Number.isInteger(port)&&port>=1024&&port<=65535);
+  const failed=state==='failed',launch=action==='start';
+  const expected=['run.queued','run.running','tool.started'];
+  if(failed){
+    assert.equal(action,'status');
+    assert.equal(events.at(-1).reason,'no_server_in_session');
+    assert.equal(events.at(-1).target,port);
+    expected.push('tool.failed','run.failed');
+  }else{
+    assert.equal(state,'completed');
+    assert.ok(['start','status','stop'].includes(action));
+    if(launch)expected.push('operation.awaiting_approval','operation.ready','operation.executing');
+    expected.push('tool.completed','conversation.assistant','run.completed');
+    if(launch)expected.push('operation.succeeded');
+  }
+  assert.deepEqual(events.map(e=>e.kind),expected);
+  for(const event of events){
+    if(event.kind.startsWith('operation.'))assert.equal(event.operation,activity);
+    if(!event.kind.startsWith('tool.'))continue;
+    assert.equal(event.name,'dev_server');
+    assert.equal(event.action,action);
+    assert.equal(event.port,port);
+    assert.equal(event.activity,activity);
+    assert.equal(event.operation,activity);
+  }
+  const ops=db.prepare('SELECT id,tool,state FROM operations WHERE run_id=?').all(id);
+  assert.equal(ops.length,launch?1:0);
+  if(launch)assert.deepEqual({...ops[0]},{id:activity,tool:'run_process',state:'succeeded'});
+  return true;
+}
+
 export function ledger(file,session,verifiedLocalRuns=new Set()){
   const db=new DatabaseSync(file,{readOnly:true});
   try{
@@ -39,7 +81,7 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
     return runs.map(({id,state})=>{
       assert.ok(['completed','failed','cancelled'].includes(state),'Wait until all turns settle');
       const calls=[],rows=events.all(id);
-      if(!rows.length&&!verifiedLocalRuns.has(id)){
+      if(!rows.length&&!verifiedLocalRuns.has(id)&&!serverTurn(db,id,state)){
         // A local clarification can finish before provider dispatch.
         const kinds=db.prepare('SELECT kind FROM events WHERE run_id=? ORDER BY seq').all(id);
         assert.deepEqual(kinds.map(e=>e.kind),
@@ -196,7 +238,9 @@ async function checkUsage(page,file,session,opener){
     const table=detail.locator('table');
     if(!turn.calls.length){
       const summary=await detail.locator('summary').innerText();
-      assert.ok(summary.includes('Turn '+(index+1)+' · 0 model requests'));
+      const label=turn.state==='completed'?'0 model requests':
+        (turn.state==='failed'?'Failed':'Cancelled')+' · 0 requests';
+      assert.ok(summary.includes('Turn '+(index+1)+' · '+label));
       assert.ok(summary.includes('Time '+duration(turn.elapsed)));
       assert.ok((await detail.innerText()).includes('No model request was recorded for this turn.'));
       assert.equal(await table.count(),0);

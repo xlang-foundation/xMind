@@ -3215,10 +3215,26 @@ test('local server failures identify the corrective action and ignore untrusted 
   assert.doesNotMatch(doc.getElementById('run-failure').textContent,/PRIVATE/);
   for(const [reason,pattern] of [['server_invalid_command',/Invalid \/server command.*1024 to 65535.*No action ran/],
    ['server_command_restricted',/conflicts with the tool or command restrictions.*No action ran/],
-   ['server_browser_disabled',/no browser check available/],['no_server_in_session',/does not own a server on port 5173/],['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
+   ['server_browser_disabled',/no browser check available.*\/server status 5173/],
+   ['no_server_in_session',/does not own a server on port 5173.*If another conversation.*\/server start 5173 \/path PROGRAM/],
+   ['server_not_ready',/\/server status 5173/],['already_started_use_status',/\/server status 5173/],
+   ['server_stop_unconfirmed',/\/server status 5173/],
+   ['server_http_error',/HTTP 404/],['browser_check_failed',/browser check failed/]]){
    r.send({type:'event',event:{kind:'run.failed',data:{reason,port:5173,status:404,message:'PRIVATE'}}});
    const card=doc.getElementById('run-failure');
    assert.equal(card.hidden,false);assert.match(card.textContent,pattern);assert.doesNotMatch(card.textContent,/PRIVATE/);
+  }
+ }finally{r.dom.window.close();}
+});
+
+test('server recovery suggestions only interpolate validated local ports',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const port of [undefined,1023,65536,5173.5,'5173 PRIVATE']){
+   r.send({type:'event',event:{kind:'run.failed',data:{reason:'server_not_ready',port}}});
+   const card=doc.getElementById('run-failure');
+   assert.match(card.textContent,/\/server status PORT/);
+   assert.doesNotMatch(card.textContent,/PRIVATE|1023|65536|5173/);
   }
  }finally{r.dom.window.close();}
 });

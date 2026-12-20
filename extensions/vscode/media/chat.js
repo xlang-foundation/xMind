@@ -1966,20 +1966,22 @@ const protocolDiagnosticCodes=new Set([
   'anthropic_overloaded_error','anthropic_rate_limit_error','anthropic_server_error','anthropic_stream_error'
 ]);
 function localServerFailure(data){
-  const target=Number.isInteger(data?.port)&&data.port>=1024&&data.port<=65535?'port '+data.port:'the requested port';
+  const port=Number.isInteger(data?.port)&&data.port>=1024&&data.port<=65535?data.port:null;
+  const target=port?'port '+port:'the requested port';
+  const status='/server status '+(port??'PORT');
   switch(data?.reason){
     case 'server_invalid_command':return 'Invalid /server command. Use /server for syntax. Enter one line with a port from 1024 to 65535 and double quotes around arguments containing spaces. No action ran.';
     case 'server_command_restricted':return 'This /server request conflicts with the tool or command restrictions in the same prompt. No action ran. Review your instructions before sending again.';
-    case 'server_browser_disabled':return 'This local runtime has no browser check available. Use /server status PORT to check the server without opening a browser.';
+    case 'server_browser_disabled':return 'This local runtime has no browser check available. Use '+status+' to check the server without opening a browser.';
     case 'server_commands_disabled':return 'Local server commands are disabled. Start the backend with --web-commands approved to use /server.';
-    case 'no_server_in_session':return 'This conversation does not own a server on '+target+'. Open the conversation that started it.';
+    case 'no_server_in_session':return 'This conversation does not own a server on '+target+'. If another conversation started it, check there. To start one here, use /server start '+(port??'PORT')+' /path PROGRAM [ARGS…]';
     case 'port_in_use':return 'Another process is using '+target+'. Choose an unused port.';
-    case 'already_started_use_status':return 'This server is already running. Use /server status to inspect it.';
+    case 'already_started_use_status':return 'This server is already running. Use '+status+' to inspect it.';
     case 'invalid_page_path':return 'Use a local path beginning with a single slash and no query or fragment.';
     case 'server_http_error':return 'The local server on '+target+' returned '+(Number.isInteger(data.status)&&data.status>=100&&data.status<=599?'HTTP '+data.status:'an unsuccessful response')+'. Check the requested path.';
-    case 'server_not_ready':return 'The server on '+target+' is not ready. Check /server status before restarting it.';
+    case 'server_not_ready':return 'The server on '+target+' is not ready. Check '+status+' before restarting it.';
     case 'server_exited':return 'The server on '+target+' exited unexpectedly. Review its command output.';
-    case 'server_stop_unconfirmed':return 'The stop request was not confirmed. Check /server status before starting another server.';
+    case 'server_stop_unconfirmed':return 'The stop request was not confirmed. Check '+status+' before starting another server.';
     case 'browser_check_failed':return 'The browser check failed on '+target+'. Review the page and expected result.';
     case 'server_request_failed':return 'The local server request failed. Inspect the recorded operation before retrying.';
   }

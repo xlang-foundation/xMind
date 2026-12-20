@@ -55,3 +55,43 @@ test('missing usage requires evidence from the same terminal attempt',()=>{
     assert.throws(()=>audit(options),assert.AssertionError);
   assert.deepEqual(audit({failure:{reason:'provider_timeout'},statuses:[]})[1].labels,['Failed','Provider timeout']);
 });
+test('local server receipts bind the approval and port to one activity',()=>{
+  const file='server-'+randomUUID()+'.sqlite';
+  closeSync(openSync(file,'wx',0o600));
+  const db=new DatabaseSync(file);
+  try{
+    db.exec(`CREATE TABLE runs(id,state,session_id);
+      CREATE TABLE run_status_clock(run_id,updated_ms);
+      CREATE TABLE events(seq INTEGER PRIMARY KEY,run_id,kind,payload);
+      CREATE TABLE operations(run_id,id,tool,state);
+      INSERT INTO runs VALUES('r','completed','s');
+      INSERT INTO run_status_clock VALUES('r',500);
+      INSERT INTO operations VALUES('r','a','run_process','succeeded');`);
+    const insert=db.prepare("INSERT INTO events(run_id,kind,payload) VALUES('r',?,?)");
+    const emit=(kind,data={})=>insert.run(kind,JSON.stringify(data));
+    const tool={name:'dev_server',activity_id:'a',operation_id:'a',arguments:{action:'start',port:5179}};
+    emit('run.queued');emit('run.running',{started_ms:100});emit('tool.started',tool);
+    for(const kind of ['awaiting_approval','ready','executing'])emit('operation.'+kind,{operation_id:'a'});
+    emit('tool.completed',tool);emit('conversation.assistant');emit('run.completed');
+    emit('operation.succeeded',{operation_id:'a'});
+    const check=()=>ledger(file,'s');
+    assert.deepEqual(check(),[{state:'completed',elapsed:400,retries:0,calls:[]}]);
+    db.exec("CREATE TEMP TABLE original AS SELECT * FROM events");
+    for(const sql of [
+      "DELETE FROM events WHERE kind='operation.awaiting_approval'",
+      "UPDATE operations SET state='failed'",
+      "UPDATE events SET payload=json_set(payload,'$.operation_id','b') WHERE kind='operation.ready'",
+      "UPDATE events SET payload=json_set(payload,'$.arguments.port',5180) WHERE kind='tool.completed'"]){
+      db.exec(sql);
+      assert.throws(check,assert.AssertionError);
+      db.exec("UPDATE operations SET state='succeeded'; DELETE FROM events; INSERT INTO events SELECT * FROM original");
+    }
+    db.exec(`DELETE FROM operations; DELETE FROM events WHERE seq>2;
+      UPDATE runs SET state='failed'`);
+    tool.arguments.action='status';
+    emit('tool.started',tool);emit('tool.failed',tool);emit('run.failed',{reason:'no_server_in_session',port:5179});
+    assert.deepEqual(check(),[{state:'failed',elapsed:400,retries:0,calls:[]}]);
+    emit('model.http_response',{status:503});
+    assert.throws(check,assert.AssertionError);
+  }finally{db.close();unlinkSync(file)}
+});
