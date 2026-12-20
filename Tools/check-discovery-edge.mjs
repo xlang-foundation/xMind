@@ -119,6 +119,10 @@ export async function checkRetryTime(port) {
   try {
     const page = await browser.newPage({viewport: {width: 1520, height: 920}});
     page.setDefaultTimeout(12000);
+    // Exercise the copy bridge without replacing the user's system clipboard.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator.clipboard,"writeText",{value:async text=>{window.copiedReport=text;}});
+    });
     await page.goto("http://127.0.0.1:" + port + "/ui/");
     await page.locator("#prompt").fill("Describe this project without changing files.");
     const started = Date.now();
@@ -145,6 +149,12 @@ export async function checkRetryTime(port) {
       const reference=await diagnostics.locator("pre").innerText();
       assert.match(reference,/^Provider request ID: 123456789abcdef0123456789abcdef0$/m);
       assert.doesNotMatch(reference,/Private fixture/);
+      assert.match(reference,/^HTTP 503\nFinished UTC: [\dT:.Z-]+\nDuration: \d+ ms\n/);
+      assert.doesNotMatch(reference,/Describe this project|Bearer|\/tmp\//);
+      await diagnostics.getByRole("button",{name:"Copy diagnostics"}).click();
+      await diagnostics.getByRole("button",{name:"Copied",exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>window.copiedReport),reference);
+      console.log("EDGE DIAGNOSTIC COPY PASS",reload?"reload":"live");
       console.log("EDGE REQUEST ID PASS",reload?"reload":"live");
       console.log("EDGE FAILURE NOTICE",reload?"reload":"live",summary);
       const current = await session.inputValue();

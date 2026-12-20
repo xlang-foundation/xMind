@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Provider failure details — 2026-12-20
+
+[Edge on Mac and Linux](evidence/20261220-provider-report.md) verified
+the provider report before and after reload. All 1,274 browser and editor
+tests passed. Live CantorServe returned HTTP 503 after 30.21 seconds.
+
 ## Mac desktop packaging and rollback — 2026-12-20
 
 [Packaged Mac checks](evidence/20261220-macos-bundle.md) passed for the

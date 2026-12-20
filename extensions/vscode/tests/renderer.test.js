@@ -1454,7 +1454,7 @@ test('provider retry guidance distinguishes causes and preserves absolute time a
   const original=card.textContent;
   assert.equal(show(429,'rate_limit_exceeded',time),original);
   const concurrent=show(429,'concurrency_limit_exceeded',time);
-  assert.match(concurrent,/concurrency limit.*Wait for another request.*Retry after.*No automatic retry.*Code: concurrency_limit_exceeded/);
+  assert.match(concurrent,/concurrency limit.*Wait for another request.*Retry after.*No automatic retry.*HTTP 429\nCode: concurrency_limit_exceeded/);
   assert.doesNotMatch(concurrent,/quota|rate limit/);
   assert.doesNotMatch(show(503,'concurrency_limit_exceeded',time),/concurrency/);
   assert.match(show(503,undefined,time),/service unavailable/i);
@@ -2867,6 +2867,23 @@ test('support references come only from the ordered final provider header',()=>{
  try{
   for(const ref of [id,'req_'+id,'ABCDEF12-abcd-1234-5678-abcdef123456'])
    assert.ok(failed(ref).includes('Provider request ID: '+ref));
+  failed(id);
+  const detail=r.dom.window.document.querySelector('#run-failure details');
+  const copy=detail.querySelector('button');
+  assert.equal(copy.textContent,'Copy diagnostics');
+  const safe='HTTP 503\nFinished UTC: 1970-01-01T00:00:01.100Z\nDuration: 100 ms\nProvider request ID: '+id;
+  assert.equal(detail.querySelector('pre').textContent,safe);
+  detail.querySelector('pre').textContent+=' PRIVATE';
+  copy.click();
+  assert.equal(r.posted.at(-1).type,'copy');
+  assert.equal(r.posted.at(-1).text,safe);
+  r.send({type:'copy-result',ticket:r.posted.at(-1).ticket,success:true});
+  assert.equal(copy.textContent,'Copied');
+  failed('Bearer '+id);
+  const before=r.posted.length;
+  copy.click();assert.equal(r.posted.length,before);
+  r.dom.window.document.querySelector('#run-failure details button').click();
+  assert.equal(r.posted.at(-1).text,safe.split('\nProvider request ID')[0]);
   for(const ref of [undefined,null,[id],id+'x','Bearer '+id,'<script>',id+'\n'])
    assert.doesNotMatch(failed(ref),/Provider request ID/);
   assert.doesNotMatch(failed(id,null,429),/Provider request ID/);

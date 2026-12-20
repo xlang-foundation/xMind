@@ -2748,7 +2748,18 @@ function runFailure(data,runId,seq){
     ],lines=[];
     for(const [label,key,allowed] of fields)if(allowed.includes(data[key]))lines.push(label+': '+data[key]);
     if(timing&&observed.providerRequestId)lines.push('Provider request ID: '+observed.providerRequestId);
-    if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
+    if((timing||lines.length)&&Number.isInteger(status)&&status>=400&&status<=599){
+      // Copy only validated fields. The rest of the card can contain source
+      // paths, partial replies and details of earlier tool calls.
+      const report=['HTTP '+status];
+      if(timing)report.push('Finished UTC: '+new Date(timing.end).toISOString(),'Duration: '+timing.elapsed+' ms');
+      const text=report.concat(lines).join('\n');
+      const detail=node('details'),copy=node('button','Copy diagnostics');
+      copy.type='button';
+      copy.onclick=()=>requestCopy(copy,text);
+      detail.append(node('summary','Recorded provider diagnostics'),node('pre',text),copy);
+      card.append(detail);
+    }
   }
   if(selectedRead&&selectedRead.run===runId&&selected===runId&&Number.isSafeInteger(seq)&&selectedRead.seq<seq&&
      ['provider_http_error','provider_timeout','provider_failure','provider_incomplete_action','agent_timeout'].includes(data?.reason))

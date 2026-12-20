@@ -35,6 +35,12 @@ each supported release platform.
 
 ## Latest Vue availability check
 
+[Edge on Mac](20261220-provider-report.md) preserved the activity clock
+across reload. CantorServe returned HTTP 503 after 30,205 ms. The copied
+diagnostics matched the journal. This leaves live generation open.
+
+### Earlier check
+
 Mac Edge run `8d219a0d87b1459f8869dfbe161edbb8` read 41 lines from
 `tsconfig.json` before inference. CantorServe request
 `1b22336dddf3460085cb208c9a4a10f3` returned HTTP 503 after 30.09 seconds.

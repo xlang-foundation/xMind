@@ -395,3 +395,13 @@ The browser tool requires an execution-enabled coding session with web commands 
 - **Analyze a screenshot.** Local Preview stays in Settings. To share an image, enable screenshot sharing before connecting and approve a screenshot action. The macOS/Linux chat agent attaches the JPEG to the next Chat Completions request. The image is not saved in the MCP receipt. Use a model that accepts image input.
 
 For the optional real Edge regression test, build the CMake target `xmind_browser_edge_contract` and run its executable on a host with Edge installed. It serves a local in-memory test page and starts temporary headless browsers. The default `native_browser_session_contract` uses a mock endpoint and checks connection and session boundaries.
+
+## Share a failed provider request
+
+Open **Selected run failed**, expand **Recorded provider diagnostics**
+and review the preview. **Copy diagnostics** copies that preview. It
+includes the HTTP status and, when verified, the finish time in UTC,
+duration in milliseconds, known error fields and the provider request
+ID. It excludes prompt text, paths, tool output and credentials. The
+button does not send anything or retry the request. If a clipboard
+permission is denied, select the preview and copy it manually.
