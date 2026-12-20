@@ -32,7 +32,7 @@ if [[ ${4:-} == --emulate-x64 ]];then
 fi
 flags=(-target "$target" -std=c++20 -static -O1 -s -Werror=multichar -fexperimental-library
        -I Native/include -I Native/third_party -I Native/third_party/cpp-httplib -I Native/third_party/yaml-cpp/include)
-cases=(json_schema foreground_guard requested_source cli_plan_review model_stream mcp_wire)
+cases=(json_schema foreground_guard requested_source cli_plan_review model_stream anthropic_stream gemini_stream responses mcp_wire)
 compile_case(){
   local name=$1
   shift
@@ -48,6 +48,9 @@ compile_case foreground_guard
 compile_case requested_source
 compile_case cli_plan_review
 compile_case model_stream Native/src/model_stream.cpp
+compile_case anthropic_stream Native/src/{anthropic,model}_stream.cpp
+compile_case gemini_stream Native/src/{gemini,model}_stream.cpp
+compile_case responses Native/src/{responses_stream,responses_request,model_request,model_stream}.cpp
 compile_case mcp_wire Native/src/mcp_{wire,requests,handshake,subscriptions,http_metadata,http_stream,tool_codec}.cpp
 if [[ ${4:-} == --mcp ]]; then
   source Tools/linux-mcp-peer.zsh
