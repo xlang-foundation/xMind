@@ -1537,6 +1537,13 @@ exit code if supplied and the tool interval if available. Tool time can
 include approval. A failed tool is marked separately, even with exit 0.
 Missing or invalid exit codes are unavailable.
 
+For completed file reads with a matching operation and activity ID, file
+digest and valid line counts, the human console reports the line interval.
+“More lines available” means the reader explicitly reported more data.
+Its absence does not establish that the entire file was read. The console
+omits paths and content from this diagnostic. Application JSONL v1 keeps
+its existing tool receipt fields.
+
 For a failed provider request, human output shows the HTTP status and guidance
 from recognized status and error code pairs. HTTP 429 with
 `concurrency_limit_exceeded` means another request must finish before

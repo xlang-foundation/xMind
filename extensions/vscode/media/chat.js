@@ -239,7 +239,8 @@ function readReceiptLabel(receipt){
   if(!Number.isSafeInteger(offset)||offset<1||!Number.isSafeInteger(count)||count<1||
      !Number.isSafeInteger(offset+count))return '';
   const label=path.length>96?'…'+Array.from(path).slice(-95).join(''):path;
-  return 'Last read · '+label+' · '+(count===1?'line '+offset:'lines '+offset+'–'+(offset+count-1));
+  return 'Last read · '+label+' · '+(count===1?'line '+offset:'lines '+offset+'–'+(offset+count-1))+
+    (info.has_more===true?' · more lines available':'');
 }
 function tickTurn(){
   const now=Date.now(),seconds=stamp=>Math.max(0,Math.floor((now-stamp)/1000))+'s';

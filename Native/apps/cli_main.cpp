@@ -119,6 +119,30 @@ std::string terminal_safe_text(std::string_view value){
     for(const unsigned char byte:value)if(byte=='\n'||byte=='\t'||byte>=0x20&&byte!=0x7f)result.push_back(static_cast<char>(byte));
     return result;
 }
+// Report only the observed interval. Keep tool arguments, hashes and text
+// out of terminal diagnostics, including on replay after a provider failure.
+std::string read_interval(const nlohmann::json& event){
+    const auto hex=[](const nlohmann::json& item,std::size_t length){
+        if(!item.is_string())return false;
+        const auto& s=item.get_ref<const std::string&>();
+        return s.size()==length&&s.find_first_not_of("0123456789abcdef")==std::string::npos;
+    };
+    const auto id=event.find("operation_id"),body=event.find("data");
+    if(id==event.end()||!hex(*id,32)||!event.contains("activity_id")||event.at("activity_id")!=*id||
+       body==event.end()||!body->is_object()||!body->contains("content_sha256")||
+       !hex(body->at("content_sha256"),64))return {};
+    constexpr std::int64_t limit=9007199254740991LL;
+    for(auto key:{"offset","lines_read"}){
+        const auto n=body->find(key);
+        if(n==body->end()||!n->is_number_integer()||*n<1||*n>limit)return {};
+    }
+    const auto first=body->at("offset").get<std::int64_t>(),count=body->at("lines_read").get<std::int64_t>();
+    if(first+count>limit)return {};
+    auto result=count==1?"Read line "+std::to_string(first):
+        "Read lines "+std::to_string(first)+"–"+std::to_string(first+count-1);
+    if(body->contains("has_more")&&body->at("has_more")==true)result+=" · more lines available";
+    return result;
+}
 // Only consume the watch protocol's filtered run.failed payload. Format the
 // original absolute retry instant so replay never starts a new waiting period.
 // Only fixed descriptions may reach the terminal. These two fields are
@@ -1484,6 +1508,9 @@ int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& header
                     const auto receipt=data.is_object()?data.find("data"):data.end();
                     if(kind=="tool.completed"&&agentflow::watch_protocol::duplicate_edit(data)){
                         std::cerr<<"Skipped a duplicate edit. The earlier change was already applied.\n";
+                    }else if(kind=="tool.completed"&&data.contains("name")&&data.at("name")=="read_file"){
+                        const auto interval=read_interval(data);
+                        std::cerr<<(interval.empty()?"Finished read_file":interval)<<".\n";
                     }else if(data.is_object() && data.contains("name") &&
                              (data.at("name")=="run_command" || data.at("name")=="run_validation")){
                         // Use the same bounded numeric receipt as JSONL. The tool

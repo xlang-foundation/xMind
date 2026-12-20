@@ -5297,8 +5297,8 @@ test('live receipt keeps the last bound read through a model follow-up and clear
     {arguments:{path:'src/\u202esecret'}},{data:{...read.data,lines_read:-1}},{data:{...read.data,content_sha256:null}}].entries())
     emit(i+1,'tool.completed',{...read,...bad});
   assert.equal(result(),'');
-  emit(7,'tool.completed',read);
-  const expected='Last read · src/测试 file.ts · lines 51–54';
+  emit(7,'tool.completed',{...read,data:{...read.data,has_more:true}});
+  const expected='Last read · src/测试 file.ts · lines 51–54 · more lines available';
   assert.equal(result(),expected);
   emit(8,'budget.model_call.started',{attempt_id:id,at_ms:Date.now()});
   emit(9,'model.text',{pending:true});

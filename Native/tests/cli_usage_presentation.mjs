@@ -94,6 +94,23 @@ export async function verifyCliUsagePresentation(binary) {
     result=await invoke();assert.equal(result.code,0,result.stderr);
     assert.match(result.stderr,/Finished edit_file/);
 
+    const readId='a'.repeat(32);
+    const readReceipt={name:'read_file',activity_id:readId,operation_id:readId,arguments:{path:'PRIVATE'},
+      data:{offset:51,lines_read:4,has_more:true,content_sha256:'b'.repeat(64),content:'PRIVATE'}};
+    set([['tool.completed',readReceipt],['run.failed',{reason:'provider_http_error',status:503}]],'failed');
+    result=await invoke();assert.equal(result.code,1);assert.equal(result.stdout,'');
+    assert.match(result.stderr,/Read lines 51–54 · more lines available[\s\S]*Provider HTTP 503/);
+    assert.doesNotMatch(result.stderr,/PRIVATE|b{64}/);
+    const changed=fields=>({...readReceipt,data:{...readReceipt.data,...fields}});
+    set([['tool.completed',changed({lines_read:1,has_more:false})],
+      ['tool.failed',readReceipt],['tool.completed',{...readReceipt,operation_id:'c'.repeat(32)}],
+      ...[{offset:0},{lines_read:0},{offset:1.5},{lines_read:Number.MAX_SAFE_INTEGER},{content_sha256:'PRIVATE'}]
+        .map(fields=>['tool.completed',changed(fields)]),['run.completed']]);
+    result=await invoke();assert.equal(result.code,0);
+    assert.match(result.stderr,/Read line 51\./);
+    assert.equal(result.stderr.match(/Read line/g)?.length,1);
+    assert.doesNotMatch(result.stderr,/more lines available|PRIVATE/);
+
     // Two interleaved graph owners must never overwrite each other's usage.
     set([
       ['model.usage',{input_tokens:10,output_tokens:2},'child-a'],
