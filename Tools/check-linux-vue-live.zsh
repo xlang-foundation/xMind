@@ -87,12 +87,18 @@ if [[ ${6:-} == --cleared* ]]; then
     print -r -- "$6" >"$tag.slow"
     tar --format=newc -cf - -s ",^$tag.slow$,slow-catalogue," "$tag.slow" >>"$tag.add"
   fi
-  cmp ui/browser.js "$tools/../views/browser/browser.js"
-  cmp ui/client.js "$tools/../extensions/vscode/client.js"
-  cmp ui/chat.js "$tools/../extensions/vscode/media/chat.js"
-  cmp ui/layout.js "$tools/../views/browser/layout.js"
-  tar --format=newc -cf - --no-recursion ui/{browser,chat,layout,xterm}.css ui/{browser,chat,client,layout,marked,patch-review,purify,terminal,xterm-fit,xterm}.js ui/index.html >>"$tag.add"
 fi
+# The reusable Vue image can predate the current renderer. Overlay the
+# staged UI for every live exercise, including provider and restart tests.
+for file in browser.js browser.css layout.js layout.css terminal.js;do
+  cmp "ui/$file" "$tools/../views/browser/$file"
+done
+for file in client.js media/chat.js media/chat.css;do
+  cmp "ui/${file:t}" "$tools/../extensions/vscode/$file"
+done
+node -e 'process.stdout.write(require(process.argv[1])())' "$tools/../extensions/vscode/scripts/review-asset.cjs" | cmp - ui/patch-review.js
+node -e 'process.stdout.write(require(process.argv[1]).browserHtml())' "$tools/../views/browser/page.cjs" | cmp - ui/index.html
+tar --format=newc -cf - --no-recursion ui/{browser,chat,layout,xterm}.css ui/{browser,chat,client,layout,marked,patch-review,purify,terminal,xterm-fit,xterm}.js ui/index.html >>"$tag.add"
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
 shasum -a256 "$tag.cpio" "$tag.vm" "$ca" "$binary" "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
 node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live "$relay" 2>"$tag.console" | tee "$tag.host"
