@@ -4353,6 +4353,27 @@ test('interrupted model requests keep missing usage unknown in the transcript an
  }finally{r.dom.window.close();}
 });
 
+test('collapsed Metrics rows show turn latency, token coverage and only the terminal HTTP error',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ const error={status:'failed',failure:'provider_http_error',http_status:503,ms:30101};
+ const turn={first:1,last:1,state:'failed',failure_reason:error.failure,elapsed_ms:30111,requests:[error]};
+ const show=overrides=>{
+  r.send({type:'history',history:[],turnMetrics:[{...turn,...overrides}]});
+  const row=doc.querySelector('#inspector-metrics details.turn-usage');
+  assert.ok(!row.open);
+  return [...row.querySelectorAll('summary .usage-number,summary .turn-counts span')].map(x=>x.textContent);
+ };
+ try{
+  assert.deepEqual(show({}),['Time 30.11s','In —','Out —','Cache —','Total —','HTTP 503']);
+  const ok={status:'completed',input:100,output:4,cache:0,ms:250};
+  assert.deepEqual(show({state:'completed',requests:[ok],elapsed_ms:undefined}),
+   ['Model 0.25s','In 100','Out 4','Cache 0','Total 104']);
+  assert.deepEqual(show({requests:[ok,error]}),['Time 30.11s','In ≥100','Out ≥4','Cache ≥0','Total ≥104','HTTP 503']);
+  for(const overrides of [{requests:[error,ok]},{state:'cancelled'},{failure_reason:'agent_error'},
+   {requests:[{...error,http_status:'503'}]},{requests:[{...error,http_status:600}]}])
+   assert.doesNotMatch(show(overrides).join(' '),/HTTP/);
+ }finally{r.dom.window.close();}
+});
 test('completed turns without model requests show elapsed time without fake token counts',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

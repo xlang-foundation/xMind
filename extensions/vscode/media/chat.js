@@ -1360,9 +1360,12 @@ function requestLimits(limits){
     ' · Idle limit '+duration(idle_ms)+' · Call limit '+duration(deadline_ms)+
     ' · Run limit '+duration(run_ms)+' · Remaining at dispatch '+duration(remaining_ms);
 }
+function failedHttpRequest(r){
+  return r?.status==='failed'&&r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599;
+}
 function requestFailureDetails(r){
   if(r.status!=='failed'&&!(r.status==='continued'&&r.failure==='provider_timeout'))return '';
-  if(r.failure==='provider_http_error'&&Number.isInteger(r.http_status)&&r.http_status>=400&&r.http_status<=599){
+  if(failedHttpRequest(r)){
     const code=r.http_status===429&&r.provider_error_code==='insufficient_quota'?' · Quota exhausted':
       r.http_status===429&&r.provider_error_code==='concurrency_limit_exceeded'?' · Concurrency limit':
       r.http_status===429&&r.provider_error_code==='rate_limit_exceeded'?' · Rate limited':
@@ -1528,14 +1531,16 @@ function requestBreakdown(turn,sidebar=false){
     return details;
   }
   summary.append(node('span',prefix+n,'usage-toggle'));
-  if(sidebar)summary.append(node('span',measuredText(totals.total)+' tok','usage-number'));
-  else {
-    const stats=node('span',undefined,'turn-counts');
-    for(const [key,label] of [['input','In'],['output','Out'],['cache','Cache'],['total','Total']])
-      stats.append(node('span',label+' '+measuredText(totals[key])));
-    stats.append(node('span',validCount(turn.elapsed_ms)?'Time '+duration(turn.elapsed_ms):'Model '+measuredText(totals.ms,duration)));
-    summary.append(stats);
-  }
+  const time=validCount(turn.elapsed_ms)?'Time '+duration(turn.elapsed_ms):'Model '+measuredText(totals.ms,duration);
+  const stats=node('span',undefined,'turn-counts');
+  for(const [key,label] of [['input','In'],['output','Out'],['cache','Cache'],['total','Total']])
+    stats.append(node('span',label+' '+measuredText(totals[key])));
+  if(sidebar)summary.append(node('span',time,'usage-number'));
+  else stats.append(node('span',time));
+  summary.append(stats);
+  const last=requests.at(-1);
+  if(sidebar&&turn.state==='failed'&&failedHttpRequest(last)&&last.failure===turn.failure_reason)
+    summary.append(node('span','HTTP '+last.http_status,'usage-number'));
   body.append(node('div','Turn '+turn.number+' · '+turn.state+' · Elapsed '+duration(turn.elapsed_ms)+' · Model '+measuredText(totals.ms,duration),'usage-caption'));
   if(turn.state==='cancelled'&&requests.some(r=>r.status==='unconfirmed'))
     body.append(node('div','xMind stopped this turn. The provider did not confirm the final outcome of every request.','usage-caption'));
