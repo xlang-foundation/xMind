@@ -1,0 +1,36 @@
+HANDOFF model 1
+HANDOFF CLI a030f3e17bec72c83dfb2a8b40e51069 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF model 5
+HANDOFF model 6
+HANDOFF model 7
+HANDOFF model 8
+HANDOFF model 9
+HANDOFF model 10
+HANDOFF change 270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb cc3cf918ccea236194d128055a0441c303e6f540443cdc0620db179cfa20eadb
+HANDOFF change cc3cf918ccea236194d128055a0441c303e6f540443cdc0620db179cfa20eadb 270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb
+HANDOFF change 270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb cc3cf918ccea236194d128055a0441c303e6f540443cdc0620db179cfa20eadb
+HANDOFF journal {"runs":[{"id":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","session_id":"a030f3e17bec72c83dfb2a8b40e51069","state":"completed"},{"id":"406faef981474362a4922fdce1163465","session_id":"a030f3e17bec72c83dfb2a8b40e51069","state":"completed"},{"id":"7a9717e5920a496c9e51dc7ae2fadd41","session_id":"a030f3e17bec72c83dfb2a8b40e51069","state":"completed"},{"id":"044394ebb01f0064fbd656b399aa5db1","session_id":"a030f3e17bec72c83dfb2a8b40e51069","state":"completed"},{"id":"7c9141febb141b2c0ab974d36c1d1325","session_id":"a030f3e17bec72c83dfb2a8b40e51069","state":"completed"}],"ops":[{"id":"4833f9698ac50977a77bd5ed99f31b85","run_id":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","tool":"create_file","state":"succeeded"},{"id":"2e44fcdd35e1f4feed7e6c3c48344626","run_id":"406faef981474362a4922fdce1163465","tool":"run_process","state":"succeeded"},{"id":"77223eb86c58dd03cb98828f6bdc9af8","run_id":"7a9717e5920a496c9e51dc7ae2fadd41","tool":"run_process","state":"succeeded"},{"id":"a9ffbef3cda8da612e03b5af7cb0d5c4","run_id":"7a9717e5920a496c9e51dc7ae2fadd41","tool":"replace_file","state":"succeeded"},{"id":"e35d622ead81849677e8dfc0a9af1f98","run_id":"7a9717e5920a496c9e51dc7ae2fadd41","tool":"run_process","state":"succeeded"},{"id":"9ecca94f8a400541514b46f7146cd48a","run_id":"7a9717e5920a496c9e51dc7ae2fadd41","tool":"run_process","state":"succeeded"},{"id":"0d593cf5dad0241fc4a6442d99b7c63c","run_id":"044394ebb01f0064fbd656b399aa5db1","tool":"replace_file","state":"succeeded"},{"id":"c4d395a588aa69b053a6e9e14ad9d2b3","run_id":"7c9141febb141b2c0ab974d36c1d1325","tool":"replace_file","state":"succeeded"}],"calls":10}
+HANDOFF test outcomes 1 []
+HANDOFF test outcomes 2 [[0,5,0]] passed
+HANDOFF test outcomes 3 [[1,0,1],[0,1,0],[0,6,0]] failed passed passed
+HANDOFF test outcomes 4 []
+HANDOFF test outcomes 5 []
+HANDOFF stale restore 202
+HANDOFF conflict 2395a1e8f9738af2b7446d1b88dc6569 file_version_conflict 0 operations, developer edit preserved
+HANDOFF PASS 3 turns 10 requests 6 tests + undo and redo
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"4833f9698ac50977a77bd5ed99f31b85"}
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"406faef981474362a4922fdce1163465","operation":"2e44fcdd35e1f4feed7e6c3c48344626"}
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"7a9717e5920a496c9e51dc7ae2fadd41","operation":"77223eb86c58dd03cb98828f6bdc9af8"}
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"7a9717e5920a496c9e51dc7ae2fadd41","operation":"a9ffbef3cda8da612e03b5af7cb0d5c4"}
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"7a9717e5920a496c9e51dc7ae2fadd41","operation":"e35d622ead81849677e8dfc0a9af1f98"}
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"7a9717e5920a496c9e51dc7ae2fadd41","operation":"9ecca94f8a400541514b46f7146cd48a"}
+EDGE REPAIR RECEIPTS ["Command · exit 1 · 2 arguments\nNode reported 1 test · 0 passed · 1 failed","Edited clamp.cjs","Command · exit 0 · 2 arguments\nNode reported 1 test · 1 passed · 0 failed","Command · exit 0 · 3 arguments\nNode reported 6 tests · 6 passed · 0 failed"]
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"044394ebb01f0064fbd656b399aa5db1","operation":"0d593cf5dad0241fc4a6442d99b7c63c"}
+EDGE RESTORE undo 0d593cf5dad0241fc4a6442d99b7c63c
+EDGE approve {"session":"a030f3e17bec72c83dfb2a8b40e51069","run":"7c9141febb141b2c0ab974d36c1d1325","operation":"c4d395a588aa69b053a6e9e14ad9d2b3"}
+EDGE RESTORE redo c4d395a588aa69b053a6e9e14ad9d2b3
+EDGE HANDOFF PASS 159.0.4402.72

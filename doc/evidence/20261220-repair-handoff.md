@@ -114,3 +114,38 @@ and retry1013.ui. Mac executable SHA-256 values follow.
 
 - Original 7c2f31554f6e334ecc690f979791df258905dc3a84fa4490e28e67c959428271
 - Test 6dba2b6d97d8e61d217da5ba007eff22bcfd8c65831406d9b926147d27052e71
+
+## Undo and redo on macOS and Linux
+
+[Mac receipts](20261220-mac1028.receipts) and
+[Linux ARM64 guest receipts](20261220-linux1028.receipts) extend the
+same repair scenario and use the same binaries and UI as replay 1023.
+Run the Mac command above or the handoff scenario in
+`Tools/check-linux-web.zsh --contracts` with the updated scripts.
+
+1. Edge reviewed the exact proposed text under Default access. After
+   the three coding turns it opened Activity and chose Restore previous
+   contents on the repair, then repeated that action on the inverse.
+   Each action required its own review. The UI snapshots and the native
+   before and after hashes matched the expected contents in both directions.
+2. The CLI reported two additional completed turns with zero model
+   requests. The session remained at 1,155 tokens. All eight approval
+   identities matched SQLite. Both independent test checks ran after redo.
+3. The harness appended a developer comment to the same fixture file
+   and submitted another restore through the native API. HTTP 202 meant
+   accepted. The terminal event recorded file_version_conflict with zero
+   operations in that run. The full modified contents remained intact.
+
+Mac trials 1024 and 1025 expected a patch approval. The POSIX backend
+used replace_file. Trial 1026 expected an immediate HTTP 409. The
+revised test reads the terminal event. The positive paths used Edge,
+the conflict check used the API, and the model replies were scripted.
+This covers one edited file. It leaves create, delete, move and
+concurrent changes after a proposal for separate qualification.
+
+```sh
+for platform in mac linux; do
+  record="doc/evidence/20261220-${platform}1028.receipts"
+  node Tools/handoff-edge.mjs --verify "$record" "$record"
+done
+```

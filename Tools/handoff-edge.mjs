@@ -11,6 +11,9 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
   try {
     await p.goto("http://127.0.0.1:" + port + "/ui/");
     let session, first;
+    let lastEdit;
+    const original = "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n";
+    const repaired = "module.exports = (value, min, max) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), value));\n";
     const allow = async (name, ...targets) => {
       await p
         .getByText("Review pending action", { exact: true })
@@ -37,7 +40,18 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         const argv = visible.match(/Executable and literal argument vector\s*(\[[^\]]+\])/);
         assert.ok(argv, "Missing literal argument vector");
         assert.deepEqual(JSON.parse(argv[1]), [nodePath, "--test", ...targets]);
-      } else assert.ok(visible.includes("Math.max"));
+      } else {
+        assert.ok(visible.includes("Math.max"));
+        if (name === "Allow creation") {
+          assert.equal(await section.locator("pre.after").textContent(), original);
+        } else if (name === "Allow edit") {
+          assert.equal(targets.length, 3);
+          assert.equal(await section.locator("pre.before").textContent(), targets[1]);
+          assert.equal(await section.locator("pre.after").textContent(), targets[2]);
+          targets = targets.slice(0, 1);
+        }
+        lastEdit = operation;
+      }
       for (const path of targets) assert.ok(visible.includes(path), "Missing approval target " + path);
       assert.equal(await p.locator("#access-mode").inputValue(), "default");
       console.log(
@@ -62,7 +76,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
     );
     await p.locator("#send").click();
     await allow("Allow command", "reversed.test.cjs");
-    await allow("Allow edit", "clamp.cjs", "Math.min(min, max)");
+    await allow("Allow edit", "clamp.cjs", original, repaired);
     await allow("Allow command", "reversed.test.cjs");
     await allow("Allow command", "clamp.test.cjs", "reversed.test.cjs");
     await p.getByText("Reversed bounds failed before the fix. All six tests now pass.", {exact:true}).first().waitFor();
@@ -107,6 +121,18 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         Array.from({length: number === 3 ? 6 : 2}, (_, i) => [String(99 + 2 * number + i), "10", "20"]),
       );
     }
+    for (const [before, after] of [[repaired, original], [original, repaired]]) {
+      await p.locator("#details-activity").click();
+      const panel = p.locator("#operation-activity");
+      await panel.waitFor();
+      if (!await panel.evaluate(el => el.open))
+        await p.locator("#operation-activity-summary").click();
+      const restore = p.locator('#operations section[data-operation-id="' + lastEdit + '"]')
+        .getByRole("button", {name: /Restore previous contents .*clamp\.cjs/});
+      await restore.click();
+      await allow("Allow edit", "clamp.cjs", before, after);
+      console.log("EDGE RESTORE", after === original ? "undo" : "redo", lastEdit);
+    }
     console.log("EDGE HANDOFF PASS", browser.version());
   } catch (error) {
     console.error(error.message.slice(0,300));
@@ -123,7 +149,34 @@ if (process.argv[2] === "--verify") {
       .split(/\r?\n/)
       .filter((line) => line.startsWith(label))
       .map((line) => JSON.parse(line.slice(label.length)));
-  const [journal] = rows(process.argv[3], "HANDOFF journal ");
+  const journals = rows(process.argv[3], "HANDOFF journal ");
+  assert.equal(journals.length, 1);
+  const [journal] = journals;
+  assert.equal(journal.calls, 10);
+  assert.equal(new Set(journal.ops.map(op => op.id)).size, journal.ops.length);
+  assert.ok(journal.ops.every(op => op.state === "succeeded"));
+  assert.ok(journal.runs.every(run => run.state === "completed" && run.session_id === journal.runs[0].session_id));
+  if (journal.ops.length === 8) {
+    const edge = readFileSync(process.argv[4], "utf8");
+    const guest = readFileSync(process.argv[3], "utf8");
+    assert.equal(journal.runs.length, 5);
+    for (const [i, action] of [[6, "undo"], [7, "redo"]]) {
+      assert.equal(journal.ops[i].run_id, journal.runs[i - 3].id);
+      assert.equal(journal.ops[i].tool, "replace_file");
+      assert.ok(edge.split(/\r?\n/).includes("EDGE RESTORE " + action + " " + journal.ops[i].id));
+    }
+    const changes = Array.from(guest.matchAll(/^HANDOFF change ([a-f0-9]{64}) ([a-f0-9]{64})\r?$/gm), m => m.slice(1));
+    assert.equal(changes.length, 3);
+    assert.notEqual(changes[0][0], changes[0][1]);
+    assert.deepEqual(changes[1], [...changes[0]].reverse());
+    assert.deepEqual(changes[2], changes[0]);
+    assert.match(guest, /^HANDOFF conflict [a-f0-9]+ file_version_conflict 0 operations, developer edit preserved\r?$/m);
+    assert.match(guest, /^HANDOFF PASS 3 turns 10 requests 6 tests \+ undo and redo\r?$/m);
+  } else {
+    // Historical repair-only receipts.
+    assert.equal(journal.ops.length, 6);
+    assert.equal(journal.runs.length, 3);
+  }
   const approved = rows(process.argv[4], "EDGE approve ");
   assert.deepEqual(
     approved,

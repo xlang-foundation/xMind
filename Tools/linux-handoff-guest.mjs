@@ -4,7 +4,7 @@ import { readTurnOutcomes } from "./application-client-v1.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:https";
 import {
-  copyFileSync,
+  copyFileSync, appendFileSync, constants,
   readFileSync,
   writeFileSync,
   mkdirSync,
@@ -12,7 +12,7 @@ import {
   existsSync,
 } from "node:fs";
 import { once } from "node:events";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 
 export async function handoff(root, local) {
@@ -280,13 +280,27 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const ops = db
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
+      const changes = db.prepare("select arguments,result from operations where tool='replace_file' order by rowid").all();
       db.close();
+      assert.equal(changes.length, 3);
+      const hash = text => createHash("sha256").update(text).digest("hex");
+      for (const [i, change] of changes.entries()) {
+        const plan = JSON.parse(change.arguments), receipt = JSON.parse(change.result);
+        const [before, after] = i === 1 ? [fixed, source] : [source, fixed];
+        assert.equal(plan.path, "clamp.cjs");
+        assert.equal(receipt.path, plan.path);
+        assert.equal(plan.before_content, before);
+        assert.equal(plan.after_content, after);
+        assert.equal(receipt.before_sha256, hash(before));
+        assert.equal(receipt.after_sha256, hash(after));
+        console.error("HANDOFF change", receipt.before_sha256, receipt.after_sha256);
+      }
       console.error("HANDOFF journal " + JSON.stringify({ runs, ops, calls }));
-      assert.equal(runs.length, 3);
+      assert.equal(runs.length, 5);
       assert.equal(ops[0].id, creation);
       assert.deepEqual(
         ops.map((o) => o.state),
-        ["succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded"],
+        Array(8).fill("succeeded"),
       );
       assert.equal(runs[0].id, first);
       assert.ok(
@@ -297,7 +311,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.equal(readFileSync(root + "/clamp.test.cjs", "utf8"), test);
       assert.deepEqual(
         ops.map((o) => o.tool),
-        ["create_file", "run_process", "run_process", "replace_file", "run_process", "run_process"],
+        ["create_file", "run_process", "run_process", "replace_file", "run_process", "run_process", "replace_file", "replace_file"],
       );
       const resumed = await cli([
         ...scoped,
@@ -322,7 +336,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       );
       assert.deepEqual(
         usage.turns.map((t) => t.requests.length),
-        [2, 2, 6],
+        [2, 2, 6, 0, 0],
       );
       assert.deepEqual(
         usage.turns.flatMap((t) =>
@@ -352,9 +366,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         });
         assert.deepEqual(host.operations.map(op => op.operation_id), expected.map(op => op.id));
         const labels = host.operations.filter(op => op.process).map(op => op.process.test_status);
-        assert.deepEqual(labels, [[], ["passed"], ["failed","passed","passed"]][i]);
+        assert.deepEqual(labels, i >= 3 ? [] : [[], ["passed"], ["failed","passed","passed"]][i]);
         console.error("HANDOFF test outcomes", i+1, JSON.stringify(checks), labels.join(" "));
-        assert.deepEqual(checks, [[], [[0,5,0]], [[1,0,1],[0,1,0],[0,6,0]]][i]);
+        assert.deepEqual(checks, i >= 3 ? [] : [[], [[0,5,0]], [[1,0,1],[0,1,0],[0,6,0]]][i]);
       }
       assert.equal(calls, 10);
       const independent = spawnSync(node, ["--test", "clamp.test.cjs", "reversed.test.cjs"], {
@@ -373,7 +387,37 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         { cwd: root, timeout: 5000 },
       );
       assert.equal(oracle.status, 0);
-      console.error("HANDOFF PASS 3 turns 10 requests 6 tests");
+      // A later manual edit must make the last restore stale.
+      const suffix = "// Simulated developer edit after redo.\n";
+      assert.equal(readFileSync(file, "utf8"), fixed);
+      local?.files.get("clamp.cjs").push(fixed + suffix);
+      appendFileSync(file, suffix, {flag:constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW});
+      const response = await fetch("http://127.0.0.1:" + port + "/v1/operations/" + ops.at(-1).id + "/restore", {
+        method:"POST", headers:{Authorization:"Bearer " + auth, "Content-Type":"application/json"},
+        body:JSON.stringify({session_id:session}), signal:AbortSignal.timeout(5000),
+      });
+      console.error("HANDOFF stale restore", response.status);
+      assert.equal(response.status, 202);
+      const stale = await response.json();
+      assert.equal(stale.restored_operation_id, ops.at(-1).id);
+      assert.equal(stale.session_id, session);
+      const ledger = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", {readOnly:true});
+      try {
+        const state = ledger.prepare("select state from runs where id=? and session_id=?");
+        for (let i=0; i<100 && state.get(stale.id, session)?.state !== "failed"; i++)
+          await new Promise(resolve => setTimeout(resolve, 30));
+        assert.equal(state.get(stale.id, session)?.state, "failed");
+        const events = ledger.prepare("select payload from events where run_id=? and kind='run.failed'").all(stale.id);
+        assert.equal(events.length, 1);
+        assert.equal(JSON.parse(events[0].payload).reason, "file_version_conflict");
+        assert.equal(ledger.prepare("select count(*) as n from operations where run_id=?").get(stale.id).n, 0);
+        assert.equal(ledger.prepare("select count(*) as n from operations").get().n, 8);
+      } finally {
+        ledger.close();
+      }
+      assert.equal(readFileSync(file, "utf8"), fixed + suffix);
+      console.error("HANDOFF conflict", stale.id, "file_version_conflict 0 operations, developer edit preserved");
+      console.error("HANDOFF PASS 3 turns 10 requests 6 tests + undo and redo");
     },
   };
 }
