@@ -2002,13 +2002,29 @@ int main(int argc,char** argv) {
         require(http_error&&observed.status==429&&observed.events==std::vector<std::string>{"model.http_response"},
             "HTTP failure must retain request correlation without a model first-body or completion event");
 
+        for(const std::string route:{"/no-id","/duplicate-id","/unsafe-id","/echo-id"}){
+            config.endpoint=base+route;
+            bool unavailable=false;
+            std::vector<ModelEvent> receipts;
+            try{complete_chat(config,request,&secret,[&](const ModelEvent& event){receipts.push_back(event);});}
+            catch(const ProviderHttpError& error){unavailable=error.status==503;}
+            require(unavailable&&receipts.size()==1&&receipts[0].kind=="model.http_response"&&
+                nlohmann::json::parse(receipts[0].json)==nlohmann::json{{"status",503}},
+                "Uncorrelated HTTP error must emit exactly one status without headers or body");
+        }
         for(const std::string route:{"/delay","/date","/duplicate","/invalid","/overflow","/unrelated","/bad-date"}) {
             config.endpoint=base+route;observed={};bool failed=false;
             const auto now=[] {return std::chrono::ceil<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();};
             const auto start=now();
-            try {complete_chat(config,request,&secret,observe);}
+            try {complete_chat(config,request,&secret,[&](const ModelEvent& event){
+                require(event.kind=="model.http_response"&&!observed.status,"Unexpected event for uncorrelated failure");
+                const auto value=nlohmann::json::parse(event.json);
+                require(value.size()==1,"Unexpected header or body in status receipt");
+                observed.status=value.at("status").get<int>();
+            });}
             catch(const ProviderHttpError& error) {
+                require(observed.status==error.status,"Retry hint lost HTTP status");
                 failed=true;
                 if(route=="/delay")require(error.code=="concurrency_limit_exceeded","Lost HTTP 429 concurrency classification");
                 if(route=="/date")require(error.code.empty(),"Wrong HTTP status classified as concurrency");

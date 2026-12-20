@@ -21,7 +21,8 @@ export async function outage(){
     assert.equal(req.url,'/v1/chat/completions');
     assert.ok(req.headers.authorization==='Bearer '+key);
     calls++;
-    res.writeHead(503,{'Content-Type':'application/json','X-Request-ID':randomBytes(16).toString('hex')});
+    // A reverse proxy may reject a request before assigning a request ID.
+    res.writeHead(503,{'Content-Type':'application/json'});
     res.end('{"error":{"message":"Controlled test outage","type":"server_error"}}');
   });
   peer.listen(0,'127.0.0.1');

@@ -221,6 +221,8 @@ struct Response {
             }
             if (request.observe_provider_request && !duplicate_id && safe_request_id(request_id, credential))
                 request.observe_provider_request(status, request_id);
+            else if (status >= 400 && status <= 599 && request.observe_uncorrelated_error)
+                request.observe_uncorrelated_error(status);
             if (success()) {
                 if (request.observe_response) request.observe_response(status, media, {});
                 if (media != (kind == Transfer::stream ? "text/event-stream" : "application/json"))

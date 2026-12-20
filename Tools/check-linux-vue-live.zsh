@@ -55,7 +55,7 @@ elif [[ ${6:-} == --send ]]; then
   extra=(check-vue-send.mjs)
   audit=SEND
 elif [[ ${6:-} == --cleared ]]; then
-  extra=(check-vue-cleared.mjs receipt-outage.mjs linux-receipt-fault.mjs)
+  extra=(check-vue-cleared.mjs check-edge-usage.mjs receipt-outage.mjs linux-receipt-fault.mjs)
   audit=CLEARED
 elif [[ ${6:-} == --receipt ]]; then
   extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)

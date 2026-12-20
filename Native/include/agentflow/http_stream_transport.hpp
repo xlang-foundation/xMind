@@ -67,6 +67,8 @@ struct HttpStreamRequest {
     // Streaming chat requests. A shorter first-output deadline remains
     // active until a validated model event arrives, even with SSE keepalives.
     std::function<bool()> first_output_expired;
+    // Final HTTP errors without a safe correlation ID. No header bytes.
+    std::function<void(int)> observe_uncorrelated_error;
 };
 // Platform transport, outside the core. HTTPS uses OS certificate verification;
 // unencrypted HTTP is accepted only for explicitly configured loopback endpoints.

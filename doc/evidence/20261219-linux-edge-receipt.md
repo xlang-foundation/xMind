@@ -141,3 +141,41 @@ node Tools/check-vue-cleared.mjs "$db" "$session" "$workspace"
 
 It passed for session 7955e4cd on macOS. That run used live CantorServe
 and an actual 503. The three proxy tests also passed on the host.
+
+## Recording an HTTP failure without a request ID
+
+The current --cleared scenario intentionally omits X-Request-ID again.
+Run the procedure above. The Linux verifier now requires exactly one
+model.http_response between the start and finish of the queued request.
+Its payload must contain just the numeric status 503. The independent
+usage checker requires one failed model request, no retries and unavailable
+input, output, cache and first-token values. The local start and stop
+turns must have no model requests.
+
+The Mac adapter regression failed before the change with “Uncorrelated
+HTTP error must emit exactly one status without headers or body”.
+Run native_chat_provider_contract with CTest. It checks missing, duplicate,
+malformed and reflected authorization headers and retains the original
+correlated 429 test. An initial run failed because the fixture's expected
+route list omitted the four new requests. After adding the expected routes
+the full native Mac suite passed 60/60 in 46.29 seconds. All five tests in
+Tools/check-edge-usage.test.mjs passed.
+
+In Linux ARM64 run vue-live-20261220T054422Z-92916, Edge showed one
+failed request, HTTP 503 and unknown token usage on turn two. Both
+dropped submissions were recovered in session 5777c952be3aeb0ae53966216a9de5be.
+VUE CLEARED PASS, unchanged source digest, guest exit zero and manifest
+verification all passed. The peer was a controlled local HTTPS outage.
+
+The live Mac session 765b5669 used CantorServe gpt-oss-120b-4080x2 after
+the idle restart. Edge and the journal agreed on HTTP 503. Here the
+provider supplied a request ID. The single model attempt lasted 30,125 ms
+with zero retries, no first token and unknown usage. Both workspace
+snapshots matched after restart. There was no successful inference.
+The WinHTTP change still needs Windows execution.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Mac xmind | e78a012ddfaa383f806d73bc5bbf26df89ad0264da5c517b012fe8f330120c0b |
+| Linux xmind | 3f7fc91cb293442142a758f0a8d417c4f87afe4c4d6e289237a3dc912c071a53 |
+| Guest image | 4ed5b32eb58b1dd76ec63f74b3da1a213d08f3f908b501ea42a9149beecc60c0 |

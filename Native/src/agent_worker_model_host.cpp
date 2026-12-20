@@ -118,7 +118,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             model_output_seen|=content||event.kind=="model.finish"||event.kind=="model.usage"||event.kind=="model.done";
             if(event.kind=="model.http_response"){
                 const auto receipt=Json::parse(event.json,nullptr,false);
-                provider_rejected_request=receipt.is_object()&&receipt.contains("status")&&receipt["status"]==400;
+                // Status-only diagnostics do not prove a correlated rejection.
+                provider_rejected_request=receipt.is_object()&&receipt.contains("status")&&receipt["status"]==400&&
+                    receipt.contains("request_id")&&receipt["request_id"].is_string()&&
+                    !receipt["request_id"].get_ref<const std::string&>().empty();
             }
             store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);
         },linked.get_token());

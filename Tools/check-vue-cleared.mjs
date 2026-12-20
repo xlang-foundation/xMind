@@ -1,4 +1,5 @@
 // Read-only journal proof for the cleared Send, Queue and explicit Stop.
+import {ledger} from './check-edge-usage.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {realpathSync,readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -55,9 +56,20 @@ try{
   }
   for(const kind of ['budget.model_call.started','model.http_response','budget.model_call.finished'])
     assert.deepEqual(get(kind).map(e=>e.run_id),[runs[1].id],kind);
-  assert.equal(JSON.parse(get('model.http_response')[0].payload).status,503);
+  const [header]=get('model.http_response');
+  assert.ok(get('budget.model_call.started')[0].seq<header.seq&&
+    header.seq<get('budget.model_call.finished')[0].seq);
+  const receipt=JSON.parse(header.payload);
+  assert.equal(receipt.status,503);
+  if(!workspace)assert.deepEqual(Object.keys(receipt),['status'],'Guest peer never supplies a request ID');
   const failure=JSON.parse(get('run.failed')[0].payload);
   assert.equal(failure.reason,'provider_http_error');
   assert.equal(failure.status,503);
+  const turns=ledger(file,session);
+  assert.deepEqual(turns.map(t=>t.calls.length),[0,1,0]);
+  const [call]=turns[1].calls;
+  assert.deepEqual(call.labels,['Failed','Provider HTTP error','HTTP 503']);
+  assert.deepEqual([call.input,call.output,call.cache,call.first],[null,null,null,null]);
+  assert.equal(turns[1].retries,0);
   console.log('One approved launch, one claimed follow-up, one 503, one stop and process retirement verified');
 }finally{db.close();}

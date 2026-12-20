@@ -295,7 +295,12 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     state.wait(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE,deadline,cancel,input.first_output_expired);
     DWORD status=0,size=sizeof(status);
     checked(WinHttpQueryHeaders(request.value,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,WINHTTP_HEADER_NAME_BY_INDEX,&status,&size,WINHTTP_NO_HEADER_INDEX));
-    if(!mcp&&!formMode&&input.observe_provider_request)if(const auto id=provider_request_id(request.value,bearer))input.observe_provider_request(static_cast<int>(status),*id);
+    if(!mcp&&!formMode&&input.observe_provider_request){
+        if(const auto id=provider_request_id(request.value,bearer))
+            input.observe_provider_request(static_cast<int>(status),*id);
+        else if(status>=400&&status<=599&&input.observe_uncorrelated_error)
+            input.observe_uncorrelated_error(static_cast<int>(status));
+    }
     if(!mcp && (status<200 || status>=300)) {
         ProviderHttpError failure(static_cast<int>(status));
         // OAuth errors may echo authorization codes/verifiers. Do not parse or
