@@ -1,0 +1,15 @@
+HANDOFF model 1
+HANDOFF CLI 17cb685d2c188c2bbeb6f5b5d84bbfaf app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF command exit {"session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","creation":"a72f20ee02baa6a2f5060097901bf646","run":"2de03628b0bc4a7da45de9862f55d809","operation":"2bf853b558a8269814e71a8fd33ffaac","pids":[51689,51690],"elapsed":31}
+HANDOFF model 4
+HANDOFF preflight {"blocked":"27bbcc03f9f04ba18b59010046b723bc","attempt":"611d72dca8d6d3ffd1013e0786647b97","events":["operation.cancelled"],"actor":""}
+HANDOFF command recovery {"session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","run":"2de03628b0bc4a7da45de9862f55d809","operation":"2bf853b558a8269814e71a8fd33ffaac","blocked":"27bbcc03f9f04ba18b59010046b723bc","attempt":"611d72dca8d6d3ffd1013e0786647b97","calls":4,"state":"uncertain","reason":"server_restart","tokens":450}
+EDGE approve {"session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"a72f20ee02baa6a2f5060097901bf646"}
+EDGE approve {"session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","run":"2de03628b0bc4a7da45de9862f55d809","operation":"2bf853b558a8269814e71a8fd33ffaac"}
+EDGE interrupted command {"phase":"restart","session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","run":"2de03628b0bc4a7da45de9862f55d809","operation":"2bf853b558a8269814e71a8fd33ffaac"}
+EDGE interrupted command {"phase":"reload","session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","run":"2de03628b0bc4a7da45de9862f55d809","operation":"2bf853b558a8269814e71a8fd33ffaac"}
+EDGE blocked command {"phase":"live","session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","blocked":"27bbcc03f9f04ba18b59010046b723bc","attempt":"611d72dca8d6d3ffd1013e0786647b97"}
+EDGE blocked command {"phase":"reload","session":"17cb685d2c188c2bbeb6f5b5d84bbfaf","blocked":"27bbcc03f9f04ba18b59010046b723bc","attempt":"611d72dca8d6d3ffd1013e0786647b97"}

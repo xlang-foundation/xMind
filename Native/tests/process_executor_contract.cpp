@@ -365,7 +365,11 @@ int main(int argc,char** argv){if(argc!=10)return 2;try{
         require(full_output(reopened,"flood")==std::pair{std::string(512*1024,'o'),std::string(512*1024,'e')},"Complete process artifact must survive SQLite close/reopen without truncation");
         phase("cross-workspace-quarantine");
         const auto other=root.parent_path()/"other-workspace";std::filesystem::create_directory(other);WorkspaceTools second(other.string());ProcessExecutor executor(reopened,second,other.string(),profiles);owner(reopened,"blocked-run","blocked-session");
-        Task blocked(executor,"blocked",args("normal","blocked.txt"),"blocked-run");proposed(reopened,"blocked");reopened.decide_operation("blocked",OperationDecision::allow,"actual-fixture-controller").get();rejects<WorkspaceEffectUncertain>([&]{blocked.result.get();});require(!std::filesystem::exists(other/"blocked.txt"),"Stable profile resource must quarantine another workspace after uncertain dispatch");phase("recovery-close");reopened.close();
+        Task blocked(executor,"blocked",args("normal","blocked.txt"),"blocked-run");
+        rejects<WorkspaceEffectUncertain>([&]{blocked.result.get();});
+        const auto prevented=reopened.operation("blocked").get();
+        require(prevented.state==OperationState::cancelled&&prevented.decision_actor.empty(),"Quarantined profile prompted for approval");
+        require(!std::filesystem::exists(other/"blocked.txt"),"Stable profile resource must quarantine another workspace after uncertain dispatch");phase("recovery-close");reopened.close();
     }
     {
         phase("output-journal-fault");

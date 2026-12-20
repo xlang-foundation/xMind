@@ -276,7 +276,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       }
       await p.locator("#prompt").fill("Run node --test clamp.test.cjs once. Do not change files.");
       await p.locator("#send").click();
-      await allow("Allow command","clamp.test.cjs");
+      await p.locator("#run-failure").getByText(/blocked this action before it started/i).waitFor();
       const blocked=await p.locator("#runs").inputValue();
       assert.ok(blocked&&blocked!==run&&blocked!==first);
       for(const phase of ["live","reload"]){
@@ -284,7 +284,15 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         await p.locator("#run-failure").getByText(/blocked this action before it started/i).waitFor();
         assert.equal(await p.locator("#sessions").inputValue(),session);
         assert.equal(await p.locator("#runs").inputValue(),blocked);
-        console.log("EDGE blocked command",JSON.stringify({phase,session,blocked}));
+        assert.equal(await p.getByRole("button",{name:"Allow command",exact:true}).count(),0);
+        await p.locator("#details-activity").click();
+        const panel=p.locator("#operation-activity");
+        if(!await panel.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
+        const cancelled=p.locator("#operations section[data-operation-id]").filter({hasText:"clamp.test.cjs"});
+        await cancelled.waitFor();
+        assert.match(await cancelled.innerText(),/cancelled/i);
+        const attempt=await cancelled.getAttribute("data-operation-id");
+        console.log("EDGE blocked command",JSON.stringify({phase,session,blocked,attempt}));
       }
       return;
     }
@@ -414,11 +422,15 @@ if(process.argv[2]==="--verify-command-crash"){
   assert.equal(pids.length,2);
   assert.ok(pids.every(p=>Number.isSafeInteger(p)&&p>1)&&pids[0]!==pids[1]);
   const approvals=rows(edge,"EDGE approve ");
-  assert.equal(approvals.length,3);
-  const {run:blocked,operation:attempt}=approvals[2];
+  const legacy=process.argv[5]==="--before-preflight";
+  assert.equal(approvals.length,legacy?3:2);
+  const notices=rows(edge,"EDGE blocked command ");
+  const {blocked}=notices[0];
+  const attempt=legacy?approvals[2].operation:notices[0].attempt;
   assert.ok(blocked&&attempt&&blocked!==first&&blocked!==run&&attempt!==operation&&attempt!==creation);
-  assert.deepEqual(approvals,[{session,run:first,operation:creation},{session,run,operation},{session,run:blocked,operation:attempt}]);
-  assert.deepEqual(rows(edge,"EDGE blocked command "),["live","reload"].map(phase=>({phase,session,blocked})));
+  assert.deepEqual(approvals,[{session,run:first,operation:creation},{session,run,operation},...(legacy?[{session,run:blocked,operation:attempt}]:[])]);
+  assert.deepEqual(notices,["live","reload"].map(phase=>({phase,session,blocked,...(legacy?{}:{attempt})})));
+  assert.deepEqual(rows(log,"HANDOFF preflight "),legacy?[]:[{blocked,attempt,events:["operation.cancelled"],actor:""}]);
   assert.deepEqual(rows(edge,"EDGE interrupted command "),["restart","reload"].map(phase=>({phase,session,run,operation})));
   assert.deepEqual(rows(log,"HANDOFF command recovery "),[{session,run,operation,blocked,attempt,calls:4,state:"uncertain",reason:"server_restart",tokens:450}]);
   console.log("HANDOFF MATCH command interrupted, two PIDs retired, no replay");

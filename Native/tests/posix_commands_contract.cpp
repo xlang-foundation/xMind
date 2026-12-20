@@ -3548,13 +3548,12 @@ int main(int argc,char** argv){
         begin("after-timeout","owner");
         auto next_spec=interrupted.spec;
         next_spec.run_id="after-timeout";
-        store.request_operation("blocked-retry",next_spec,expiry).get();
-        store.decide_operation("blocked-retry",OperationDecision::allow,"local-owner").get();
         bool quarantined=false;
-        try{store.claim_operation("blocked-retry",next_spec).get();}
+        try{store.request_operation("blocked-retry",next_spec,expiry).get();}
         catch(const WorkspaceEffectUncertain&){quarantined=true;}
-        require(quarantined,"a new approval bypassed the uncertain command");
-        store.cancel_operation("blocked-retry",next_spec).get();
+        const auto timeout_retry=store.operation("blocked-retry").get();
+        require(quarantined && timeout_retry.state==OperationState::cancelled &&
+                timeout_retry.decision_actor.empty(),"Quarantined command reached approval");
         store.transition("after-timeout",RunState::running,RunState::cancelled).get();
         const auto settled=store.reconcile_interrupted_process("timeout-tree","local-owner",
             "Inspected the wait-only fixture output and verified process retirement.").get();
@@ -3676,13 +3675,12 @@ int main(int argc,char** argv){
         begin("after-capture-loss","owner");
         auto blocked=record.spec;
         blocked.run_id="after-capture-loss";
-        store.request_operation("capture-retry",blocked,expiry).get();
-        store.decide_operation("capture-retry",OperationDecision::allow,"local-owner").get();
         bool capture_refused=false;
-        try{store.claim_operation("capture-retry",blocked).get();}
+        try{store.request_operation("capture-retry",blocked,expiry).get();}
         catch(const WorkspaceEffectUncertain&){capture_refused=true;}
-        require(capture_refused,"capture loss allowed another effect");
-        store.cancel_operation("capture-retry",blocked).get();
+        const auto capture_retry=store.operation("capture-retry").get();
+        require(capture_refused && capture_retry.state==OperationState::cancelled &&
+                capture_retry.decision_actor.empty(),"Quarantined command reached approval");
         store.transition("after-capture-loss",RunState::running,RunState::cancelled).get();
         std::cout<<"Command decisions, paged diagnostics, run isolation, occupied port, HTTP readiness, session ownership, restart and cleanup passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

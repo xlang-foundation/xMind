@@ -1,0 +1,19 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+LINUX UI READY
+HANDOFF model 1
+HANDOFF CLI a094ea7d85cd701105684f6b927b4bb2 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF command exit {"session":"a094ea7d85cd701105684f6b927b4bb2","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","creation":"f1625cc98d670651e8441c3d5a3d34f6","run":"0048913efe7040979e8c63b0570d0a48","operation":"60098bd635b99f0fb78bb2800e5b06ff","pids":[490,496],"elapsed":33}
+LINUX UI READY
+HANDOFF model 4
+HANDOFF preflight {"blocked":"b5f52e48878940498f68c21871fcdc3b","attempt":"0d9ebc13f70eac3d3132b60615616a35","events":["operation.cancelled"],"actor":""}
+HANDOFF command recovery {"session":"a094ea7d85cd701105684f6b927b4bb2","run":"0048913efe7040979e8c63b0570d0a48","operation":"60098bd635b99f0fb78bb2800e5b06ff","blocked":"b5f52e48878940498f68c21871fcdc3b","attempt":"0d9ebc13f70eac3d3132b60615616a35","calls":4,"state":"uncertain","reason":"server_restart","tokens":450}
+XMIND GUEST PASS
+EDGE approve {"session":"a094ea7d85cd701105684f6b927b4bb2","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"f1625cc98d670651e8441c3d5a3d34f6"}
+EDGE approve {"session":"a094ea7d85cd701105684f6b927b4bb2","run":"0048913efe7040979e8c63b0570d0a48","operation":"60098bd635b99f0fb78bb2800e5b06ff"}
+EDGE interrupted command {"phase":"restart","session":"a094ea7d85cd701105684f6b927b4bb2","run":"0048913efe7040979e8c63b0570d0a48","operation":"60098bd635b99f0fb78bb2800e5b06ff"}
+EDGE interrupted command {"phase":"reload","session":"a094ea7d85cd701105684f6b927b4bb2","run":"0048913efe7040979e8c63b0570d0a48","operation":"60098bd635b99f0fb78bb2800e5b06ff"}
+EDGE blocked command {"phase":"live","session":"a094ea7d85cd701105684f6b927b4bb2","blocked":"b5f52e48878940498f68c21871fcdc3b","attempt":"0d9ebc13f70eac3d3132b60615616a35"}
+EDGE blocked command {"phase":"reload","session":"a094ea7d85cd701105684f6b927b4bb2","blocked":"b5f52e48878940498f68c21871fcdc3b","attempt":"0d9ebc13f70eac3d3132b60615616a35"}

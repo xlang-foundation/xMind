@@ -348,6 +348,23 @@ std::vector<std::string> effect_resources(const OperationSpec& spec) {
     }
     return result;
 }
+// Query under the same transaction as proposal or dispatch. An executing
+// operation can finish while a user reviews a command. An uncertain one
+// needs reconciliation and must take precedence over ordinary contention.
+struct EffectOccupancy {
+    bool busy=false;
+    std::string uncertain_id;
+};
+EffectOccupancy effect_occupancy(XlangSqlite& db,const std::vector<std::string>& resources,const std::string& id) {
+    EffectOccupancy result;
+    for(const auto& resource:resources) {
+        const auto blocked=db.execute("SELECT o.state,o.id FROM operation_resources r JOIN operations o ON o.id=r.operation_id WHERE r.resource=? AND o.state IN ('executing','uncertain') AND o.id<>? ORDER BY CASE o.state WHEN 'uncertain' THEN 0 ELSE 1 END LIMIT 1",{resource,id}).rows;
+        if(blocked.empty())continue;
+        if(text(blocked[0][0])=="uncertain")return {false,text(blocked[0][1])};
+        result.busy=true;
+    }
+    return result;
+}
 Operation decode_operation(const std::vector<SqlValue>& row,XlangSqlite& database) {
     Operation result{text(row[0]),{text(row[1]),text(row[2]),text(row[3]),text(row[4])},operation_state(text(row[5])),integer(row[6]),text(row[7]),text(row[8])};
     for(const auto& resource:database.execute("SELECT resource FROM operation_resources WHERE operation_id=? AND position>=0 ORDER BY position",{result.id}).rows)result.spec.resources.push_back(text(resource[0]));
@@ -4813,11 +4830,19 @@ Operation Repository::request_operation(const std::string& id,const OperationSpe
     if(run(spec.run_id).state!=RunState::running) throw Conflict("Operation requires a running owner");
     const auto owner=run(spec.run_id);if(!owner.parent_id.empty()){const auto admission=child_admission(owner.id);if(admission.kind==ChildAdmissionKind::dynamic_agent){const auto p=dynamic_plan(admission.plan_id);const auto n=std::find_if(p.nodes.begin(),p.nodes.end(),[&](const auto& v){return v.child_run_id==owner.id;});if(n==p.nodes.end()||p.root_run_id!=admission.root_run_id||p.root_run_id!=owner.parent_id||run(p.root_run_id).state!=RunState::running||n->backend_node_id!=owner.node_id||n->definition.label!=admission.node_label||n->claim_id!=admission.claim_id||n->definition_revision!=admission.definition_revision||n->claim_revision!=admission.claim_revision)throw Conflict("Dynamic child effect differs from its actual native ownership");dynamic_effect_authority(spec,p,*n,dynamic_preset(p.capabilities,n->definition));}}
     if(!db.execute("SELECT id FROM operations WHERE id=?",{id}).rows.empty()) throw Conflict("Operation already exists");
-    changed_one(db.execute("INSERT INTO operations(id,run_id,workspace,tool,arguments,state,expires_ms) VALUES(?,?,?,?,?,'awaiting_approval',?)",{id,spec.run_id,spec.workspace,spec.tool,spec.arguments_json,expiry}));
+    const bool blocked=spec.tool=="run_process" && !effect_occupancy(db,resources,id).uncertain_id.empty();
+    const auto initial=blocked?OperationState::cancelled:OperationState::awaiting_approval;
+    const std::string receipt=blocked?R"({"reason":"workspace_effect_uncertain"})":"{}";
+    changed_one(db.execute("INSERT INTO operations(id,run_id,workspace,tool,arguments,state,expires_ms,result) VALUES(?,?,?,?,?,?,?,?)",{id,spec.run_id,spec.workspace,spec.tool,spec.arguments_json,to_string(initial),expiry,receipt}));
     const auto resource_offset=resources.size()&&!resources.front().starts_with("workspace:")?0:1;
-    for(std::size_t index=0;index<resources.size();++index)changed_one(db.execute("INSERT INTO operation_resources(operation_id,resource,position,state) VALUES(?,?,?,'awaiting_approval')",{id,resources[index],static_cast<std::int64_t>(index)-resource_offset}));
-    Operation result{id,std::move(spec),OperationState::awaiting_approval,expiry,"{}",{}};
+    for(std::size_t index=0;index<resources.size();++index)changed_one(db.execute("INSERT INTO operation_resources(operation_id,resource,position,state) VALUES(?,?,?,?)",{id,resources[index],static_cast<std::int64_t>(index)-resource_offset,to_string(initial)}));
+    Operation result{id,std::move(spec),initial,expiry,receipt,{}};
     impl_->operation_state_event(result);
+    if(blocked){
+        // Preserve the attempted command without ever publishing an actionable proposal.
+        transaction.commit();
+        throw WorkspaceEffectUncertain("A previous effect remains uncertain");
+    }
     const auto access=session_access(owner.session_id,result.spec.workspace);
     if(access.mode=="full"){
         result.state=OperationState::ready;result.decision_actor="full-access:"+std::to_string(access.revision);
@@ -4883,15 +4908,9 @@ Operation Repository::claim_operation(const std::string& id,const OperationSpec&
         // BEGIN IMMEDIATE serializes the complete multi-resource check/claim.
         // Check every key for uncertainty before considering ordinary busy
         // claims, so a wait cannot obscure a quarantined remote domain.
-        bool busy=false;
-        for(const auto& resource:resources) {
-            const auto blocked=db.execute("SELECT o.state,o.id FROM operation_resources r JOIN operations o ON o.id=r.operation_id WHERE r.resource=? AND o.state IN ('executing','uncertain') AND o.id<>? ORDER BY CASE o.state WHEN 'uncertain' THEN 0 ELSE 1 END LIMIT 1",{resource,id}).rows;
-            if(!blocked.empty()) {
-                if(text(blocked[0][0])=="uncertain")throw WorkspaceEffectUncertain("Effect resource is quarantined by uncertain operation "+text(blocked[0][1]));
-                busy=true;
-            }
-        }
-        if(busy)throw WorkspaceEffectBusy("Effect resource has an executing operation");
+        const auto occupancy=effect_occupancy(db,resources,id);
+        if(!occupancy.uncertain_id.empty())throw WorkspaceEffectUncertain("Effect resource is quarantined by uncertain operation "+occupancy.uncertain_id);
+        if(occupancy.busy)throw WorkspaceEffectBusy("Effect resource has an executing operation");
     }
     changed_one(db.execute("UPDATE operations SET state=? WHERE id=? AND state='ready'",{to_string(result.state),id}));
     impl_->operation_state_event(result);transaction.commit();

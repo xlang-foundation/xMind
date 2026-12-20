@@ -80,7 +80,9 @@ int main(int argc,char** argv) {
         require(store.operation("expired").get().state==OperationState::expired,"Maintenance expiry must retire a pending permission");
         // Claim contention queues authorization only; no fixture tool is invoked.
         store.request_operation("occupant",spec,expiry()).get();store.decide_operation("occupant",OperationDecision::allow,"fixture-controller").get();store.claim_operation("occupant",spec).get();
-        WaitingTask queued(waiter,"waiting-workspace",spec);
+        auto shared=spec;
+        shared.resources={"process-profile:fixture"};
+        WaitingTask queued(waiter,"waiting-workspace",shared);
         proposed(store,"waiting-workspace");store.decide_operation("waiting-workspace",OperationDecision::allow,"fixture-controller").get();
         require(queued.wait_for(150ms)==std::future_status::timeout,"Busy workspace must not return a second effect claim");
         attached=true;
@@ -94,11 +96,39 @@ int main(int argc,char** argv) {
         require(store.operation("occupant").get().state==OperationState::executing,"Revocation changed an executing claim");
         store.finish_operation("occupant",OperationState::failed,R"({"reason":"fixture_no_effect"})").get();
         require(queued.get().state==OperationState::executing,"After verified occupancy ends the granted claim may proceed");
+        // A busy resource is not a quarantine. Let the proposal open, then
+        // make its workspace uncertain before the controller approves it.
+        OperationSpec command{"owner",spec.workspace,"run_process",R"({"profile_id":"test"})"};
+        WaitingTask race(waiter,"command-race",command);
+        proposed(store,"command-race");
         store.finish_operation("waiting-workspace",OperationState::uncertain,R"({"reason":"fixture_uncertainty"})").get();
+        store.decide_operation("command-race",OperationDecision::allow,"fixture-controller").get();
+        rejects<WorkspaceEffectUncertain>([&]{race.get();});
+        require(store.operation("command-race").get().state==OperationState::cancelled,"Claim did not recheck the new quarantine");
+        rejects<WorkspaceEffectUncertain>([&]{waiter.acquire("command-blocked",command,expiry(),{},"trusted-profile");});
+        const auto blocked=store.operation("command-blocked").get();
+        require(blocked.state==OperationState::cancelled&&blocked.decision_actor.empty(),"An existing quarantine issued a trusted grant");
+        rejects<Conflict>([&]{store.decide_operation("command-blocked",OperationDecision::allow,"late").get();});
         WaitingTask quarantined(waiter,"quarantined",spec);
         proposed(store,"quarantined");store.decide_operation("quarantined",OperationDecision::allow,"fixture-controller").get();
         rejects<WorkspaceEffectUncertain>([&]{quarantined.get();});
         require(store.operation("quarantined").get().state==OperationState::cancelled,"Uncertain workspace must retire a new unused grant");
+        store.set_session_access("owner",spec.workspace,"full",0).get();
+        rejects<WorkspaceEffectUncertain>([&]{store.request_operation("full-blocked",command,expiry()).get();});
+        const auto full=store.operation("full-blocked").get();
+        require(full.state==OperationState::cancelled&&full.decision_actor.empty(),"Full access issued an unusable grant");
+        // The same profile also blocks a different workspace. An independent
+        // command can still request permission when both resources are clear.
+        store.create_session("other","other").get();
+        store.start_prompt_run("other","other",R"({"content":"cross-workspace check"})").get();
+        store.transition("other",RunState::queued,RunState::running).get();
+        OperationSpec remote{"other","other-workspace","run_process",command.arguments_json,shared.resources};
+        rejects<WorkspaceEffectUncertain>([&]{store.request_operation("shared-profile",remote,expiry()).get();});
+        require(store.operation("shared-profile").get().decision_actor.empty(),"Profile quarantine prompted in a second workspace");
+        remote.resources={"process-profile:independent"};
+        require(store.request_operation("independent",remote,expiry()).get().state==OperationState::awaiting_approval,"Unrelated command was blocked");
+        store.cancel_operation("independent",remote).get();
+        store.transition("other",RunState::running,RunState::cancelled).get();
         store.transition("owner",RunState::running,RunState::failed).get();store.close();
         std::cout<<"Native permission wait contracts passed: persisted decisions, denial, cancellation, expiry, one-shot claims and workspace exclusion. No product effect tool was executed.\n";
         return 0;

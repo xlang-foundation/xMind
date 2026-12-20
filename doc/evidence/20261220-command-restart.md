@@ -37,9 +37,9 @@ A process disappearing cannot prove that its prior actions had no effect.
 
 Quarantine remains in force because this restart has no complete
 output artifact and verified retirement receipt. The external test
-observer does not grant xMind permission to clear it. The user still
-sees an approval request for the new command before the native claim
-checks quarantine.
+observer does not grant xMind permission to clear it. In trials 1083 and 1084, the user still saw an approval request for the
+new command before the native claim checked quarantine. This prompted
+the change below.
 
 ## Reproduce
 
@@ -52,7 +52,7 @@ Verify the captured identities, times and outcomes from the repository root.
 
 ```sh
 for log in doc/evidence/20261220-*-command108[34].receipts; do
-  node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" || exit 1
+  node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" --before-preflight || exit 1
 done
 ```
 
@@ -73,3 +73,63 @@ The live request did not establish successful model execution.
 Mac browser and extension suites passed 1,260 tests. The 0.1.164
 editor checks passed 562 tests each on ARM64 Linux and emulated x64
 Linux. No tests were skipped. The x64 results cover the editor only.
+
+## Checking before approval
+
+The repository now checks command resources inside the transaction that
+records a proposal. For an existing uncertain resource it writes one
+cancelled operation, no decision actor and no approval event. It also
+checks all resources at claim time. A running holder can finish normally
+while the user considers a different request.
+
+| Replay | Mac ARM64 | Linux ARM64 guest |
+| --- | --- | --- |
+| Isolated command crash | [1087](20261220-mac-command1087.receipts) | [1087](20261220-linux-command1087.receipts) |
+| After both file recovery cases | [1092](20261220-mac-command1092.receipts) | [1092](20261220-linux-command1092.receipts) |
+
+Each session had two approvals, for the initial creation and the first
+command. The later blocked command appeared in Edge Activity as cancelled
+both live and after reload. Its operation ID matched the SQLite record.
+The only operation event in the blocked run was operation.cancelled.
+CLI watch preserved workspace_effect_uncertain. The original command
+remained uncertain. The model calls were scripted as above.
+
+The native permission waiter contract also checked the race where an
+executing holder becomes uncertain during review. Approval could not
+authorize the new command. Full access, a trusted actor and another
+workspace using the same profile were blocked. A separate profile in an
+independent workspace remained available. This test passed on the Mac
+and Linux. Both POSIX command contracts passed, including timeout and
+incomplete output. Mac also passed the operation repository and
+permission grants tests. The Windows process executor test was updated
+but was not run.
+
+The standalone permission guest initially failed unpacking its image
+with 768 MiB. Including it in the 1280 MiB command group fixed startup.
+The Linux permission test passed alone and together with the commands
+contract. These checks used incremental builds with the following
+executable SHA-256 values.
+
+| Executable | SHA-256 |
+| --- | --- |
+| Mac controlled provider | d6108a1de718a17c6aba080b6deceda1f27f05fcf97c9b5ab11a4dea56b64e50 |
+| Linux ARM64 | 9835e4fc8070ed5690d67ec8dd112f75475f3df3e395eb4147aa1731629c2209 |
+| Mac local service | 911a41aea084b00a0111726e4572519c6706cc2a746a285567755cffc8392c87 |
+
+Use the same crash driver as above. Verify the new receipts with
+
+```sh
+for platform in mac linux; do
+  for trial in 1087 1092; do
+    log="doc/evidence/20261220-$platform-command$trial.receipts"
+    node Tools/handoff-edge.mjs --verify-command-crash "$log" "$log" || exit 1
+  done
+done
+```
+
+After the guarded Mac service restart, Edge loaded the workspace,
+composer, Activity and Metrics. The live Vue request in
+`7d648b9535354c269e540aa6d6f11b48` reached CantorServe. Events
+137953–137960 recorded one call, HTTP 503 and failure before any tool
+ran. Edge displayed 30.10 seconds. The benchmark status and diff hashes
+remained unchanged.

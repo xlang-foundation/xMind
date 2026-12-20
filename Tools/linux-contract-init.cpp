@@ -139,6 +139,7 @@ int main(int argc,char** argv) {
             else if(std::strcmp(argv[i],"/sqlite")==0 ||
                     std::strcmp(argv[i],"/repository")==0 ||
                     std::strcmp(argv[i],"/session_inbox")==0 ||
+                    std::strcmp(argv[i],"/permission_waiter")==0 ||
                     std::strcmp(argv[i],"/persistence_service")==0)
                 execl(argv[i],argv[i],"/","/tmp",static_cast<char*>(nullptr));
             else

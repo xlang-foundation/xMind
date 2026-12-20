@@ -91,12 +91,15 @@ for (const name of ['xlang_sqlite','repository','persistence_service']) {
   const test = native('tests/'+name+'_contract.cpp');
   link('linux-'+(name==='xlang_sqlite'?'sqlite':name),[test,...common],'-fexperimental-library -Wl,--gc-sections');
 }
+const waiter = native('src/permission_waiter.cpp');
+link('linux-permission_waiter',[native('tests/permission_waiter_contract.cpp'),waiter,...common],
+  '-fexperimental-library -Wl,--gc-sections');
 const dispatch = [
   'src/posix_mcp_stdio.cpp','src/mcp_client.cpp',
   'src/mcp_tool_registry.cpp','src/posix_workspace_files.cpp','src/approved_workspace_edit.cpp',
-  'src/path_ignore.cpp','src/path_glob.cpp','src/permission_waiter.cpp','src/mcp_http_client.cpp',
+  'src/path_ignore.cpp','src/path_glob.cpp','src/mcp_http_client.cpp',
   'src/mcp_oauth.cpp','src/curl_provider_transport.cpp'
-].map(native);
+].map(native).concat(waiter);
 const httpFlags = flags + ' -I'+app+'/Native/third_party/cpp-httplib -I'+app+'/Native/third_party/yaml-cpp/include -DYAML_CPP_STATIC_DEFINE';
 const http = file => compile('Native/'+file, httpFlags, app);
 const yaml = fs.readdirSync(app+'/Native/third_party/yaml-cpp/src').filter(f=>f.endsWith('.cpp'))
@@ -164,5 +167,5 @@ webModule('pydantic_core._pydantic_core',['pydantic_core/pydantic_core_module'],
   ['regex-cargo-target/aarch64-unknown-linux-gnu/release/libxlang3_pydantic_regex_bridge.a'],
   `-DXLANG3_PYDANTIC_CORE_VERSION='"2.50.1"'`);
 lines.push('build linux-web-modules: phony '+webModules.join(' '));
-lines.push("default linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-mcp_dispatch linux-xmind_server linux-xmind_cli");
+lines.push("default linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-mcp_dispatch linux-xmind_server linux-xmind_cli");
 fs.writeFileSync('linux-journal.ninja',lines.join('\n')+'\n');
