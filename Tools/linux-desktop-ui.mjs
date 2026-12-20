@@ -33,6 +33,18 @@ for(const name of fs.readdirSync("/lib"))if(!fs.lstatSync("/lib/"+name).isDirect
 for(const name of fs.readdirSync("/"))if(/\.(so|mjs|cjs)$/.test(name))assign("/"+name);
 fs.mkdirSync("/etc/ssl/certs",{recursive:true});assign("/etc/ssl/certs");
 fs.symlinkSync("/node","/usr/bin/node");
+const installed=fs.existsSync("/previous-xmind");
+if(installed){
+ // Move the runtime out of the system search path before testing relocation.
+ fs.mkdirSync("/tmp/input");
+ for(const dir of ["bin","modules","lib"])fs.mkdirSync("/tmp/input/"+dir);
+ for(const dir of ["web","packages","stdlib","ui"])fs.renameSync("/"+dir,"/tmp/input/"+(dir==="ui"?"assets":dir));
+ fs.renameSync("/lib/libxlang3_runtime.so","/tmp/input/lib/libxlang3_runtime.so");
+ for(const name of ["xlang_sqlite3","xlang_json","xlang__ssl","xlang__hashlib","xlang__blake2","pydantic_core._pydantic_core"])
+  fs.renameSync("/"+name+".x3pkg.so","/tmp/input/modules/"+name+".x3pkg.so");
+ fs.renameSync("/previous-xmind","/tmp/input/bin/xmind");
+ assign("/tmp/input");
+}
 process.setgroups([]);process.setgid(1000);process.setuid(1000);
 assert.equal(process.getuid(),1000);
 Object.assign(process.env,{DISPLAY:":95",HOME:"/tmp/home",XDG_RUNTIME_DIR:"/tmp/run",USER:"editor",SHELL:"/bin/sh",PATH:"/usr/bin:/bin",LANG:"C.UTF-8"});
@@ -65,16 +77,19 @@ const {chromium}=await import("playwright-core");
 const workspace="/tmp/vue-benchmark";
 fs.mkdirSync(workspace);
 fs.copyFileSync("/package.json",workspace+"/package.json");
-const token=randomBytes(32).toString("hex");
+
 const db="/tmp/state.sqlite";
 fs.writeFileSync(db+".key",randomBytes(64),{flag:"wx",mode:0o600});
-const owner=spawn("/xmind",["serve","--db",db,"--modules","/","--stdlib","/stdlib","--port","0","--web-port","0",
- "--web-assets","/ui","--web-module-dir","/web","--web-packages","/packages",
- "--workspace",workspace,"--web-commands","approved","--web-provider-base","https://127.0.0.1:1/v1"],
- {env:{...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+".key"},stdio:["ignore","pipe",2]});
-const closed=once(owner,"close");
-let browser,store;
-try{
+const paths=installed?[]:["--modules","/","--stdlib","/stdlib","--web-assets","/ui","--web-module-dir","/web","--web-packages","/packages"];
+const program=installed?"/tmp/home/bin/xmind":"/xmind";
+async function boot(check){
+ const token=randomBytes(32).toString("hex");
+ const env={...process.env,XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:db+".key"};
+ const owner=spawn(program,["serve","--db",db,...paths,"--port","0","--web-port","0",
+  "--workspace",workspace,"--web-commands","approved","--web-provider-base","https://127.0.0.1:1/v1"],
+  {env,stdio:["ignore","pipe",2]});
+ const closed=once(owner,"close");
+ try{
   const [api,ui]=await new Promise((ok,fail)=>{
     let output="";
     const timeout=setTimeout(()=>fail(Error("Startup timeout")),15000);
@@ -86,32 +101,53 @@ try{
       if(api&&ui){clearTimeout(timeout);ok([api,ui]);}
     });
   });
-  const configured=await fetch(api+"/v1/provider/profiles",{method:"POST",
-    headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-    body:JSON.stringify({id:"local",route_id:"openai.compatible",model:"offline",api_key:randomBytes(20).toString("hex"),
-      activate:true,expected_revision:0}),signal:AbortSignal.timeout(5000)});
-  assert.equal(configured.status,200);
-  browser=await chromium.launch({executablePath:"/usr/lib/chromium/chromium-headless-shell",headless:true});
-  const page=await browser.newPage({viewport:{width:1500,height:940}});
-  page.setDefaultTimeout(12000);
-  const q=id=>page.locator("#"+id);
-  await page.goto(ui);
-  await page.waitForFunction(w=>document.querySelector("#workspace-label")?.title===w,workspace);
-  store=new DatabaseSync(db,{readOnly:true});
-  const session=await desktopApproval(page,store,true,()=>{
-    assert.match(accessibilityBus(),/boolean false/);
-    console.error("DENIAL LEFT ACCESSIBILITY BUS INACTIVE");
-  });
-  assert.match(accessibilityBus(),/boolean true/);
-  assert.ok(fs.readFileSync(workspace+"/package.json").equals(fs.readFileSync("/package.json")));
-  console.error("LINUX DESKTOP UI PASS",browser.version(),session);
-}catch(error){
-  if(store)console.error("UI events",store.prepare("select kind,json_extract(payload,'$.reason') reason from events order by seq desc limit 12").all());
-  throw error;
-}finally{
-  await browser?.close();
-  store?.close();
+  const cli=(...args)=>JSON.parse(callWithEnv(env,program,"--port",new URL(api).port,...args));
+  await check({api,ui,token,cli});
+ }finally{
   if(owner.exitCode===null)owner.kill();
   await closed;
-  display.kill();
+ }
 }
+function callWithEnv(env,cmd,...args){
+ const p=spawnSync(cmd,args,{env,encoding:"utf8",timeout:10000});
+ assert.equal(p.status,0,"CLI "+args[2]+" failed");
+ return p.stdout;
+}
+const secret=randomBytes(20).toString("hex");
+async function configure({api,token}){
+  const configured=await fetch(api+"/v1/provider/profiles",{method:"POST",
+    headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+    body:JSON.stringify({id:"local",route_id:"openai.compatible",model:"offline",api_key:secret,
+      activate:true,expected_revision:0}),signal:AbortSignal.timeout(5000)});
+  assert.equal(configured.status,200);
+}
+async function exercise({ui}){
+  let browser,store;
+  try{
+    browser=await chromium.launch({executablePath:"/usr/lib/chromium/chromium-headless-shell",headless:true});
+    const page=await browser.newPage({viewport:{width:1500,height:940}});
+    page.setDefaultTimeout(12000);
+    await page.goto(ui);
+    await page.waitForFunction(w=>document.querySelector("#workspace-label")?.title===w,workspace);
+    store=new DatabaseSync(db,{readOnly:true});
+    const session=await desktopApproval(page,store,true,()=>{
+      assert.match(accessibilityBus(),/boolean false/);
+      console.error("DENIAL LEFT ACCESSIBILITY BUS INACTIVE");
+    });
+    assert.match(accessibilityBus(),/boolean true/);
+    assert.ok(fs.readFileSync(workspace+"/package.json").equals(fs.readFileSync("/package.json")));
+    console.error("LINUX DESKTOP UI PASS",browser.version(),session);
+  }catch(error){
+    if(store)console.error("UI events",store.prepare("select kind,json_extract(payload,'$.reason') reason from events order by seq desc limit 12").all());
+    throw error;
+  }finally{
+    await browser?.close();
+    store?.close();
+  }
+}
+try{
+ if(installed){
+  const {upgrade}=await import("./linux-runtime-upgrade.mjs");
+  await upgrade({boot,configure,exercise,db,secret,workspace,program});
+ }else await boot(async context=>{await configure(context);await exercise(context);});
+}finally{display.kill();}

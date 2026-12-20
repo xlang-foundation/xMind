@@ -423,14 +423,35 @@ contract also exercises live-process cancellation and detach against an active
 synthetic stream. Interactive diff navigation, attachment/context controls
 during streaming and full-screen terminal behavior remain to be validated.
 
-## Switch the Mac development launcher
+## Stage a Linux development runtime
+
+Use a trusted, prebuilt Linux payload for the current architecture. Put the
+executable in `bin/xmind`, its matching desktop peer in
+`bin/xmind_desktop_mcp` when enabled and the matching xlang3 shared library
+in `lib/libxlang3_runtime.so`. Include the modules, stdlib, packages, web
+and assets directories. A licenses directory is also accepted. Use regular
+files. The manager rejects symlinks and hard-linked files. Supply a new
+output path outside the payload. Staging does not install OS dependencies.
+
+```sh
+NEW_SHA=$(node Tools/stage-linux-runtime.mjs stage "$PAYLOAD" "$NEW")
+node Tools/stage-linux-runtime.mjs verify "$NEW" "$NEW_SHA"
+```
+
+Keep that digest separately in a trusted build record. For a transferred
+package, verify it against the original digest. See the [offline Linux
+test](evidence/20261220-linux-runtime-upgrade.md) for coverage and limits.
+
+## Switch the Mac or Linux development launcher
 
 Choose an existing user-owned `$BIN` directory on your PATH without group
 or public write access. Keep each package in a separate permanent location.
 Obtain the expected manifest digest from a trusted build record. The
-[staging tool](../Tools/stage-macos-runtime.mjs) verifies the target package
+[Mac staging tool](../Tools/stage-macos-runtime.mjs) or
+[Linux staging tool](../Tools/stage-linux-runtime.mjs) verifies the target package
 before creating or replacing the `xmind` link. It leaves your shell settings
-alone. The commands below show the lifecycle in order.
+alone. Use the commands below in order on Mac. On Linux substitute
+`Tools/stage-linux-runtime.mjs` in each command.
 
 ```sh
 node Tools/stage-macos-runtime.mjs activate "$BIN" "$OLD" "$OLD_SHA"
