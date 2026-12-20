@@ -179,6 +179,9 @@ class BackendClient {
   static responseError(status,data){
     const error=new Error(typeof data?.detail==='string'?data.detail:`Backend returned ${status}`);
     error.status=status;
+    // Native model discovery wraps upstream rejections in HTTP 502.
+    if(status===502&&Number.isInteger(data?.provider_status)&&data.provider_status>=400&&data.provider_status<=599)
+      error.providerStatus=data.provider_status;
     if(status===409&&data?.code==='provider_key_unavailable')error.code=data.code;
     // Native RunBusy has exactly one field. Other 503 responses may follow
     // a committed write and must keep their identity for reconciliation.
@@ -2252,6 +2255,11 @@ function providerEnrollmentWire(setup){
 // across conversation changes. A fresh native metadata read precedes every save;
 // external revisions retire it, while our acknowledged model-only CAS rebases it.
 class ProviderProfileController {
+  static retryDiscovery(error){
+    if(error.name==='TimeoutError'||error.name==='AbortError')return false;
+    const status=error.providerStatus??error.status;
+    return status===502||status===503||(!Number.isInteger(status)&&error.name==='TypeError');
+  }
   constructor(client,post,guard=()=>true){this.client=client;this.post=post;this.guard=guard;this.epoch=0;this.metadataRead=0;}
   clearDraft(){clearTimeout(this.timer);if(this.draft)this.draft.key=undefined;this.draft=undefined;}
   invalidate({catalogue=false}={}){this.epoch++;this.clearDraft();if(catalogue)this.savedCatalogue=undefined;else if(!this.disposed&&this.guard()&&!this.models())this.configuredModels();}
@@ -2294,13 +2302,24 @@ class ProviderProfileController {
     this.releaseDiscovery?.();
   }
   async discover(key,id,route_id){
+    // Settings may open while automatic discovery for the same saved profile is pending.
+    const pending=this.savedLookup;
+    if(key===undefined&&pending?.promise&&this.current(pending.epoch)&&this.bound(pending.binding)&&
+       (id??this.state.active)===pending.binding.id&&(route_id||pending.binding.owned_route)===pending.route)
+      return pending.promise;
     let release;
     const discarded=new Promise(resolve=>{release=()=>resolve(true);});
     this.releaseDiscovery=release;
-    try{return await Promise.race([discarded,this.discoverCatalogue(key,id,route_id)]);}
-    finally{if(this.releaseDiscovery===release)this.releaseDiscovery=undefined;}
+    const lookup={};
+    try{
+      lookup.promise=Promise.race([discarded,this.discoverCatalogue(key,id,route_id,lookup)]);
+      return await lookup.promise;
+    }finally{
+      if(this.savedLookup===lookup)this.savedLookup=undefined;
+      if(this.releaseDiscovery===release)this.releaseDiscovery=undefined;
+    }
   }
-  async discoverCatalogue(key,id,route_id){
+  async discoverCatalogue(key,id,route_id,lookup){
     const before=this.epoch;
     if(!this.state&&!await this.refresh())return false;
     if(this.epoch!==before||this.disposed||!this.state)return true;
@@ -2324,6 +2343,10 @@ class ProviderProfileController {
       this.post({type:'settings-state',busy:true,text:'Fetching models from '+(route.provider==='anthropic'?'Claude':route.provider)+'…'});
       if(!this.current(epoch))throw new Error('Backend changed during provider setup');
       let captured=this.binding(id);const savedCredential=!!saved&&key===undefined;let catalogue;
+      if(savedCredential&&lookup){
+        Object.assign(lookup,{epoch,binding:captured,route:route_id});
+        this.savedLookup=lookup;
+      }
       try{catalogue=await this.client.discoverProfileModels(id,savedCredential?saved.route_id:route_id,key,this.state.revision);}
       catch(error){
         if(!this.current(epoch))return true;
@@ -2338,17 +2361,21 @@ class ProviderProfileController {
             throw new Error('Provider settings changed. Review the selected profile and fetch models again.');
           captured=this.binding(id);
           catalogue=await this.client.discoverProfileModels(id,latest.route_id,undefined,this.state.revision);
-        }else if(savedCredential&&(!Number.isInteger(error.status)||[502,503,504].includes(error.status))){
+        }else if(savedCredential&&ProviderProfileController.retryDiscovery(error)){
           // A just-selected saved profile can race native/provider readiness on
           // first use. Retry transient discovery failures with bounded backoff,
           // and only while the same backend and profile remain selected.
           let retryError=error;
-          for(const delay of [250,500,1000]){
+          const delays=[250,500,1000];
+          for(const [index,delay] of delays.entries()){
+            const status=retryError.providerStatus??retryError.status;
+            const reason=Number.isInteger(status)?'HTTP '+status:'Connection failed';
+            this.post({type:'settings-state',busy:true,text:reason+' · Retrying model discovery · Attempt '+(index+2)+' of '+(delays.length+1)});
             await new Promise(resolve=>setTimeout(resolve,delay));
             if(!this.current(epoch))return true;
             if(!this.bound(captured))throw new Error('Provider settings changed. Fetch models again.');
             try{catalogue=await this.client.discoverProfileModels(id,saved.route_id,undefined,this.state.revision);break;}
-            catch(retry){retryError=retry;if(Number.isInteger(retry.status)&&![502,503,504].includes(retry.status))throw retry;}
+            catch(retry){if(!this.current(epoch))return true;if(!ProviderProfileController.retryDiscovery(retry))throw retry;retryError=retry;}
           }
           if(!catalogue)throw retryError;
         }else throw error;

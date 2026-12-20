@@ -211,3 +211,71 @@ test('a discarded discovery cannot replace a newer catalogue or retry a late fai
   }finally{finish();controller.dispose();}
  }
 });
+
+test('startup and manual discovery share one saved-profile lookup until discard',async()=>{
+ const waits=[],posted=[];
+ const controller=new ProviderProfileController({providerProfiles:async()=>registry(),
+   discoverProfileModels:()=>{const wait=Promise.withResolvers();waits.push(wait);return wait.promise;}
+ },value=>posted.push(value));
+ try{
+  await controller.refresh();
+  const startup=controller.discover();
+  const manual=controller.discover(undefined,'openai','openai.responses');
+  assert.equal(waits.length,1);
+  controller.discardDiscovery();
+  await Promise.all([startup,manual]);
+  const fresh=controller.discover();
+  assert.equal(waits.length,2);
+  waits[1].resolve({models:[{id:'new'}]});await fresh;
+  waits[0].resolve({models:[{id:'stale'}]});await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(controller.choice().ids,['new']);
+  assert.equal(posted.filter(m=>m.type==='settings-state'&&m.complete).length,1);
+ }finally{controller.dispose();for(const wait of waits)wait.resolve({models:[]});}
+});
+
+test('model discovery stops at native timeout and wrapped authentication or quota failures',async()=>{
+ const {BackendClient}=require('../client');
+ const cases=[BackendClient.responseError(504,{detail:'Model discovery timed out'}),
+  new DOMException('Request expired','TimeoutError'),
+  ...[401,403,429].map(provider_status=>BackendClient.responseError(502,{provider_status,detail:'Provider refused'}))];
+ await Promise.all(cases.map(async error=>{
+  let calls=0;
+  const controller=new ProviderProfileController({providerProfiles:async()=>registry(),
+    discoverProfileModels:async()=>{calls++;throw error;}
+  },()=>{});
+  try{await assert.rejects(controller.discover(),e=>e===error);assert.equal(calls,1);}
+  finally{controller.dispose();}
+ }));
+});
+
+test('saved model discovery shows each transient retry and stops on a wrapped refusal',async()=>{
+ const {BackendClient}=require('../client');
+ const posted=[];let calls=0;
+ const controller=new ProviderProfileController({providerProfiles:async()=>registry(),
+  discoverProfileModels:async()=>{calls++;throw BackendClient.responseError(502,{provider_status:calls===1?503:429,detail:'Lookup failed'});}
+ },m=>posted.push(m));
+ try{
+  await assert.rejects(controller.discover(),/Lookup failed/);
+  assert.equal(calls,2);
+  assert.ok(posted.some(m=>m.type==='settings-state'&&m.busy&&/503.*2 of 4/.test(m.text)));
+ }finally{controller.dispose();}
+});
+
+test('pending discovery cannot absorb a replacement key, route or profile revision',async()=>{
+ for(const change of ['key','route','revision']){
+  const first=Promise.withResolvers();let calls=0,state=registry();
+  const controller=new ProviderProfileController({providerProfiles:async()=>state,
+    discoverProfileModels:async()=>++calls===1?first.promise:{models:[{id:'replacement'}]}
+  },()=>{});
+  try{
+   await controller.refresh();
+   const old=controller.discover();
+   if(change==='revision'){state={...state,revision:5};await controller.refresh();}
+   const next=controller.discover(change==='key'?'fixture-secret':undefined,'openai',change==='route'?'openai.chat':'openai.responses');
+   assert.equal(calls,2);
+   first.resolve({models:[{id:'stale'}]});
+   await Promise.all([old,next]);
+   assert.deepEqual(controller.choice().ids,['replacement']);
+  }finally{first.resolve({models:[]});controller.dispose();}
+ }
+});

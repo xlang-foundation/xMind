@@ -9,6 +9,7 @@ import {spawnSync} from 'node:child_process';
 export async function outage(){
   const key=randomBytes(32).toString('hex');
   let calls=0,port;
+  const catalogueCheck=existsSync('/catalogue-check');
   const retry=existsSync('/check-restored-usage.mjs');
   const slowCatalogue=existsSync('/slow-catalogue');
   const refetch=slowCatalogue&&readFileSync('/slow-catalogue','utf8').trim()==='--cleared-refetch';
@@ -18,6 +19,17 @@ export async function outage(){
 
     if(req.method==='GET'&&req.url==='/v1/models'){
       req.resume();
+      if(catalogueCheck){
+        assert.equal(req.headers.authorization,'Bearer '+key);
+        if(++catalogues===1){
+          // Allow Settings to join the startup request before the upstream refusal.
+          setTimeout(()=>{
+            res.writeHead(429,{'Content-Type':'application/json'});
+            res.end('{"error":{"message":"Test throttling","type":"rate_limit_error"}}');
+          },3000);
+          return;
+        }
+      }
       if(slowCatalogue&&++catalogues===2){
         console.error('VUE CATALOGUE pending '+Date.now());
         setTimeout(()=>{
@@ -29,6 +41,7 @@ export async function outage(){
         return;
       }
       const data=[{id:'outage-test',object:'model'}];
+      if(catalogueCheck)data.push({id:'alternate-test',object:'model'});
       if(refetch&&catalogues>=3){
         data.unshift({id:'alternate-test',object:'model'});
         if(catalogues===3)console.error('VUE CATALOGUE replacement '+Date.now());
@@ -91,6 +104,12 @@ export async function outage(){
     },
     async close(){
       peer.close();peer.closeAllConnections();
+      if(catalogueCheck){
+        assert.equal(catalogues,2);
+        assert.equal(calls,0);
+        console.error('LINUX CATALOGUE PASS 2 reads 0 inference calls');
+        return;
+      }
       assert.equal(calls,retry?2:1);
       if(slowCatalogue)assert.ok(lateReply&&catalogues>=2,'missing delayed catalogue');
       if(retry)(await import('./check-restored-usage.mjs')).verifyUsage(port,this.auth);

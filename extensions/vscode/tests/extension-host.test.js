@@ -2004,6 +2004,11 @@ test('VS Code reopened model lookup finishes before discarded and startup replie
  const lookup=()=>view.receive({type:'saveProviderKey',key:'',profile:'saved',route:'openai.responses'});
  try{
   view.receive({type:'ready'});await until(()=>pending.length===1);
+  // The first manual lookup joins startup. Stop it before testing two fresh
+  // requests so all three late-reply races still run against distinct reads.
+  lookup();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(pending.length,1);
+  view.receive({type:'discardProviderKey'});
   lookup();await until(()=>pending.length===2);
   view.receive({type:'discardProviderKey'});lookup();
   await until(()=>pending.length===3);

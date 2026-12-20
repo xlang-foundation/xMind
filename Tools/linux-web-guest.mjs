@@ -2,7 +2,7 @@ import { channel } from "./linux-web-channel.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes, createHash } from "node:crypto";
-import { mkdirSync, copyFileSync, existsSync } from "node:fs";
+import { mkdirSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -16,7 +16,12 @@ const live =
 if (vue) live.prepareProvider();
 else if (live) live.prepare(workspace);
 else copyFileSync("/package.json", workspace + "/package.json");
-const outage = vue && existsSync("/receipt-outage.mjs")
+const catalogueCheck = !live && existsSync("/catalogue-check");
+if (catalogueCheck) {
+  mkdirSync("/etc/ssl/certs", { recursive: true });
+  writeFileSync("/tmp/state.key", randomBytes(64), { flag: "wx", mode: 0o600 });
+}
+const outage = (vue || catalogueCheck) && existsSync("/receipt-outage.mjs")
   ? await (await import("./receipt-outage.mjs")).outage() : null;
 const recovery = !live && existsSync("/mcp-mode")
   ? await (await import("./linux-mcp-guest.mjs")).prepare(workspace) : null;
