@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Live Linux coding in Edge — 2026-12-19
+
+[Linux xMind using CantorServe](evidence/20261219-linux-live-cantorserve.md)
+completed a four-turn Vue source-file exercise after three failed
+turns. The four generated tests passed and independent checks passed.
+The test used a copy of a single Vue module and the package manifest.
+The command deferral regression passed on Linux ARM64 and macOS after
+the parser fix. The Mac native suite passed 60/60. A full Linux project
+build, native Linux desktop and release qualification remain open.
+
 ## Linux recovery and cross-platform CLI — 2026-12-19
 
 [Linux command and recovery checks](evidence/20261219-linux-command-recovery.md)

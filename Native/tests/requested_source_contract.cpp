@@ -1538,6 +1538,14 @@ int main() {
             assert(!tools_offered(scoped,batch,limits.edit_target));
         }
         assert(turn_limits("Edit a.ts. Only edit this file. I'll ask you to run the tests later.").no_commands);
+        const auto deferred=turn_limits("Create only map.test.mjs. Write a small node:test suite for "
+            "makeTrimmedMap and makeMap imported from ./makeMap.ts. Test spaces, empty keys and "
+            "__proto__. I will ask you to run it next.");
+        assert(deferred.no_commands&&!deferred.no_edits&&!deferred.inspect);
+        assert(turn_limits("Write tests. I’ll ask you to run them in the next turn.").no_commands);
+        assert(turn_limits("Create the tests. I'll ask you to run the tests next.").no_commands);
+        assert(!turn_limits("I will ask you to run it next if the build fails.").no_commands);
+        assert(!turn_limits("Now run it next.").no_commands);
         assert(!turn_limits("Edit a.ts. Only change this file?").edit_target);
         assert(!turn_limits("Explain 'Only change this file.'").edit_target);
         assert(!turn_limits("Run the tests separately.").no_commands);

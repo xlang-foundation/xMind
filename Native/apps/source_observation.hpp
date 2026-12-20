@@ -565,8 +565,14 @@ struct WorkspaceRestrictions {
         for(std::string_view prefix:{"i'll ask you to run ","i’ll ask you to run ","i will ask you to run "}){
             if(!text.starts_with(prefix))continue;
             const auto task=text.substr(prefix.size());
-            if(task=="it separately"||task=="it later"||task=="the tests separately"||task=="the tests later")
-                commands=true;
+            // A future run request leaves this turn free to write tests,
+            // but command execution must wait for the follow-up.
+            for(std::string_view subject:{"it ","them ","the tests ","the test ","the suite "}){
+                if(!task.starts_with(subject))continue;
+                const auto when=task.substr(subject.size());
+                if(when=="separately"||when=="later"||when=="next"||when=="in the next turn")
+                    commands=true;
+            }
         }
         if(text.starts_with("请"))text.remove_prefix(std::string_view("请").size());
         if(text.starts_with("也不要"))text.remove_prefix(std::string_view("也").size());
