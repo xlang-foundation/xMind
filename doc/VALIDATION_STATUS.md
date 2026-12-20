@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Mac desktop packaging and rollback — 2026-12-20
+
+[Packaged Mac checks](evidence/20261220-macos-bundle.md) passed for the
+desktop status action in Edge, bundled application CLI, upgrade, separate
+snapshot rollback and reinstall. Schema 35 cannot open the migrated
+schema 36 database. Enabled desktop editing remains unverified.
+
 ## Coding in Edge after Linux relocation — 2026-12-20
 
 [The relocated Linux package and Mac development runtime](evidence/20261220-linux-bundle.md#edge-coding-workflow-after-relocation)

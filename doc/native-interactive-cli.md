@@ -439,14 +439,20 @@ node Tools/stage-macos-runtime.mjs activate "$BIN" "$OLD" "$OLD_SHA" "$NEW"
 node Tools/stage-macos-runtime.mjs deactivate "$BIN" "$OLD"
 ```
 
-Finish active work, stop the backend and back up the database and credential
-key together before switching packages. A launcher change affects future
-processes. Restart the chosen version with its supported server flags and
-the same data paths, then reconnect clients with the new token. For the
-older package in the [rollback test](evidence/20261215-macos-upgrade.md),
-supply the explicit runtime and web paths. It cannot read version 2
-file credentials, even when a newer profile still appears active. Select a
-known compatible profile before rolling back or stay on the new version.
+Finish active work and stop the backend. Make a consistent SQLite backup
+and keep its credential key with it in private storage. A launcher change
+affects future processes. Restart the chosen version with its supported
+flags and reconnect clients with the new token.
+
+**Check database compatibility before rolling back.** In the
+[Mac rollback test](evidence/20261220-macos-bundle.md#upgrade-and-rollback),
+the schema 35 runtime refused schema 36. Use a separate copy of the
+pre-upgrade backup and matching key with the older binary. Keep the
+migrated database and its key intact for the newer binary. A snapshot
+omits later messages and can restore older permissions. Review access
+before submitting work and avoid concurrent changes to both histories.
+The [older launcher](evidence/20261215-macos-upgrade.md) needs explicit
+runtime and web paths and cannot read version 2 file credentials.
 
 Deactivation removes only the matching launcher link. The packages, workspace
 and application data remain in place. The local manifest check depends on a

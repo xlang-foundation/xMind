@@ -5,7 +5,7 @@ import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {lstatSync,readlinkSync,readFileSync,realpathSync,rmSync,writeFileSync,existsSync,statSync} from 'node:fs';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync,backup} from 'node:sqlite';
 import {BackendClient} from '../extensions/vscode/client.js';
 
 assert.equal(process.platform,'darwin');
@@ -42,6 +42,16 @@ for(const [root,version] of [[previous,1],[current,2]]){
 process.umask(0o077);
 const db=join(process.cwd(),'package-upgrade-'+randomUUID()+'.sqlite');
 const key=db+'.key',material=randomBytes(64),secret=randomBytes(32).toString('hex');
+const snapshot=db+'.before',probe=db+'.probe';
+async function saveCopy(destination){
+ const store=new DatabaseSync(db,{readOnly:true});
+ try{
+  assert.ok(!existsSync(destination));
+  await backup(store,destination);
+  writeFileSync(destination+'.key',readFileSync(key),{flag:'wx',mode:0o600});
+  return store.prepare('PRAGMA user_version').get().user_version;
+ }finally{store.close();}
+}
 const title='Upgrade test 雪',note='Saved before upgrade 雪',later='Saved after upgrade';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const baseline=digest(readFileSync(join(workspace,'package.json')));
@@ -69,15 +79,15 @@ function inspect(){
   }
  }finally{store.close();}
 }
-async function boot(root,phase,check){
+async function boot(root,phase,check,database=db){
  assert.equal(root,installed);
  const executable=launcher,token=randomBytes(32).toString('hex'),old=lastToken;
  lastToken=token;
  const env={PATH:'/usr/bin:/bin',HOME:process.env.HOME,TMPDIR:process.cwd(),LANG:'en_US.UTF-8',
-   XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:key};
+   XMIND_AUTH_TOKEN:token,XMIND_CREDENTIAL_KEY_FILE:database+'.key'};
  const paths=root===previous?['--modules',join(root,'modules'),'--stdlib',join(root,'stdlib'),
    '--web-assets',join(root,'assets'),'--web-module-dir',join(root,'web'),'--web-packages',join(root,'packages')]:[];
- const child=spawn(executable,['serve','--db',db,...paths,'--workspace',workspace,
+ const child=spawn(executable,['serve','--db',database,...paths,'--workspace',workspace,
    '--port','0','--web-port','0','--web-provider-base','https://serve.cantorai.com/v1'],{env,stdio:['ignore','pipe','pipe']});
  let timer,text='',errors='';
  const closed=new Promise(resolve=>child.once('close',resolve));
@@ -86,7 +96,8 @@ async function boot(root,phase,check){
   const [origin,ui]=await new Promise((resolve,reject)=>{
    timer=setTimeout(()=>reject(Error('Startup timed out')),15000);
    child.once('error',reject);
-   closed.then(()=>reject(Error('Server exited during '+phase)));
+   closed.then(()=>reject(Error('Server exited during '+phase+
+     (errors.includes('Database schema requires a newer xMind runtime')?' (newer schema)':''))));
    child.stdout.on('data',part=>{
     text+=part;
     const api=text.match(/Server listening on (http:\/\/127\.0\.0\.1:\d+)/);
@@ -166,6 +177,7 @@ try{
   await client.saveProviderProfile('legacy','openai.compatible','fixture-model',secret,0,true);
   await verify(client,cli,false);
  });
+ const before=await saveCopy(snapshot),priorAccess=access;
  switchTo(current,newHash);
  await boot(current,'Upgrade',async(client,cli)=>{
   const profiles=await verify(client,cli,false);
@@ -177,8 +189,24 @@ try{
   await client.saveProviderProfile('modern','openai.compatible','fixture-second',secret,selected.revision,true);
   modern=true;
  });
+ const after=await saveCopy(probe);
+ console.log('Database schema',before,'to',after);
  switchTo(previous,oldHash);
- await boot(previous,'Rollback',async(client,cli)=>{
+ if(after>before){
+  // Never point the older executable at the original migrated journal.
+  await assert.rejects(boot(previous,'Compatibility probe',()=>assert.fail('Older runtime opened a newer schema'),probe),
+    /Server exited during Compatibility probe \(newer schema\)/);
+  const upgraded=digest(readFileSync(db)),currentAccess=access;
+  access=priorAccess;
+  await boot(previous,'Snapshot rollback',async(client,cli)=>{
+   const profiles=await verify(client,cli,false);
+   assert.deepEqual(profiles.profiles.map(p=>p.id),['legacy']);
+   await client.selectProviderProfile('legacy',profiles.revision);
+   await client.sessionAccess(sid,{mode:'default',workspace_id:access.workspace_id,expected_revision:access.revision});
+  },snapshot);
+  access=currentAccess;
+  assert.equal(digest(readFileSync(db)),upgraded);
+ }else await boot(previous,'Rollback',async(client,cli)=>{
   const profiles=await verify(client,cli,true,'modern');
   assert.ok(profiles.profiles.some(p=>p.id==='modern'));
   await assert.rejects(client.selectProviderProfile('modern',profiles.revision),{status:400});
@@ -189,7 +217,7 @@ try{
  inspect();
  switchTo(current,newHash);
  await boot(current,'Reinstall',async(client,cli)=>{
-  const profiles=await verify(client,cli,true);
+  const profiles=await verify(client,cli,true,after>before?'modern':'legacy');
   const saved=await client.selectProviderProfile('modern',profiles.revision);
   assert.equal(saved.active,'modern');
   await verify(client,cli,true,'modern');
@@ -199,5 +227,6 @@ try{
  console.log('Launcher removal preserved credentials and database integrity');
 }finally{
  uninstall();
- for(const suffix of ['','-wal','-shm','.backend-lock','-journal','.key'])rmSync(db+suffix,{force:true});
+ for(const path of [snapshot,probe,db])
+  for(const suffix of ['','-wal','-shm','.backend-lock','-journal','.key'])rmSync(path+suffix,{force:true});
 }

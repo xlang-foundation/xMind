@@ -20,7 +20,14 @@ function inventory(path){
   for(const name of readdirSync(join(path,dir)).sort()){
    const file=join(dir,name),full=join(path,file);
    if(file==='manifest.json')continue;
-   if(lstatSync(full).isDirectory())walk(file);
+   const stat=lstatSync(full);
+   // Finder can create view metadata after a verified bundle is opened.
+   // Never skip a directory, executable or symlink with this name.
+   if(name==='.DS_Store'){
+    requireThat(stat.isFile()&&!(stat.mode&0o111),'Unsafe Finder metadata entry');
+    continue;
+   }
+   if(stat.isDirectory())walk(file);
    else files[file]=sha(regular(full));
   }
  }
@@ -30,6 +37,17 @@ function inventory(path){
 function checkMachO(program){
  const rpaths=execFileSync('/usr/bin/otool',['-l',program],{encoding:'utf8'});
  return [...rpaths.matchAll(/cmd LC_RPATH\s+cmdsize \d+\s+path (.+) \(offset \d+\)/g)].map(m=>m[1]);
+}
+const desktop='bin/xmind_desktop_mcp';
+function checkDesktop(program,peer){
+ const stat=lstatSync(peer);
+ requireThat((stat.mode&0o122)===0o100&&(stat.uid===process.geteuid()||stat.uid===0)&&
+   stat.size>0&&stat.size<=32*1024*1024,'Unsafe desktop peer permissions or size');
+ const digest=sha(regular(peer));
+ requireThat(regular(program).includes(Buffer.from(digest)),'Desktop peer does not match the runtime build');
+ requireThat(!checkMachO(peer).length,'Unexpected desktop peer lookup path');
+ execFileSync('/usr/bin/codesign',['--verify','--strict',peer]);
+ return digest;
 }
 function verify(path,expected){
  const bytes=regular(join(path,'manifest.json'));
@@ -41,10 +59,16 @@ function verify(path,expected){
  for(const required of ['bin/xmind','lib/libxlang3_runtime.dylib','modules/xlang_sqlite3.x3pkg.dylib','web/xmind_web.py','assets/index.html','stdlib/asyncio/__init__.py','packages/fastapi/__init__.py'])
   requireThat(files[required],'Missing '+required);
  const exe=join(path,'bin/xmind');
+ // Older development packages predate the desktop peer. Keep them usable
+ // for rollback, but a declared peer must match both inventory and binary.
+ if(manifest.desktop_sha256!==undefined||files[desktop]){
+  requireThat(files[desktop]&&manifest.desktop_sha256===files[desktop]&&
+    checkDesktop(exe,join(path,desktop))===files[desktop],'Invalid desktop peer');
+ }
  requireThat((lstatSync(exe).mode&0o100)!==0,'Runtime is not executable');
  requireThat(JSON.stringify(checkMachO(exe))===JSON.stringify(['@executable_path/../lib']),'Incorrect runtime lookup path');
  execFileSync('/usr/bin/codesign',['--verify','--strict',exe]);
- for(const name of Object.keys(files).filter(n=>n==='bin/xmind'||n.endsWith('.dylib'))){
+ for(const name of Object.keys(files).filter(n=>n==='bin/xmind'||n===desktop||n.endsWith('.dylib'))){
   const file=join(path,name);
   if(name.endsWith('.dylib'))for(const rpath of checkMachO(file))
    requireThat(['@loader_path/.','@loader_path/lib','@loader_path/../lib'].includes(rpath),'External lookup path in '+name);
@@ -107,6 +131,9 @@ async function stage(program,sdk,out,sslLicense,wheels){
  const originalRpaths=checkMachO(program);
  requireThat(originalRpaths.length===1&&realpathSync(originalRpaths[0])===sdk,'Build must use the selected xlang3 SDK');
  add(program,'bin/xmind');
+ const peer=join(dirname(program),'xmind_desktop_mcp');
+ const desktop_sha256=checkDesktop(program,peer);
+ add(peer,desktop);
  add(join(sdk,'libxlang3_runtime.dylib'),'lib/libxlang3_runtime.dylib');
  for(const name of ['libcrypto.3.dylib','libssl.3.dylib'])add(join(sdk,'lib',name),'lib/'+name);
  for(const name of ['xlang_sqlite3','xlang__hashlib','xlang__ssl','xlang__blake2','_zstd','xlang_yaml','pydantic_core._pydantic_core']){
@@ -154,14 +181,14 @@ async function stage(program,sdk,out,sslLicense,wheels){
  mkdirSync(out,{mode:0o700});
  for(const [file,bytes] of output){
   const path=join(out,file);mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,bytes,{flag:'wx',mode:file==='bin/xmind'||file.endsWith('.dylib')?0o755:0o644});
+  writeFileSync(path,bytes,{flag:'wx',mode:file==='bin/xmind'||file===desktop||file.endsWith('.dylib')?0o755:0o644});
  }
  const exe=join(out,'bin/xmind');
  execFileSync('/usr/bin/install_name_tool',['-rpath',originalRpaths[0],'@executable_path/../lib',exe]);
  execFileSync('/usr/bin/codesign',['--force','--sign','-',exe]);
  await buildBrowserAssets(join(out,'assets'));
  for(const [source,hash] of sources)requireThat(sha(regular(source))===hash,'Input changed during staging');
- const manifest={schema:1,platform:'darwin',arch:process.arch,qualification:'development',differences,files:inventory(out)};
+ const manifest={schema:1,platform:'darwin',arch:process.arch,qualification:'development',desktop_sha256,differences,files:inventory(out)};
  writeFileSync(join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
  console.log('Development build. Web dependency differences',differences);
  verify(out);
