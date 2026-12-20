@@ -1755,6 +1755,19 @@ class PosixAgent final : public RunExecutor {
         }
         try {
             Json detail{{"reason", failure}};
+            if (inverse && failure=="file_version_conflict") {
+                // The version check can fail before a review or operation exists.
+                if (const auto* remove=std::get_if<WorkspaceRemovalPlan>(&*inverse)) {
+                    detail["restore_action"]="delete";
+                    detail["restore_path"]=remove->before.path;
+                } else if (const auto* create=std::get_if<WorkspaceCreatePlan>(&*inverse)) {
+                    detail["restore_action"]="recreate";
+                    detail["restore_path"]=create->path;
+                } else {
+                    detail["restore_action"]="restore";
+                    detail["restore_path"]=std::get<WorkspaceEditPlan>(*inverse).before.path;
+                }
+            }
             if (failure=="provider_timeout" && timeout_details.is_object()) detail.update(timeout_details);
             if (provider_status) detail["status"] = *provider_status;
             if (retry_at_ms) detail["retry_at_ms"] = *retry_at_ms;

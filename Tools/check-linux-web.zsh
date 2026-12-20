@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-delete handoff-recreate handoff-cli-deny handoff-crash;do
+    for mode in catalogue retry-time handoff handoff-delete handoff-recreate handoff-cli-deny handoff-crash handoff-crash-edit;do
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -90,7 +90,7 @@ if [[ ${7:-} == --contracts ]]; then
       else
         peer=linux-handoff-guest.mjs
         marker=()
-        if [[ $mode == handoff-crash ]];then
+        if [[ $mode == handoff-crash || $mode == handoff-crash-edit ]];then
           print -r -- "$mode" > "$tag.crash"
           marker=("$tag.crash")
         fi
@@ -104,6 +104,7 @@ if [[ ${7:-} == --contracts ]]; then
     grep -F "EDGE RETRY TIME PASS" "$tag.retry-time.result"
     grep -F "LINUX RETRY TIME PASS 1 inference call" "$tag.retry-time.console"
     node "$tools/handoff-edge.mjs" --verify-restart "$tag.handoff-crash.console" "$tag.handoff-crash.result"
+    node "$tools/handoff-edge.mjs" --verify-restart "$tag.handoff-crash-edit.console" "$tag.handoff-crash-edit.result" --offline-edit
     node "$tools/handoff-edge.mjs" --verify-external "$tag.handoff-cli-deny.console" "$tag.handoff-cli-deny.result"
     for action in delete recreate;do
       node "$tools/handoff-edge.mjs" --verify-conflict "$tag.handoff-$action.console" "$tag.handoff-$action.result" "$action"

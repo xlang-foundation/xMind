@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "cli-deny", "catalogue", "crash"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "cli-deny", "catalogue", "crash", "crash-edit"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -39,7 +39,7 @@ try {
     disposable.push(path);
   }
   const nodePath = realpathSync(process.execPath);
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files, catalogue:conflict === "catalogue", crash:conflict === "crash"});
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files, catalogue:conflict === "catalogue", crash:conflict === "crash" || conflict === "crash-edit", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";

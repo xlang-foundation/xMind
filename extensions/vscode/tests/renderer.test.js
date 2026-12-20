@@ -4424,6 +4424,24 @@ test('a denied action explains why the run stopped without suggesting an automat
  }finally{r.dom.window.close();}
 });
 
+test('failed undo names only the saved action and relative workspace file',()=>{
+ const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
+ try{
+  const show=(restore_action,restore_path,reason='file_version_conflict')=>{
+   r.send({type:'event',event:{kind:'run.failed',data:{reason,restore_action,restore_path}}});
+   return card.querySelector('.restore-conflict')?.textContent;
+  };
+  for(const [action,label] of [['delete','Delete created file'],['recreate','Recreate deleted file'],['restore','Restore previous contents']]){
+   assert.equal(show(action,'src/<img>.js'),label+' · src/<img>.js');
+   assert.equal(card.querySelector('img'),null);
+  }
+  for(const path of ['/private','../private','src/../private','C:/private','a\\b','a\nb',null,{}])
+   assert.equal(show('delete',path),undefined);
+  assert.equal(show('unknown','file'),undefined);
+  assert.equal(show('delete','file','permission_denied'),undefined);
+ }finally{r.dom.window.close();}
+});
+
 test('a stale edit stops the batch without claiming previous changes were undone',()=>{
  const r=renderer();
  try{

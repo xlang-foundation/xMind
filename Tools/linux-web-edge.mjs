@@ -90,7 +90,7 @@ if (driver === "--mac") {
 
   try {
     const { promise, resolve } = Promise.withResolvers();
-    const conflict = ["handoff-delete", "handoff-recreate", "handoff-cli-deny", "handoff-crash"].includes(mode) ? mode.slice(8) : undefined;
+    const conflict = ["handoff-delete", "handoff-recreate", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit"].includes(mode) ? mode.slice(8) : undefined;
     const changed = Promise.withResolvers();
     const reader = bridge.read(resolve, undefined, conflict ? changed.resolve : undefined);
     await Promise.race([
@@ -104,7 +104,7 @@ if (driver === "--mac") {
     if (mode==="handoff" || conflict) {
       const {handoffEdge}=await import("./handoff-edge.mjs");
       await handoffEdge(chromium, {conflict, async changeDuringReview(action) {
-        assert.equal(action, conflict);
+        assert.equal(action, conflict==="crash-edit" ? "crash" : conflict);
         vm.stdin.write("review-" + action + "\n");
         let timer;
         try {

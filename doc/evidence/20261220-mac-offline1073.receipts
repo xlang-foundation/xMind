@@ -1,0 +1,18 @@
+HANDOFF model 1
+HANDOFF CLI e7736b905e3ce6f2a057c2d028659840 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF crash {"session":"e7736b905e3ce6f2a057c2d028659840","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"3f07eb39aa1992982961591812c5813f"}
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF offline edit {"session":"e7736b905e3ce6f2a057c2d028659840","undo":"f00cdb59574bbf04d64d11d8c1449300","sha256":"470bca96d4aa1055d09a872bc8226f8da730ba73513e7b7180d2c4997ae1bc8e"}
+HANDOFF recovered {"session":"e7736b905e3ce6f2a057c2d028659840","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"c3e4a90bed044d068f51a288655b21fe","creation":"3f07eb39aa1992982961591812c5813f","command":"7754c19c9d9adb13b4ef99c373449f61","sha256":"270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb","requests":["completed","interrupted","completed","completed"]}
+EDGE approve {"session":"e7736b905e3ce6f2a057c2d028659840","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"3f07eb39aa1992982961591812c5813f"}
+EDGE rejected undo {"phase":"live","session":"e7736b905e3ce6f2a057c2d028659840","undo":"f00cdb59574bbf04d64d11d8c1449300"}
+EDGE rejected undo {"phase":"reload","session":"e7736b905e3ce6f2a057c2d028659840","undo":"f00cdb59574bbf04d64d11d8c1449300"}
+EDGE approve {"session":"e7736b905e3ce6f2a057c2d028659840","run":"c3e4a90bed044d068f51a288655b21fe","operation":"7754c19c9d9adb13b4ef99c373449f61"}
+EDGE restart metrics {"Turns":"3","Requests":"4","Failed turns":"2","Cancelled turns":"0","Retries":"0","Input":"≥308","Output":"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%","Model time":"≥0.03s","To first token":"0.02s","After first token":"0.01s"}
+EDGE restart requests {"turn":3,"cells":[["1","103","10","20"],["2","104","10","20"],["All","207","20","40"]]}
+EDGE offline turn "Turn 2 · Failed · 0 requests\nTime 0.00s\nThe file changed or was busy during the edit.\nNo model request was recorded for this turn. Time includes tool execution and approval waits."
+EDGE restart requests {"turn":1,"cells":[["1","101","10","20"],["2","—","—","—"],["All","≥101","≥10","≥20"]]}
+EDGE resumed session {"session":"e7736b905e3ce6f2a057c2d028659840","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"c3e4a90bed044d068f51a288655b21fe"}

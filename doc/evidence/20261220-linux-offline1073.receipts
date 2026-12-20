@@ -1,0 +1,22 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+LINUX UI READY
+HANDOFF model 1
+HANDOFF CLI 16a24c7a52513c7850b48c25a5ac32cd app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF crash {"session":"16a24c7a52513c7850b48c25a5ac32cd","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"2d888fe8f18f54479d55ae00378146db"}
+LINUX UI READY
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF offline edit {"session":"16a24c7a52513c7850b48c25a5ac32cd","undo":"3652511a492e5f23bdba5a18eb05eea7","sha256":"470bca96d4aa1055d09a872bc8226f8da730ba73513e7b7180d2c4997ae1bc8e"}
+HANDOFF recovered {"session":"16a24c7a52513c7850b48c25a5ac32cd","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"b240b896cdda4b43a9816490da6cbfb9","creation":"2d888fe8f18f54479d55ae00378146db","command":"999dd3bf85d57a5ede8abf8bf74d9eec","sha256":"270d69f3cfdfd9475522fe3d5c79d8efe54802752c5628471295a85725801acb","requests":["completed","interrupted","completed","completed"]}
+XMIND GUEST PASS
+EDGE approve {"session":"16a24c7a52513c7850b48c25a5ac32cd","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"2d888fe8f18f54479d55ae00378146db"}
+EDGE rejected undo {"phase":"live","session":"16a24c7a52513c7850b48c25a5ac32cd","undo":"3652511a492e5f23bdba5a18eb05eea7"}
+EDGE rejected undo {"phase":"reload","session":"16a24c7a52513c7850b48c25a5ac32cd","undo":"3652511a492e5f23bdba5a18eb05eea7"}
+EDGE approve {"session":"16a24c7a52513c7850b48c25a5ac32cd","run":"b240b896cdda4b43a9816490da6cbfb9","operation":"999dd3bf85d57a5ede8abf8bf74d9eec"}
+EDGE restart metrics {"Turns":"3","Requests":"4","Failed turns":"2","Cancelled turns":"0","Retries":"0","Input":"≥308","Output":"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%","Model time":"≥0.01s","To first token":"0.01s","After first token":"0.00s"}
+EDGE restart requests {"turn":3,"cells":[["1","103","10","20"],["2","104","10","20"],["All","207","20","40"]]}
+EDGE offline turn "Turn 2 · Failed · 0 requests\nTime 0.00s\nThe file changed or was busy during the edit.\nNo model request was recorded for this turn. Time includes tool execution and approval waits."
+EDGE restart requests {"turn":1,"cells":[["1","101","10","20"],["2","—","—","—"],["All","≥101","≥10","≥20"]]}
+EDGE resumed session {"session":"16a24c7a52513c7850b48c25a5ac32cd","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","second":"b240b896cdda4b43a9816490da6cbfb9"}

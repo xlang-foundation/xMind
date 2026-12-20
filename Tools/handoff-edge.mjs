@@ -188,13 +188,27 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
     };
     await allow("Allow creation", "clamp.cjs");
     if (crossClient) return;
-    if (conflict === "crash") {
+    const offlineEdit=conflict==="crash-edit";
+    if (conflict === "crash" || offlineEdit) {
       await changeDuringReview("crash");
       await p.reload();
       await p.locator("#run-failure").getByText(/backend restarted/i).waitFor();
       assert.equal(await p.locator("#sessions").inputValue(),session);
       assert.equal(await p.locator("#runs").inputValue(),first);
       assert.equal(await p.locator(".operation-actions .primary").count(),0);
+      if(offlineEdit){
+        await restoreSaved(/Delete created file .*clamp\.cjs/);
+        for(const phase of ["live","reload"]){
+          if(phase==="reload")await p.reload();
+          await p.locator("#run-failure").getByText(/file changed or was busy/i).waitFor();
+          assert.equal(await p.locator("#run-failure .restore-conflict").innerText(),"Delete created file · clamp.cjs");
+          const undo=await p.locator("#runs").inputValue();
+          assert.ok(undo && undo!==first);
+          assert.equal(await p.locator("#sessions").inputValue(),session);
+          assert.equal(await p.locator(".operation-actions .primary").count(),0);
+          console.log("EDGE rejected undo",JSON.stringify({phase,session,undo}));
+        }
+      }
       await p.locator("#prompt").fill("Run node --test clamp.test.cjs and report the result. Do not edit any files.");
       await p.locator("#send").click();
       await allow("Allow command", "clamp.test.cjs");
@@ -211,19 +225,24 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         Object.fromEntries(nodes.map(n=>[n.querySelector("dt").innerText,n.querySelector("dd").innerText])));
       console.log("EDGE restart metrics",JSON.stringify(grid));
       const details=panel.locator("details.turn-usage");
-      assert.equal(await details.count(),2);
+      assert.equal(await details.count(),offlineEdit?3:2);
       assert.match(await panel.innerText(),/Cache rate based on 3 of 4 requests\./);
       for (const [index,row] of (await details.all()).entries()) {
         if(!await row.evaluate(el=>el.open))await row.locator("summary").click();
+        if(offlineEdit && index===1){
+          console.log("EDGE offline turn",JSON.stringify(await row.innerText()));
+          assert.equal(await row.locator("table").count(),0);
+          continue;
+        }
         const cells=await row.locator("tbody tr,tfoot tr").evaluateAll(rows=>
           rows.map(tr=>Array.from(tr.cells,c=>c.innerText).slice(0,4)));
         assert.deepEqual(cells,index===0?
           [["1","103","10","20"],["2","104","10","20"],["All","207","20","40"]]:
           [["1","101","10","20"],["2","—","—","—"],["All","≥101","≥10","≥20"]]);
-        if(index===1)assert.match(await row.innerText(),/#2 · Interrupted/);
-        console.log("EDGE restart requests",JSON.stringify({turn:2-index,cells}));
+        if(index>0)assert.match(await row.innerText(),/#2 · Interrupted/);
+        console.log("EDGE restart requests",JSON.stringify({turn:(offlineEdit?3:2)-index,cells}));
       }
-      verifyRestartMetrics(grid);
+      verifyRestartMetrics(grid,offlineEdit);
       console.log("EDGE resumed session",JSON.stringify({session,first,second}));
       return;
     }
@@ -338,8 +357,8 @@ const rows = (file, label) =>
     .split(/\r?\n/)
     .filter((line) => line.startsWith(label))
     .map((line) => JSON.parse(line.slice(label.length)));
-function verifyRestartMetrics(grid){
-  const expected={Turns:"2",Requests:"4","Failed turns":"1","Cancelled turns":"0",Retries:"0",
+function verifyRestartMetrics(grid,offlineEdit=false){
+  const expected={Turns:offlineEdit?"3":"2",Requests:"4","Failed turns":offlineEdit?"2":"1","Cancelled turns":"0",Retries:"0",
     Input:"≥308",Output:"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%"};
   for(const [key,value] of Object.entries(expected))assert.equal(grid[key],value,key);
 }
@@ -357,7 +376,19 @@ if (process.argv[2] === "--verify-restart") {
   assert.deepEqual(rows(edge,"EDGE resumed session "),[{session,first,second}]);
   const totals=rows(edge,"EDGE restart metrics ");
   assert.equal(totals.length,1);
-  verifyRestartMetrics(totals[0]);
+  const offlineEdit=process.argv[5]==="--offline-edit";
+  verifyRestartMetrics(totals[0],offlineEdit);
+  const edits=rows(log,"HANDOFF offline edit ");
+  const turns=rows(edge,"EDGE offline turn ");
+  assert.equal(edits.length,Number(offlineEdit));
+  assert.equal(turns.length,Number(offlineEdit));
+  const undo=edits[0]?.undo;
+  if(offlineEdit){
+    assert.ok(undo && undo!==first && undo!==second);
+    assert.deepEqual(edits,[{session,undo,sha256:createHash("sha256").update(original+'module.exports.unit = "degrees";\n').digest("hex")}]);
+    assert.match(turns[0],/Turn 2 · Failed · 0 requests.*file changed or was busy.*No model request was recorded/is);
+  }
+  assert.deepEqual(rows(edge,"EDGE rejected undo "),offlineEdit?["live","reload"].map(phase=>({phase,session,undo})):[]);
   console.log("HANDOFF MATCH restart preserved one creation and one command with partial usage");
 } else if (process.argv[2] === "--verify-external") {
   const decisions = rows(process.argv[3], "HANDOFF CLI DENY ");

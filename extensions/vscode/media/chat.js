@@ -2587,6 +2587,14 @@ function runFailure(data,runId,seq){
     :data?.reason==='model_protocol_error'
     ?'The model response could not be validated, so this run stopped. Review the recorded tool outcomes before starting another run.'
     :turnStopLabels.get(data?.reason)??'Execution failed. Inspect the selected run activity for the recorded reason.')));
+  if(data?.reason==='file_version_conflict'){
+    const action=new Map([['delete','Delete created file'],['recreate','Recreate deleted file'],
+      ['restore','Restore previous contents']]).get(data.restore_action);
+    const path=data.restore_path;
+    if(action&&typeof path==='string'&&path.length<=4096&&!/[\\:\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(path)&&
+        path.split('/').every(part=>part&&part!=='.'&&part!=='..'))
+      card.append(node('p',action+' · '+path,'restore-conflict'));
+  }
   if(data?.reason==='agent_execution_failed')
     card.lastElementChild.dataset.executionFallback=card.lastElementChild.textContent;
   if(data?.reason==='provider_failure'&&observed?.status>=400){

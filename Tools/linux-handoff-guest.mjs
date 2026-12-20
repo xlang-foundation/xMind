@@ -33,6 +33,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const fixed = source.replace(original, replacement);
   const file = root + "/clamp.cjs";
   const crash = local ? local.crash : existsSync("/crash-after-write");
+  const offlineEdit=local ? local.offlineEdit : crash && readFileSync("/crash-after-write","utf8").trim()==="handoff-crash-edit";
+  const addition='module.exports.unit = "degrees";\n';
+  const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
   writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
   writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
@@ -134,7 +137,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     }
     if (crash && step === 3) {
       assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
-      assert.equal(readFileSync(file, "utf8"), source);
+      assert.equal(readFileSync(file, "utf8"), expectedFile);
     }
     if (step === 4) testsReported(5, 0);
     const call = (name, args) => ({
@@ -361,6 +364,12 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const exit=once(child,"close");
       assert.ok(child.kill("SIGKILL"));
       assert.equal((await exit)[1],"SIGKILL");
+      if (offlineEdit) {
+        assert.equal(readFileSync(file,"utf8"),source);
+        appendFileSync(file,addition,{flag:constants.O_WRONLY|constants.O_APPEND|constants.O_NOFOLLOW});
+        local?.files.get("clamp.cjs").push(expectedFile);
+        assert.equal(readFileSync(file,"utf8"),expectedFile);
+      }
       console.error("HANDOFF crash",JSON.stringify({session,run:first,operation:creation}));
     },
     async configure(child, restart=false) {
@@ -382,7 +391,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.ok(port);
       if (restart) {
         assert.ok(crash && calls===2);
-        assert.equal(readFileSync(file,"utf8"),source);
+        assert.equal(readFileSync(file,"utf8"),expectedFile);
         const events=await cli([...scoped,"watch",first,"--after",String(cursor),"--jsonl","--diagnostics"],"",1);
         assert.equal(events.at(-1).kind,"run.failed");
         assert.equal(events.at(-1).payload.reason,"server_restart");
@@ -473,24 +482,40 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if (crash) {
         try {
           assert.equal(calls,4);
-          assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,"completed"]]);
+          const resumed=runs.at(-1);
+          if (offlineEdit) {
+            const undo=runs[1].id;
+            const events=await cli([...scoped,"watch",undo,"--after","0","--jsonl","--diagnostics"],"",1);
+            assert.equal(events.at(-1).kind,"run.failed");
+            assert.equal(events.at(-1).payload.reason,"file_version_conflict");
+            assert.ok(!events.some(e=>e.kind==="operation.awaiting_approval"));
+            assert.ok(!JSON.stringify(events.at(-1)).includes("clamp.cjs"));
+            assert.equal(readFileSync(file,"utf8"),expectedFile);
+            const probe=spawnSync(node,["-p","require('./clamp.cjs').unit"],{cwd:root,encoding:"utf8",timeout:10000});
+            assert.equal(probe.status,0);
+            assert.equal(probe.stdout.trim(),"degrees");
+            console.error("HANDOFF offline edit",JSON.stringify({session,undo,sha256:createHash("sha256").update(expectedFile).digest("hex")}));
+          }
+          assert.deepEqual(runs.map(r=>[r.session_id,r.state]),
+            [[session,"failed"],...(offlineEdit?[[session,"failed"]]:[]),[session,"completed"]]);
           assert.equal(runs[0].id,first);
           assert.equal(ops[0].id,creation);
-          assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","succeeded"],[runs[1].id,"run_process","succeeded"]]);
+          assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","succeeded"],[resumed.id,"run_process","succeeded"]]);
           const receipt=JSON.parse(db.prepare("select result from operations where id=?").get(creation).result);
           assert.equal(receipt.after_sha256,createHash("sha256").update(source).digest("hex"));
-          assert.equal(readFileSync(file,"utf8"),source);
+          assert.equal(readFileSync(file,"utf8"),expectedFile);
           const independent=spawnSync(node,["--test","clamp.test.cjs"],{cwd:root,encoding:"utf8",timeout:10000});
           assert.equal(independent.status,0);
           assert.match(independent.stdout,/pass 5\b/);
           const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
-          assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,2]);
+          assert.deepEqual(usage.turns.map(t=>t.requests.length),offlineEdit?[2,0,2]:[2,2]);
+          if(offlineEdit)assert.equal(usage.turns[1].failure_reason,"file_version_conflict");
           assert.equal(usage.turns[0].failure_reason,"server_restart");
           const requests=usage.turns.flatMap(t=>t.requests);
           assert.deepEqual(requests.map(r=>[r.input??null,r.output??null,r.cache??null]),
             [[101,10,20],[null,null,null],[103,10,20],[104,10,20]]);
           assert.deepEqual(requests.map(r=>r.status),["completed","interrupted","completed","completed"]);
-          console.error("HANDOFF recovered",JSON.stringify({session,first,second:runs[1].id,creation,
+          console.error("HANDOFF recovered",JSON.stringify({session,first,second:resumed.id,creation,
             command:ops[1].id,sha256:receipt.after_sha256,requests:requests.map(r=>r.status)}));
           return;
         } finally { db.close(); }
