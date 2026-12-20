@@ -1121,8 +1121,18 @@ inline std::optional<std::string> scoped_file_target(std::string_view prompt,boo
     // Do not guess between multiple targets or interpret a URL as a file.
     if((!standalone&&rest.empty())||rest.starts_with("and ")||rest.starts_with("or ")||
        rest.find_first_of("/\\")!=rest.npos)return {};
-    for(auto dot=rest.find('.');dot!=rest.npos;dot=rest.find('.',dot+1))
-        if(dot+1<rest.size()&&std::isalnum(static_cast<unsigned char>(rest[dot+1])))return {};
+    for(auto dot=rest.find('.');dot!=rest.npos;dot=rest.find('.',dot+1)){
+        if(dot+1==rest.size()||!std::isalnum(static_cast<unsigned char>(rest[dot+1])))continue;
+        // A standalone integer range such as 1..3999 describes input.
+        // Keep checking the rest of the instruction for additional paths.
+        if(dot<2||rest[dot-1]!='.')return {};
+        auto left=dot-1,right=dot+1;
+        while(left&&rest[left-1]>='0'&&rest[left-1]<='9')--left;
+        while(right<rest.size()&&rest[right]>='0'&&rest[right]<='9')++right;
+        if(left==dot-1||right==dot+1||(left&&rest[left-1]!=' '))return {};
+        if(right<rest.size()&&rest[right]!=' '&&rest[right]!=','&&
+           !(rest[right]=='.'&&(right+1==rest.size()||rest[right+1]==' ')))return {};
+    }
     const auto path=text.substr(0,length);
     auto target=requested_source("Edit "+std::string(path));
     if(!target||*target!=(quoted?path.substr(1,path.size()-2):path))return {};

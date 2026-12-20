@@ -1697,6 +1697,8 @@ int main() {
         for(auto prompt:{"Fix only calc.cpp. Validate every argument, even a single one.",
                          "Only fix calc.cpp to reject invalid input.",
                          "Please update only `calc.cpp`. Preserve existing behavior.",
+                         "Edit only calc.cpp. Accept one integer argument in 1..3999, reject invalid input.",
+                         "Edit only calc.cpp. Accept values in 1..3999. Keep existing tests.",
                          "Edit only calc.cpp. Validate input."}){
             const auto scoped=turn_limits(prompt);
             assert(scoped.edit_target=="calc.cpp" && !scoped.inspect);
@@ -1710,6 +1712,12 @@ int main() {
             assert(!tools_offered(request,proposal,scoped.edit_target));
         }
         assert(!scoped_file_opening("Fix only the failing assertion.",false));
+        for(auto prompt:{"Edit only calc.cpp. Accept 1..3999 and edit extra.cpp.",
+                         "Edit only calc.cpp. Check file1..2.",
+                         "Edit only calc.cpp. Check 1..2.cpp."}){
+            const auto limits=turn_limits(prompt);
+            assert(limits.unresolved_target&&limits.no_edits);
+        }
         for(const auto prompt:{"Fix only check_invalid in test_peakgap.sh. A blank line on stdout must fail. Run the suite.",
                                "Only fix `check_invalid` in `test_peakgap.sh`. Preserve all tests.",
                                "Please update only function check_invalid in test_peakgap.sh to verify stdout.",

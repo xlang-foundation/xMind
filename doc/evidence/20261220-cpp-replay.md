@@ -173,3 +173,72 @@ The separate CantorServe readiness probe returned HTTP 503.
 Browser and editor suites1813 passed 1,288 tests with zero skips.
 Idle Mac restart after before1814 backups preserved both journal counts.
 Served layout.js, layout.css and chat.js matched the tested assets.
+
+## Live Mac generation and Linux rebuild after service recovery
+
+Mac Edge 159.0.4402.72, CantorServe gpt-oss-120b-4080x2, session
+`6a7de9e9a547aa7dc83497d5456e752b`, in the existing Vue benchmark.
+The service binary SHA-256 was
+`28c32947e9faf5231fd5f040a2f7aa17d76f179f03af5528a038db01ca599096`.
+Use a workspace without existing roman files. Review each proposed
+file and command in Edge and check actual exit status and output.
+
+> Build a small C++17 command-line program called roman that converts an integer from 1 through 3999 to a standard Roman numeral. Create the implementation, automated tests and a portable Makefile named roman.mk in this folder. Use only new files named roman.cpp, roman.hpp, roman_test.cpp and roman.mk, leave existing files alone, and build and run the tests and show me the result for 1994.
+
+Run `7a4924c97dcf4bac97127c4d8d854ce5` wrote only roman.hpp.
+An empty reply persisted through retry. The one-request test failed.
+
+> Continue the Roman numeral project. Keep roman.hpp as written. Implement roman.cpp, add roman_test.cpp and roman.mk, then build, run the tests and show the result for 1994. Use a single file per action. Do not touch unrelated files.
+
+Run `a985babcd52347d4b8d49b0b9dc4d06e` tried make before creating
+roman.mk. The driver missed the command button. Reopening the same
+pending approval by its accessible name avoided a second submission.
+Make exited 2 for the missing file and later exited 2 for missing
+gtest/gtest.h. xMind replaced GoogleTest with six assertions and ran
+
+```sh
+g++ -std=c++17 -Wall -Wextra -O2 roman.cpp roman_test.cpp -o roman_test
+./roman_test
+```
+
+Both exited 0. Output was MCMXCIV. The test inputs were 1, 4, 9, 58,
+1994 and 3999. The model overstated coverage. No standalone CLI existed.
+The Mac command succeeded independently of the Makefile.
+
+In a fresh Linux 6.12.115-0-virt ARM64 guest on this Mac, roman1822
+copied only the four sources into /tmp with the pinned Debian GCC 12
+toolchain from Tools/linux-build-packages.txt. Running
+`make -f roman.mk run` failed with exit 2 because the Makefile still
+linked -lgtest and -lgtest_main. The same two direct commands above
+both exited 0 and printed MCMXCIV. Inputs matched before and after.
+This Linux check covers the generated files. Live generation ran on Mac.
+
+### Follow-up and scope regression
+
+The joint CLI and Makefile request `35a2e1bcb7ab482b8476f7cf43b6f7c6`
+failed with two edit_multiple events. Neither proposal executed.
+The smaller prompt in `ba062364300045c885c09c909e9d5fbf` began
+“Edit only roman.cpp. Append a short C++17 main under #ifdef ROMAN_CLI.
+Accept exactly one integer argument in 1..3999, reject invalid input
+with exit 1, print int_to_roman on success.” xMind asked for the path
+before making any model request. The second dot in the range was
+misidentified as the start of an extension.
+
+The source observation contract now exercises a standalone integer
+range, a range followed by another path and filename lookalikes.
+For each accepted case it checks that edits to other files are refused.
+Compile Native/tests/requested_source_contract.cpp with C++20, include
+Native/include and Native/third_party, then run the executable with
+assertions enabled. Mac arm64 passed. The initial Linux scope1825 image
+failed to exec /scope (32512). Scope1826 used Zig 0.15.2 c++ with
+-target aarch64-linux-musl -static -fexperimental-library and a newc
+archive containing just the existing contract init and /scope.
+Linux 6.12 ARM64 reported status 0 and XMIND GUEST PASS. Both source
+manifests matched before and after. The running service predates this fix.
+
+In `7e9c1a361b564e2c86a625458b684083` a rephrased prompt named
+`roman.cpp` in backticks without the “Edit only” opening. After one
+edit_syntax retry, Edge showed the CLI main guarded by ROMAN_CLI.
+Approving that change and denying a subsequent make proposal left the
+edit intact and the run cancelled. This isolated the CLI change while
+the Makefile still required repair.
