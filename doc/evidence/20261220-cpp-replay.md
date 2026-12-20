@@ -379,3 +379,56 @@ both displays with no new submission. Tools/check-edge-usage.mjs matched
 nine turns, 29 requests, six retries, three failed turns, one cancelled
 turn, 101,111 input, 7,056 output and zero cached tokens against SQLite.
 Live failure display verification is scoped to Mac Edge.
+
+### Empty reply recovery when commands are prohibited
+
+The prior live failure exposed a difference in the CantorServe text
+adapter. A saved edit in a command-enabled turn received specific
+follow-up instructions. Without run_command, the same receipt was
+presented as a generic tool result. A JSON retry could then send
+essentially the same request as the empty stream.
+
+For a single matching edit or creation with a bound save receipt,
+the adapter now distinguishes the save from any remaining work.
+It asks for a short factual answer when finished, preserves the tool
+restrictions and does not suggest running commands. The document
+retry explicitly identifies the earlier save and can omit stale
+pre-edit contents from a matching read. No new retry or automatic
+action is added. The original journal and messages remain intact.
+
+The requested source contract in scope1845 passed on Mac ARM64 and
+Linux ARM64 musl using the scope1826 procedure. Cases include an
+unrelated call ID, skipped save, failed save, changed path, incomplete
+receipt and folder scope. Both incremental builds recompiled the
+provider and POSIX runner. The input manifests were stable.
+
+* Mac save1846 SHA-256 `8b04fd8ff7b0dfe5199da712e9d1f56357627aedc4bf7bf4c0295d28e82a4faf`
+* Linux save1847 SHA-256 `7661e5d544cd7e5a720eae94539a23a4c628acc59cfadb933fd89be42500bcd9`
+
+Linux source1848 repeated the controlled three-turn Edge exercise
+with session `8c273b402b9009d8cf0afcb037749746`. This peer uses native
+tool calls. It covers conflict recovery and the common UI, while
+the native projection contract checks the CantorServe text format.
+The idle Mac service update after backup1849 preserved both workspaces'
+session, run and operation counts.
+
+Live Mac Edge run `95a6ae72c3b64ba79bcbf21c797befda` then submitted
+
+> Edit only roman_test.cpp. Add tests that both 0 and 4000 throw std::out_of_range. Keep all existing checks and output. Do not run commands.
+
+The two model calls used 8,747 input and 347 output tokens. The
+run completed in 240.5 seconds with one approved replacement
+`6d06c4456c59d9fe801d63126eef5c6d`, no command and a nonempty reply
+that correctly described the remaining verification. There was no
+live retry in this sample, so it cannot establish the live fallback
+success rate. The generated test SHA-256 is
+`71c07bb7ceee3ebbfb6655ae663236c86abd27127bdf4fdcb714c08a8fe8188b`.
+It uses std::out_of_range via transitive includes on these toolchains.
+
+Independent forced builds mac1851 and linux1852 ran the six existing
+checks and both new exception checks, printed MCMXCIV from both
+binaries and passed all 4,012 CLI cases per platform. External Edge
+reload1853 verified the completed turn, hidden failure notice, one
+saved operation, unchanged run count and expanded usage after reopen
+and reload. Ten turns and 31 requests counted six retries, three failed
+turns, one cancelled turn, 109,858 input, 7,403 output and 0 cached.

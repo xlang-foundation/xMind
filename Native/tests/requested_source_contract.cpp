@@ -3833,6 +3833,31 @@ int main() {
         const auto receipt=cantorserve::Json{{"path","app.cpp"},{"operation_id","op"},
             {"content_sha256",std::string(64,'b')}};
         work.messages.push_back({MessageRole::tool,receipt.dump(),{},"write"});
+        {
+            auto limited=work;
+            limited.tools.pop_back();
+            limited.messages[limited.messages.size()-3].content="Fix app.cpp. Do not run commands.";
+            const auto savedGuide=[](const ModelRequest& request,bool retry){
+                return cantorserve::text_actions(request,false,retry).messages.back().content;
+            };
+            for(bool retry:{false,true}){
+                const auto text=savedGuide(limited,retry);
+                assert(text.find("The file change was saved.")!=text.npos);
+                assert((text.find("The earlier save still stands.")!=text.npos)==retry);
+                assert(text.find("run_command")==text.npos && text.find("RUN [")==text.npos);
+                assert(text.find("what remains unverified")!=text.npos);
+            }
+            assert(limited.tools.size()==3 && limited.messages.back().content==receipt.dump());
+            for(auto key:{"skipped","error","folder_id","path","operation_id","content_sha256"}){
+                auto invalid=receipt;
+                invalid[key]="";
+                limited.messages.back().content=invalid.dump();
+                assert(savedGuide(limited,true).find("The file change was saved.")==std::string::npos);
+            }
+            limited.messages.back().content=receipt.dump();
+            limited.messages.back().tool_call_id="unrelated";
+            assert(savedGuide(limited,true).find("The file change was saved.")==std::string::npos);
+        }
         auto last=[&]{return cantorserve::text_actions(work).messages.back().content;};
         const auto text=last();
         assert(text.find("RUN [")!=std::string::npos && text.find("as ACTION")==std::string::npos);
@@ -3919,6 +3944,12 @@ int main() {
             assert(projected.messages[projected.messages.size()-3].content.find("Pre-edit contents omitted")!=std::string::npos);
             const auto original=cantorserve::text_actions(paired);
             assert(original.messages[original.messages.size()-3].content.find("old source")!=std::string::npos);
+            auto limited=paired;
+            limited.tools.pop_back();
+            limited.messages[limited.messages.size()-5].content="Edit only app.cpp. Accept 1..3999. Do not run commands.";
+            const auto retry=cantorserve::text_actions(limited,false,true);
+            assert(retry.messages[retry.messages.size()-3].content.find("Pre-edit contents omitted")!=std::string::npos);
+            assert(retry.messages.back().content.find("The earlier save still stands.")!=std::string::npos);
             {
                 auto follow=paired;
                 auto& task=follow.messages[follow.messages.size()-5].content;
