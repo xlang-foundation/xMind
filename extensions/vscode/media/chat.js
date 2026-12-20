@@ -1451,6 +1451,7 @@ const turnStopLabels=new Map([
   ['repeated_edit_conflict','The same edit failed to match three times.'],
   ['repeated_command','The model kept requesting the same command.'],
   ['requested_source_unavailable','The requested source file could not be read.'],
+  ['git_checkout_changed','The Git checkout changed or could not be verified.'],
   ['repository_guidance_changed','The project’s AGENTS.md changed or became unavailable.'],
   ['repository_guidance_unavailable','xMind could not read the project’s AGENTS.md.'],
   ['skill_guidance_changed','An attached guide changed or became unavailable.'],
@@ -2511,6 +2512,8 @@ function runFailure(data,runId,seq){
     ?'Desktop status is unavailable in this runtime. Access was not checked.'
     :streamMessage
     ?streamMessage+' xMind discarded this response. Check earlier tool results before trying again.'
+    :data?.reason==='git_checkout_changed'
+    ?turnStopLabels.get(data.reason)+' This file change was stopped. Check the branch and revision before requesting a new proposal.'
     :data?.reason==='repository_guidance_changed'
     ?turnStopLabels.get(data.reason)+' Review the current instructions and earlier actions before requesting a new proposal.'
     :data?.reason==='repository_guidance_unavailable'
@@ -3011,6 +3014,14 @@ function operations(items){
           if(multiScope&&(item.tool!=='patch_file'||!Array.isArray(guidance.scope_directories)||guidance.scope_directories.length!==2||guidance.scope_directories.some(directory=>typeof directory!=='string'||!directory||directory.length>4096)||guidance.scope_directories[0]!==guidance.directory))throw new Error('Malformed patch guidance scopes');
           if(!guidance || guidance.version!==1 || typeof guidance.directory!=='string' || !guidance.directory || guidance.directory.length>4096 || !Array.isArray(guidance.sources) || guidance.sources.length>(multiScope?66:33) || (guidance.skills!==undefined&&(!Array.isArray(guidance.skills)||guidance.skills.length>8)))throw new Error('Malformed guidance binding');
           const lines=['Directory: '+guidanceLiteral(guidance.directory)];
+          if(guidance.checkout!==undefined){
+            const {state,branch,revision}=guidance.checkout;
+            if(!['branch','detached','unresolved','gitfile','absent'].includes(state)||
+               typeof branch!=='string'||branch.length>1024||typeof revision!=='string'||
+               (['branch','detached'].includes(state)?!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision):revision!=='')||
+               (['branch','unresolved'].includes(state)!==Boolean(branch)))throw new Error('Malformed checkout');
+            if(state!=='absent')lines.push('Git: '+(branch?guidanceLiteral(branch):state==='detached'?'detached HEAD':'gitdir pointer')+' · '+(revision||'revision unavailable'));
+          }
           if(multiScope)lines.push('Source scope: '+guidanceLiteral(guidance.scope_directories[0])+'\nDestination scope: '+guidanceLiteral(guidance.scope_directories[1]));
           const sourceLine=(source,skill)=>{
             if(!source || typeof source.path!=='string' || !source.path || source.path.length>8192 || typeof source.file_id!=='string' || !source.file_id || typeof source.workspace_id!=='string' || source.workspace_id!==guidanceWorkspace || typeof source.content_sha256!=='string' || !/^[a-f0-9]{64}$/.test(source.content_sha256) || !Number.isSafeInteger(source.byte_count) || source.byte_count<0 || source.byte_count>16384 || (skill&&(typeof source.id!=='string'||!source.id||source.id.length>256)))throw new Error('Malformed guidance source');

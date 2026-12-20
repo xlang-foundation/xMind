@@ -181,6 +181,22 @@ admission. Client exit still leaves backend execution alive.
 Managed profile discovery/startup is verified on Windows. Explicit `--port`
 commands without `--workspace` retain the operator-selected backend behavior.
 
+## Checkout checks for Mac and Linux coding turns
+
+For a normal Git repository at the selected workspace root, the agent
+includes the branch and revision or detached revision in model context.
+File approvals show this snapshot under repository guidance. Creation,
+editing and restores recheck the checkout after approval. If the checkout
+changed or became unreadable, check the working tree and branch before
+submitting another request. The CLI diagnostics reason is
+`git_checkout_changed`.
+
+The reader uses local HEAD, loose refs and packed-refs up to 4 MiB. It
+does not invoke Git or read remote configuration. For linked worktrees
+it checks only the gitdir pointer and leaves the revision unavailable.
+An unresolved branch may be unborn. A revision alone says nothing about
+uncommitted changes. Commands are outside the file approval check.
+
 ## Git status
 
 `xmind git-status` reads the selected backend's opened workspace through the

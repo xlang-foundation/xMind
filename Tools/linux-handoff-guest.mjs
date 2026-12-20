@@ -16,7 +16,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 
 // The guest workspace is disposable. Never seed or stage in the Mac checkout.
-function guestGit(root) {
+function guestGit(root,changeBranch) {
   assert.equal(process.platform,"linux");
   assert.equal(root,"/tmp/vue-benchmark");
   assert.ok(!existsSync(root+"/.git"));
@@ -57,10 +57,20 @@ function guestGit(root) {
   assert.equal(before.status,"MM "+target+"\0?? "+extra+"\0");
   assert.match(before.staged,/\+staged/);
   assert.match(before.unstaged,/\+unstaged/);
-  return ()=>{
-    assert.deepEqual(snapshot(),before);
-    assert.equal(git("status","--porcelain=v1","-z","--","packages/shared/clamp.cjs"),"?? packages/shared/clamp.cjs\0");
-    console.error("GIT PRESERVATION PASS",before.branch,before.head);
+  return {
+    head:before.head,
+    switchBranch(){
+      git("branch","review/next");
+      git("pack-refs","--all");
+      git("symbolic-ref","HEAD","refs/heads/review/next");
+      assert.deepEqual(snapshot(),{...before,branch:"review/next"});
+    },
+    verify(){
+      const branch=changeBranch?"review/next":before.branch;
+      assert.deepEqual(snapshot(),{...before,branch});
+      assert.equal(git("status","--porcelain=v1","-z","--","packages/shared/clamp.cjs"),"?? packages/shared/clamp.cjs\0");
+      console.error("GIT PRESERVATION PASS",branch,before.head);
+    }
   };
 }
 
@@ -89,13 +99,17 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const fixed = source.replace(original, replacement);
   const switching=local?local.switching:existsSync("/workspace-check");
   const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
-  const nested=local?local.nested:mode==="handoff-nested";
+  const changeBranch=mode==="handoff-checkout";
+  const nested=local?local.nested:changeBranch||mode==="handoff-nested";
   const guidance=local?local.guidance:nested||mode==="handoff-guidance";
   const relative=nested?"packages/shared/clamp.cjs":"clamp.cjs";
   const instructions=nested?"packages/AGENTS.md":"AGENTS.md";
   const file=root+"/"+relative;
   if(nested&&!local)mkdirSync(root+"/packages/shared",{recursive:true});
-  const verifyGit=nested&&!local?guestGit(root):null;
+  const repository=nested&&!local?guestGit(root,changeBranch):null;
+  const expectedCheckout=initial=>local
+    ? {state:local.branch?"branch":"detached",branch:local.branch,revision:local.revision}
+    : {state:"branch",branch:changeBranch&&!initial?"review/next":"review/nested",revision:repository.head};
   const added="Preserve the Vue workspace convention QX-772.\n";
   const leaf="Keep the shared module convention SL-831.\n";
   const restoreRoot="Preserve the restored workspace convention RR-915.\n";
@@ -211,6 +225,10 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(nested&&(step===4||step===8))observed("repository_instructions_required");
       assert.equal(hasGuide(added),nested?[4,5,8,9].includes(step):step>=3,"Incorrect primary instruction snapshot");
       if(nested){
+        const checkout=expectedCheckout(step===1);
+        assert.equal(messages.includes(checkout.revision),step!==2);
+        if(checkout.branch)assert.equal(messages.includes(checkout.branch),step!==2);
+        assert.ok(!messages.includes("https://example.invalid/fixture/vue.git"));
         assert.equal(hasGuide(leaf),step>=8);
         if(step>=8)assert.ok(messages.indexOf("QX-772")<messages.indexOf("SL-831"));
         if(step===5)addGuide("packages/shared/AGENTS.md",leaf);
@@ -218,8 +236,10 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       if(step===2){
         assert.ok(messages.includes("secondary policy example"));
-        addGuide(instructions,added);
+        if(changeBranch)repository.switchBranch();
+        else addGuide(instructions,added);
       }
+      if(changeBranch&&step===3)addGuide(instructions,added);
       if(step<=(nested?4:3))assert.ok(!existsSync(file));
       else assert.equal(readFileSync(file,"utf8"),step===9?fixed:source);
     } else if (step === 2) {
@@ -633,17 +653,18 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(switching){
         try{
           if(guidance){
+            const expectedFailure=changeBranch?"git_checkout_changed":"repository_guidance_changed";
             assert.equal(calls,nested?9:4);
             const watch=await cli([...scoped,"watch",first,"--after","0","--jsonl","--diagnostics"],"",1);
-            assert.equal(watch.at(-1).payload.reason,"repository_guidance_changed");
+            assert.equal(watch.at(-1).payload.reason,expectedFailure);
             const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
-            assert.equal(usage.turns.find(t=>t.run_id===first).failure_reason,"repository_guidance_changed");
+            assert.equal(usage.turns.find(t=>t.run_id===first).failure_reason,expectedFailure);
             assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],...Array(nested?4:1).fill([session,"completed"])]);
             assert.equal(runs[0].id,first);
             assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[first,"create_file","failed"],[runs[1].id,"create_file","succeeded"],
               ...runs.slice(2).map(r=>[r.id,"replace_file","succeeded"])]);
             assert.equal(ops[0].id,creation);
-            assert.equal(JSON.parse(db.prepare("SELECT payload FROM events WHERE run_id=? AND kind='run.failed'").get(first).payload).reason,"repository_guidance_changed");
+            assert.equal(JSON.parse(db.prepare("SELECT payload FROM events WHERE run_id=? AND kind='run.failed'").get(first).payload).reason,expectedFailure);
           }else{
             assert.equal(calls,2);
             assert.deepEqual(runs.map(r=>[r.id,r.session_id,r.state]),[[first,session,"completed"]]);
@@ -659,7 +680,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
             const check=spawnSync(node,["-p","require('./packages/shared/clamp.cjs')(0,3,-2)"],{cwd:root,encoding:"utf8",timeout:10000});
             assert.equal(check.status,0);
             assert.equal(check.stdout.trim(),"0");
-            verifyGit?.();
+            repository?.verify();
           }
           assert.ok(!existsSync(root+"/xlang3/clamp.cjs"));
           const identity=path=>{
@@ -682,6 +703,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
                   const bound=JSON.parse(row.arguments).repository_guidance;
                   assert.equal(row.workspace,workspace);
                   const primaryNested=nested&&workspace===primaryId;
+                  if(primaryNested)assert.deepEqual(bound.checkout,expectedCheckout(i===0));
                   assert.equal(bound.directory,primaryNested?"packages/shared":".");
                   const rules=expected[i];
                   assert.equal(bound.sources.length,rules.length);

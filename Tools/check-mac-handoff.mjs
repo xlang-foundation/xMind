@@ -53,7 +53,10 @@ try {
     for(const name of ["packages/AGENTS.md","packages/shared/AGENTS.md","packages/shared/clamp.cjs"])
       assert.equal(lstatSync(join(root,name),{throwIfNoEntry:false}),undefined);
   }
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  const branch=nested?execFileSync("/usr/bin/git",["branch","--show-current"],{cwd:root,encoding:"utf8"}).trim():"";
+  const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
+  if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
+  fixture = await handoff(root, {branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";

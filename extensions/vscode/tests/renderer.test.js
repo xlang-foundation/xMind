@@ -1370,7 +1370,7 @@ for(const reason of ['execution_budget_exhausted','model_turn_limit'])test(`exec
 test('repository guidance failures distinguish a stale proposal from an unreadable source',()=>{
  const r=renderer(),card=r.dom.window.document.getElementById('run-failure');
  try{
-  for(const [reason,expected] of [['repository_guidance_changed',/AGENTS.md changed/],['repository_guidance_unavailable',/AGENTS.md.*16 KiB/]]){
+  for(const [reason,expected] of [['git_checkout_changed',/Git checkout changed/],['repository_guidance_changed',/AGENTS.md changed/],['repository_guidance_unavailable',/AGENTS.md.*16 KiB/]]){
    r.send({type:'event',event:{kind:'run.failed',data:{reason}}});
    assert.match(card.textContent,expected);
   }

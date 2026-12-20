@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function switchEdge(chromium, port, guidance=false, nested=false) {
+export async function switchEdge(chromium, port, guidance=false, nested=false, changeBranch=false) {
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   const release=Promise.withResolvers(), resumeRead=Promise.withResolvers();
   let routeFailure;
@@ -100,7 +100,7 @@ export async function switchEdge(chromium, port, guidance=false, nested=false) {
     assert.equal(await section.locator("pre.after").textContent(),"module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n");
     await allow.click();
     if(guidance){
-      await q("run-failure").getByText(/AGENTS.md changed/).waitFor();
+      await q("run-failure").getByText(changeBranch?/Git checkout changed/:/AGENTS.md changed/).waitFor();
       await q("prompt").fill("Read the current project instructions and create "+(nested?"packages/shared/":"")+"clamp.cjs as originally requested.");
       await q("send").click();
       await p.waitForFunction(previous=>{
@@ -112,6 +112,7 @@ export async function switchEdge(chromium, port, guidance=false, nested=false) {
       await fresh.waitFor();
       const details=await fresh.locator(".guidance-binding").textContent();
       assert.doesNotMatch(details,/No AGENTS/);
+      if(nested)assert.match(details,changeBranch?/review\/next.*[a-f0-9]{40}/:/Git: .*?[a-f0-9]{40}/);
       assert.match(details,nested?/packages\/AGENTS\.md/:/AGENTS\.md/);
       await fresh.getByRole("button",{name:"Allow creation",exact:true}).click();
     }

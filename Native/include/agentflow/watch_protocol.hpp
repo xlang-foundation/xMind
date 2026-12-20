@@ -254,7 +254,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         "process_effect_uncertain","process_timeout_uncertain","workspace_effect_uncertain","file_effect_uncertain","permission_denied","permission_expired",
         "model_call_limit","mcp_effect_uncertain","mcp_transport_error","mcp_protocol_error","requested_source_unavailable","attachment_required",
         "repeated_command","repeated_read","repeated_edit_conflict","file_version_conflict",
-        "repository_guidance_unavailable","repository_guidance_changed","skill_guidance_unavailable","skill_guidance_changed",
+        "git_checkout_changed","repository_guidance_unavailable","repository_guidance_changed","skill_guidance_unavailable","skill_guidance_changed",
         "no_server_in_session","port_in_use","already_started_use_status","invalid_page_path","server_http_error",
         "server_not_ready","server_exited","server_stop_unconfirmed","browser_check_failed","server_request_failed",
         "browser_tab_unavailable","browser_binding_changed","browser_origin_changed","browser_challenge","browser_results_unavailable","browser_dispatch_blocked","browser_evidence_missing","read_evidence_missing","command_evidence_missing","desktop_status_unavailable",

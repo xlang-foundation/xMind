@@ -2087,6 +2087,39 @@ void search_contract(const std::string& root) {
     write("linked","foo.bar");fs::create_hard_link(dir/"linked",dir/"alias");
     fs::create_symlink(dir/".hidden.ts",dir/"link.ts");
     PosixWorkspaceFiles files(pattern);
+    {
+        const auto git=dir/".git";
+        const auto reject_git=[&](){
+            try{(void)files.git_checkout();throw std::runtime_error("unsafe Git checkout accepted");}
+            catch(const ToolAccessDenied&){}catch(const ToolFileError&){}
+        };
+        require(files.git_checkout().state=="absent","absent Git checkout");
+        fs::create_symlink(dir,git);reject_git();fs::remove(git);
+        write(".git","gitdir: ../external");
+        const auto pointer=files.git_checkout();
+        write(".git","gitdir: ../different");
+        require(pointer.state=="gitfile"&&pointer.revision.empty()&&pointer!=files.git_checkout(),"gitdir pointer followed or missed");
+        fs::remove(git);
+        fs::create_directories(git/"refs/heads/topic");
+        const std::string hash(40,'a'),other(64,'b');
+        fs::create_symlink(dir/"visible.ts",git/"HEAD");reject_git();fs::remove(git/"HEAD");
+        write(".git/HEAD",hash+"\n");
+        const auto detached=files.git_checkout();
+        require(detached.state=="detached"&&detached.revision==hash,"detached revision");
+        write(".git/HEAD","ref: refs/heads/../../visible.ts\n");reject_git();
+        write(".git/HEAD","ref: refs/heads/topic/work\n");
+        require(files.git_checkout().state=="unresolved","unborn revision");
+        write(".git/packed-refs","# pack-refs with: peeled\n"+hash+" refs/heads/topic/work\n");
+        const auto packed=files.git_checkout();
+        require(packed.state=="branch"&&packed.branch=="topic/work"&&packed.revision==hash&&packed!=detached,"packed branch");
+        write(".git/refs/heads/topic/work",other+"\n");
+        require(files.git_checkout().revision==other,"loose ref did not override packed one");
+        fs::create_hard_link(git/"refs/heads/topic/work",git/"duplicate");reject_git();
+        fs::remove(git/"refs/heads/topic/work");
+        fs::create_symlink(git/"duplicate",git/"refs/heads/topic/work");reject_git();
+        fs::remove_all(git);
+        std::cout<<"Git checkout identity, packed and loose revisions and unsafe path refusal passed\n";
+    }
     // The root source is optional only when genuinely absent. Refuse
     // indirection, non-text data and oversized sources before model use.
     require(!files.root_instructions(),"absent guidance produced a snapshot");

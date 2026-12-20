@@ -100,6 +100,11 @@ public:
         }
     }
 };
+struct PosixGitCheckout {
+    std::string state,branch,revision,directory_id;
+    bool operator==(const PosixGitCheckout&) const = default;
+};
+
 // POSIX file effects shared by the workspace browser and native tool owners.
 // apply_plan requires the caller's durable edit claim, like WorkspaceTools.
 class PosixWorkspaceFiles {
@@ -108,6 +113,7 @@ public:
     ~PosixWorkspaceFiles();
     const std::string& identity() const;
     const std::string& root_path() const;
+    PosixGitCheckout git_checkout(std::stop_token cancel = {}) const;
     std::optional<WorkspaceSnapshot> directory_instructions(const std::string& directory, std::stop_token cancel = {}) const;
     std::optional<WorkspaceSnapshot> root_instructions(std::stop_token cancel = {}) const;
     WorkspaceListing browse_files(const std::string& path, std::stop_token cancel = {}) const;

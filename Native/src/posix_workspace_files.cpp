@@ -198,6 +198,84 @@ PosixWorkspaceFiles::~PosixWorkspaceFiles() = default;
 const std::string& PosixWorkspaceFiles::identity() const { return impl_->id; }
 const std::string& PosixWorkspaceFiles::root_path() const { return impl_->root; }
 
+// Observe only the current checkout, without invoking Git, parsing config,
+// following gitdir pointers or reading arbitrary paths named by HEAD.
+PosixGitCheckout PosixWorkspaceFiles::git_checkout(std::stop_token cancel) const {
+    check_cancel(cancel);
+    const auto root=impl_->open(".",O_RDONLY|O_DIRECTORY);
+    struct stat meta{};
+    if(::fstatat(root.get(),".git",&meta,AT_SYMLINK_NOFOLLOW)!=0){
+        if(errno==ENOENT)return {"absent",{},{},{}};
+        throw ToolFileError("Cannot inspect Git metadata");
+    }
+    if(S_ISREG(meta.st_mode)){
+        const FileHandle pointer(::openat(root.get(),".git",O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK));
+        return {"gitfile",{},{},file_identity(meta)+":"+context_digest(read_text(pointer,4096,cancel))};
+    }
+    if(!S_ISDIR(meta.st_mode)||meta.st_dev!=impl_->device)
+        throw ToolAccessDenied("Unsafe Git directory");
+    constexpr int flags=O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK;
+    const FileHandle git(::openat(root.get(),".git",flags|O_DIRECTORY));
+    if(file_identity(attributes(git))!=file_identity(meta))
+        throw ToolContentConflict("Git directory changed");
+    const auto read=[&](const std::string& relative,std::size_t limit)->std::optional<std::string>{
+        const std::filesystem::path path(relative);
+        FileHandle current(::openat(git.get(),".",flags|O_DIRECTORY));
+        for(auto it=path.begin();it!=path.end();++it){
+            check_cancel(cancel);
+            const bool leaf=std::next(it)==path.end();
+            struct stat entry{};
+            if(::fstatat(current.get(),it->c_str(),&entry,AT_SYMLINK_NOFOLLOW)!=0){
+                if(errno==ENOENT)return {};
+                throw ToolFileError("Cannot inspect Git reference");
+            }
+            if(entry.st_dev!=impl_->device || (leaf?!S_ISREG(entry.st_mode):!S_ISDIR(entry.st_mode)))
+                throw ToolAccessDenied("Unsafe Git reference");
+            current=FileHandle(::openat(current.get(),it->c_str(),flags|(leaf?0:O_DIRECTORY)));
+            if(file_identity(attributes(current))!=file_identity(entry))throw ToolContentConflict("Git reference changed");
+        }
+        auto text=read_text(current,limit,cancel);
+        if(text.ends_with('\n'))text.pop_back();
+        if(text.ends_with('\r'))text.pop_back();
+        return text;
+    };
+    const auto oid=[](const std::string& value){
+        return (value.size()==40||value.size()==64)&&value.find_first_not_of("0123456789abcdef")==std::string::npos;
+    };
+    const auto head=read("HEAD",1024);
+    if(!head)throw ToolFileError("Missing Git HEAD");
+    if(oid(*head))return {"detached",{},*head,file_identity(meta)};
+    if(!head->starts_with("ref: refs/heads/"))throw ToolFileError("Unsupported Git HEAD");
+    const auto ref=head->substr(5);
+    if(ref.ends_with('/')||ref.find("//")!=std::string::npos||ref.find("..")!=std::string::npos||
+       ref.find("@{")!=std::string::npos||ref.ends_with('.')||ref.find_first_of(" ~^:?*[\\")!=std::string::npos||
+       std::ranges::any_of(ref,[](unsigned char c){return c<32||c==127;}))
+        throw ToolAccessDenied("Invalid Git reference");
+    for(const auto& part:std::filesystem::path(ref))
+        if(part.native().starts_with('.')||part.native().ends_with(".lock"))
+            throw ToolAccessDenied("Invalid Git component");
+    auto value=read(ref,1024);
+    if(!value){
+        if(const auto packed=read("packed-refs",4*1024*1024)){
+            std::string_view rest=*packed;
+            while(!rest.empty()){
+                check_cancel(cancel);
+                const auto end=rest.find('\n');
+                const auto line=rest.substr(0,end);
+                const auto split=line.find(' ');
+                if(split!=line.npos&&line.substr(split+1)==ref){
+                    value=std::string(line.substr(0,split));
+                    break;
+                }
+                if(end==rest.npos)break;
+                rest.remove_prefix(end+1);
+            }
+        }
+    }
+    if(value&&!oid(*value))throw ToolFileError("Unsupported Git revision");
+    return {value?"branch":"unresolved",head->substr(16),value.value_or(""),file_identity(meta)};
+}
+
 std::optional<WorkspaceSnapshot> PosixWorkspaceFiles::root_instructions(std::stop_token cancel) const {
     return directory_instructions(".", cancel);
 }
