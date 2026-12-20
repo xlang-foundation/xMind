@@ -53,13 +53,15 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
     const runs=db.prepare('SELECT id,state FROM runs WHERE session_id=? ORDER BY rowid').all(session);
     assert.ok(runs.length);
     const events=db.prepare(`SELECT seq,kind,json_extract(payload,'$.attempt_id') attempt,
+      json_type(payload,'$.was_started') was_started,json_extract(payload,'$.reason') reason,
       json_extract(payload,'$.rejected_attempt') rejected,json_extract(payload,'$.received_output') received,
       json_extract(payload,'$.at_ms') at_ms,json_extract(payload,'$.elapsed_ms') elapsed,
       json_extract(payload,'$.first_token_ms') first_ms,json_extract(payload,'$.prompt_tokens') input,
       json_extract(payload,'$.completion_tokens') output,
       json_extract(payload,'$.prompt_tokens_details.cached_tokens') cache
       FROM events WHERE run_id=? AND kind IN
-      ('budget.model_call.started','model.usage','budget.model_call.finished','agent.read_answer_retry') ORDER BY seq`);
+      ('budget.model_call.started','model.usage','budget.model_call.finished','budget.model_call.interrupted',
+       'agent.read_answer_retry') ORDER BY seq`);
     const clock=db.prepare(`SELECT c.updated_ms-json_extract(e.payload,'$.started_ms') elapsed,
       (SELECT count(*) FROM events WHERE run_id=c.run_id AND kind IN
        ('agent.incomplete_action_retry','agent.read_answer_retry','agent.command_evidence_required',
@@ -93,11 +95,22 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
         assert.equal(start.kind,'budget.model_call.started');
         const usage=rows[i]?.kind==='model.usage'?rows[i++]:null;
         const end=rows[i++];
-        assert.equal(end?.kind,'budget.model_call.finished');
+        const interrupted=end?.kind==='budget.model_call.interrupted';
+        if(!interrupted)assert.equal(end?.kind,'budget.model_call.finished');
         assert.ok(start.attempt && start.attempt===end.attempt);
         const next=outcome.get(id,end.seq);
         const failure=next?.kind==='run.failed'?next.reason:null;
         const labels=[];
+        if(interrupted){
+          assert.equal(end.was_started,'true');
+          assert.equal(end.reason,'server_restart');
+          assert.equal(state,'failed');
+          assert.equal(i,rows.length);
+          assert.equal(failure,'server_restart');
+          assert.equal(end.first_ms,null);
+          assert.equal(end.elapsed,null);
+          labels.push('Interrupted');
+        }
         const providerFailure=failure==='provider_http_error'||failure==='provider_protocol_error';
         if(providerFailure){
           assert.equal(state,'failed');
@@ -124,13 +137,14 @@ export function ledger(file,session,verifiedLocalRuns=new Set()){
           assert.equal(end.first_ms,null);
           assert.equal(rows[i]?.kind,'budget.model_call.started');
         }else if(!usage)assert.ok(i===rows.length&&(state==='cancelled'||(state==='failed'&&
-          (failure==='provider_timeout'||providerFailure))),
+          (failure==='provider_timeout'||providerFailure||interrupted))),
           'Unexpected missing provider receipt');
         const {input,output,cache}=usage??{input:null,output:null,cache:null};
-        if(end.elapsed===null)assert.ok([start.at_ms,end.at_ms].every(Number.isSafeInteger));
+        if(!interrupted&&end.elapsed===null)assert.ok([start.at_ms,end.at_ms].every(Number.isSafeInteger));
         assert.ok(end.first_ms===null||(Number.isSafeInteger(end.first_ms)&&end.first_ms>=0));
-        const ms=end.elapsed??(end.at_ms-start.at_ms);
-        assert.ok(Number.isSafeInteger(ms)&&ms>=0);
+        // Recovery wall time includes downtime and cannot time the provider.
+        const ms=interrupted?null:end.elapsed??(end.at_ms-start.at_ms);
+        if(!interrupted)assert.ok(Number.isSafeInteger(ms)&&ms>=0);
         if(usage){
           assert.ok([input,output].every(n=>Number.isSafeInteger(n)&&n>=0));
           assert.ok(cache===null||(Number.isSafeInteger(cache)&&cache>=0&&cache<=input));
@@ -183,12 +197,13 @@ const count=n=>n.toLocaleString('en-US');
 const duration=ms=>ms===null?'—':ms<59995?(Math.round(ms/10)/100).toFixed(2)+'s':
   Math.floor(Math.round(ms/100)/600)+'m '+((Math.round(ms/100)%600)/10).toFixed(1)+'s';
 const sum=(calls,key)=>calls.reduce((total,c)=>total+(c[key]??0),0);
-function measured(calls,key){
+function measured(calls,key,format=count){
   const reported=calls.filter(c=>c[key]!==null);
   if(!reported.length)return '—';
-  return (reported.length<calls.length?'≥':'')+count(sum(reported,key));
+  return (reported.length<calls.length?'≥':'')+format(sum(reported,key));
 }
-const cells=calls=>[...['input','output','cache'].map(k=>measured(calls,k)),duration(sum(calls,'ms'))];
+const modelTime=calls=>measured(calls,'ms',duration);
+const cells=calls=>[...['input','output','cache'].map(k=>measured(calls,k)),modelTime(calls)];
 
 export async function checkEdgeUsage(page,file,session){
   return checkUsage(page,file,session,'#details-metrics');
@@ -215,8 +230,8 @@ async function checkUsage(page,file,session,opener){
     'Cancelled turns':turns.filter(t=>t.state==='cancelled').length,
     Input:measured(calls,'input'),Output:measured(calls,'output'),'Total tokens':measured(calls,'total'),'Cached input':measured(calls,'cache')};
   for(const [key,n] of Object.entries(expected))assert.equal(grid[key],typeof n==='number'?count(n):n,key);
-  const modelMs=sum(calls,'ms');
-  assert.equal(grid['Model time'],duration(modelMs));
+  const modelMs=calls.length&&calls.every(c=>c.ms!==null)?sum(calls,'ms'):null;
+  assert.equal(grid['Model time'],modelTime(calls));
   const missing=calls.filter(c=>c.cache===null).length;
   if(missing&&calls.length>1){
     const zero=calls.filter(c=>c.cache===0).length;
@@ -246,7 +261,7 @@ async function checkUsage(page,file,session,opener){
       assert.equal(await table.count(),0);
       continue;
     }
-    const label='Turn '+(index+1)+' · '+turn.state+' · Elapsed '+duration(turn.elapsed)+' · Model '+duration(sum(turn.calls,'ms'));
+    const label='Turn '+(index+1)+' · '+turn.state+' · Elapsed '+duration(turn.elapsed)+' · Model '+modelTime(turn.calls);
     assert.ok((await detail.innerText()).includes(label),label);
     assert.equal(await table.getAttribute('aria-label'),'Requests for turn '+(index+1));
     const rows=await table.locator('tbody tr,tfoot tr').evaluateAll(nodes=>

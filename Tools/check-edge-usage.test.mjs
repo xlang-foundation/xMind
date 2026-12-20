@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {ledger} from './check-edge-usage.mjs';
 
 // Synthetic events only. Run in the existing validation directory or guest.
-function audit({failure={reason:'provider_http_error',status:503},statuses=[503],
+function audit({failure={reason:'provider_http_error',status:503},statuses=[503],interrupt,
                 gap=false,state='failed',receipt=false,missingFirst=false}={}){
   const file='usage-'+randomUUID()+'.sqlite';
   closeSync(openSync(file,'wx',0o600));
@@ -27,13 +27,27 @@ function audit({failure={reason:'provider_http_error',status:503},statuses=[503]
     emit('budget.model_call.started',{attempt_id:'two',at_ms:210});
     for(const status of statuses)emit('model.http_response',{status});
     if(receipt)emit('model.usage',{prompt_tokens:12,completion_tokens:1});
-    emit('budget.model_call.finished',{attempt_id:'two',at_ms:490});
+    if(interrupt)emit('budget.model_call.interrupted',interrupt);
+    else emit('budget.model_call.finished',{attempt_id:'two',at_ms:490});
     if(gap)emit('tool.started');
     emit('run.'+state,failure);
     return ledger(file,'s')[0].calls;
   }finally{db.close();unlinkSync(file)}
 }
 const stream={reason:'provider_protocol_error',protocol_error_code:'chat_stream_error'};
+test('restart never charges backend downtime to an interrupted request',()=>{
+  const failure={reason:'server_restart'};
+  const interrupt={...failure,attempt_id:'two',was_started:true};
+  const options={failure,interrupt,statuses:[200]};
+  const calls=audit(options);
+  assert.equal(calls[0].ms,100);
+  assert.deepEqual(calls[1],{input:null,output:null,cache:null,ms:null,first:null,labels:['Interrupted']});
+  assert.equal(audit({...options,receipt:true})[1].input,12);
+  for(const change of [{attempt_id:'one'},{was_started:false},{was_started:1},{reason:'unknown'}])
+    assert.throws(()=>audit({...options,interrupt:{...interrupt,...change}}),assert.AssertionError);
+  for(const change of [{gap:true},{failure:stream},{state:'completed'}])
+    assert.throws(()=>audit({...options,...change}),assert.AssertionError);
+});
 test('HTTP failure keeps a reported zero separate from missing usage',()=>{
   assert.deepEqual(audit(),[
     {input:10,output:3,cache:0,ms:100,first:4,labels:[]},

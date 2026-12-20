@@ -64,6 +64,71 @@ int main(int argc,char** argv){
     try{
         const std::vector<std::string> paths{argv[1],argv[2]};
         const std::string original="posix-local-file-v1:3:4",other="posix-local-file-v1:3:5";
+        const std::string attempt(32,'c');
+        std::int64_t checkpoint=0,terminal=0;
+        std::string recovered;
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'a');
+            SessionInboxService inbox(store,&owner);
+            (void)store.create_session("partial","Restart during generation").get();
+            (void)store.start_prompt_run("stream","partial",R"({"content":"Prepare a build"})",budget(original)).get();
+            (void)store.transition("stream",RunState::queued,RunState::running).get();
+            (void)store.reserve_model_call("stream","stream",attempt,ModelCallRole::parent).get();
+            (void)store.start_model_call("stream","stream",attempt).get();
+            (void)store.append_event("stream","agent.model_call_limits",Json{{"attempt_id",attempt},
+                {"deadline_ms",300000},{"idle_ms",60000},{"remaining_ms",400000},{"run_ms",600000}}.dump()).get();
+            checkpoint=store.append_event("stream","model.text",R"({"text":"Partial preview"})").get().sequence;
+            inbox.enqueue("partial",{"publish-build","Run the new build"});
+            (void)store.append_event("stream","model.text",R"({"text":" not finished"})").get();
+            // Leave the reservation open. No provider receipt or terminal event.
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'b');
+            SessionInboxService inbox(store,&owner);
+            inbox.start();
+            const auto tail=store.events("stream",checkpoint).get();
+            check(tail.size()==3&&tail[0].kind=="model.text"&&Json::parse(tail[0].json).at("text")==" not finished"&&
+                tail[1].kind=="budget.model_call.interrupted"&&tail[2].kind=="run.failed","Lost restart cursor boundary");
+            const auto interrupted=Json::parse(tail[1].json);
+            check(interrupted.at("attempt_id")==attempt&&interrupted.at("was_started")==true&&
+                interrupted.at("reason")=="server_restart"&&Json::parse(tail[2].json).at("reason")=="server_restart",
+                "Restart was not attributed to the original attempt");
+            terminal=tail[2].sequence;
+            recovered=store.history_page("partial",{},10).get().turn_metrics_json;
+            const auto turn=Json::parse(recovered).at(0),call=turn.at("requests").at(0);
+            check(turn.at("state")=="failed"&&turn.at("failure_reason")=="server_restart"&&
+                turn.at("requests").size()==1&&call.at("status")=="interrupted"&&
+                call.at("limits").at("idle_ms")==60000&&!call.contains("input")&&!call.contains("output")&&
+                !call.contains("cache")&&!call.contains("total")&&!call.contains("ms")&&!call.contains("ttft")&&
+                recovered.find("Partial preview")==std::string::npos,
+                "Restart changed request identity, limits or missing usage");
+            check(inbox.receipt("partial","publish-build").hold_reason=="previous_turn_failed"&&
+                store.history("partial").get().size()==1&&store.operations("stream").get().empty(),
+                "Restart promoted a partial reply or released dependent work");
+            inbox.close();
+            check(owner.submissions==0,"Restart replayed queued work");
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'c');
+            SessionInboxService inbox(store,&owner);
+            check(store.events("stream",terminal).get().empty()&&
+                store.history_page("partial",{},10).get().turn_metrics_json==recovered,
+                "Second restart duplicated the interruption or changed usage");
+            inbox.enqueue("partial",{"new-question","Explain the interruption"});
+            check(inbox.receipt("partial","new-question").hold_reason=="earlier_prompt",
+                "Fresh prompt bypassed the interruption hold");
+            inbox.start();
+            inbox.cancel("partial","publish-build");
+            until([&]{return inbox.receipt("partial","new-question").state=="claimed";});
+            inbox.close();
+            check(owner.submissions==1&&store.runs("partial").get().size()==2&&
+                store.events("stream",terminal).get().empty(),"Fresh submission replayed interrupted work");
+            const auto fresh=store.claimed_input("partial","new-question").get();
+            (void)store.transition(fresh.run_id,RunState::queued,RunState::cancelled).get();
+        }
         {
             PersistenceService store(path,paths);
             Owner owner(store,original,4,'a');
@@ -284,6 +349,6 @@ int main(int argc,char** argv){
             inspect.cancel("bytes","wide0");
             check(inspect.enqueue("bytes",{"smaller",message}).state=="queued","Cancelled bytes still billed");
         }
-        std::cout<<"Failed queue isolation and restart, workspace change, membership change, same-root recovery, manual claim, legacy and long queue passed\n";
+        std::cout<<"Stream interruption, failed queue isolation and restart, workspace change, membership change, same-root recovery, manual claim, legacy and long queue passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
