@@ -192,8 +192,18 @@ submitting another request. The CLI diagnostics reason is
 `git_checkout_changed`.
 
 The reader uses local HEAD, loose refs and packed-refs up to 4 MiB. It
-does not invoke Git or read remote configuration. For linked worktrees
-it checks only the gitdir pointer and leaves the revision unavailable.
+does not invoke Git or read remote configuration. For standard linked
+worktrees, it checks that the worktree metadata points back to the
+selected workspace and that the shared directory is two levels above
+the worktree entry. It reads the worktree's own HEAD and resolves its
+branch in the shared repository. The unified interactive CLI uses the
+same reader. The separate transport-only executable retains its basic
+HEAD display.
+
+The shared and per-worktree Git directories must belong to the current
+user and be on the workspace device. Symlinks in the metadata path and
+inconsistent back-pointers stop verification. Other gitdir layouts
+retain pointer checks only, with no resolved revision.
 An unresolved branch may be unborn. A revision alone says nothing about
 uncommitted changes. Commands are outside the file approval check.
 

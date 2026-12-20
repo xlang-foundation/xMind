@@ -2118,6 +2118,37 @@ void search_contract(const std::string& root) {
         fs::remove(git/"refs/heads/topic/work");
         fs::create_symlink(git/"duplicate",git/"refs/heads/topic/work");reject_git();
         fs::remove_all(git);
+        const auto admin=dir/"main/.git/worktrees/linked";
+        fs::create_directories(admin);
+        fs::create_directories(dir/"main/.git/refs/heads");
+        const auto location=fs::canonical(admin);
+        const auto backlink=(fs::canonical(dir)/".git").string();
+        write(".git","gitdir: "+location.string()+"\n");
+        write("main/.git/worktrees/linked/commondir","../..\n");
+        write("main/.git/worktrees/linked/gitdir",backlink+"\n");
+        write("main/.git/HEAD","ref: refs/heads/main\n");
+        write("main/.git/worktrees/linked/HEAD","ref: refs/heads/work\n");
+        write("main/.git/refs/heads/work",hash+"\n");
+        const auto linked=files.git_checkout();
+        require(linked.state=="branch"&&linked.branch=="work"&&linked.revision==hash,"linked branch");
+        write("main/.git/refs/heads/work",other+"\n");
+        require(files.git_checkout()!=linked&&files.git_checkout().revision==other,"linked branch advanced");
+        fs::remove(dir/"main/.git/refs/heads/work");
+        write("main/.git/packed-refs",hash+" refs/heads/work\n");
+        require(files.git_checkout()==linked,"linked packed branch");
+        write("main/.git/worktrees/linked/HEAD",hash+"\n");
+        require(files.git_checkout().state=="detached"&&files.git_checkout()!=linked,"linked detached HEAD");
+        write(".git","gitdir: main/.git/worktrees/linked\n");
+        write("main/.git/worktrees/linked/gitdir","../../../../.git\n");
+        require(files.git_checkout().revision==hash,"relative worktree pointers");
+        write("main/.git/worktrees/linked/gitdir","../../../../different/.git\n");reject_git();
+        write("main/.git/worktrees/linked/gitdir",backlink+"\n");
+        write("main/.git/worktrees/linked/commondir","../../..\n");reject_git();
+        write("main/.git/worktrees/linked/commondir","../..\n");
+        fs::rename(admin,admin.parent_path()/"actual");
+        fs::create_directory_symlink("actual",admin);reject_git();
+        fs::remove(git);fs::remove_all(dir/"main");
+        std::cout<<"Linked checkout, relative pointers, branch advance and worktree refusal passed\n";
         std::cout<<"Git checkout identity, packed and loose revisions and unsafe path refusal passed\n";
     }
     // The root source is optional only when genuinely absent. Refuse

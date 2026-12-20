@@ -43,11 +43,22 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#if defined(XMIND_UNIFIED_EXECUTABLE)
+#include "../src/posix_workspace_files.hpp"
+#endif
 #endif
 
 namespace {
 #if !defined(_WIN32)
 std::string console_git_head(const std::string& root){
+#if defined(XMIND_UNIFIED_EXECUTABLE)
+    try {
+        const auto checkout=agentflow::PosixWorkspaceFiles(root).git_checkout();
+        if(checkout.state=="detached")return "detached@"+checkout.revision.substr(0,12);
+        return checkout.branch;
+    } catch(const std::exception&) { return {}; }
+#else
+    // The standalone transport client has no workspace tool library.
     // Only ordinary repositories rooted in this workspace. Never follow a
     // gitdir pointer, invoke a subprocess, or wait on a FIFO.
     constexpr int directory=O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_DIRECTORY;
@@ -72,6 +83,7 @@ std::string console_git_head(const std::string& root){
     if((value.size()==40||value.size()==64)&&value.find_first_not_of("0123456789abcdef")==std::string::npos)
         return "detached@"+value.substr(0,12);
     return {};
+#endif
 }
 #endif
 

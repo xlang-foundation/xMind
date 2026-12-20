@@ -4,7 +4,7 @@ import { readTurnOutcomes } from "./application-client-v1.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:https";
 import {
-  copyFileSync, appendFileSync, constants,
+  copyFileSync, appendFileSync, renameSync, constants,
   readFileSync, statSync,
   writeFileSync,
   mkdirSync,
@@ -16,24 +16,35 @@ import { randomBytes, createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 
 // The guest workspace is disposable. Never seed or stage in the Mac checkout.
-function guestGit(root,changeBranch) {
+function guestGit(root,changeBranch,linked) {
   assert.equal(process.platform,"linux");
   assert.equal(root,"/tmp/vue-benchmark");
   assert.ok(!existsSync(root+"/.git"));
+  let cwd=root;
   const git=(...args)=>{
-    const result=spawnSync("/git",args,{cwd:root,encoding:"utf8",timeout:10000,
-      env:{HOME:"/tmp",PATH:"/usr/bin:/bin",GIT_CONFIG_NOSYSTEM:"1",GIT_OPTIONAL_LOCKS:"0"}});
+    const result=spawnSync("/git",args,{cwd,encoding:"utf8",timeout:10000,
+      env:{HOME:"/tmp",PATH:"/:/usr/bin:/bin",GIT_CONFIG_NOSYSTEM:"1",GIT_OPTIONAL_LOCKS:"0"}});
     assert.ifError(result.error);
     assert.equal(result.status,0,result.stderr);
     return result.stdout;
   };
-  git("init","--template=","-b","review/nested");
+  git("init","--template=","-b",linked?"review/main":"review/nested");
   git("config","remote.origin.url","https://example.invalid/fixture/vue.git");
   const target="packages/shared/user work.txt";
   const extra="packages/shared/notes.txt";
   writeFileSync(root+"/"+target,"baseline\n",{flag:"wx"});
   git("add","--","package.json",target);
   git("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-m","Initial fixture");
+  if(linked){
+    cwd="/tmp/worktree-source";
+    assert.ok(!existsSync(cwd));
+    renameSync(root,cwd);
+    git("worktree","add","-b","review/nested",root,"HEAD");
+    cwd=root;
+    assert.ok(statSync(root+"/.git").isFile());
+    assert.equal(git("rev-parse","--git-common-dir").trim(),"/tmp/worktree-source/.git");
+    console.error("LINKED WORKTREE READY");
+  }
   writeFileSync(root+"/"+target,"staged\n");
   git("add","--",target);
   appendFileSync(root+"/"+target,"unstaged\n");
@@ -99,14 +110,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const fixed = source.replace(original, replacement);
   const switching=local?local.switching:existsSync("/workspace-check");
   const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
-  const changeBranch=mode==="handoff-checkout";
+  const linked=mode==="handoff-worktree";
+  const changeBranch=linked||mode==="handoff-checkout";
   const nested=local?local.nested:changeBranch||mode==="handoff-nested";
   const guidance=local?local.guidance:nested||mode==="handoff-guidance";
   const relative=nested?"packages/shared/clamp.cjs":"clamp.cjs";
   const instructions=nested?"packages/AGENTS.md":"AGENTS.md";
   const file=root+"/"+relative;
   if(nested&&!local)mkdirSync(root+"/packages/shared",{recursive:true});
-  const repository=nested&&!local?guestGit(root,changeBranch):null;
+  const repository=nested&&!local?guestGit(root,changeBranch,linked):null;
   const expectedCheckout=initial=>local
     ? {state:local.branch?"branch":"detached",branch:local.branch,revision:local.revision}
     : {state:"branch",branch:changeBranch&&!initial?"review/next":"review/nested",revision:repository.head};
@@ -229,6 +241,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         assert.equal(messages.includes(checkout.revision),step!==2);
         if(checkout.branch)assert.equal(messages.includes(checkout.branch),step!==2);
         assert.ok(!messages.includes("https://example.invalid/fixture/vue.git"));
+        if(linked)assert.doesNotMatch(messages,/worktree-source|review\/main/);
         assert.equal(hasGuide(leaf),step>=8);
         if(step>=8)assert.ok(messages.indexOf("QX-772")<messages.indexOf("SL-831"));
         if(step===5)addGuide("packages/shared/AGENTS.md",leaf);
@@ -335,6 +348,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           env: {
             ...process.env,
             XMIND_AUTH_TOKEN: auth,
+            ...(args.includes("chat") ? { XMIND_CLI_OUTPUT:"human" } : {}),
             ...(args[0] === "save-profile" ? { TEST_KEY: profileKey } : {}),
           },
           timeout: 16000,
@@ -345,6 +359,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
             if ((err?.code ?? 0) !== expected)
               console.error(args[0], stderr.slice(0, 170));
             assert.equal(err?.code ?? 0, expected);
+            if(args.includes("chat"))return resolve(stderr);
             resolve(
               !args.includes("--jsonl")
                 ? [JSON.parse(out)]
@@ -681,6 +696,11 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
             assert.equal(check.status,0);
             assert.equal(check.stdout.trim(),"0");
             repository?.verify();
+            const context=await cli([...scoped,"chat",session],"/exit\n");
+            const current=expectedCheckout(false);
+            const label=current.branch||"detached@"+current.revision.slice(0,12);
+            assert.ok(context.split(/\r?\n/).some(line=>line.endsWith(" · Git  "+label)),"Missing CLI checkout");
+            console.error("CLI CHECKOUT PASS",label);
           }
           assert.ok(!existsSync(root+"/xlang3/clamp.cjs"));
           const identity=path=>{
