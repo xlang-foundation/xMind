@@ -2267,6 +2267,20 @@ int main(int argc,char** argv){
         if(child>0)std::cout<<getpid()<<' '<<child<<' '<<getpgrp()<<std::endl;
         for(;;)pause();
     }
+    if(argc==2 && std::string_view(argv[1])=="quiet-worker"){
+        // A driver can exit successfully while a worker closes both pipes.
+        const auto child=fork();
+        if(child<0)return 1;
+        if(child>0){
+            std::cout<<child<<' '<<getpgrp()<<std::endl;
+            return 0;
+        }
+        alarm(10);
+        signal(SIGINT,SIG_IGN);
+        close(STDOUT_FILENO);
+        close(STDERR_FILENO);
+        for(;;)pause();
+    }
     if(argc==2 && std::string(argv[1])=="wait-tree"){
         // Ninja runs compilers in separate groups and forwards interrupts.
         // A hard kill of just the outer group leaves the compiler alive.
@@ -3434,6 +3448,47 @@ int main(int argc,char** argv){
         // Reconcile only our fixture, after verifying every process above.
         store.reconcile_interrupted_process("cancel-tree","local-owner",
             "Verified the fixture group retired after cancellation.").get();
+        for(bool stop_early:{true,false}){
+            const std::string op=stop_early?"stop-quiet":"timeout-quiet";
+            begin(op,"owner");
+            std::stop_source stop;
+            const auto until=std::chrono::duration_cast<std::chrono::milliseconds>(
+                (std::chrono::system_clock::now()+(stop_early?12s:2s)).time_since_epoch()).count();
+            auto work=std::async(std::launch::async,[&]{
+                return review(op,[&]{return runner.command(store,op,op,exe,{"quiet-worker"},until,stop.get_token());});
+            });
+            if(stop_early){
+                pid_t worker=0,group=0;
+                while(work.wait_for(15ms)!=std::future_status::ready){
+                    if(!group){
+                        for(const auto& e:store.events(op).get())if(e.kind=="process.output"){
+                            std::istringstream ids(store.read_process_output(op,"stdout",0,128).get().bytes);
+                            if(!(ids>>worker>>group))group=0;
+                        }
+                    }
+                    if(group>1&&::getpgid(group)!=group)break;
+                }
+                stop.request_stop();
+            }
+            const auto start=std::chrono::steady_clock::now();
+            bool interrupted=false;
+            try{work.get();}
+            catch(const ProcessTimeoutUncertain&){interrupted=!stop_early;}
+            catch(const ProcessEffectUncertain&){interrupted=stop_early;}
+            require(interrupted&&std::chrono::steady_clock::now()-start<5s,"quiet worker escaped command deadline or Stop");
+            const auto record=store.operation(op).get();
+            const auto result=Json::parse(record.result_json);
+            require(record.state==OperationState::uncertain && result.value("termination","")==(stop_early?"cancelled":"timed_out") &&
+                result.at("process_tree_retired")==true&&result.at("output_artifact").at("state")=="complete",
+                "quiet worker retirement was not verified");
+            pid_t worker=0,group=0;
+            std::istringstream ids(result.at("stdout").at("data").get<std::string>());
+            require(bool(ids>>worker>>group)&&worker>1&&group>1,"quiet worker identities missing");
+            for(const auto pid:{worker,group,-group})require(::kill(pid,0)<0&&errno==ESRCH,"quiet worker survived");
+            store.transition(op,RunState::running,RunState::cancelled).get();
+            store.reconcile_interrupted_process(op,"local-owner","Verified the quiet worker and guard are gone.").get();
+        }
+        std::cout<<"Quiet worker Stop and timeout after driver exit passed"<<std::endl;
         begin("timeout-run","owner");
         const auto timeout_expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
             (std::chrono::system_clock::now()+2s).time_since_epoch()).count();

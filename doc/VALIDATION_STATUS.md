@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Stop after a command driver exits — 2026-12-19
+
+[Mac and Linux worker tests](evidence/20261219-posix-quiet-worker.md)
+verified that Stop and deadline expiry retire a same-group worker after
+its parent exits and both output pipes close. All 60 Mac native tests
+and 11 Linux guest scenarios passed.
+
 ## Stop during network inactivity — 2026-12-19
 
 [Edge on Mac and Linux](evidence/20261219-stop-stall.md) acknowledged Stop

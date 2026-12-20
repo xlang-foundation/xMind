@@ -183,6 +183,13 @@ public:
             throw ProcessBeforeDispatchError("Process guard did not start");
         return pid_;
     }
+    void park(){
+        pollfd channel{control_->get(),POLLIN,0};
+        char ack{};
+        if(::send(channel.fd,"P",1,MSG_NOSIGNAL)!=1||
+           ::poll(&channel,1,1000)!=1||::read(channel.fd,&ack,1)!=1||ack!='P')
+            throw ProcessEffectUncertain("Could not isolate remaining command workers");
+    }
     void release(bool terminated){
         if(pid_<=0)return;
         const bool sent=::send(control_->get(),"D",1,MSG_NOSIGNAL)==1;
@@ -199,7 +206,7 @@ public:
     ~ForegroundGuard(){
         if(pid_>0){
             control_->close();
-            ::kill(pid_,SIGKILL);
+            // Allow socket-loss cleanup before collect's bounded fallback.
             collect();
         }
     }
@@ -384,11 +391,12 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
         LiveOutput live;
         auto limit=start+budget;
         bool terminated=false;
+        bool parked=false;
         std::optional<Clock::time_point> force_at;
         int status=0;
         for(;;){
             stage="supervision";
-            if(!terminated)guard.verify();
+            if(!terminated||parked)guard.verify();
             stage="output_capture";
             drain(output,false,result,store,run,operation);
             drain(errors,true,result,store,run,operation);
@@ -401,23 +409,31 @@ PosixResult launch(const ValidationCommand& profile,const ExecutionWorkspaceMeta
                 child.signal_group(SIGKILL);
                 force_at.reset();
             }
-            if(!force_at&&output.eof&&errors.eof){
+            if(!parked&&!force_at&&output.eof&&errors.eof){
                 stage="exit_status";
                 if(const auto exit=child.reap_if_exited()){
-                    // Once the root PID can be reused, only observe the group.
                     status=*exit;
                     stage="supervision";
-                    guard.release(terminated);
-                    stage="retirement";
-                    const auto cleanup=Clock::now()+5s;
-                    while(!child.group_empty()){
-                        if(Clock::now()>=cleanup)throw ProcessEffectUncertain("Validation descendants did not retire");
-                        ::poll(nullptr,0,15);
+                    if(terminated){
+                        // Escalation already killed the guard. Only observe.
+                        guard.release(true);
+                        stage="retirement";
+                        while(!child.group_empty()){
+                            if(Clock::now()>=limit)throw ProcessEffectUncertain("Validation descendants did not retire");
+                            ::poll(nullptr,0,15);
+                        }
+                        break;
                     }
-                    break;
+                    guard.park();
+                    parked=true;
+                    limit=std::min(limit,Clock::now()+5s);
                 }
             }
             stage="retirement";
+            if(parked&&child.group_empty()){
+                guard.release(false);
+                break;
+            }
             const auto now=Clock::now();
             if(!terminated&&(cancel.stop_requested()||now>=limit)){
                 child.signal_group(SIGINT);

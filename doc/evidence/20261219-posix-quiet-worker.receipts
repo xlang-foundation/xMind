@@ -1,0 +1,58 @@
+macOS 26.7.3 arm64
+12313a2e599c8a90d02da88fc0988e17f1b5b548b4688b2eeb21c29658d18422  xmind
+bb1bbc4a0ec7cbea8c4663e958d5c58b53908bf824fad61b5b43849c6f22bfc1  xmind_posix_commands_contract
+ 6/60 Test #24: native_posix_server_owner_loss_contract .......   Passed    1.86 sec
+ 7/60 Test #23: native_posix_owner_loss_contract ..............   Passed    1.82 sec
+13/60 Test #21: native_posix_commands_contract ................   Passed   35.77 sec
+100% tests passed out of 60
+Total Test time (real) =  38.59 sec
+Quiet worker Stop and timeout after driver exit passed
+405edc8f78ec5acba349066cd39c03739830abfed87631337e78572babffb1f9  worker834.cpio
+66869843d9c3421721e8034e34107477df5cae2fe9a2685497d84bc65839e37e  linux-commands
+a4555f6172096334d042faf41f580ea7d5603b3da641f7cdd50cc794444e0b4a  linux-xmind
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /commands
+Quiet worker Stop and timeout after driver exit passed
+XMIND WAIT /commands status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /owner_loss
+XMIND WAIT /owner_loss status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /server_owner_loss
+XMIND WAIT /server_owner_loss status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /removal_before
+XMIND WAIT /removal_before status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /removal_rollback
+XMIND WAIT /removal_rollback status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /removal_collision
+XMIND WAIT /removal_collision status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /removal_modified
+XMIND WAIT /removal_modified status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /removal_missing
+XMIND WAIT /removal_missing status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /edit_skip
+XMIND WAIT /edit_skip status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /session_model
+XMIND WAIT /session_model status=0
+XMIND GUEST PASS
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /application_cli
+Validated emitted JSONL records against watch-v1.schema.json
+XMIND WAIT /application_cli status=0
+XMIND GUEST PASS
