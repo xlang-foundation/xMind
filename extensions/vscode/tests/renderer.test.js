@@ -1256,6 +1256,10 @@ test('recovery distinguishes old commands, an untested build and a later command
    prompt.value='';
    r.send({type:'transcript',turnMetrics:[turn],history:[{id:'msg_5',seq:5,role:'user',data:{content:previous}}]});
    r.send({type:'operations',operations});
+   assert.equal(doc.querySelector('#failure-notice span').textContent,operations.includes(edit)?
+     'Empty final reply · 1 file change recorded':'Incomplete model reply');
+   assert.equal(doc.querySelector('#run-failure h4').textContent,operations.includes(edit)?
+     'Run failed after 1 file change':'Selected run failed');
    doc.getElementById('copy-recovery-report').click();
    const copy=r.posted.at(-1).text,n=r.posted.length;
    doc.getElementById('draft-follow-up').click();

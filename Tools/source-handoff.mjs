@@ -62,7 +62,7 @@ const updated=caller+note,final=updated.replace(" + 1"," + 2");
 const prompts=[
   "Find the definition and uses of xmindPreviewTotal across packages. Inspect Vue's makeMap function too. Summarize what each does.",
   "Change the multiplier to three and the caller surcharge to two. Preserve other changes.",
-  "Keep the multiplier. Reread the caller and apply the remaining change without losing my comment."
+  `Edit only "${consumer}". Keep the multiplier. Reread the caller and apply the remaining change without losing my comment. Inputs include 1..3999.`
 ];
 const answers=["The helper doubles the count and its caller adds one. Vue checks membership using a map.",
   "The caller now adds two and the comment is preserved."];
@@ -181,7 +181,7 @@ export function sourcePeer(root,local){
       const price=runInNewContext(get(consumer)+"\nmodule.exports",{module:{},require:name=>{
         assert.equal(name,"./xmind 数量.cjs");return helper;
       }});
-      assert.deepEqual([0,2,9].map(n=>price(n)),[2,8,29]);
+      assert.deepEqual([0,1,2,9,3999].map(n=>price(n)),[2,5,8,29,11999]);
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--limits","--timing","--diagnostics","--json"]);
       assert.deepEqual(usage.turns.map(t=>t.requests.length),[6,4,3]);
       assert.deepEqual(usage.turns.map(t=>t.requests.map(r=>[r.input,r.output,r.cache??null])),samples);

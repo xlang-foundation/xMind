@@ -301,3 +301,81 @@ verifier tests plus the full session replay. The counts matched
 a separate aggregation of model.usage events.
 
 This assisted multi-turn result leaves the one-request gate open.
+
+### Runtime verification of integer ranges in edit prompts
+
+Incremental builds scope1835 and scope1836 recompiled posix_agent.cpp
+against the updated source_observation.hpp. The prior Mac and Linux
+input manifests were checked before the change. Input hashes matched
+over each build. The builds completed with compiler warnings, including
+missing override annotations. The Mac linker also reported duplicate
+libraries.
+
+| Target | Binary SHA-256 |
+| --- | --- |
+| Mac service | fdfdb2c98c0b52dd93339900a1b2babcca5fb8ab5ba6236791913e6ff70d3031 |
+| Mac controlled peer | 9e77c1ba5495904c14cb62514011180ddb8e732034ab1d82b76916dd5569264a |
+| Linux ARM64 | cbb0f456935d35544a589b0076c0625371c2d876e67521326cf5e0d19b01da6f |
+
+Use the existing Vue workspace at 50aaa3c75d4caed0a73b85e870ed907a76f9ec44
+and the controlled peer in Tools/source-handoff.mjs. Select source in
+Tools/check-mac-handoff.mjs and handoff-source with EDGE_TEST_SOURCE=1
+in Tools/check-linux-web.zsh. External Edge 159.0.4402.72 on Mac
+exercised the Mac process and the Linux guest separately.
+
+The third prompt starts with an explicit single-file restriction on
+a quoted path with a space and includes 1..3999. The preceding turn
+must stop after detecting a concurrent change. On retry Edge checks
+the exact target, preimage including the concurrent comment and
+replacement before approving. Journal checks verify two applied
+operations across three turns and evaluate the resulting fixture
+including inputs 1 and 3999. Both tests passed search coverage after
+reload, 13 request rows, CLI usage checks and the journal audit.
+
+* Mac source1837 session `ea3f864e457cd3666fbe99ee86584d46`
+* Linux source1838 session `2b011a12770424df3489529b2ad0e46a`
+
+The service restart used verified SQLite backups and the same local
+launcher configuration with the new binary path. A process check
+initially stopped on date padding. The first backup verification
+needed read-only immutable mode for the detached WAL snapshot.
+Both occurred before retirement. The two idle workspaces retained
+233 and 3 sessions, 2509 and 96 runs and 1417 and 35 operations
+respectively. The new process served /ui/ on loopback port 56384.
+
+### Live failure after a saved change
+
+After the restart, Mac Edge submitted the following prompt in the
+same CantorServe conversation, run `50ded8fdf18b4ecb83e3b10c654286d1`.
+
+> Edit only roman.cpp. Keep the valid range 1..3999. Fix the CLI error and usage messages that print a literal backslash and n instead of ending with a newline. Preserve the current behavior otherwise. Do not run commands.
+
+The service read roman.cpp and called the provider without asking for
+a path. Approved edit `7b060c55d64829fefcf60ba8052f3050` corrected the
+three messages. No command ran in that turn. A subsequent empty stream
+and an empty document retry left the run failed. The edit persisted.
+The updated roman.cpp digest is
+`19a968f9ace7db78e981812d4b9c486279e4e998bfb16b76555b9f56345d5a07`.
+The other three digests are unchanged.
+
+Repeat the independent forced build and checker above with the revised
+Tools/check-roman-cli.mjs. It now requires exact stdout, empty stderr
+on success, and a single newline-terminated diagnostic without literal
+newline escapes on failure. Mac mac1841 and Linux linux1842 both passed
+the build, six assertions, 3,999 valid cases and 13 invalid cases.
+These are independent checks outside the failed model turn.
+
+The shared renderer now counts confirmed file changes in the empty-reply
+notice and failure heading. The failed state remains visible. Browser
+and extension suites1843 passed 1,288 tests with zero skips using
+`node --test --test-concurrency=1 extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs`
+and the native browser fixture. Runtime and test manifests matched.
+
+To verify in Edge, reopen the session and select the last failed run.
+Check the visible notice “Empty final reply · 1 file change recorded”,
+the heading “Run failed after 1 file change” and the roman.cpp action.
+Expand Metrics and check again after reload. On Mac, reload1844 verified
+both displays with no new submission. Tools/check-edge-usage.mjs matched
+nine turns, 29 requests, six retries, three failed turns, one cancelled
+turn, 101,111 input, 7,056 output and zero cached tokens against SQLite.
+Live failure display verification is scoped to Mac Edge.

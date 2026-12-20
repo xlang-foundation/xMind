@@ -2410,6 +2410,16 @@ function syncFailedActions(){
   const signature=JSON.stringify(actions.map(([id,label])=>[id,label,operationRows.get(id).facts]));
   if(failedActionKey===signature){syncFollowUp();return;}
   failedActionKey=signature;
+  // Operation snapshots can arrive after the failure, including on reload.
+  // A missing final reply does not undo previously confirmed changes.
+  if(failedActionList.dataset.emptyReply==='true'){
+    const changes=actions.filter(([id])=>operationRows.get(id).facts.changed).length;
+    const count=changes+(changes===1?' file change':' file changes');
+    byId('run-failure').querySelector('h4').textContent=changes?
+      'Run failed after '+count:'Selected run failed';
+    byId('failure-notice').querySelector('span').textContent=changes?
+      'Empty final reply · '+count+' recorded':'Incomplete model reply';
+  }
   const reason=byId('run-failure').querySelector('[data-execution-fallback]');
   if(reason){
     const last=actions.at(-1);
@@ -2778,6 +2788,7 @@ function runFailure(data,runId,seq){
   // Drafting is local. The user reviews confirmed actions before choosing
   // whether to send. Preserve the normal auth, policy and quota guidance.
   failedActionList.dataset.restart=String(data?.reason==='server_restart');
+  failedActionList.dataset.emptyReply=String(data?.reason==='provider_incomplete_action'&&data.action_error==='empty');
   failedActionList.dataset.followUp=String(
     ['server_restart','provider_timeout','provider_incomplete_action','provider_transport_error'].includes(data?.reason)||
     (data?.reason==='provider_http_error'&&[408,500,502,503,504].includes(status)));
