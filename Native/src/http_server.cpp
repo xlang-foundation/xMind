@@ -303,6 +303,10 @@ template<class Handler> auto guard_errors(Handler handler) {
         catch(const ProviderHttpError& error) {
             std::string detail="Model discovery provider returned HTTP "+std::to_string(error.status);
             Json result={{"provider_status",error.status}};
+            // Pass only the transport's parsed absolute time, never raw headers.
+            if((error.status==429||error.status==503)&&error.code!="insufficient_quota"&&
+               error.retry_at_ms&&*error.retry_at_ms>0&&*error.retry_at_ms<=253402300799999LL)
+                result["retry_at_ms"]=*error.retry_at_ms;
             for(const auto& [name,value]:std::initializer_list<std::pair<const char*,std::string>>{
                 {"provider_error_type",error.type},{"provider_error_code",error.code},{"provider_error_param",error.param}}){
                 if(!value.empty()){result[name]=value;detail+=" · "+std::string(name)+": "+value;}

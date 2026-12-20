@@ -184,6 +184,9 @@ class BackendClient {
     // Native model discovery wraps upstream rejections in HTTP 502.
     if(status===502&&Number.isInteger(data?.provider_status)&&data.provider_status>=400&&data.provider_status<=599)
       error.providerStatus=data.provider_status;
+    if((error.providerStatus===429||error.providerStatus===503)&&data.provider_error_code!=='insufficient_quota'&&
+       Number.isSafeInteger(data.retry_at_ms)&&data.retry_at_ms>0&&data.retry_at_ms<=253402300799999)
+      error.retryAtMs=data.retry_at_ms;
     if(status===409&&data?.code==='provider_key_unavailable')error.code=data.code;
     // Native RunBusy has exactly one field. Other 503 responses may follow
     // a committed write and must keep their identity for reconciliation.
@@ -2258,7 +2261,7 @@ function providerEnrollmentWire(setup){
 // external revisions retire it, while our acknowledged model-only CAS rebases it.
 class ProviderProfileController {
   static retryDiscovery(error){
-    if(error.name==='TimeoutError'||error.name==='AbortError')return false;
+    if(error.name==='TimeoutError'||error.name==='AbortError'||error.retryAtMs>Date.now())return false;
     const status=error.providerStatus??error.status;
     return status===502||status===503||(!Number.isInteger(status)&&error.name==='TypeError');
   }
@@ -2374,6 +2377,18 @@ class ProviderProfileController {
         Object.assign(lookup,{epoch,binding:captured,route:route_id});
         this.savedLookup=lookup;
       }
+      // Preserve the server deadline across Settings, conversation changes
+      // and the composer's explicit retry. A new key or revision is independent.
+      if(savedCredential){
+        const wait=this.discoveryWaits?.get(id);
+        if(wait&&wait.route===saved.route_id&&wait.revision===saved.revision&&wait.retryAtMs>Date.now()){
+          const refusal=new Error('The provider requested a delay before fetching models again.');
+          refusal.providerStatus=wait.providerStatus;
+          refusal.retryAtMs=wait.retryAtMs;
+          throw refusal;
+        }
+        this.discoveryWaits?.delete(id);
+      }
       // Permit quick readiness retries only. Each new lookup can itself take 30 seconds.
       const now=()=>globalThis.performance?.now()??Date.now();
       const retryUntil=now()+5000;
@@ -2424,8 +2439,19 @@ class ProviderProfileController {
     }catch(error){
       if(this.current(epoch)){
         const timedOut=error.status===504||error.name==='TimeoutError';
-        this.post({type:'settings-state',busy:false,text:error.message,...(activeLookup?{activeLookup,timedOut}:{})});
-        this.post({type:'status',text:error.code==='provider_key_unavailable'?error.message:`Model discovery failed: ${error.message} Open Settings to retry.`});
+        const wait=lookup?.binding&&error.retryAtMs>Date.now()?
+          {retryAtMs:error.retryAtMs,providerStatus:error.providerStatus}:undefined;
+        if(wait){
+          const profile=this.state.profiles.find(p=>p.id===id);
+          if(profile){
+            this.discoveryWaits??=new Map();
+            this.discoveryWaits.set(id,{...wait,route:profile.route_id,revision:profile.revision});
+          }
+        }
+        const text=wait?'Model list unavailable (HTTP '+wait.providerStatus+'). Retry after '+
+          new Date(Math.ceil(wait.retryAtMs/1000)*1000).toLocaleString()+' (local time).':error.message;
+        this.post({type:'settings-state',busy:false,text,...(activeLookup?{activeLookup,timedOut,...wait}:{})});
+        this.post({type:'status',text:wait||error.code==='provider_key_unavailable'?text:`Model discovery failed: ${error.message} Open Settings to retry.`});
       }
       throw error;
     }finally{key=undefined;}

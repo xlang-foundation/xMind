@@ -6338,3 +6338,28 @@ test('command and worker reviews reject stale cards and require fresh confirmati
   }finally{r.dom.window.close();}
  }
 });
+
+test('saved model discovery honours Retry-After without locking drafts or sending automatically',async()=>{
+ const r=renderer(),doc=r.dom.window.document,notice=doc.getElementById('catalogue-timeout');
+ const route='openai.compatible',activeLookup={id:'one',route,revision:2};
+ try{
+  r.send({type:'provider-profiles',active:'one',routes:[{id:route,provider:'openai-compatible',wire:'chat-completions',discovery:true}],
+    profiles:[{id:'one',provider:'openai-compatible',route_id:route,model:'example',revision:2}]});
+  doc.getElementById('prompt').value='Keep my work';
+  const failed={type:'settings-state',busy:false,activeLookup,providerStatus:503,text:'PRIVATE',retryAtMs:Date.now()+150};
+  r.send(failed);
+  assert.match(notice.textContent,/HTTP 503.*Retry after/);
+  assert.doesNotMatch(notice.textContent,/PRIVATE|timed out/);
+  const count=()=>r.posted.filter(m=>m.type==='retry-model-list').length;
+  assert.equal(notice.querySelector('button').disabled,true);
+  notice.querySelector('button').click();
+  await new Promise(resolve=>setTimeout(resolve,250));
+  assert.equal(count(),0);
+  assert.equal(notice.querySelector('button').disabled,false);
+  notice.querySelector('button').click();
+  assert.equal(count(),1);
+  assert.equal(doc.getElementById('prompt').value,'Keep my work');
+  r.send({...failed,providerStatus:401});
+  assert.equal(notice.hidden,true);
+ }finally{r.dom.window.close();}
+});

@@ -337,3 +337,67 @@ test('only saved active credential discovery can report a background timeout',as
   assert.ok(!JSON.stringify(posted).includes('temporary-key'));
  }finally{controller.dispose();}
 });
+
+test('a provider retry deadline suppresses automatic and early manual model lookups for the same saved revision',async t=>{
+ const {BackendClient}=require('../client');
+ let now=1900000000000;
+ t.mock.method(Date,'now',()=>now);
+ for(const status of [503,429]){
+  const posted=[],until=now+120000;
+  const error=BackendClient.responseError(502,{provider_status:status,retry_at_ms:until,detail:'Temporary refusal'});
+  let calls=0;
+  const owner=new ProviderProfileController({providerProfiles:async()=>registry(),
+   discoverProfileModels:async()=>{if(++calls===1)throw error;return {models:[{id:'recovered'}]};}
+  },m=>posted.push(m));
+  try{
+   await assert.rejects(owner.discover(),e=>e===error);
+   assert.equal(calls,1);
+   const result=posted.find(m=>m.type==='settings-state'&&!m.busy&&m.activeLookup);
+   assert.equal(result.retryAtMs,until);
+   assert.equal(result.providerStatus,status);
+   await owner.retrySavedList(result.activeLookup,()=>assert.fail('early restore'));
+   assert.equal(calls,1);
+   now=until;
+   let restored=false;
+   await owner.retrySavedList(result.activeLookup,()=>{restored=true;});
+   assert.equal(calls,2);
+   assert.ok(restored);
+  }finally{owner.dispose();}
+ }
+});
+
+test('discovery deadlines exclude malformed hints and permanent quota refusals',()=>{
+ const {BackendClient}=require('../client');
+ for(const fields of [{retry_at_ms:1.2},{retry_at_ms:'PRIVATE'},{retry_at_ms:0},{retry_at_ms:1e15},
+  {provider_status:401},{provider_error_code:'insufficient_quota',provider_status:429}]){
+  const error=BackendClient.responseError(502,{provider_status:503,retry_at_ms:1900000000000,...fields});
+  assert.equal(error.retryAtMs,undefined);
+ }
+});
+
+test('discovery wait does not capture another saved revision or an explicit replacement key',async()=>{
+ const {BackendClient}=require('../client');
+ for(const change of ['revision','key']){
+  const state=registry(),posted=[];
+  let calls=0;
+  const owner=new ProviderProfileController({providerProfiles:async()=>structuredClone(state),
+   discoverProfileModels:async(id,route,key)=>{
+    if(++calls===1)throw BackendClient.responseError(502,{provider_status:503,retry_at_ms:Date.now()+60000});
+    assert.equal(key,change==='key'?'replacement-key':undefined);
+    return {models:[{id:'recovered'}]};
+   }
+  },m=>posted.push(m));
+  try{
+   await assert.rejects(owner.discover());
+   if(change==='revision'){
+    state.profiles[0].revision++;
+    state.revision++;
+    await owner.refresh();
+   }
+   await owner.discover(change==='key'?'replacement-key':undefined,'openai','openai.responses');
+   assert.equal(calls,2);
+   assert.equal(posted.findLast(m=>m.type==='settings-state').complete,true);
+   assert.ok(!JSON.stringify(posted).includes('replacement-key'));
+  }finally{owner.dispose();}
+ }
+});

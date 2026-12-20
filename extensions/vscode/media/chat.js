@@ -4685,18 +4685,29 @@ catalogueNotice.id='catalogue-timeout';
 catalogueNotice.hidden=true;
 catalogueNotice.setAttribute('role','status');
 byId('prompt-files').before(catalogueNotice);
-let timedOutProfile;
+let catalogueIssue,catalogueTimer;
 function currentLookup(lookup){
   return lookup&&profileState?.active===lookup.id&&profileState.profiles.some(p=>
     p.id===lookup.id&&p.route_id===lookup.route&&p.revision===lookup.revision);
 }
-function showCatalogueTimeout(lookup){
-  timedOutProfile=lookup;
+function showCatalogueIssue(lookup){
+  clearTimeout(catalogueTimer);
+  catalogueIssue=lookup;
   catalogueNotice.hidden=!lookup;
   catalogueNotice.replaceChildren();
   if(!lookup)return;
   const retry=node('button','Retry model list'),open=node('button','Open settings');
   retry.type=open.type='button';
+  const deadline=providerRetryTime(lookup.providerStatus,undefined,lookup.retryAtMs);
+  if(deadline){
+    const refresh=()=>{
+      if(catalogueIssue!==lookup)return;
+      const remaining=lookup.retryAtMs-Date.now();
+      retry.disabled=remaining>0;
+      if(remaining>0)catalogueTimer=setTimeout(refresh,Math.min(remaining,2147483647));
+    };
+    refresh();
+  }
   retry.onclick=()=>{
     if(!retry.isConnected||retry.disabled||!currentLookup(lookup)||settings.open)return;
     retry.disabled=true;
@@ -4704,7 +4715,8 @@ function showCatalogueTimeout(lookup){
     api.postMessage({type:'retry-model-list',lookup:{id:lookup.id,route:lookup.route,revision:lookup.revision}});
   };
   open.onclick=()=>openSettings();
-  catalogueNotice.append('Model list timed out. Your selected model is unchanged. ',retry,' ',open);
+  const reason=deadline?'Model list unavailable (HTTP '+lookup.providerStatus+'). Retry after '+deadline+' (local time).':'Model list timed out.';
+  catalogueNotice.append(reason+' Your selected model is unchanged. ',retry,' ',open);
 }
 function openSettings(section){
   settingsProfileSelection=profileState?.active||'';byId('provider-key').value='';byId('settings-status').textContent='';
@@ -5116,10 +5128,10 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='restore-prompt'){if(typeof m.prompt==='string'&&m.prompt.length>0&&m.prompt.length<=1024){const prompt=byId('prompt'),value=prompt.value.trim()?prompt.value.trimEnd()+'\n\n'+m.prompt:m.prompt,limit=prompt.maxLength>=0?prompt.maxLength:1048576;if(value.length<=limit){prompt.value=value;prompt.dispatchEvent(new Event('input',{bubbles:true}));prompt.focus();byId('status').textContent='Restore request prepared. Send it when ready using the selected permissions.';}}}
   else if(m.type==='model-list'){renderModels(m.models||[],m.model);}
-  else if(m.type==='provider-clear'){showCatalogueTimeout();profileState=undefined;savedProviders();byId('profile-controls').hidden=true;byId('provider-key').value='';}
+  else if(m.type==='provider-clear'){showCatalogueIssue();profileState=undefined;savedProviders();byId('profile-controls').hidden=true;byId('provider-key').value='';}
   else if(m.type==='provider-profiles'){
     const previous=settings.open?{profile:byId('provider-profile').value,saved:profileState?.profiles.find(profile=>profile.id===byId('provider-profile').value),route:profileState?.routes.find(route=>route.id===byId('provider-name').value)}:undefined;
-    profileState=m;if(timedOutProfile&&!currentLookup(timedOutProfile))showCatalogueTimeout();savedProviders();byId('profile-controls').hidden=false;const profiles=byId('provider-profile');profiles.replaceChildren();
+    profileState=m;if(catalogueIssue&&!currentLookup(catalogueIssue))showCatalogueIssue();savedProviders();byId('profile-controls').hidden=false;const profiles=byId('provider-profile');profiles.replaceChildren();
     for(const profile of m.profiles)profiles.append(savedProfileOption(profile,m.profiles,true));
     const add=node('option','Add profile');add.value='';profiles.append(add);
     const preferred=settings.open&&settingsProfileSelection!==undefined&&(settingsProfileSelection===''||m.profiles.some(profile=>profile.id===settingsProfileSelection))?settingsProfileSelection:m.active;
@@ -5146,10 +5158,14 @@ window.addEventListener('message',event=>{
   else if(m.type==='permission-grants-error'){byId('permission-grants-status').textContent=m.text||'Could not load saved permissions.';}
   else if(m.type==='provider-wire'){const label=byId('provider-mode');label.textContent=m.wire==='gemini-generate-content'?'Gemini GenerateContent':m.wire==='anthropic-messages'?'Claude Messages':providerWireLabel(m.wire)||'';label.hidden=!label.textContent;}
   else if(m.type==='model-list-retry-ended'){
-    if(timedOutProfile&&currentLookup(m.lookup)&&currentLookup(timedOutProfile))showCatalogueTimeout(timedOutProfile);
+    if(catalogueIssue&&currentLookup(m.lookup)&&currentLookup(catalogueIssue))showCatalogueIssue(catalogueIssue);
   }
   else if(m.type==='settings-state'){
-    if(!m.busy&&currentLookup(m.activeLookup))showCatalogueTimeout(m.timedOut?m.activeLookup:undefined);
+    if(!m.busy&&currentLookup(m.activeLookup)){
+      const wait=providerRetryTime(m.providerStatus,undefined,m.retryAtMs);
+      showCatalogueIssue(wait?{...m.activeLookup,providerStatus:m.providerStatus,retryAtMs:m.retryAtMs}:
+        m.timedOut?m.activeLookup:undefined);
+    }
     // Automatic catalogue refreshes must not dismiss Settings or clear an
     // unsent key. Discarded requests may never send a terminal message.
     if(!byId('settings-save').disabled)return;
