@@ -301,6 +301,9 @@ test('restored VS Code conversation renders its transcript and submits a coding 
   const sessionState=view.posted.findLast(message=>message.type==='sessions');
   const transcript=view.posted.findLast(message=>message.type==='history');
   assert.equal(sessionState.selected,run.session_id);
+  assert.equal(sessionState.workspace_id,h.backendOwners[0].metadata.workspace_id);
+  assert.equal(Object.hasOwn(sessionState,'authority_id'),false);
+  assert.equal(Object.hasOwn(sessionState,'root'),false);
   assert.deepEqual(transcript.history.map(message=>message.role),['user','assistant']);
   assert.ok(h.requests.includes(`/v1/sessions/${run.session_id}/messages?limit=40`));
   view.receive({type:'send',prompt:'Update the project and run its build'});

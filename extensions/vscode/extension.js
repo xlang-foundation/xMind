@@ -557,7 +557,14 @@ async function activate(context) {
       await context.workspaceState.update(stateKey,selectedState);
       if(version!==generation||!panel)return;
     }
-    const signature=JSON.stringify([sessionId,sessions.map(item=>[item.id,item.title,item.active===true])]);if(signature!==sessionCatalogueSignature){sessionCatalogueSignature=signature;post({ type: 'sessions', sessions, selected: sessionId });}
+    // Scope drafts and saved file receipts to the attached workspace, including
+    // secondary projects served from the same loopback origin.
+    const workspaceId=workspaceBackend.active?.metadata.workspace_id;
+    const signature=JSON.stringify([workspaceId,sessionId,sessions.map(item=>[item.id,item.title,item.active===true])]);
+    if(signature!==sessionCatalogueSignature){
+      sessionCatalogueSignature=signature;
+      post({type:'sessions',sessions,selected:sessionId,workspace_id:workspaceId});
+    }
     // A broken stream can leave a cached busy run indefinitely. Reuse the
     // session refresh timer and the selected run's committed event cursor.
     // Authentication, identity and consumer errors require user intervention.

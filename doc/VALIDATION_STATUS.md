@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Installed sidebar recovery — 2026-12-19
+
+The [installed Mac workflow](evidence/20261219-read-only-recovery.md#installed-vs-code-recovery-and-return-to-edge)
+found a missing workspace ID in VS Code session updates. With the fix,
+the sidebar protected existing drafts, offered one review for two edits
+and sent one follow-up that Edge also observed. CLI replay after restart
+confirmed both edits and the two completed turns. All 847 extension
+tests and 315 installed renderer tests passed. Linux and Intel Mac
+coverage in this check was limited to external-client packaging.
+
 ## Read-only review after a saved edit — 2026-12-19
 
 [Edge recovery from a failed turn](evidence/20261219-read-only-recovery.md)
