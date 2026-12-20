@@ -25,10 +25,24 @@ const {chromium}=createRequire(join(linux?'/':base,'package.json'))('playwright-
 const key=randomBytes(24).toString('hex'),token=randomBytes(32).toString('hex');
 const workspace=join(base,'vue-benchmark'),db=join(base,'catalogue-'+randomBytes(8).toString('hex')+'.sqlite');
 let first=0,reads=0,chats=0;
+const started=[Promise.withResolvers(),Promise.withResolvers()];
+const release=[Promise.withResolvers(),Promise.withResolvers()];
+const otherKey=randomBytes(24).toString('hex');
+let unsaved=0;
 const peer=createServer({key:fs.readFileSync(linux?'/outage.key':privateKey),cert:fs.readFileSync(ca)},async(req,res)=>{
+ if(req.method==='GET'&&req.url==='/v1/models'&&req.headers.authorization==='Bearer '+otherKey){
+  unsaved++;
+  res.writeHead(200,{'Content-Type':'application/json'});
+  res.end(JSON.stringify({object:'list',data:[{object:'model',id:'unsaved-only'}]}));
+  return;
+ }
  assert.ok(req.headers.authorization==='Bearer '+key);
  if(req.method==='GET'&&req.url==='/v1/models'){
-  if(++reads===1){
+  const index=reads++;
+  if(index>1){res.writeHead(500);res.end();return;}
+  started[index].resolve();
+  await release[index].promise;
+  if(index===0){
    first=Date.now();
    res.writeHead(503,{'Content-Type':'application/json','Retry-After':'5'});
    res.end('{"error":{"message":"PRIVATE_FIXTURE"}}');
@@ -41,14 +55,15 @@ const peer=createServer({key:fs.readFileSync(linux?'/outage.key':privateKey),cer
   return;
  }
  assert.equal(req.url,'/v1/chat/completions');
- assert.equal(++chats,1);
+ assert.ok(++chats<=2);
  let body='';
  for await(const piece of req)body+=piece;
  const request=JSON.parse(body);
- assert.ok(request.messages.at(-1).content.includes('17 plus 6'));
+ assert.ok(request.messages.at(-1).content.includes(chats===1?'17 plus 6':'Double the previous result'));
+ if(chats===2)assert.ok(request.messages.some(m=>m.role==='assistant'&&m.content.includes('The sum is 23.')));
  assert.equal(request.tools?.length??0,0);
  res.writeHead(200,{'Content-Type':'text/event-stream'});
- for(const event of [{choices:[{index:0,delta:{content:'The sum is 23.'},finish_reason:null}]},
+ for(const event of [{choices:[{index:0,delta:{content:chats===1?'The sum is 23.':'Twice that is 46.'},finish_reason:null}]},
   {choices:[{index:0,delta:{},finish_reason:'stop'}]},
   {choices:[],usage:{prompt_tokens:100,completion_tokens:10,total_tokens:110,prompt_tokens_details:{cached_tokens:20}}}])
   res.write('data: '+JSON.stringify(event)+'\n\n');
@@ -82,6 +97,35 @@ try{
   headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
   body:JSON.stringify({id:'local',route_id:'openai.compatible',model:'handoff-test',api_key:key,activate:true,expected_revision:0})});
  assert.equal(configured.status,200);
+ const lookup=api_key=>fetch(api+'/v1/provider/profiles/models',{method:'POST',
+  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  body:JSON.stringify({id:'local',route_id:'openai.compatible',expected_revision:1,api_key}),
+  signal:AbortSignal.timeout(8000)});
+ // Hold the UI's lookup open. Of two more callers only one may share
+ // the pending result. Leave native HTTP workers free for other traffic.
+ async function overlap(index){
+  await Promise.race([started[index].promise,new Promise((_,reject)=>
+   setTimeout(()=>reject(Error('Missing upstream lookup')),8000).unref())]);
+  const pending=[lookup(),lookup()];
+  const {i,response}=await Promise.race(pending.map(async(p,i)=>({i,response:await p})));
+  assert.equal(response.status,409);
+  assert.match((await response.json()).detail,/already in progress/);
+  assert.equal(reads,index+1);
+  if(index===0){
+   const independent=await lookup(otherKey);
+   assert.equal(independent.status,200);
+   assert.deepEqual((await independent.json()).models,[{id:'unsaved-only'}]);
+   assert.equal(unsaved,1);
+  }else{
+   assert.equal(await q('prompt').inputValue(),'Keep this unsent draft');
+   await q('prompt').fill('No tools. Double the previous result.');
+   await q('send').click({timeout:3000});
+   await page.getByText('Twice that is 46.',{exact:true}).first().waitFor({timeout:4000});
+   await q('prompt').fill('Draft during lookup');
+  }
+  release[index].resolve();
+  return pending[1-i];
+ }
  browser=await chromium.launch(linux?{executablePath:'/usr/bin/chromium',headless:true}:
   {channel:'msedge',headless:true,args:['--use-mock-keychain']});
  const page=await browser.newPage({viewport:{width:1520,height:920}});
@@ -89,9 +133,12 @@ try{
  const q=id=>page.locator('#'+id);
  const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/provider/profiles/models'));
  await page.goto(ui);
+ const duplicate=await overlap(0);
+ assert.equal(duplicate.status,502);
  const failed=await response;
  assert.equal(failed.status(),502);
  const detail=await failed.json();
+ assert.deepEqual(await duplicate.json(),detail);
  assert.equal(detail.provider_status,503);
  assert.ok(detail.retry_at_ms>=first+5000&&detail.retry_at_ms<=Date.now()+5000);
  assert.ok(!JSON.stringify(detail).includes('PRIVATE_FIXTURE'));
@@ -116,17 +163,22 @@ try{
  await page.waitForFunction(()=>document.querySelector('#catalogue-timeout button')?.disabled===false);
  assert.equal(reads,1);
  await retry.click();
+ const recovered=await overlap(1);
+ assert.equal(recovered.status,200);
+ assert.deepEqual((await recovered.json()).models.map(m=>m.id).sort(),['alternate-test','handoff-test']);
  await banner.waitFor({state:'hidden'});
  assert.equal(reads,2);
- assert.equal(chats,1);
+ assert.equal(chats,2);
  assert.equal(await q('model').inputValue(),selected);
  assert.ok((await q('model').locator('option').allTextContents()).includes('alternate-test'));
- assert.equal(await q('prompt').inputValue(),'Keep this unsent draft');
+ assert.equal(await q('prompt').inputValue(),'Draft during lookup');
  store=new DatabaseSync(db,{readOnly:true});
- assert.deepEqual(store.prepare('select state from runs').all().map(r=>r.state),['completed']);
+ assert.deepEqual(store.prepare('select state from runs').all().map(r=>r.state),['completed','completed']);
+ assert.equal(store.prepare('select count(distinct session_id) n from runs').get().n,1);
  assert.equal(store.prepare('select count(*) n from operations').get().n,0);
  console.error('CATALOGUE DELAY PASS',process.platform,browser.version(),reads,'catalogue calls',chats,'chat');
 }finally{
+ for(const held of release)held.resolve();
  store?.close();
  await browser?.close();
  if(owner.exitCode===null)owner.kill();

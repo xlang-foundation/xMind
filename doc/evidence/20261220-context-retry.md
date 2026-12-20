@@ -217,3 +217,29 @@ guest (ct1653). It includes an unrelated original task, quoted draft,
 duplicate divider, read-only history, missing history and repeated valid
 drafts. The initial ct1652 compile failed on a duplicate test variable
 name. Renaming that variable fixed the build.
+
+## Deployment and package checks
+
+Trial mac1654 linked the regular Mac executable without the TLS test
+override. SHA-256 was
+`cb0ea343ab71cb43b854e4396eb0764fb53f1887c3dc55b13b271c761dcb8c9f`.
+The isolated Edge approval test (mac1655) and application CLI contract
+(mac1656) passed before switching the idle launcher. Both SQLite backups
+passed quick_check and seven table counts matched across restart. The
+previous executable and launcher were retained.
+
+The updated Linux ARM64 runtime passed the
+[offline upgrade procedure](20261220-linux-runtime-upgrade.md) with
+linux-xmindct1646, ax1608.bin and linux-xmind1531. Trial
+desktop-20261220T162917Z-53983 verified the installed UI, approval,
+rollback, reinstall and launcher removal.
+
+In live1658, Edge 159.0.4402.72 sent a new read-only question about the
+Vue package manager and test script. Mac session
+`a43e8b55050f38c8673dda5e7b6d0b32` recorded a read of package.json. Run
+`1e399ca0853e4f9fb26009bf6d9beaeb` ended with CantorServe HTTP 503 after
+30.10 s at 16:29:04 UTC on December 20. The recorded response ID was
+`ccf9c9768222466ab17d0da7a8b4e00a`. There were no effect operations.
+Edge showed the failure after reload. The answer-dependent follow-up
+was skipped. Git status and the tracked diff matched across the test.
+The status alone does not establish the provider's underlying cause.

@@ -77,3 +77,56 @@ inventories serially against the native ASGI fixture. All 1,283 passed
 with zero skips. Controller tests included both 429 and 503, a changed
 revision, a replacement credential, malformed hints and permanent quota
 refusal. The live personal backend was left running on its prior build.
+
+## Overlapping requests before the first response
+
+The original runtime (cat1660) sent three upstream requests for one
+saved profile before the first response. The POSIX launcher now shares
+the pending result between two callers with the same saved profile ID
+and expected settings revision. One extra caller can wait on the owner.
+Further simultaneous requests for that binding receive HTTP 409 so
+the four HTTP workers cannot all wait for the same result. A new key
+bypasses sharing. No credential enters the shared result, and completion
+retains no cached model list. Both clients check the current settings
+revision before returning models. Chat runs independently.
+
+Repeat the controlled TLS check above. The test holds each of two
+upstream requests while two more clients request the saved model list.
+One receives 409 and the other gets the original result, first a wrapped
+503 with a shared deadline and then a successful model list. A separate
+unsaved key receives only its own list. The UI reload during the wait
+produces no new upstream request. Browser chat completes once during
+the deadline and again while two callers await the successful lookup.
+The second request must include the first reply. An unsent draft and
+the selected model survive, and the journal must contain two completed
+turns in one session without effect operations.
+
+| Trial | Runtime | Browser | Saved lookups | Chat turns |
+| --- | --- | --- | ---: | ---: |
+| cat1665 | Mac ARM64 | Edge 159.0.4402.72 | 2 | 2 |
+| cat1666 | Linux ARM64 guest | Chromium 150.0.7871.100 | 2 | 2 |
+
+The earlier one-turn variants cat1662 and cat1664 also passed. Input
+hashes matched. Mac TLS test executable SHA-256 was
+`542f0a96149cbdc353a5457fbc644c5761ef12e64d6ce2361300a51547ba10fc`.
+Linux SHA-256 was
+`17cb766d45f6c03c9917bf388b7740b4d2f6b7a15e6d5210917d45587c46ef9e`.
+The [Linux package check](20261220-linux-runtime-upgrade.md) passed
+with linux-xmindcat1663 and peer ax1608.bin in
+desktop-20261220T163420Z-58404.
+
+The normal Mac build mac1667 (SHA-256
+`aef85ba132e2bece17b155245e6fbcd607fce216101264cadb0c3d8951f091b1`)
+passed the Edge approval test mac1668 and application CLI test mac1669.
+Both backups passed quick_check and all seven table counts matched
+before and after the idle service restart. The prior executable and
+launcher remain available.
+
+Live trial live1672 opened the Vue benchmark in two separate Edge
+contexts. Model-list requests began 3,950 ms apart. Both returned
+local HTTP 504 within 2 ms of each other, 30,040 ms after the first
+request began. Send and Retry remained available in both pages and
+the model selection was unchanged. Only the controlled peer counts
+upstream requests directly. This trial sent no chat. The previous
+[live inference failure](20261220-context-retry.md#deployment-and-package-checks)
+remains unresolved.

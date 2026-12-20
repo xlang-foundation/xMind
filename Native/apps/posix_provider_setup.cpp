@@ -5,6 +5,7 @@
 #include <mutex>
 #include <map>
 #include <chrono>
+#include <future>
 #include "agentflow/http_stream_transport.hpp"
 
 namespace agentflow {
@@ -33,6 +34,15 @@ class StoredPosixProviderSetup final : public PosixProviderSetup {
     struct Delay { std::int64_t revision, until; int status; };
     using Delays = std::map<std::string, Delay>;
     std::shared_ptr<Delays> delays_ = std::make_shared<Delays>();
+    // A reload or a second client can join one saved-key lookup. Limit
+    // followers so a burst of refreshes cannot occupy all four HTTP workers.
+    using Models = std::vector<std::string>;
+    struct Lookup {
+        std::shared_future<Models> result;
+        bool joined = false;
+    };
+    using Lookups = std::map<std::pair<std::string,std::int64_t>, Lookup>;
+    std::shared_ptr<Lookups> lookups_ = std::make_shared<Lookups>();
     static std::int64_t now_ms() {
         using namespace std::chrono;
         return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
@@ -79,7 +89,7 @@ public:
     // conversation-specific model selection belongs to the workspace.
     StoredPosixProviderSetup(const StoredPosixProviderSetup& owner, PersistenceService& sessions)
         : route_(owner.route_), catalogue_(owner.catalogue_), profiles_(owner.profiles_),
-          store_(sessions), mutations_(owner.mutations_), delays_(owner.delays_) {}
+          store_(sessions), mutations_(owner.mutations_), delays_(owner.delays_), lookups_(owner.lookups_) {}
     std::unique_ptr<PosixProviderSetup> for_workspace(PersistenceService& sessions) override {
         return std::make_unique<StoredPosixProviderSetup>(*this,sessions);
     }
@@ -167,6 +177,9 @@ public:
             throw Conflict("Provider profile discovery revision changed");
         const bool saved = key.view().empty();
         const auto profile = std::ranges::find(state.profiles, id, &SavedProviderProfile::id);
+        const auto binding = std::pair{id,expected_revision};
+        std::promise<Models> producer;
+        std::shared_future<Models> joined;
         if (saved) {
             if (profile == state.profiles.end())
                 throw std::invalid_argument("New provider profile discovery requires a key");
@@ -180,26 +193,58 @@ public:
                     refusal.retry_at_ms = wait->second.until;
                     throw refusal;
                 }
+                auto [lookup, inserted] = lookups_->try_emplace(binding);
+                if (inserted) lookup->second.result = producer.get_future().share();
+                else {
+                    if (lookup->second.joined)
+                        throw Conflict("Model discovery already in progress for this profile");
+                    lookup->second.joined = true;
+                    joined = lookup->second.result;
+                }
             }
-            key = saved_key(id);
+            if (joined.valid()) {
+                while (joined.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready)
+                    if (cancel.stop_requested()) throw TransportCancelled("Model discovery cancelled");
+                if (cancel.stop_requested()) throw TransportCancelled("Model discovery cancelled");
+                const auto& result = joined.get();
+                if (profiles_->snapshot().revision != expected_revision)
+                    throw Conflict("Provider profile changed during model discovery");
+                return result;
+            }
         }
-        std::vector<std::string> models;
-        try {
-            models = discover_provider_models(catalogue_, key, cancel);
-        } catch (const ProviderHttpError& error) {
-            if (saved && (error.status == 429 || error.status == 503) && error.code != "insufficient_quota" &&
-                error.retry_at_ms && *error.retry_at_ms > now_ms() && *error.retry_at_ms <= 253402300799999LL) {
-                std::lock_guard guard(*mutations_);
-                auto& wait = (*delays_)[id];
-                if (wait.revision < profile->revision ||
-                    (wait.revision == profile->revision && wait.until < *error.retry_at_ms))
-                    wait = {profile->revision, *error.retry_at_ms, error.status};
+        const auto discover = [&]() -> Models {
+            if (saved) key = saved_key(id);
+            Models models;
+            try {
+                models = discover_provider_models(catalogue_, key, cancel);
+            } catch (const ProviderHttpError& error) {
+                if (saved && (error.status == 429 || error.status == 503) && error.code != "insufficient_quota" &&
+                    error.retry_at_ms && *error.retry_at_ms > now_ms() && *error.retry_at_ms <= 253402300799999LL) {
+                    std::lock_guard guard(*mutations_);
+                    auto& wait = (*delays_)[id];
+                    if (wait.revision < profile->revision ||
+                        (wait.revision == profile->revision && wait.until < *error.retry_at_ms))
+                        wait = {profile->revision, *error.retry_at_ms, error.status};
+                }
+                throw;
             }
+            if (profiles_->snapshot().revision != expected_revision)
+                throw Conflict("Provider profile changed during model discovery");
+            return models;
+        };
+        if (!saved) return discover();
+        try {
+            auto models = discover();
+            std::lock_guard guard(*mutations_);
+            producer.set_value(models);
+            lookups_->erase(binding);
+            return models;
+        } catch (...) {
+            std::lock_guard guard(*mutations_);
+            lookups_->erase(binding);
+            producer.set_exception(std::current_exception());
             throw;
         }
-        if (profiles_->snapshot().revision != expected_revision)
-            throw Conflict("Provider profile changed during model discovery");
-        return models;
     }
 
     ProviderProfileRuntimeMetadata save_profile(std::string id, std::string route, std::string model,
