@@ -463,7 +463,8 @@
        total!==passed+failed+skipped+todo+cancelled)return '';
     if(total===0)return runner+' reported 0 tests · No tests ran';
     return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
-      (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
+      (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'')+
+      (!passed&&!failed&&!cancelled?' · No pass or fail result':'');
   }
   function processReceipt(item){
     if(item.tool!=='run_process'||!['succeeded','failed'].includes(item.state))return;

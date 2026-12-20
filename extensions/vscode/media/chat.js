@@ -1082,7 +1082,8 @@ function reportedTestLabel(value){
      total!==passed+failed+skipped+todo+cancelled)return '';
   if(total===0)return runner+' reported 0 tests · No tests ran';
   return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+
-    (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'');
+    (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'')+
+    (!passed&&!failed&&!cancelled?' · No pass or fail result':'');
 }
 function terminationSignal(result){
   const signal=result.termination_signal;
@@ -2115,6 +2116,8 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
       facts.tests=tests;
       facts.testRatio=item.reported_tests.total
         ?item.reported_tests.passed+'/'+item.reported_tests.total+' tests passed':'0 tests reported';
+      if(item.reported_tests.total&&!item.reported_tests.passed&&!item.reported_tests.failed&&!item.reported_tests.cancelled)
+        facts.testRatio='No pass or fail result';
       facts.testFailure=item.reported_tests.failed>0;
       facts.emptyTests=item.reported_tests.total===0;
       facts.cancelledTests=item.reported_tests.cancelled>0;

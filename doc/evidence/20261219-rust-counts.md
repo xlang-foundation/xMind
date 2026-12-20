@@ -43,3 +43,31 @@ application client and usage schema. Both guest exits and hashes matched.
 | Mac xmind | d1a5fa7eac4b2e41a848bbb64c3e8073d963408829cdeeffe437772df109937c |
 | Linux xmind | 6c0f97b32d3f79e8f80a1aaa1834822773b5be50d35d23b3d33767f51660d249 |
 | protocol917.cpio | ce5d32d984937f2e7eceb0da39844f35b494efc2234d239c05816d73fa1f0135 |
+
+## A successful command can have no passing tests
+
+Build the harness above with `rustc --test` and run the binary with
+`--exact remote`. On this Mac the process exited zero with 0 passed,
+0 failed, 1 ignored and 2 filtered out. The parser returned one selected
+test and one skip. The new command contract failed against the previous
+agent with `ignored-only run looked verified`.
+
+Run `ctest -R '^native_posix_commands_contract$' --output-on-failure`
+after building. It checks the guidance, recorded counts and final
+verification warning, mixed todo and skipped results, partial cancellation
+and a later valid pass. The browser layout and VS Code renderer tests
+exercise the new label using receipts. The Edge check covers startup,
+workspace, composer, Activity and Metrics. It does not run Rust through
+the provider.
+
+Mac CTest passed 60/60 in 39.59 seconds. The browser and editor suite
+passed 1,212 tests with zero skips. The idle service restart preserved
+both workspace snapshots. Linux 6.12.115-0-virt ARM64 passed commands,
+application_cli and web_ui in local guests. Edge 159.0.4402.72 on the
+Mac passed startup against both operating systems.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Mac xmind | b3ec34383f483853247e1c4693dca69bfc7f18b685e61b72997e862ee95226de |
+| Linux xmind | 647f1653d0d6d8123e70bac70ead680a59c089a7341a49875e73101616537fbf |
+| protocol920.cpio | db83ae4b764731f851e3c01980525e1b9cd72c823dbaf153991094391aa5c323 |

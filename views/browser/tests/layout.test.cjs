@@ -946,6 +946,11 @@ test('command activity joins exact process receipts in either order and exposes 
     operations(item);tool(item.id,'tool.started');tool(item.id,'tool.failed',{exit_code:item.id==='conflict'?1:134});
     assert.doesNotMatch(Array.from(rows()).at(-1).getAttribute('aria-label'),/Signal/);
   }
+  const ignored=receipt('ignored',0);
+  ignored.result_json=JSON.stringify({...JSON.parse(ignored.result_json),truncated:false});
+  ignored.reported_tests={runner:'Rust',total:1,passed:0,failed:0,skipped:1,todo:0};
+  operations(ignored);tool('ignored','tool.started');tool('ignored','tool.completed',{exit_code:0});
+  assert.match(Array.from(rows()).at(-1).textContent,/Exit 0.*Rust reported 1 test.*1 skipped.*No pass or fail result/);
   const rust=receipt('rust',101);
   rust.result_json=JSON.stringify({...JSON.parse(rust.result_json),truncated:false});
   rust.reported_tests={runner:'Rust',total:3,passed:1,failed:1,skipped:1,todo:0};

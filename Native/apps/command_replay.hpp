@@ -282,6 +282,7 @@ class CommandReplay {
     bool failed_without_arguments_ = false;
     std::string latest_tests_;
     int latest_failed_tests_=0;
+    std::string incomplete_tests_;
     bool build_driver_=false;
     bool shell_test_=false;
     // Output can echo arbitrary commands. Cite adjacent lines only, never
@@ -663,6 +664,9 @@ public:
         }
         if(latest_tests_==no_tests)
             return "\n\n**xMind verification** · No tests ran. Check the test selection.";
+        if(!incomplete_tests_.empty())
+            return "\n\n**xMind verification** · "+incomplete_tests_+
+                (*latest_exit_?" Command exit code "+std::to_string(*latest_exit_)+".":"");
         if(*latest_exit_!=0&&!latest_tests_.empty())
             return "\n\n**xMind verification** · The test command failed with exit code "+
                 std::to_string(*latest_exit_)+".";
@@ -844,11 +848,12 @@ public:
             "Never include a new recipe check in a child program's count.";
         if(!latest_tests_.empty())info+=" Latest test runner summary: "+latest_tests_+
             " Distinguish tests from files. Report these counts and the observed exit separately. Limit claims to this invocation. Do not imply the entire project was tested.";
+        if(!incomplete_tests_.empty())info+=" "+incomplete_tests_+" Do not claim verification succeeded.";
         if(!file_changes_)return info;
         info+=" This turn applied "+applied_files()+". "
               "Acknowledge the applied changes even if no further edits are needed.";
         if(exit_after_write_)info+=" The latest command after the last change returned exit code "+
-            std::to_string(*exit_after_write_)+". Use its receipt. Do not repeat completed verification.";
+            std::to_string(*exit_after_write_)+". Use its receipt. Respect retry limits.";
         else info+=" No command or validation exit was recorded after the latest file change. "
             "Describe the saved change and its intended effect. Do not say the issue is resolved, the build succeeded, "
             "tests passed or no further action is needed. Earlier results do not verify this revision. "
@@ -862,6 +867,8 @@ public:
         if(latest_tests_==no_tests)
             return "**xMind test record** · The latest runner reported "+latest_tests_+
                    " Check the test selector and working directory in Activity.\n\n";
+        if(!incomplete_tests_.empty())
+            return "**xMind test record** · The latest runner reported "+latest_tests_+" "+incomplete_tests_+"\n\n";
         const auto citation=build_driver_?build_excerpt_.citation(reply):std::string{};
         for(auto& c:reply)if(c>='A'&&c<='Z')c+='a'-'A';
         if(build_driver_&&claims_combined_count(reply)){
@@ -997,6 +1004,7 @@ public:
             build_driver_=false;
             latest_tests_.clear();
             latest_failed_tests_=0;
+            incomplete_tests_.clear();
         }
         if (id.empty()) {
             if ((call.name=="edit_file" || call.name=="create_file") && write_receipt(result)){
@@ -1005,6 +1013,7 @@ public:
                 invalidate_inputs(call,result,false);
                 latest_tests_.clear();
                 latest_failed_tests_=0;
+                incomplete_tests_.clear();
                 shell_test_=false;
                 build_driver_=false;
                 examples_.clear();
@@ -1041,7 +1050,14 @@ public:
             if(build_driver_)build_excerpt_=*code==0?build_excerpt(result):BuildExcerpt{};
         }
         latest_tests_=test_summary(result);
-        if(!latest_tests_.empty())latest_failed_tests_=result.at("reported_tests").at("failed").get<int>();
+        if(!latest_tests_.empty()){
+            const auto& counts=result.at("reported_tests");
+            latest_failed_tests_=counts.at("failed").get<int>();
+            if(counts.value("cancelled",0)>0)
+                incomplete_tests_="The runner reported cancelled tests. Verification is incomplete.";
+            else if(counts.at("total")!=0&&counts.at("passed")==0&&!latest_failed_tests_)
+                incomplete_tests_="No test passed or failed. All selected tests were skipped or marked todo.";
+        }
         if(file_changes_)exit_after_write_=*code;
         ++finished_;
         Receipt receipt{result.at("operation_id").get<std::string>(),*code};

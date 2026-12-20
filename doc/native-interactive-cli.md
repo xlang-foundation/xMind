@@ -1626,7 +1626,9 @@ attempt and its `tool` and `state`, even if a later attempt succeeded.
   When CTest prints only its project header on stdout and the exact
   no-tests diagnostic on stderr, the CLI reports `total: 0`. This means
   no tests ran, even when the process exited zero. Both streams must be
-  complete. Require a positive test count before declaring a pass.
+  complete. Require at least one passing test, no failures or cancellations,
+  and a successful exit before reporting a pass. Report skips and todo
+  separately. A selection consisting only of skips and todo has no verdict.
   Missing counts mean unknown. The runner can print arbitrary output.
   Keep its counts separate from the observed process exit code and from
   any independent verification. No test names or raw output are copied

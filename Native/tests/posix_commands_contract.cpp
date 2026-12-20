@@ -687,6 +687,21 @@ void reported_tests_contract(){
     require(replay.verification_footer().find("No tests ran")!=std::string::npos,"empty selection needs verification");
     require(replay.test_record("The check succeeded.").find("0 tests")!=std::string::npos&&
             replay.guidance().find("No test passed")!=std::string::npos,"empty selection looked successful");
+    response["reported_tests"]=Counts{1,0,0,1}.summary("Rust");
+    run();
+    require(replay.verification_footer().find("No test passed")!=std::string::npos&&
+            replay.test_record("The check succeeded.").find("1 skipped")!=std::string::npos&&
+            replay.guidance().find("No test passed")!=std::string::npos,"ignored-only run looked verified");
+    response["reported_tests"]=Counts{2,0,0,1,1}.summary("Node");
+    run();
+    require(replay.test_record("Done.").find("1 todo")!=std::string::npos,"todo and skipped looked verified");
+    response["reported_tests"]=Counts{2,1,0,0,0,1}.summary("Node");
+    run();
+    require(replay.verification_footer().find("cancelled")!=std::string::npos&&
+            replay.test_record("Done.").find("1 cancelled")!=std::string::npos,"partial cancellation hidden");
+    response["reported_tests"]=expected;
+    run();
+    require(replay.verification_footer().empty()&&replay.test_record("Done.").empty(),"stale incomplete verdict");
     response["reported_tests"]=footer(aborted+detail);
     run();
     require(replay.test_record("All tests passed").find("1 cancelled")!=std::string::npos&&
