@@ -31,9 +31,18 @@ export function channel(input, output, guest = false, liveBuild = false, receipt
   return {
     accept: (socket) => add(guest ? -++count : ++count, socket),
     stop,
-    async read(ready, restart) {
+    async read(ready, restart, reviewChange) {
       for await (const line of lines) {
         if (line === "stop" && guest) break;
+        if (guest && reviewChange && (line === "review-delete" || line === "review-recreate")) {
+          await reviewChange(line.slice(7));
+          output.write("review-changed\n");
+          continue;
+        }
+        if (!guest && reviewChange && line === "review-changed") {
+          reviewChange();
+          continue;
+        }
         if (line === "restart" && guest && restart) {
           await restart();
           continue;

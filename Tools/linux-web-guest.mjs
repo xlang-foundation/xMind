@@ -139,7 +139,8 @@ try {
   const relay = live && !outage && (await live.listen(bridge));
   process.stdout.write("ready\n");
   try {
-    await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined);
+    await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined,
+      handoffCheck ? outage.changeDuringReview : undefined);
     audit?.();
     await outage?.close();
     stall?.audit();

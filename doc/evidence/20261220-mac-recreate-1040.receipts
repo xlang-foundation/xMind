@@ -1,0 +1,11 @@
+HANDOFF model 1
+HANDOFF CLI 0a5ef0f94c04a22671ad7add56706030 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF protected {"mode":"recreate","session":"0a5ef0f94c04a22671ad7add56706030","run":"416bd38a599acbffcf838fd14fbef174","operation":"e9020bd64bf3621a58455a595e48dc13","reason":"creation_precondition_failed","calls":2,"operationState":"failed","terminal":"run.failed","diagnostic":"file_version_conflict","totalTokens":223,"sha256":"5418f168e03d90271daa30a41eaad0f476efadfd8629705dbdada4320946b84d"}
+EDGE approve {"session":"0a5ef0f94c04a22671ad7add56706030","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"a43c34c820d2880c4e9b2fc4296265be"}
+EDGE approve {"session":"0a5ef0f94c04a22671ad7add56706030","run":"79dcf05817f0c9abea47eedfa22c4d9e","operation":"f52db581eb42664af8e271063c0ced6f-0"}
+EDGE RESTORE delete f52db581eb42664af8e271063c0ced6f-0
+EDGE approve {"session":"0a5ef0f94c04a22671ad7add56706030","run":"416bd38a599acbffcf838fd14fbef174","operation":"e9020bd64bf3621a58455a595e48dc13"}
+EDGE conflict {"phase":"live","mode":"recreate","session":"0a5ef0f94c04a22671ad7add56706030","run":"416bd38a599acbffcf838fd14fbef174","operation":"e9020bd64bf3621a58455a595e48dc13"}
+EDGE conflict {"phase":"reload","mode":"recreate","session":"0a5ef0f94c04a22671ad7add56706030","run":"416bd38a599acbffcf838fd14fbef174","operation":"e9020bd64bf3621a58455a595e48dc13"}

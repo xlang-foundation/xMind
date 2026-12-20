@@ -195,6 +195,68 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     });
   }
   const scoped = ["--workspace", root];
+  let conflict;
+  function changeDuringReview(mode) {
+    assert.ok(!conflict && ["delete", "recreate"].includes(mode));
+    const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", {readOnly:true});
+    try {
+      const rows = db.prepare("select id,run_id,tool,arguments from operations where state='awaiting_approval'").all();
+      assert.equal(rows.length, 1);
+      const op = rows[0], plan = JSON.parse(op.arguments);
+      const removing = mode === "delete";
+      assert.equal(op.tool, removing ? "patch_file" : "create_file");
+      assert.equal(plan.path, "clamp.cjs");
+      assert.equal(plan.before_content, removing ? source : "");
+      assert.equal(plan.after_content, removing ? "" : source);
+      assert.equal(calls, 2);
+      const suffix = "// Independent developer change while review is open.\n";
+      const expected = (removing ? source : "") + suffix;
+      if (removing) {
+        assert.equal(plan.action, "delete");
+        assert.equal(readFileSync(file, "utf8"), source);
+        appendFileSync(file, suffix, {flag:constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW});
+      } else {
+        writeFileSync(file, expected, {flag:"wx"});
+      }
+      local?.files.get("clamp.cjs").push(expected);
+      assert.equal(readFileSync(file, "utf8"), expected);
+      conflict = {mode, expected, run:op.run_id, operation:op.id, tool:op.tool};
+    } finally {
+      db.close();
+    }
+  }
+  async function auditConflict(db) {
+    const {mode, expected, run, operation, tool} = conflict;
+    const row = db.prepare("select state,result from operations where run_id=? and id=?").get(run, operation);
+    assert.equal(row.state, "failed");
+    const reason = mode === "delete" ? "removal_precondition_failed" : "creation_precondition_failed";
+    assert.equal(JSON.parse(row.result).reason, reason);
+    const [event] = db.prepare("select payload from events where run_id=? and kind='run.failed'").all(run);
+    assert.equal(JSON.parse(event.payload).reason, "file_version_conflict");
+    const count = mode === "delete" ? 2 : 3;
+    assert.equal(db.prepare("select count(*) n from operations").get().n, count);
+    assert.equal(db.prepare("select count(*) n from runs").get().n, count);
+    assert.equal(calls, 2);
+    const host = await readTurnOutcomes({
+      program, port:Number(port), token:auth, workspace:root,
+      checkpoint:{run_id:run, session_id:session}, terminal:"run.failed",
+    });
+    assert.deepEqual(host.operations, [{operation_id:operation, tool, state:"failed"}]);
+    const replay = await cli([...scoped, "watch", run, "--after", "0", "--jsonl", "--diagnostics"], "", 1);
+    assert.equal(replay.at(-1).kind, "run.failed");
+    assert.equal(replay.at(-1).payload.reason, "file_version_conflict");
+    assert.ok(replay.every(e => e.run_id === run));
+    const [usage] = await cli([...scoped, "usage", session, "--diagnostics", "--json"]);
+    assert.equal(usage.turns.at(-1).run_id, run);
+    assert.equal(usage.turns.at(-1).failure_reason, "file_version_conflict");
+    assert.equal(usage.summary.total.value, 223);
+    assert.equal(readFileSync(file, "utf8"), expected);
+    assert.equal(readFileSync(root + "/clamp.test.cjs", "utf8"), test);
+    assert.equal(readFileSync(root + "/reversed.test.cjs", "utf8"), reversed);
+    console.error("HANDOFF protected", JSON.stringify({mode, session, run, operation, reason, calls,
+      operationState:host.operations[0].state, terminal:replay.at(-1).kind, diagnostic:replay.at(-1).payload.reason,
+      totalTokens:usage.summary.total.value, sha256:createHash("sha256").update(expected).digest("hex")}));
+  }
   return {
     auth,
     base: "https://127.0.0.1:" + peer.address().port + "/v1",
@@ -265,6 +327,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       );
       assert.ok(!existsSync(file));
     },
+    changeDuringReview,
     get failure() { return failure; },
     dispose() {
       peer.close();
@@ -274,6 +337,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       this.dispose();
       if (failure) throw failure;
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
+      if (conflict) {
+        try { return await auditConflict(db); } finally { db.close(); }
+      }
       const runs = db
         .prepare("select id,session_id,state from runs order by rowid")
         .all();

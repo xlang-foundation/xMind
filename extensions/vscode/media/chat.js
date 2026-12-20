@@ -2531,7 +2531,7 @@ function runFailure(data,runId,seq){
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
     :data?.reason==='file_version_conflict'
-    ?'The file changed or was busy. xMind stopped before applying this edit and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
+    ?'The file changed or was busy. xMind stopped before applying this change and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
     :data?.reason==='repeated_edit_conflict'
     ?'The same edit failed to match three times. None of those attempts changed the file. xMind stopped and skipped the remaining actions. Review earlier changes in Activity and specify the surrounding lines before retrying.'
     :data?.reason==='repeated_read'
@@ -2852,6 +2852,12 @@ function operations(items){
         if(typeof plan.path!=='string'||!plan.path.trim()||typeof before!=='string'||typeof plan.after_content!=='string'||
           (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
         section.append(node('strong',plan.path));
+        if(item.tool==='create_file'&&item.state==='failed'){
+          let receipt;
+          try{receipt=JSON.parse(item.result_json);}catch{}
+          if(receipt?.reason==='creation_precondition_failed')
+            section.append(node('p','Creation stopped. xMind could not confirm that the path was available. Check the current file and parent folder before trying again.','file-conflict inspection-note'));
+        }
         diagnostic=syntaxReview(section,plan.path,before,plan.after_content);
         if(item.tool==='replace_file')fileDelta(section,before,plan.after_content,item.state==='succeeded',plan.path);
         section.append(node('div','Before'),node('pre',before,'before'),node('div','After'),node('pre',plan.after_content,'after'));
@@ -2868,7 +2874,9 @@ function operations(items){
         if(patch.action==='delete'&&patch.posix_removal_version===1){
           let receipt;
           try{receipt=JSON.parse(item.result_json);}catch{}
-          if(item.state==='failed'&&receipt?.reason==='server_restart'&&receipt.rollback==='original_verified'&&
+          if(item.state==='failed'&&receipt?.reason==='removal_precondition_failed'){
+            section.append(node('p','Deletion stopped. xMind could not verify the file for removal. Check the current file and parent folder before trying again.','file-conflict inspection-note'));
+          }else if(item.state==='failed'&&receipt?.reason==='server_restart'&&receipt.rollback==='original_verified'&&
              Number.isSafeInteger(receipt.reconciled_unix_ms)&&receipt.reconciled_unix_ms>0){
             section.append(node('p','Deletion interrupted. xMind verified the original file at its saved path during restart. The turn stopped.','inspection-note'));
           }else if(item.state==='uncertain'){

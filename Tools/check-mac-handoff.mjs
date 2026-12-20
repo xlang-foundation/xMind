@@ -9,7 +9,8 @@ import { basename, dirname, join } from "node:path";
 import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
-const [program, sdk, web] = process.argv.slice(2);
+const [program, sdk, web, conflict] = process.argv.slice(2);
+assert.ok([undefined, "delete", "recreate"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -56,7 +57,7 @@ try {
   await fixture.configure(child);
   const port = Number(output.match(/http:\/\/127\.0\.0\.1:(\d+)\/ui\//)?.[1]);
   assert.ok(port, "No local web address");
-  await handoffEdge(chromium, {nodePath, port});
+  await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:fixture.changeDuringReview});
   await fixture.close();
 } catch (error) {
   throw fixture?.failure ?? error;

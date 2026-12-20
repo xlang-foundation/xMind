@@ -90,7 +90,9 @@ if (driver === "--mac") {
 
   try {
     const { promise, resolve } = Promise.withResolvers();
-    const reader = bridge.read(resolve);
+    const conflict = ["handoff-delete", "handoff-recreate"].includes(mode) ? mode.slice(8) : undefined;
+    const changed = Promise.withResolvers();
+    const reader = bridge.read(resolve, undefined, conflict ? changed.resolve : undefined);
     await Promise.race([
       promise,
       reader.then(() => {
@@ -99,9 +101,20 @@ if (driver === "--mac") {
     ]);
     server.listen(56385, "127.0.0.1");
     await once(server, "listening");
-    if (mode==="handoff") {
+    if (mode==="handoff" || conflict) {
       const {handoffEdge}=await import("./handoff-edge.mjs");
-      await handoffEdge(chromium);
+      await handoffEdge(chromium, {conflict, async changeDuringReview(action) {
+        assert.equal(action, conflict);
+        vm.stdin.write("review-" + action + "\n");
+        let timer;
+        try {
+          await Promise.race([changed.promise, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(Error("No guest acknowledgement of developer edit")), 5000);
+          })]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }});
     } else if (mode==="retry-time") {
       const { checkRetryTime } = await import("./check-discovery-edge.mjs");
       await checkRetryTime(56385);

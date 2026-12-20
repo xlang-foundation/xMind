@@ -50,3 +50,41 @@ The isolated Mac test used a disposable test CA. The local runtime used
 the normal provider transport. The live Edge catalogue request after the
 Mac update returned HTTP 504 in 10,054 ms. Live model execution remains
 unverified for this revision.
+
+## Changes during deletion and recreation
+
+In replay 1040 the test paused after Edge inspected a pending operation
+under Default access. The test driver checked the exact saved proposal
+and changed only the isolated clamp.cjs fixture before clicking Allow.
+The Linux guest acknowledged the change over the test console. The browser
+could supply neither file paths nor file contents to that console.
+
+| While waiting for approval | Expected outcome | macOS ARM64 | Linux ARM64 |
+| --- | --- | --- | --- |
+| A developer appends a line to a file marked for deletion | The full modified file survives | [Delete](20261220-mac-delete-1040.receipts) | [Delete](20261220-linux-delete-1040.receipts) |
+| A developer creates a file at a path marked for recreation | The new file survives byte for byte | [Recreate](20261220-mac-recreate-1040.receipts) | [Recreate](20261220-linux-recreate-1040.receipts) |
+
+Each case required a failed operation with no successful change reported,
+a matching CLI diagnostic watch and session usage reason, and the same
+activity warning immediately and after reload. Edge displayed the target
+and identified whether creation or deletion stopped. Uncertain outcomes
+remain distinct. The two scripted calls totaled 223 tokens and the
+restore required no model request. Both native backends also ran the
+[successful workflow](20261220-file-lifecycle.md) using the same binaries
+as that test. The new chat.js SHA-256 was
+189c2c97c56496f8ebae45819be0e4c1d12f632f33d62ad39ca4b904690b0213.
+The separate live discovery check returned 504 in 10,009 ms.
+
+To reproduce, append either `delete` or `recreate` to the Mac driver
+invocation in the [setup instructions](20261220-repair-handoff.md#mac-and-linux-replay-1023).
+The Linux web contract suite includes both scenarios. To check the saved
+approval identities, outcomes and final file hashes, run
+
+```sh
+for platform in mac linux; do
+  for action in delete recreate; do
+    record="doc/evidence/20261220-$platform-$action-1040.receipts"
+    node Tools/handoff-edge.mjs --verify-conflict "$record" "$record" "$action"
+  done
+done
+```

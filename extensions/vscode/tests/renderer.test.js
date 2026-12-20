@@ -2452,6 +2452,22 @@ test('composer stages workspace file references safely and clears them only afte
 test('graph join summary keeps full observed outputs expandable without fabricated aggregate metrics',()=>{
  const r=renderer(),doc=r.dom.window.document;r.send({type:'transcript',history:[{role:'assistant',data:{source:'graph_join',graph_id:'fixture.read',content:'Raw joined JSON text',nodes:[{id:'read',state:'completed',output:{content:'Observed fixture bytes'}}]}}]});const card=doc.querySelector('#history .message');assert.ok(card.textContent.includes('Completed graph fixture.read.'));assert.equal(card.querySelector('.metrics'),null);assert.equal(card.querySelector('details').open,false);assert.ok(card.querySelector('pre').textContent.includes('Observed fixture bytes'));assert.equal(card.querySelector('.markdown'),null);r.dom.window.close();
 });
+test('creation conflicts show guidance only for a confirmed failed attempt',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const item={...patchFixture('add'),tool:'create_file',arguments_json:JSON.stringify({path:'new.js',after_content:'export {}'})};
+  for(const [state,reason,show] of [['failed','creation_precondition_failed',true],
+    ['failed','removal_precondition_failed',false],['uncertain','creation_precondition_failed',false]]){
+   r.send({type:'operations',operations:[{...item,state,result_json:JSON.stringify({reason,message:'PRIVATE'})}]});
+   const note=doc.querySelector('.operation .file-conflict');
+   assert.equal(!!note,show);
+   if(show){
+    assert.match(note.textContent,/Creation stopped.*parent folder/);
+    assert.doesNotMatch(note.textContent,/PRIVATE/);
+   }
+  }
+ }finally{r.dom.window.close();}
+});
 test('interrupted deletions distinguish verified recovery from unresolved side effects',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
@@ -2462,6 +2478,8 @@ test('interrupted deletions distinguish verified recovery from unresolved side e
    r.send({type:'operations',operations:[{...item,state,result_json:JSON.stringify(receipt)}]});
    return doc.querySelector('.operation').textContent;
   };
+  assert.match(render('failed',{reason:'removal_precondition_failed'}),/Deletion stopped.*parent folder/);
+  assert.doesNotMatch(render('uncertain',{reason:'removal_precondition_failed'}),/Deletion stopped/);
   const evidence={reason:'server_restart',rollback:'original_verified',reconciled_unix_ms:12345};
   const unresolved=render('uncertain',evidence);
   assert.match(unresolved,/Deletion unresolved/);
@@ -4310,7 +4328,7 @@ test('a stale edit stops the batch without claiming previous changes were undone
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'file_version_conflict',message:'PRIVATE'}}});
   const card=r.dom.window.document.getElementById('run-failure');
   assert.equal(card.hidden,false);
-  assert.match(card.textContent,/stopped before applying this edit.*skipped.*earlier changes.*reread/);
+  assert.match(card.textContent,/stopped before applying this change.*skipped.*earlier changes.*reread/);
   assert.doesNotMatch(card.textContent,/PRIVATE/);
  }finally{r.dom.window.close();}
 });

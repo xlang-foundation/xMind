@@ -1,0 +1,11 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+HANDOFF model 1
+HANDOFF CLI 647eece7881923d0f22664ad22b67e75 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF protected {"mode":"delete","session":"647eece7881923d0f22664ad22b67e75","run":"ce1cd33c80bf7090b9d6399db6fe830e","operation":"baa45512b8c3b934922143d17c6e62e2-0","reason":"removal_precondition_failed","calls":2,"operationState":"failed","terminal":"run.failed","diagnostic":"file_version_conflict","totalTokens":223,"sha256":"8ae89c5aff19dffa35b6bceea6a4e79f9894b799568a87fbdc858590ac721623"}
+XMIND GUEST PASS
+EDGE approve {"session":"647eece7881923d0f22664ad22b67e75","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"3744f247e6dc35d8e20b1b0735c6f97c"}
+EDGE approve {"session":"647eece7881923d0f22664ad22b67e75","run":"ce1cd33c80bf7090b9d6399db6fe830e","operation":"baa45512b8c3b934922143d17c6e62e2-0"}
+EDGE conflict {"phase":"live","mode":"delete","session":"647eece7881923d0f22664ad22b67e75","run":"ce1cd33c80bf7090b9d6399db6fe830e","operation":"baa45512b8c3b934922143d17c6e62e2-0"}
+EDGE conflict {"phase":"reload","mode":"delete","session":"647eece7881923d0f22664ad22b67e75","run":"ce1cd33c80bf7090b9d6399db6fe830e","operation":"baa45512b8c3b934922143d17c6e62e2-0"}
