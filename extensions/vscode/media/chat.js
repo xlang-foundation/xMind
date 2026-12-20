@@ -41,6 +41,9 @@ turnClock.before(turnResult);
 const callClock=document.createElement('div');
 callClock.id='model-call-clock';callClock.className='usage-caption';callClock.hidden=true;
 turnClock.after(callClock);
+// VM clocks can lead the browser by a fraction of a second. Retain the
+// attempt and its limits for one tick, but never display a future start.
+const turnClockSkewMs=1000;
 let currentCall;
 function clearCallClock(){
   currentCall=undefined;callClock.hidden=true;callClock.textContent='';
@@ -62,7 +65,7 @@ function recentProviderSample(now){
     (!currentCall.limits||now-currentCall.start<activeCallLimit(currentCall));
 }
 function tickCallClock(now){
-  if(!currentCall)return;
+  if(!currentCall||now<currentCall.start)return;
   const {start,limits}=currentCall;
   const elapsed=Math.max(0,now-start);
   const fields=['Model call '+Math.floor(elapsed/1000)+'s'];
@@ -260,7 +263,7 @@ function tickTurn(){
     waiting=quietLabel&&(!signal||turnStage==='Waiting for model…')?wait+' · '+waiting:wait;
   }
   if(signal&&quietLabel)waiting+=' · '+providerSampleLabel(now);
-  turnClock.textContent=(hasStart?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
+  turnClock.textContent=(hasStart&&turnStart<=now?'Elapsed ':'Observed ')+seconds(turnStart)+' · '+(turnRequests>1?'Request '+turnRequests+' · ':'')+
     (currentCall?.retry?currentCall.retry+' · ':'')+
     waiting;
 }
@@ -354,7 +357,7 @@ function observeTurn(event,lastObservedMs){
   turnUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=now?lastObservedMs:now;
   switch(event.kind){
     case 'run.running':
-      if(!hasStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=now){
+      if(!hasStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=now+turnClockSkewMs){
         hasStart=true;turnStart=data.started_ms;
       }
       tickTurn();return;
@@ -370,7 +373,7 @@ function observeTurn(event,lastObservedMs){
       documentCall=nextDocument;nextDocument=false;
       clearCallClock();
       if(event.run_id===turnOwner&&turnOwner&&typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)&&
-         Number.isSafeInteger(data.at_ms)&&data.at_ms>0&&data.at_ms<=now&&(!hasStart||data.at_ms>=turnStart))
+         Number.isSafeInteger(data.at_ms)&&data.at_ms>0&&data.at_ms<=now+turnClockSkewMs&&(!hasStart||data.at_ms>=turnStart))
         currentCall={id:data.attempt_id,start:data.at_ms};
       if(currentCall&&currentCall.id!==finishedAttempt)currentCall.retry=nextRetry;
       finishedAttempt=nextRetry=undefined;

@@ -3930,6 +3930,30 @@ test('unavailable requested source explains the stopped read without exposing fi
  }finally{r.dom.window.close();}
 });
 
+test('small host clock skew defers the model timer without losing the attempt or its limits',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  let now=100000,tick;
+  win.Date.now=()=>now;win.setInterval=fn=>{tick=fn;return 1;};
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}]});
+  const emit=(seq,kind,data)=>r.send({type:'event',event:{seq,kind,run_id:'a',data}});
+  const attempt_id='a'.repeat(32),clock=doc.getElementById('model-call-clock');
+  emit(1,'run.running',{started_ms:now+337});
+  emit(2,'budget.model_call.started',{attempt_id,at_ms:now+341});
+  emit(3,'agent.model_call_limits',{attempt_id,idle_ms:10000,deadline_ms:30000,remaining_ms:31000,run_ms:600000});
+  assert.equal(clock.hidden,true);
+  now+=340;tick();assert.equal(clock.hidden,true);
+  now+=1001;tick();
+  assert.match(clock.textContent,/Model call 1s .*Call limit 30s/);
+  assert.match(doc.getElementById('turn-clock').textContent,/^Elapsed 1s/);
+  emit(4,'budget.model_call.finished',{attempt_id});
+  emit(5,'budget.model_call.started',{attempt_id:'b'.repeat(32),at_ms:now+1001});
+  now+=2000;tick();assert.equal(clock.hidden,true);
+  emit(6,'budget.model_call.started',{attempt_id:'c'.repeat(32),at_ms:now+500});
+  emit(7,'budget.model_call.interrupted',{attempt_id:'c'.repeat(32)});
+  now+=2000;tick();assert.equal(clock.hidden,true);
+ }finally{win.close();}
+});
 test('live model clock uses only matching backend times, never infers a timeout and resets on retry',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  try{

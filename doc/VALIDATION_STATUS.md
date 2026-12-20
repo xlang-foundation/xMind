@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Stop with a queued edit — 2026-12-20
+
+[Mac and Linux Edge runs](evidence/20261220-queue-stop.md) reproduced and
+fixed a hidden timer when the guest clock led the browser. After reload,
+Stop cancelled only the selected run. The queued edit still required
+approval and denial left the file absent. All 1,274 browser and editor
+Node tests passed with the configured fixture.
+
 ## Activity after reload — 2026-12-20
 
 [Edge checks on Mac and Linux](evidence/20261220-activity-reload.md)

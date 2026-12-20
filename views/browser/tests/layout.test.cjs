@@ -609,6 +609,13 @@ test('Activity separates connection from first token and restores the backend st
   assert.equal(doc.getElementById('activity-now').dataset.stalled,'true');
   emit(sequence++,'budget.model_call.interrupted',{attempt_id});tick();
   assert.doesNotMatch(clock(),/Awaiting/);
+  emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now+341});
+  tick();assert.doesNotMatch(clock(),/Awaiting/);
+  now+=1341;tick();assert.match(clock(),/Awaiting first output for 1s/);
+  emit(sequence++,'budget.model_call.finished',{attempt_id});
+  emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now+1001});
+  now+=2000;tick();assert.doesNotMatch(clock(),/Awaiting/);
+  emit(sequence++,'budget.model_call.finished',{attempt_id});
   for(const at_ms of [now+1,10999,'1',0]){
     emit(sequence++,'budget.model_call.started',{attempt_id,at_ms});tick();
     assert.doesNotMatch(clock(),/Awaiting/);

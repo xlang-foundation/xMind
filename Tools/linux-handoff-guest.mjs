@@ -105,7 +105,8 @@ export async function handoff(root, local) {
     guestGit(root,false,true,false);
   }
   const sourceTest=local?local.sourceTest:existsSync("/source-handoff.mjs");
-  const repositoryTest=sourceTest?(await import("./source-handoff.mjs")).sourcePeer(root,local):inspectGit?(await import("./git-review-handoff.mjs")).gitReviewPeer(root,!!local):null;
+  const queueStop=local?local.queueStop:existsSync("/queue-stop.mjs");
+  const repositoryTest=queueStop?(await import("./queue-stop.mjs")).queuePeer(root):sourceTest?(await import("./source-handoff.mjs")).sourcePeer(root,local):inspectGit?(await import("./git-review-handoff.mjs")).gitReviewPeer(root,!!local):null;
   const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
   const discovery=(local?local.discovery:existsSync("/discovery-send.mjs"))?(await import("./discovery-send.mjs")).discoveryPeer():null;
   const httpWrite=(local?local.httpWrite:existsSync("/http-write-handoff.mjs"))?(await import("./http-write-handoff.mjs")).httpWritePeer:null;
@@ -263,6 +264,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         },
       ],
     });
+    if(queueStop)return repositoryTest.respond(step,body,call,res,delta=>sendDelta(res,step,delta));
     if(context)return context.respond(step,body,call,res,delta=>sendDelta(res,step,delta));
     if(discovery)return sendDelta(res,step,discovery.reply(step,body));
     if(remote)return sendDelta(res,step,remote.reply(step,body,call));

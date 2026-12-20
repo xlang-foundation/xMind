@@ -404,6 +404,9 @@
   commandResult.hidden=true;
   (modelClock||clockLine).after(commandResult);
   let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
+  // Match the shared model timer. A slightly early start can become
+  // visible on the next tick without a replay or a new provider event.
+  const activityClockSkewMs=1000;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart,awaitingSince;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
   const searchLimits=new Map([
@@ -419,11 +422,11 @@
     const solo=commandActive&&active.length===1?active[0]:undefined;
     const quiet=time-(solo?.commandUpdate??solo?.executingSince??lastUpdate);
     // Replaying headers in a newly opened tab is not fresh model output.
-    const waiting=awaitingSince!==undefined&&activityPhase==='running'&&!streamNotice&&
+    const waiting=awaitingSince!==undefined&&awaitingSince<=time&&activityPhase==='running'&&!streamNotice&&
       !stoppingRun&&!activityApprovals&&!pendingMcpOperations.size&&!active.length;
     const stalled=(waiting?time-awaitingSince:quiet)>=15000 && now.dataset.state==='running';
     now.dataset.stalled=String(stalled);
-    const parts=[backendStart?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
+    const parts=[backendStart&&backendStart<=time?'Elapsed '+seconds(time-backendStart):'Observed '+seconds(time-startedAt)];
     if(!commandActive&&requestNumber)parts.push('Request '+requestNumber);
     if(!commandActive&&fragments)parts.push(fragments+(fragments===1?' chunk':' chunks'));
     // The shared call clock validates run, attempt and timestamp before marking traffic.
@@ -1031,7 +1034,7 @@
     }
     const received=Date.now();
     if(!late)lastUpdate=Number.isSafeInteger(lastObservedMs)&&lastObservedMs>0&&lastObservedMs<=received?lastObservedMs:received;
-    if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received)
+    if(!child&&kind==='run.running'&&!backendStart&&Number.isSafeInteger(data.started_ms)&&data.started_ms>0&&data.started_ms<=received+activityClockSkewMs)
       backendStart=data.started_ms;
     if(!child&&['model.text','model.reasoning','model.tool_delta','model.refusal','model.usage','model.finish'].includes(kind))
       awaitingSince=undefined;
@@ -1079,7 +1082,7 @@
       formatAttempt=typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)?data.attempt_id:undefined;
       liveAttempt=formatAttempt;finishedAttempt=undefined;
       awaitingSince=liveAttempt&&event.run_id===activityRun&&Number.isSafeInteger(data.at_ms)&&
-        data.at_ms>0&&data.at_ms<=received&&(!backendStart||data.at_ms>=backendStart)?data.at_ms:undefined;
+        data.at_ms>0&&data.at_ms<=received+activityClockSkewMs&&(!backendStart||data.at_ms>=backendStart)?data.at_ms:undefined;
       documentCall=nextDocument;nextDocument=false;
       requestNumber++;fragments=0;activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();return;
     }

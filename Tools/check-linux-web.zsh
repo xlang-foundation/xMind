@@ -50,7 +50,7 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,source-handoff,check-edge-usage,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,queue-stop,source-handoff,check-edge-usage,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
 ! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
@@ -87,7 +87,7 @@ if [[ ${7:-} == --contracts ]]; then
       print "7261e2bfb42dfa4373631de2a4024fd201e14329dd439a237761c316da6c6c5a  chromium.cpio"|shasum -a256 -c -
       shasum -a256 chromium.cpio "$tools/"{browser-handoff.mjs,linux-browser-guest.mjs,linux-browser-pack.zsh,linux-browser-packages.txt} >>"$tag.inputs"
     fi
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-http-write handoff-stop-command handoff-source handoff-git-review handoff-server handoff-server-crash handoff-browser-managed handoff-browser-existing handoff-cpp;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-queue-stop handoff-http-write handoff-stop-command handoff-source handoff-git-review handoff-server handoff-server-crash handoff-browser-managed handoff-browser-existing handoff-cpp;do
       if [[ $mode == handoff-browser-* && ${XMIND_TEST_CHROMIUM:-} != 1 ]];then continue;fi
       if [[ $mode == handoff-source && ${EDGE_TEST_SOURCE:-} != 1 ]];then continue;fi
       if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
@@ -137,6 +137,9 @@ if [[ ${7:-} == --contracts ]]; then
         tar --format=newc -cf - -s ',^context-handoff.mjs$,context-restart.mjs,' -C "$tools" context-handoff.mjs >>"$tag.catalogue.cpio"
       elif [[ $mode == handoff-context ]];then
         tar --format=newc -cf - -C "$tools" context-handoff.mjs >>"$tag.catalogue.cpio"
+      fi
+      if [[ $mode == handoff-queue-stop ]];then
+        tar --format=newc -cf - -C "$tools" queue-stop.mjs >>"$tag.catalogue.cpio"
       fi
       if [[ $mode == handoff-discovery ]];then
         tar --format=newc -cf - -C "$tools" discovery-send.mjs >>"$tag.catalogue.cpio"
@@ -207,6 +210,10 @@ if [[ ${7:-} == --contracts ]]; then
       if [[ $mode == handoff-context* ]];then
         grep -F 'CONTEXT EDGE PASS' "$tag.$mode.result"
         grep -F 'CONTEXT JOURNAL PASS' "$tag.$mode.console"
+      fi
+      if [[ $mode == handoff-queue-stop ]];then
+        grep -F 'QUEUE STOP EDGE PASS' "$tag.$mode.result"
+        grep -F 'QUEUE STOP JOURNAL PASS' "$tag.$mode.console"
       fi
       if [[ $mode == handoff-discovery ]];then
         grep -F 'DISCOVERY SEND EDGE PASS' "$tag.$mode.result"

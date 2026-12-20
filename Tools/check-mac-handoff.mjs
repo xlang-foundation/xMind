@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -57,7 +57,7 @@ try {
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
   if(conflict?.startsWith("browser-"))browserTest=await (await import("./browser-handoff.mjs")).browserFixture(chromium,conflict==="browser-existing",undefined,{root,files});
-  fixture = await handoff(root, {browserTest,sourceTest:conflict==="source",server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {browserTest,queueStop:conflict==="queue-stop",sourceTest:conflict==="source",server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -105,6 +105,9 @@ try {
   } else if(conflict==="server"||conflict==="server-crash"){
     const {serverEdge}=await import("./server-handoff.mjs");
     await serverEdge(chromium,port,nodePath,conflict==="server-crash"?restart:null);
+  } else if(conflict==="queue-stop"){
+    const {queueEdge}=await import("./queue-stop.mjs");
+    await queueEdge(chromium,port);
   } else if(conflict==="source"){
     const {sourceEdge}=await import("./source-handoff.mjs");
     await sourceEdge(chromium,port,db);
