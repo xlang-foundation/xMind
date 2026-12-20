@@ -238,7 +238,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     assert.ok(body.stream);
     const step = ++calls;
     console.error("HANDOFF model", step);
-    assert.ok(step <= (browserTest?16:cpp?13:10));
+    assert.ok(step <= (browserTest?19:cpp?13:10));
     const previousResult = () => {
       const results = body.messages.filter(m => m.role === "tool");
       const result = results.find(m => m.tool_call_id === "handoff-" + (step - 1));
