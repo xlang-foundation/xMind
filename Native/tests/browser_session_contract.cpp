@@ -18,6 +18,7 @@ int main() {
   std::atomic_bool search_test=false;
   std::atomic_bool remote = true;
   std::atomic_bool replaced = false;
+  std::atomic_int empty_urls = 0, probes = 0;
   std::atomic_bool delay_next = false, resume = false;
   std::promise<void> delayed;
   server.Get("/json/version", [&](const auto &, auto &response) {
@@ -49,8 +50,14 @@ int main() {
           if (method == "Target.getTargets")
             reply["targetInfos"] = Json::array(
                 {info, Json{{"type", "page"}, {"url", "file:///private"}}});
-          if (method == "Target.getTargetInfo")
+          if (method == "Target.getTargetInfo") {
+            ++probes;
+            if (empty_urls > 0) {
+              --empty_urls;
+              info["url"] = "";
+            }
             reply["targetInfo"] = info;
+          }
           if (method == "Target.attachToTarget")
             reply["sessionId"] = "test-session";
           if (method == "Runtime.evaluate")
@@ -184,10 +191,21 @@ int main() {
     }
     check(refused && navigated == 1);
     select["binding"] = browser_settings(discover).at("binding");
-    const auto active = browser_settings(select).at("binding").get<std::string>();
+    auto active = browser_settings(select).at("binding").get<std::string>();
     check(live_browser_binding("one") == active);
+    probes = 0;
+    empty_urls = 1;
+    check(live_browser_binding("one") == active && probes == 2 && navigated == 1);
+    probes = 0;
+    empty_urls = 2;
+    check(live_browser_binding("one").empty() && probes == 2 && browser_binding("one").empty());
+    select["binding"] = browser_settings({{"action","status"},{"session","one"}}).at("binding");
+    active = browser_settings(select).at("binding").get<std::string>();
+    probes = 0;
+    empty_urls = 1;
     replaced = true;
     check(live_browser_binding("one").empty() && browser_binding("one").empty());
+    check(probes == 1 && navigated == 1);
     auto status = browser_settings({{"action", "status"}, {"session", "one"}});
     check(status.at("connected") == false && status.at("target") == "" &&
           status.at("tabs").at(0).at("id") == "page2");

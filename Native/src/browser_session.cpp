@@ -232,13 +232,20 @@ Json tabs(Cdp &browser) {
   }
   return pages;
 }
-void check_target(Cdp &browser, const std::string &target) {
-  auto info = browser.call("Target.getTargetInfo", {{"targetId", target}})
-                  .at("targetInfo");
-  auto url = info.value("url", "");
-  require(info.value("targetId", "") == target && info.value("type", "") == "page" &&
-              (web(url) || url == "about:blank"),
-          "Choose a regular web page.");
+void check_target(Cdp &browser, const std::string &target, bool probe = false) {
+  for (;;) {
+    auto info = browser.call("Target.getTargetInfo", {{"targetId", target}})
+                    .at("targetInfo");
+    require(info.value("targetId", "") == target && info.value("type", "") == "page",
+            "Choose a regular web page.");
+    const auto url = info.at("url").get<std::string>();
+    if (web(url) || url == "about:blank") return;
+    // Edge can briefly report an empty URL while committing a navigation.
+    // Only a read-only liveness probe may repeat, on the same socket and ID.
+    require(probe && url.empty(), "Choose a regular web page.");
+    probe = false;
+    std::this_thread::sleep_for(50ms);
+  }
 }
 void revoke_target(Connection &c) {
   // Keep the browser for explicit reselection or disconnect in Settings.
@@ -436,7 +443,7 @@ std::string live_browser_binding(const std::string &session) {
   bool alive = false;
   try {
     Cdp probe(address);
-    check_target(probe, target);
+    check_target(probe, target, true);
     alive = true;
   } catch (...) {
     // A missing or unresponsive target requires explicit reselection.

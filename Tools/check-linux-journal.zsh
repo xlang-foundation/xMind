@@ -72,7 +72,7 @@ ninja -f linux-journal.ninja -j 4
 swiftc "$tools/linux-contract-vm.swift" -o "$tag.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$tag.plist"
 codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
-cases=(sqlite repository persistence_service session_inbox permission_waiter mcp_dispatch http_cli usage_ledger)
+cases=(sqlite repository persistence_service session_inbox permission_waiter browser_session mcp_dispatch http_cli usage_ledger)
 libs=(libffi.so.8 libcrypto.so.3 libxlang3_runtime.so "${extra[@]}")
 for lib in ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2; do
   extract_member libc6_2.36-9+deb12u14_arm64.deb "./lib/aarch64-linux-gnu/$lib" "$tag.$lib"
@@ -95,7 +95,7 @@ done
 tar --format=newc -cf "$tag.cpio" --no-recursion -s ',^\.$,lib,' \
   -s ",^lib,lib/lib," -s ",^$tag\\.dispatch.mjs$,dispatch.mjs," -s ",^node-v26.*$,node," \
   -s ",^$tag\\.init$,init," -s ",^$tag\\.,lib/," -s ',^linux-,,' \
-  . "${libs[@]}" xlang_sqlite3.x3pkg.so "$tag.init" node-v26.12.0-linux-arm64 "$tag.dispatch.mjs" linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-mcp_dispatch linux-xmind_server linux-xmind_cli "${entries[@]}"
+  . "${libs[@]}" xlang_sqlite3.x3pkg.so "$tag.init" node-v26.12.0-linux-arm64 "$tag.dispatch.mjs" linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-browser_session linux-mcp_dispatch linux-xmind_server linux-xmind_cli "${entries[@]}"
 {
   print lib
   for lib in "${libs[@]}";do print "lib/${lib#$tag.}";done
@@ -103,7 +103,7 @@ tar --format=newc -cf "$tag.cpio" --no-recursion -s ',^\.$,lib,' \
   print init
   print node
   print dispatch.mjs
-  print -l sqlite repository persistence_service session_inbox permission_waiter mcp_dispatch xmind_server xmind_cli
+  print -l sqlite repository persistence_service session_inbox permission_waiter browser_session mcp_dispatch xmind_server xmind_cli
   for name in "${scripts[@]}";do print "$name.mjs";done
 } | cmp - <(tar -tf "$tag.cpio")
 shasum -a256 "$tag.vm" "$tag.cpio" >"$tag.boot"

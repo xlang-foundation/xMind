@@ -1,0 +1,151 @@
+// Playwright drives the shell and checks the result. Only xMind interacts with the shared page.
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {randomUUID} from "node:crypto";
+import {once} from "node:events";
+async function listen(server){
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  return server.address().port;
+}
+
+export async function browserFixture(chromium,attached){
+  const marker=randomUUID(),secret=randomUUID(),title="Preview "+randomUUID().slice(0,8);
+  let clicks=0,otherClicks=0;
+  const site=createServer((req,res)=>{
+    res.setHeader("Content-Type","text/html; charset=utf-8");
+    if(req.url==="/other")return res.end('<title>Unselected tab</title><h1>'+secret+'</h1><button onclick="fetch(\'/wrong\')">Reveal</button>');
+    if(req.url==="/wrong")otherClicks++;
+    if(req.url==="/reveal"){
+      clicks++;
+      return res.end("<title>Build result</title><h1>Passed "+marker+"</h1>");
+    }
+    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Build pending</h1><a href="/reveal">Reveal</a>');
+    res.writeHead(404).end();
+  });
+  const base="http://127.0.0.1:"+await listen(site),url=base+"/preview";
+  const prompts=[attached?"Use the browser to read the build status in the shared tab.":"Use the browser to open "+url+" and read the build status.",
+    "Click Reveal in that tab and tell me the exact result shown on the page."];
+  const answers=["The build is pending.","Passed "+marker];
+  const expected=[];
+  let sibling,shared,external;
+  return {
+    dispose:async()=>{site.close();site.closeAllConnections();await external?.close();},
+    async reply(step,body,call,previous){
+      const n=step-(attached?0:1);
+      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||n===6||n===2,"Browser tool missing at step "+step);
+      assert.ok(n<=6);
+      assert.ok(!JSON.stringify(body.messages).includes(secret));
+      assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[n<=2?0:1]));
+      const action=args=>{expected.push(args);return call("browser_use",args);};
+      if(!n)return action({action:"navigate",url});
+      if(n===3||n===1&&attached)return action({action:"snapshot"});
+      const observation=JSON.parse(previous());
+      assert.ok(!observation.error,observation.error?.code);
+      if(n===1||n===5)return action({action:"snapshot"});
+      if(n===6){
+        assert.equal(observation.heading,"Passed "+marker);
+        assert.equal(clicks,1);
+        return {content:answers[1]};
+      }
+      assert.equal(observation.heading,"Build pending");
+      assert.equal(clicks,0);
+      if(n===2)return {content:answers[0]};
+      const link=observation.controls.find(c=>c.label==="Reveal");
+      assert.ok(Number.isInteger(link?.index));
+      return action({action:"click",index:link.index});
+    },
+    async audit(db,calls,cli,scoped){
+      assert.equal(calls,attached?6:7);
+      assert.equal(clicks,1);
+      assert.equal(otherClicks,0);
+      const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
+      assert.deepEqual(turns.map(t=>t.state),["completed","completed"]);
+      assert.equal(turns[0].session_id,turns[1].session_id);
+      const ops=db.prepare("select tool,state,decision_actor,arguments,result from operations order by rowid").all();
+      assert.equal(ops.length,expected.length);
+      ops.forEach((o,i)=>{
+        assert.equal(o.tool,"mcp_tool");
+        assert.equal(o.state,"succeeded");
+        assert.ok(o.decision_actor&&!o.result.includes(secret));
+        const plan=JSON.parse(o.arguments);
+        assert.equal(plan.peer_tool,"browser_use");
+        assert.deepEqual(JSON.parse(plan.arguments_json),expected[i]);
+      });
+      const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,4]);
+      console.error("BROWSER JOURNAL PASS",turns[0].session_id,expected.map(a=>a.action).join(","));
+    },
+    async drive(port){
+      const launch={channel:"msedge",headless:true,args:["--use-mock-keychain"]};
+      const browser=await chromium.launch(launch);
+      try{
+        const p=await browser.newPage({viewport:{width:1520,height:940}});
+        p.setDefaultTimeout(12000);
+        await p.goto("http://127.0.0.1:"+port+"/ui/");
+        const panel=p.locator(".browser-use"),status=panel.locator('[role="status"]');
+        const settings=async()=>{
+          await p.locator("#settings").click();
+          if(!await panel.evaluate(el=>el.open))await panel.locator("summary").click();
+        };
+        const button=action=>panel.locator('[data-action="'+action+'"]');
+        await p.waitForFunction(()=>document.querySelector("#sessions")?.value);
+        await p.locator("#prompt").fill("/new");
+        const initial=await p.locator("#sessions").inputValue();
+        await p.locator("#send").click();
+        await p.waitForFunction(old=>document.querySelector("#sessions").value&&document.querySelector("#sessions").value!==old,initial);
+        await settings();
+        if(attached){
+          const probe=createServer(),debug=await listen(probe);
+          await new Promise(resolve=>probe.close(resolve));
+          external=await chromium.launch({...launch,args:[...launch.args,"--remote-debugging-address=127.0.0.1","--remote-debugging-port="+debug]});
+          const context=await external.newContext();
+          shared=await context.newPage();sibling=await context.newPage();
+          await shared.goto(url);await sibling.goto(base+"/other");await sibling.bringToFront();
+          await panel.locator('[name=mode]').selectOption("discover");
+          await panel.locator('[name=port]').fill(String(debug));
+          await button("discover").click();
+          await panel.locator("fieldset:not([disabled])").waitFor();
+          await panel.locator("[name=target]").selectOption({label:title});
+          await button("select").click();
+        }else{
+          await panel.locator("[name=headless]").check();
+          await button("launch").click();
+        }
+        await status.filter({hasText:attached?"Connected · Existing":"Connected · Managed"}).waitFor();
+        await p.locator("#settings-close").click();
+        let index=0;
+        for(const [i,prompt] of prompts.entries()){
+          await p.locator("#prompt").fill(prompt);
+          await p.locator("#send").click();
+          for(const action of i?["snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
+            await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
+            const allow=p.getByRole("button",{name:"Allow tool",exact:true});
+            const card=allow.locator("xpath=ancestor::section[@data-operation-id]");
+            await card.getByText("Browser action · "+action,{exact:true}).waitFor();
+            const literal=await card.getByText("Arguments",{exact:true}).locator("xpath=following-sibling::pre[1]").textContent();
+            assert.equal(expected[index].action,action);
+            assert.deepEqual(JSON.parse(literal),expected[index++]);
+            const id=await card.getAttribute("data-operation-id");
+            assert.match(id,/^[a-f0-9]{32}$/);
+            const reviewed=p.locator('section[data-operation-id="'+id+'"]').getByRole("button",{name:"Allow tool",exact:true});
+            await reviewed.click();
+            await reviewed.waitFor({state:"hidden"});
+            console.log("BROWSER APPROVED",action,id);
+          }
+          const answer=p.getByText(answers[i],{exact:true}).first();
+          await answer.waitFor();await p.reload();await answer.waitFor();
+        }
+        await settings();
+        await button("disconnect").click();
+        await status.filter({hasText:"Disconnected"}).waitFor();
+        if(attached){
+          assert.equal(await shared.locator("h1").textContent(),answers[1]);
+          assert.equal(await sibling.locator("h1").textContent(),secret);
+          assert.equal(sibling.url(),base+"/other");
+        }
+        console.log("BROWSER EDGE PASS",browser.version(),attached?"existing":"managed",await p.locator("#sessions").inputValue());
+      }finally{await browser.close();}
+    }
+  };
+}

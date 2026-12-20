@@ -115,7 +115,7 @@ int main(int argc,char** argv) {
                 perror("commands");_exit(127);
             }
             const bool live=vue_live || std::strcmp(argv[i],"/build_live")==0;
-            if((live || std::strcmp(argv[i],"/web_ui")==0 || std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
+            if((live || std::strcmp(argv[i],"/browser_session")==0 || std::strcmp(argv[i],"/web_ui")==0 || std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
                !start_loopback()){perror("loopback");_exit(126);}
             if(live || std::strcmp(argv[i],"/web_ui")==0){
                 int channel=open("/dev/hvc1",O_RDWR|O_NOCTTY);

@@ -92,6 +92,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 }
 
 export async function handoff(root, local) {
+  const browserTest=local?.browserTest;
   const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
   const serverModule=serverCrash&&!local?"./server-crash.mjs":"./server-handoff.mjs";
   const server=(local?local.server:serverCrash||existsSync("/server-handoff.mjs"))?(await import(serverModule)).serverPeer(root,local,serverCrash):null;
@@ -163,9 +164,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const addition='module.exports.unit = "degrees";\n';
   const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
-  if(!server&&!gitReview&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
-  if(!server&&!gitReview&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
-  if (local && !server && !gitReview && !cpp && !httpWrite && !discovery) {
+  if(!browserTest&&!server&&!gitReview&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
+  if(!browserTest&&!server&&!gitReview&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
+  if (local && !browserTest && !server && !gitReview && !cpp && !httpWrite && !discovery) {
     local.files.set("clamp.test.cjs", [test]);
     local.files.set("reversed.test.cjs", [reversed]);
     local.files.set(relative, [source, fixed]);
@@ -263,6 +264,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if(context)return context.respond(step,body,call,res,delta=>sendDelta(res,step,delta));
     if(discovery)return sendDelta(res,step,discovery.reply(step,body));
     if(remote)return sendDelta(res,step,remote.reply(step,body,call));
+    if(browserTest)return sendDelta(res,step,await browserTest.reply(step,body,call,previousResult));
     if(server)return sendDelta(res,step,await server.reply(step,body,call,previousResult));
     if(gitReview)return sendDelta(res,step,gitReview.reply(step,body,call,previousResult));
     if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
@@ -730,7 +732,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
         return;
       }
-      if(server||gitReview||cpp||remote||discovery||context)return;
+      if(browserTest||server||gitReview||cpp||remote||discovery||context)return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -795,6 +797,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(context){try{return await context.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(discovery){try{return discovery.audit(db,calls);}finally{db.close();}}
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
+      if(browserTest){try{return await browserTest.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(server){try{return await server.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(gitReview){try{return await gitReview.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}

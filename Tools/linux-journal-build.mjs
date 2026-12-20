@@ -107,11 +107,14 @@ const yaml = fs.readdirSync(app+'/Native/third_party/yaml-cpp/src').filter(f=>f.
 const inbox = http('src/session_inbox.cpp');
 link('linux-session_inbox',[native('tests/session_inbox_contract.cpp'),inbox,...common],
   '-fexperimental-library -Wl,--gc-sections');
+const browserSession = http('src/browser_session.cpp');
+const browserTest = compile('Native/tests/browser_session_contract.cpp',httpFlags+' -I'+app+'/Native/src',app);
+link('linux-browser_session',[browserTest,browserSession],'-fexperimental-library -Wl,--gc-sections');
 const handlers = [
   'src/http_server.cpp','src/agent_instructions.cpp',
-  'src/browser_session.cpp','src/a2a_task_control.cpp',
+  'src/a2a_task_control.cpp',
   'src/agent_permission_grants.cpp','src/authoring_document.cpp'
-].map(http).concat(inbox);
+].map(http).concat(browserSession,inbox);
 link('linux-mcp_dispatch',[http('tests/posix_mcp_dispatch_contract.cpp'),...dispatch,...handlers,
   ...yaml,...common,'libcurl.so.4'],'-fexperimental-library -Wl,--gc-sections');
 link('linux-xmind_server',[http('apps/server_main.cpp'),...handlers,...yaml,...common],'-fexperimental-library -Wl,--gc-sections');
@@ -167,5 +170,5 @@ webModule('pydantic_core._pydantic_core',['pydantic_core/pydantic_core_module'],
   ['regex-cargo-target/aarch64-unknown-linux-gnu/release/libxlang3_pydantic_regex_bridge.a'],
   `-DXLANG3_PYDANTIC_CORE_VERSION='"2.50.1"'`);
 lines.push('build linux-web-modules: phony '+webModules.join(' '));
-lines.push("default linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-mcp_dispatch linux-xmind_server linux-xmind_cli");
+lines.push("default linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-browser_session linux-mcp_dispatch linux-xmind_server linux-xmind_cli");
 fs.writeFileSync('linux-journal.ninja',lines.join('\n')+'\n');
