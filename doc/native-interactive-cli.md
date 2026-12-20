@@ -104,6 +104,14 @@ and approve its proposed operation through the existing operation controls.
 The graph restore contract exercises this command against the real xlang3/SQLite
 backend and verifies that the file stays unchanged until approval.
 
+On macOS and Linux, undoing a creation proposes deletion of the unchanged
+file. Restoring that deletion proposes recreation at the same path. Each
+requires a separate decision under Default access. After success,
+`outcomes RUN --json` reports `change.action` as `delete` or `add` on the
+corresponding operation. A null change means the receipt could not confirm
+the action. Check Activity before acting on an incomplete record. See the
+[Edge and CLI file lifecycle test](evidence/20261220-file-lifecycle.md).
+
 ## Delete a conversation
 
 `delete-session SESSION` hides a settled conversation from the shared session

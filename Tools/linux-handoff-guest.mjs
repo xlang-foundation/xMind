@@ -281,6 +281,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
       const changes = db.prepare("select arguments,result from operations where tool='replace_file' and state='succeeded' order by rowid").all();
+      const cycle = db.prepare("select id,result from operations order by rowid limit 3").all();
       db.close();
       const denial = runs.pop(), denied = ops.pop();
       assert.equal(denial.session_id, session);
@@ -291,6 +292,23 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       console.error("HANDOFF denied " + JSON.stringify({session, run:denial.id, operation:denied.id}));
       assert.equal(changes.length, 3);
       const hash = text => createHash("sha256").update(text).digest("hex");
+      const [created, removed, recreated] = cycle.map(row => JSON.parse(row.result));
+      assert.equal(removed.file_id, created.file_id);
+      assert.equal(removed.operation_id, ops[1].id);
+      assert.equal(removed.after_exists, false);
+      assert.equal(removed.removed_sha256, hash(source));
+      assert.equal(removed.removed_size, Buffer.byteLength(source));
+      for (const receipt of [created, removed, recreated]) {
+        assert.equal(receipt.path, "clamp.cjs");
+        assert.equal(receipt.workspace_id, created.workspace_id);
+        assert.equal(receipt.parent_id, created.parent_id);
+      }
+      for (const receipt of [created, recreated]) {
+        assert.equal(receipt.after_sha256, removed.removed_sha256);
+        assert.equal(receipt.size, removed.removed_size);
+      }
+      console.error("HANDOFF cycle", JSON.stringify({ids:cycle.map(row => row.id),
+        sha256:removed.removed_sha256, bytes:removed.removed_size}));
       for (const [i, change] of changes.entries()) {
         const plan = JSON.parse(change.arguments), receipt = JSON.parse(change.result);
         const [before, after] = i === 1 ? [fixed, source] : [source, fixed];
@@ -303,11 +321,11 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         console.error("HANDOFF change", receipt.before_sha256, receipt.after_sha256);
       }
       console.error("HANDOFF journal " + JSON.stringify({ runs, ops, calls }));
-      assert.equal(runs.length, 5);
+      assert.equal(runs.length, 7);
       assert.equal(ops[0].id, creation);
       assert.deepEqual(
         ops.map((o) => o.state),
-        Array(8).fill("succeeded"),
+        Array(10).fill("succeeded"),
       );
       assert.equal(runs[0].id, first);
       assert.ok(
@@ -318,7 +336,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.equal(readFileSync(root + "/clamp.test.cjs", "utf8"), test);
       assert.deepEqual(
         ops.map((o) => o.tool),
-        ["create_file", "run_process", "run_process", "replace_file", "run_process", "run_process", "replace_file", "replace_file"],
+        ["create_file", "patch_file", "create_file", "run_process", "run_process", "replace_file", "run_process", "run_process", "replace_file", "replace_file"],
       );
       const resumed = await cli([
         ...scoped,
@@ -343,7 +361,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       );
       assert.deepEqual(
         usage.turns.map((t) => t.requests.length),
-        [2, 2, 6, 0, 0, 0],
+        [2, 0, 0, 2, 6, 0, 0, 0],
       );
       assert.equal(usage.turns.at(-1).failure_reason, "permission_denied");
       assert.deepEqual(
@@ -373,10 +391,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           checkpoint: {run_id:run.id, session_id:session}, terminal:"run.completed",
         });
         assert.deepEqual(host.operations.map(op => op.operation_id), expected.map(op => op.id));
+        const actions = [ ["add"], ["delete"], ["add"], [], ["update"], ["update"], ["update"] ][i];
+        const changes = host.operations.filter(op => op.tool !== "run_process").map(op => op.change);
+        console.error("HANDOFF actions", i+1, JSON.stringify(changes.map(c => c?.action)));
+        assert.deepEqual(changes.map(c => c?.action), actions);
+        assert.ok(changes.every(c => c.path === "clamp.cjs" && c.folder_id === host.workspace_id && c.workspace_revision === 1));
         const labels = host.operations.filter(op => op.process).map(op => op.process.test_status);
-        assert.deepEqual(labels, i >= 3 ? [] : [[], ["passed"], ["failed","passed","passed"]][i]);
+        assert.deepEqual(labels, i >= 5 ? [] : [[], [], [], ["passed"], ["failed","passed","passed"]][i]);
         console.error("HANDOFF test outcomes", i+1, JSON.stringify(checks), labels.join(" "));
-        assert.deepEqual(checks, i >= 3 ? [] : [[], [[0,5,0]], [[1,0,1],[0,1,0],[0,6,0]]][i]);
+        assert.deepEqual(checks, i >= 5 ? [] : [[], [], [], [[0,5,0]], [[1,0,1],[0,1,0],[0,6,0]]][i]);
       }
       assert.equal(calls, 10);
       const independent = spawnSync(node, ["--test", "clamp.test.cjs", "reversed.test.cjs"], {
@@ -473,7 +496,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         const stale = await requestRestore();
         assert.equal(await failedRun(stale), "file_version_conflict");
         assert.equal(ledger.prepare("select count(*) as n from operations where run_id=?").get(stale).n, 0);
-        assert.equal(ledger.prepare("select count(*) as n from operations").get().n, 11);
+        assert.equal(ledger.prepare("select count(*) as n from operations").get().n, 13);
         assert.equal(readFileSync(file, "utf8"), fixed + suffix);
         console.error("HANDOFF conflict", stale, "file_version_conflict 0 operations, developer edit preserved");
       } finally {

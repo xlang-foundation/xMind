@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+const original = "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n";
+
 export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port = 56385 } = {}) {
   const browser = await chromium.launch({
     channel: "msedge",
@@ -12,7 +16,6 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
     await p.goto("http://127.0.0.1:" + port + "/ui/");
     let session, first;
     let lastEdit;
-    const original = "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n";
     const repaired = "module.exports = (value, min, max) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), value));\n";
     const allow = async (name, ...targets) => {
       await p
@@ -44,6 +47,11 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         assert.ok(visible.includes("Math.max"));
         if (name === "Allow creation") {
           assert.equal(await section.locator("pre.after").textContent(), original);
+        } else if (name === "Allow deletion") {
+          assert.equal(await section.locator("strong").filter({hasText:"DELETE:"}).innerText(), "DELETE: clamp.cjs");
+          assert.equal(await section.locator("pre.before").textContent(), original);
+          assert.equal(await section.locator("pre.after").textContent(), "");
+          assert.ok(visible.includes("After · absent"));
         } else if (name === "Allow edit" || name === "Deny") {
           assert.equal(targets.length, 3);
           assert.equal(await section.locator("pre.before").textContent(), targets[1]);
@@ -61,8 +69,27 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       await p.locator('section[data-operation-id="' + operation + '"]')
         .getByRole("button", { name, exact:true }).waitFor({state:"hidden"});
     };
+    const restoreSaved = async name => {
+      await p.locator("#details-activity").click();
+      const panel = p.locator("#operation-activity");
+      await panel.waitFor();
+      if (!await panel.evaluate(el => el.open))
+        await p.locator("#operation-activity-summary").click();
+      const restore = p.locator('#operations section[data-operation-id="' + lastEdit + '"]')
+        .getByRole("button", {name});
+      await restore.click();
+    };
     await allow("Allow creation", "clamp.cjs");
     await p.getByText("Created clamp.cjs.", { exact: true }).first().waitFor();
+    await restoreSaved(/Delete created file .*clamp\.cjs/);
+    await allow("Allow deletion", "clamp.cjs");
+    await p.getByText("Removed the unchanged file created by xMind.", {exact:true}).first().waitFor();
+    console.log("EDGE RESTORE delete", lastEdit);
+    await p.reload();
+    await restoreSaved(/Recreate deleted file .*clamp\.cjs/);
+    await allow("Allow creation", "clamp.cjs");
+    await p.getByText("Recreated the removed file from its saved contents.", {exact:true}).first().waitFor();
+    console.log("EDGE RESTORE recreate", lastEdit);
     await p
       .locator("#prompt")
       .fill(
@@ -101,11 +128,13 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       .first()
       .waitFor();
     assert.equal(await p.locator("#sessions").inputValue(), session);
-    for (const number of [1, 2, 3]) {
+    for (const number of [2, 3])
+      await p.locator("#inspector-metrics summary").filter({hasText:"Turn " + number + " · 0 model requests"}).waitFor();
+    for (const [number, start, count] of [[1,101,2],[4,103,2],[5,105,6]]) {
       const metrics = p.locator("#inspector-metrics");
       await metrics
         .locator("summary")
-        .filter({ hasText: "Turn " + number + " · " + (number === 3 ? 6 : 2) + " requests" })
+        .filter({ hasText: "Turn " + number + " · " + count + " requests" })
         .click();
       const table = metrics.getByRole("table", {
         name: "Requests for turn " + number,
@@ -118,18 +147,11 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         );
       assert.deepEqual(
         cells.map((row) => row.slice(1, 4)),
-        Array.from({length: number === 3 ? 6 : 2}, (_, i) => [String(99 + 2 * number + i), "10", "20"]),
+        Array.from({length: count}, (_, i) => [String(start + i), "10", "20"]),
       );
     }
     for (const [action, before, after] of [["undo", repaired, original], ["redo", original, repaired], ["deny", repaired, original]]) {
-      await p.locator("#details-activity").click();
-      const panel = p.locator("#operation-activity");
-      await panel.waitFor();
-      if (!await panel.evaluate(el => el.open))
-        await p.locator("#operation-activity-summary").click();
-      const restore = p.locator('#operations section[data-operation-id="' + lastEdit + '"]')
-        .getByRole("button", {name: /Restore previous contents .*clamp\.cjs/});
-      await restore.click();
+      await restoreSaved(/Restore previous contents .*clamp\.cjs/);
       if (action === "deny") {
         await allow("Deny", "clamp.cjs", before, after);
         const run = await p.locator("#runs").inputValue();
@@ -169,17 +191,34 @@ if (process.argv[2] === "--verify") {
   assert.equal(new Set(journal.ops.map(op => op.id)).size, journal.ops.length);
   assert.ok(journal.ops.every(op => op.state === "succeeded"));
   assert.ok(journal.runs.every(run => run.state === "completed" && run.session_id === journal.runs[0].session_id));
-  if (journal.ops.length === 8) {
+  const cycle = journal.ops.length === 10;
+  const offset = cycle ? 2 : 0;
+  if (process.argv.includes("--cycle")) assert.ok(cycle);
+  if (cycle || journal.ops.length === 8) {
     const edge = readFileSync(process.argv[4], "utf8");
     const guest = readFileSync(process.argv[3], "utf8");
-    assert.equal(journal.runs.length, 5);
-    for (const [i, action] of [[6, "undo"], [7, "redo"]]) {
+    assert.equal(journal.runs.length, 5 + offset);
+    for (const [i, action] of [[6 + offset, "undo"], [7 + offset, "redo"]]) {
       assert.equal(journal.ops[i].run_id, journal.runs[i - 3].id);
       assert.equal(journal.ops[i].tool, "replace_file");
       assert.ok(edge.split(/\r?\n/).includes("EDGE RESTORE " + action + " " + journal.ops[i].id));
     }
     const changes = Array.from(guest.matchAll(/^HANDOFF change ([a-f0-9]{64}) ([a-f0-9]{64})\r?$/gm), m => m.slice(1));
     assert.equal(changes.length, 3);
+    if (cycle) {
+      const ids = journal.ops.slice(0, 3).map(op => op.id);
+      const sha256 = createHash("sha256").update(original).digest("hex");
+      assert.equal(changes[0][0], sha256);
+      assert.deepEqual(rows(process.argv[3], "HANDOFF cycle "), [{ids,sha256,bytes:Buffer.byteLength(original)}]);
+      const clean = guest.replace(/\x1b\[[0-9;]*m/g, "").split(/\r?\n/);
+      for (const [i, tool] of ["create_file","patch_file","create_file"].entries()) {
+        assert.equal(journal.ops[i].tool, tool);
+        assert.equal(journal.ops[i].run_id, journal.runs[i].id);
+        const action = i === 1 ? "delete" : "add";
+        assert.ok(clean.includes("HANDOFF actions " + (i+1) + " " + JSON.stringify([action])));
+        if (i) assert.ok(edge.split(/\r?\n/).includes("EDGE RESTORE " + (i === 1 ? "delete" : "recreate") + " " + ids[i]));
+      }
+    }
     assert.notEqual(changes[0][0], changes[0][1]);
     assert.deepEqual(changes[1], [...changes[0]].reverse());
     assert.deepEqual(changes[2], changes[0]);
@@ -191,7 +230,7 @@ if (process.argv[2] === "--verify") {
     assert.equal(journal.runs.length, 3);
   }
   if (process.argv[5] === "--decisions") {
-    assert.equal(journal.ops.length, 8);
+    assert.equal(journal.ops.length, 8 + offset);
     const denied = rows(process.argv[3], "HANDOFF denied ");
     assert.equal(denied.length, 1);
     assert.deepEqual(rows(process.argv[4], "EDGE deny "), denied);

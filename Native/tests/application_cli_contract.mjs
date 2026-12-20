@@ -1122,6 +1122,27 @@ if(process.platform!=='win32'){
    if(scenario==='outcomeScope')edit.workspace_id='foreign';
    if(scenario==='outcomeRun')edit.run_id='foreign';
    if(scenario==='outcomeDuplicate')return send([edit,edit]);
+   if(scenario==='outcomeRemoval'){
+    const before_content='備忘 '+token,removed_size=Buffer.byteLength(before_content);
+    const removed_sha256=createHash('sha256').update(before_content).digest('hex');
+    const removal=(n,changes={},receipt={})=>{
+     const patch_id=n.toString(16).padStart(32,'0'),operation_id=patch_id+'-0';
+     return entry(operation_id,'patch_file',{
+      path,workspace_id,folder_id:workspace_id,target_workspace_id:workspace_id,workspace_revision:1,
+      file_id:'file',parent_id:'dir',action:'delete',posix_removal_version:1,
+      patch_id,patch_index:0,patch_file_count:1,before_exists:true,after_exists:false,
+      before_content,before_sha256:removed_sha256,after_content:'',...changes
+     },{operation_id,state:'succeeded',action:'delete',workspace_id,path,file_id:'file',
+       parent_id:'dir',after_exists:false,removed_size,removed_sha256,...receipt});
+    };
+    return send([removal(1),removal(2,{patch_id:'abc'}),removal(3,{posix_removal_version:undefined}),
+     removal(4,{patch_file_count:2}),removal(5,{patch_index:1}),removal(6,{folder_id:'other'}),
+     removal(7,{before_exists:false}),removal(8,{after_content:'conflict'}),removal(9,{posix_removal_version:2}),
+     removal(10,{},{removed_size:before_content.length}),removal(11,{},{parent_id:'other'}),
+     removal(12,{},{file_id:'other'}),removal(13,{},{removed_sha256:'c'.repeat(64)}),
+     removal(14,{},{operation_id:'stale'}),removal(15,{},{patch_index:0}),removal(16,{},{after_exists:true}),
+     removal(17,{},{path:'other'}),removal(18,{},{state:'failed'}),removal(19,{},{patch_id:'extra'})]);
+   }
    const output=scenario==='outcomeHost'?token+'\nTest project /private\n1/2 Test #1: pass ...   Passed    0.01 sec\n'+
      '2/2 Test #2: hidden ...***Failed    0.01 sec\n50% tests passed, 1 tests failed out of 2\n'+
      'Total Test time (real) =   0.02 sec\nThe following tests FAILED:\n2 - hidden (Failed)\n':token+'\nTest Files  1 failed (1)\nTests  1 failed | 2 passed (3)\nStart at  11:00:00\nDuration  2s\n';
@@ -1600,7 +1621,7 @@ if(process.platform!=='win32'){
    assert.equal(result.turns[2].summary.total.value,null);
   }
   for(const [name,status] of Object.entries({outcomeMissing:1,outcomeDenied:3,outcomeLive:5,outcomeChild:5,
-    outcomeScope:3,outcomeRun:5,outcomeDuplicate:5,outcomeValid:0})){
+    outcomeScope:3,outcomeRun:5,outcomeDuplicate:5,outcomeRemoval:0,outcomeValid:0})){
    scenario=name;calls=[];
    const child=spawn(program,['--port',String(backend.address().port),'--workspace',root,'outcomes',run_id,'--json'],
     {env,stdio:['ignore','pipe','pipe']});
@@ -1614,6 +1635,12 @@ if(process.platform!=='win32'){
    assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
    assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
    const rows=result.operations;
+   if(name==='outcomeRemoval'){
+    assert.equal(rows.length,19);
+    assert.deepEqual(rows[0].change,{action:'delete',path:'src/年 度.ts',folder_id:workspace_id,workspace_revision:1});
+    for(const row of rows.slice(1))assert.equal(row.change,null,row.operation_id);
+    continue;
+   }
    assert.equal(rows.length,33);
    assert.deepEqual(rows[27].process.reported_tests,{runner:'CTest',total:62,passed:42,failed:20,skipped:0,todo:0});
    for(const row of rows.slice(28,32))assert.equal(row.process.reported_tests,undefined);

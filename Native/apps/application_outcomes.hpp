@@ -37,6 +37,23 @@ inline bool relative_path(std::string_view path) {
 inline bool digest(const std::string& value) {
     return value.size()==64&&value.find_first_not_of("0123456789abcdef")==value.npos;
 }
+// Direct POSIX removal stores the patch identity in the plan and operation
+// ID. Its receipt describes the removed file instead of repeating the batch.
+inline bool removal_receipt(const Json& op,const Json& plan,const Json& result) {
+    const auto& patch=plan.at("patch_id").get_ref<const std::string&>();
+    const auto& bytes=plan.at("before_content").get_ref<const std::string&>();
+    const auto& parent=plan.at("parent_id").get_ref<const std::string&>();
+    return plan.at("posix_removal_version").is_number_integer()&&plan.at("posix_removal_version")==1&&
+        !patch.empty()&&patch.size()<=96&&patch.find_first_not_of("0123456789abcdef")==patch.npos&&
+        op.at("id")==patch+"-0"&&plan.at("patch_index").is_number_integer()&&plan.at("patch_index")==0&&
+        plan.at("patch_file_count").is_number_integer()&&plan.at("patch_file_count")==1&&
+        plan.at("action")=="delete"&&plan.at("before_exists")==true&&plan.at("after_exists")==false&&
+        plan.at("after_content")==""&&plan.at("folder_id")==op.at("workspace_id")&&
+        plan.at("target_workspace_id")==op.at("workspace_id")&&plan.at("workspace_revision")==1&&
+        safe_text(parent)&&result.at("parent_id")==parent&&result.at("after_exists")==false&&
+        result.at("removed_size").is_number_unsigned()&&result.at("removed_size")==bytes.size()&&
+        !result.contains("patch_id")&&!result.contains("patch_index");
+}
 inline Json file_change(const Json& op,const Json& plan,const Json& result) {
     const auto source=plan.at("path").get<std::string>();
     const auto path=result.at("path").get<std::string>();
@@ -48,9 +65,14 @@ inline Json file_change(const Json& op,const Json& plan,const Json& result) {
        !safe_text(result.at("workspace_id").get<std::string>())||!safe_text(result.at("file_id").get<std::string>()))return nullptr;
     const bool patch=op.at("tool")=="patch_file";
     const std::string action=patch?plan.at("action").get<std::string>():op.at("tool")=="create_file"?"add":"update";
-    if(patch&&(result.at("state")!="succeeded"||result.at("operation_id")!=op.at("id")||
-       result.at("action")!=action||result.at("patch_id")!=plan.at("patch_id")||
-       result.at("patch_index")!=plan.at("patch_index")))return nullptr;
+    if(patch){
+        if(result.at("state")!="succeeded"||result.at("operation_id")!=op.at("id")||
+           result.at("action")!=action)return nullptr;
+        if(plan.contains("posix_removal_version")){
+            if(!removal_receipt(op,plan,result))return nullptr;
+        }else if(result.at("patch_id")!=plan.at("patch_id")||
+                 result.at("patch_index")!=plan.at("patch_index"))return nullptr;
+    }
     if(action!="add"&&action!="update"&&action!="delete"&&action!="move")return nullptr;
     if(action!="add"&&(plan.at("file_id")!=result.at("file_id")||
        !digest(plan.at("before_sha256").get<std::string>())))return nullptr;
