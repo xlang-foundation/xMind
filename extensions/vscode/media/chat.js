@@ -1370,9 +1370,13 @@ function turnLimited(limits){
 // The backend pairs limits with the attempt ID. Only the failed final
 // request can explain a turn timeout. Earlier retries have their own clocks.
 function turnDeadline(turn){
-  const last=turn.requests.at(-1),limits=last?.limits;
-  if(turn.state!=='failed'||turn.failure_reason!=='provider_timeout'||last?.status!=='failed'||
-     last.failure!=='provider_timeout'||!validRequestLimits(limits))return;
+  const last=turn.requests.at(-1);
+  if(turn.state!=='failed'||turn.failure_reason!=='provider_timeout'||last?.status!=='failed')return;
+  return requestDeadline(last);
+}
+function requestDeadline(last){
+  const limits=last.limits;
+  if(last.failure!=='provider_timeout'||!validRequestLimits(limits))return;
   if(last.timeout_kind==='idle'&&last.idle_ms===limits.idle_ms)
     return {kind:'idle',ms:last.idle_ms,text:'The request reached the network idle limit of '+last.idle_ms/1000+'s.'};
   if(last.timeout_kind!=='deadline')return;
@@ -1456,6 +1460,14 @@ const retryReasons=new Map([
 ]);
 function requestRetryDetails(r){
   if(r.status!=='retried'||r.kind!=='retry')return '';
+  if(r.retry_reason==='read_answer_timeout'&&r.received_output===false&&!validCount(r.ttft)&&r.phase==='response_body'){
+    const clock=requestDeadline(r);
+    const label=clock?.kind==='idle'?'Network idle':clock?.kind==='first'?'First output':clock?.kind==='call'?'Call':'';
+    if(label&&(!validCount(r.ms)||r.ms>=clock.ms)){
+      const elapsed=validCount(r.ms)?' after '+duration(r.ms):'';
+      return ' · '+label+' limit reached'+elapsed+' · '+retryReasons.get(r.retry_reason);
+    }
+  }
   if(retryReasons.has(r.retry_reason))return ' · '+retryReasons.get(r.retry_reason);
   if(r.retry_reason!=='incomplete_action')return '';
   if(!retryErrors.has(r.action_error))return ' · Incomplete reply';

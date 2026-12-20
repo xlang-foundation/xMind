@@ -46,3 +46,35 @@ The archived UI matched a fresh overlay byte for byte. The served chat
 script matched the staged file. The input manifests matched before and
 after the exercise. Local evidence stem was vue-live-20261220T220344Z-46294.
 Only --stall was exercised in this run.
+
+## Which time limit expired
+
+The live test above showed the configured limits and retry, but neither
+request view identified which limit expired. The renderer now uses the
+retried request's own timeout and matching dispatch limits. Incomplete
+or contradictory receipts retain the generic retry explanation. The
+successful answer keeps its own clock. No token counts are estimated.
+
+- Mac layout1960 reproduced the missing explanation. The focused rerun
+  passed and layout1962 passed all 730 browser and renderer tests.
+  Run `node --test --test-concurrency=1 extensions/vscode/tests/renderer.test.js views/browser/tests/*.test.cjs`
+  with the native browser fixture configured. The tested chat.js digest
+  was `790ea9c5e53e37607df25683ed4bfe59c75a328d81e86461f64726473f6c660a`.
+- Run the handoff-empty-read-idle case in Tools/check-linux-web.zsh with
+  the Linux ARM64 binary from the receipts above. Read1963 used a local
+  TLS peer with a silent response after one read. The CLI watch resumed
+  after disconnect. The guest checked one tool read, no operations,
+  one idle retry, missing usage on the first request and 12 input, 4
+  output and 6 cached on the second. Mac Edge verified both request
+  views before and after reload in session 7385191bb2693623f8540a2bda460283.
+  The journal and Edge agreed. Both test input manifests matched.
+- Mac Edge reopened saved CantorServe session 0e1d8473576691509d51d2573006e0a0,
+  turn 30, run f59b7ccacfb74ac6b48cb0fb99319bd9. The original stream
+  expired after 300,040 ms with no output. Both expanded views showed
+  the first-output limit on request one and completion on request two.
+  Edge showed 8m 17.0s and ≥1,897 tokens. The only receipt reported
+  1,626 input, 271 output and zero cached. Run and operation counts
+  remained 2,521 and 1,439. This inspected history without resubmission.
+
+The new label was verified on a saved live turn and a controlled Linux
+replay. The original live Linux interruption preceded the UI fix.

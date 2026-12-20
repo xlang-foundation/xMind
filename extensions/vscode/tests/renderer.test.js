@@ -4934,6 +4934,40 @@ test('session metrics count failed turns and retries and expose per-request mode
  }finally{r.dom.window.close();}
 });
 
+test('a recovered read identifies the expired clock only on the retried request',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const limits={first_output_ms:300000,deadline_ms:480000,idle_ms:60000,remaining_ms:599953,run_ms:600000};
+  const retry={kind:'retry',status:'retried',retry_reason:'read_answer_timeout',failure:'provider_timeout',
+    received_output:false,phase:'response_body',response_format:'stream',timeout_kind:'deadline',deadline_ms:300000,
+    idle_ms:60000,ms:300040,limits};
+  const answer={kind:'reply',status:'completed',input:787,output:58,cache:0,ms:38734,
+    limits:{deadline_ms:299903,idle_ms:60000,remaining_ms:299903,run_ms:600000}};
+  for(const [changes,expected] of [
+    [{},'First output limit reached after 5m 0.0s'],
+    [{timeout_kind:'idle',ms:60452},'Network idle limit reached after 1m 0.5s'],
+    [{timeout_kind:'idle',ms:undefined},'Network idle limit reached'],
+    [{limits:{...limits,first_output_ms:undefined,deadline_ms:300000}},'Call limit reached after 5m 0.0s'],
+    [{ms:100},null],[{phase:'response_headers'},null],[{failure:'provider_transport_error'},null],
+    [{timeout_kind:'idle',idle_ms:1},null],
+    [{timeout_kind:'PRIVATE'},null],[{deadline_ms:299903},null],[{ttft:0},null],
+    [{received_output:true},null],[{limits:undefined},null],[{response_format:'json'},null]
+  ]){
+   r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Read'}}],
+    turnMetrics:[{first:1,last:1,state:'completed',requests:[{...retry,...changes},answer]}]});
+   for(const root of [doc.getElementById('history'),doc.getElementById('inspector-metrics')]){
+    const rows=[...root.querySelectorAll('.request-meta')].map(row=>row.textContent);
+    assert.equal(rows.length,2);
+    assert.match(rows[0],/Retried with tools disabled/);
+    if(expected)assert.ok(rows[0].includes(expected),rows[0]);
+    else assert.doesNotMatch(rows[0],/limit reached|PRIVATE/);
+    assert.doesNotMatch(rows[1],/limit reached|Retried/);
+    assert.doesNotMatch(root.textContent,/turn reached|Selected run failed/i);
+   }
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('session empty replies count explicit failures and retries without double counting output',()=>{
  const r=renderer(),doc=r.dom.window.document,panel=doc.getElementById('inspector-metrics');
  try{

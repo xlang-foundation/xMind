@@ -17,7 +17,9 @@ const steps=[null,'CREATE xmproof.cpp\n'+source+'END_CREATE','',compiler,['./xmp
 const model='gpt-oss-120b-4080x2';
 const path='empty-value.cpp',before='int value = 1;\n',after='int value = 2;\n';
 const timeoutPrompt='Reply with a short status update. No changes needed.';
+const readPrompt='Check only the root tsconfig.json. Which target and module settings are configured? Quote the exact values. No edits or commands.';
 function scenario(mode){
+  if(mode==='empty-read-idle')return {readIdle:true,count:2,answer:'The target is es2016 and the module is esnext.'};
   if(mode==='empty-timeout')return {timeout:true,count:2,answer:'Recovered after the first output timeout.'};
   assert.match(mode,/^empty(?:-build|-short|-edit(?:-short|-failed|-disconnect)?)?$/);
   const edit=mode.startsWith('empty-edit'),short=mode.endsWith('-short'),again=mode.endsWith('-failed');
@@ -30,7 +32,7 @@ function scenario(mode){
 const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
 const target='empty-reply-must-not-exist.txt';
 export async function emptyFixture(root,local,program,mode){
-  const {timeout,build,retryIndex,edit,short,again,disconnect,failed,count,expected,answer}=scenario(mode);
+  const {readIdle,timeout,build,retryIndex,edit,short,again,disconnect,failed,count,expected,answer}=scenario(mode);
   if(local){
     assert.equal(process.platform,'darwin');
     assert.equal(basename(program),'xmind-empty-only');
@@ -38,6 +40,10 @@ export async function emptyFixture(root,local,program,mode){
     assert.equal(process.platform,'linux');assert.equal(process.ppid,1);
     copyFileSync('/outage.crt','/etc/ssl/certs/ca-certificates.crt');
     writeFileSync('/etc/hosts','127.0.0.1 localhost serve.cantorai.com\n');
+  }
+  if(readIdle){
+    assert.ok(!local);
+    writeFileSync(join(root,'tsconfig.json'),JSON.stringify({compilerOptions:{target:'es2016',module:'esnext'}}),{flag:'wx'});
   }
   assert.ok(!existsSync(join(root,target)));
   if(build){
@@ -67,6 +73,15 @@ export async function emptyFixture(root,local,program,mode){
     assert.equal(body.model,model);assert.ok(!body.tools);
     assert.ok(++calls<=count);
     console.error('EMPTY ATTEMPT',calls,body.stream?'stream':'document');
+    if(readIdle){
+      assert.equal(body.stream,true);
+      assert.ok(body.messages.some(m=>m.content.includes('es2016')&&m.content.includes('esnext')));
+      if(calls===1){
+        res.writeHead(200,{'Content-Type':'text/event-stream'});
+        res.write(': waiting\n\n');
+        return;
+      }
+    }
     if(timeout){
       assert.equal(body.stream,true);
       assert.ok(body.messages.at(-1).content.includes(timeoutPrompt));
@@ -97,7 +112,7 @@ export async function emptyFixture(root,local,program,mode){
       proposal=Array.isArray(steps[calls])?'RUN '+JSON.stringify(steps[calls]):steps[calls];
     }
     if(calls!==retryIndex+2 && !(build&&calls===4)){
-      const content=timeout?answer:build?proposal:edit&&calls===1?'EDIT '+path+'\nOLD\n'+before+'NEW\n'+after+'END_EDIT':'';
+      const content=timeout||readIdle?answer:build?proposal:edit&&calls===1?'EDIT '+path+'\nOLD\n'+before+'NEW\n'+after+'END_EDIT':'';
       assert.equal(body.stream,true);
       res.writeHead(200,{'Content-Type':'text/event-stream','X-Request-ID':'empty-'+calls});
       for(const frame of [{choices:[{index:0,delta:{role:'assistant',content},finish_reason:null}]},
@@ -147,12 +162,12 @@ export async function emptyFixture(root,local,program,mode){
       await collect(['save-profile','handoff','openai.compatible',model,'0','TEST_KEY','--activate'],0,{TEST_KEY:key});
       const child=cli(['exec',...scoped,'--stdin','--jsonl','--protocol','1','--diagnostics']);
       const done=once(child,'close');
-      child.stdin.end(JSON.stringify({request_id:'empty-reply-check',prompt:build?buildPrompt:edit?'Edit only empty-value.cpp. Change the value from 1 to 2. Do not run commands.':timeoutPrompt}));
+      child.stdin.end(JSON.stringify({request_id:'empty-reply-check',prompt:readIdle?readPrompt:build?buildPrompt:edit?'Edit only empty-value.cpp. Change the value from 1 to 2. Do not run commands.':timeoutPrompt}));
       child.stderr.on('data',()=>{});
       for await(const line of createInterface({input:child.stdout})){
         const row=JSON.parse(line);
         initial.push(row);
-        if(!edit&&!build&&row.kind===(timeout?'budget.model_call.started':'agent.incomplete_action_retry')){
+        if(!edit&&!build&&row.kind===(timeout||readIdle?'budget.model_call.started':'agent.incomplete_action_retry')){
           cut=row.seq;run=row.run_id;session=row.session_id;
           assert.ok(child.kill('SIGTERM'));break;
         }
@@ -187,6 +202,33 @@ export async function emptyFixture(root,local,program,mode){
         const of=kind=>rows.filter(row=>row.kind===kind);
         assert.ok(rows.every((r,i)=>r.run_id===run&&r.session_id===session&&r.seq>(rows[i-1]?.seq??0)));
         assert.equal(rows.filter(r=>['run.completed','run.failed','run.cancelled'].includes(r.kind)).length,1);
+        if(readIdle){
+          assert.equal(rows.at(-1).kind,'run.completed');
+          assert.equal(of('budget.model_call.started').length,2);
+          const retry=of('agent.read_answer_retry');
+          assert.equal(retry.length,1);
+          assert.equal(retry[0].payload.timeout_kind,'idle');
+          assert.equal(retry[0].payload.rejected_attempt,of('budget.model_call.started')[0].payload.attempt_id);
+          const [report]=await collect([...scoped,'usage',session,'--limits','--timing','--diagnostics','--json']);
+          assert.equal(report.turns.length,1);
+          const {requests}=report.turns[0];
+          assert.equal(requests.length,2);
+          const [lost,reply]=requests;
+          assert.equal(lost.retry_reason,'read_answer_timeout');
+          assert.equal(lost.timeout_kind,'idle');
+          assert.equal(lost.idle_ms,60000);
+          assert.ok(lost.ms>=lost.idle_ms);
+          assert.equal(lost.input??null,null);
+          assert.deepEqual([reply.input,reply.output,reply.cache],[12,4,6]);
+          const db=new DatabaseSync('/tmp/state.sqlite',{readOnly:true});
+          try{
+            assert.equal(db.prepare('select count(*) n from operations').get().n,0);
+            const tools=db.prepare("select payload from events where kind='tool.started'").all();
+            assert.deepEqual(tools.map(row=>JSON.parse(row.payload).name),['read_file']);
+          }finally{db.close();}
+          console.error('EMPTY JOURNAL PASS',mode,session,run);
+          return;
+        }
         if(timeout){
           assert.equal(rows.at(-1).kind,'run.failed');
           assert.equal(of('agent.incomplete_action_retry').length,0);
@@ -279,7 +321,7 @@ export async function emptyFixture(root,local,program,mode){
 }
 
 export async function emptyEdge(chromium,port,mode,release){
-  const {timeout,build,retryIndex,edit,failed,again,disconnect,expected,answer}=scenario(mode);
+  const {readIdle,timeout,build,retryIndex,edit,failed,again,disconnect,expected,answer}=scenario(mode);
   const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-mock-keychain']});
   try{
     const p=await browser.newPage({viewport:{width:1520,height:920}});
@@ -288,6 +330,30 @@ export async function emptyEdge(chromium,port,mode,release){
     p.setDefaultTimeout(13000);
     await p.goto('http://127.0.0.1:'+port+'/ui/');
     const q=id=>p.locator('#'+id);
+    if(readIdle){
+      await q('history').getByText(answer,{exact:true}).first().waitFor({timeout:75000});
+      const session=await q('sessions').inputValue(),run=await q('runs').inputValue();
+      assert.ok(session&&run);
+      for(const reload of [false,true]){
+        if(reload)await p.reload();
+        await q('history').getByText(answer,{exact:true}).first().waitFor();
+        await q('details-metrics').click();
+        for(const root of [q('history'),q('inspector-metrics')]){
+          const rows=root.locator('.request-meta');
+          await rows.first().waitFor({state:'attached'});
+          const labels=await rows.allTextContents();
+          assert.equal(labels.length,2);
+          assert.match(labels[0],/Retried · Network idle limit reached after .*Retried with tools disabled/);
+          assert.match(labels[1],/Completed/);
+          assert.doesNotMatch(labels[1],/limit reached/);
+        }
+        assert.equal(await q('sessions').inputValue(),session);
+        assert.equal(await q('runs').inputValue(),run);
+      }
+      assert.deepEqual(errors,[]);
+      console.log('EMPTY EDGE PASS',mode,session,run);
+      return;
+    }
     if(timeout){
       const draft=p.getByRole('button',{name:'Draft retry',exact:true});
       await draft.waitFor({timeout:330000});

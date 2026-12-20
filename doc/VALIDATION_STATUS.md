@@ -1,5 +1,16 @@
 # xMind validation status
 
+## Recovered requests in Edge — 2026-12-20
+
+The [live Linux Vue exercise](evidence/20261220-linux-live-recovery.md)
+recovered after a controlled interruption to a CantorServe response.
+It exposed a missing explanation in the completed turn. With the updated
+renderer, [the Mac history check and Linux replay](evidence/20261220-linux-live-recovery.md#which-time-limit-expired)
+identified the expired limit on the original request. The [first-output
+timeout checks](evidence/20261220-timeout-draft.md) cover a separate
+failure requiring an explicit Send, including human CLI diagnostics.
+The [release matrix](evidence/20261220-platform-gates.md) remains open.
+
 ## Graphical Linux editor — 2026-12-20
 
 [Linux ARM64 VS Code under X11](evidence/20261220-linux-graphical-editor.md)
