@@ -7,7 +7,19 @@ import {writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {setTimeout as delay} from "node:timers/promises";
 
-export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
+export async function editorDiscovery(options){
+  const {editor}=options;
+  try{
+    await launchEditor(options);
+    if(editor.restartQueue){
+      const {failWhileClosed}=await import("./editor-held-queue.mjs");
+      await failWhileClosed(editor);
+      await launchEditor(options,"-reopened");
+    }
+  }finally{editor.release.resolve();}
+}
+
+async function launchEditor({chromium,api,auth,root,prefix,editor},suffix=""){
   const d=process.cwd(),version=process.env.EDITOR_TEST_VERSION;
   assert.match(version,/^0\.1\.\d+$/);
   const profile=d+"/editor-profile",extensions=d+"/editor-extensions";
@@ -15,7 +27,7 @@ export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
   for(const path of [profile,extensions,installed])assert.equal(realpathSync(path),path);
   for(const name of ["SingletonLock","package.json"])
     assert.equal(lstatSync(profile+"/"+name,{throwIfNoEntry:false}),undefined);
-  const ready=prefix+".ready",finish=ready+".finish",pipe=prefix+".pipe",driver=prefix+".cjs";
+  const ready=prefix+suffix+".ready",finish=ready+".finish",pipe=prefix+suffix+".pipe",driver=prefix+suffix+".cjs";
   const boot=fileURLToPath(new URL("./open-vscode-ui.cjs",import.meta.url));
   const write=(path,data)=>writeFileSync(path,data,{flag:"wx",mode:0o600});
   const manifest=JSON.stringify({name:"xmind-check",publisher:"test",version:"0.0.1",engines:{vscode:"*"}});
@@ -56,7 +68,7 @@ export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
     assert.ok(port>0&&port<65536);
     await driveSidebar(chromium,port,editor,version,prefix+".sqlite");
   }finally{
-    editor.release.resolve();
+    if(!editor.restartQueue)editor.release.resolve();
     if(child&&!exited){
       write(finish,"done");
       await Promise.race([done,delay(6500,null,{ref:false})]);

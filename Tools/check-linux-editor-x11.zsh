@@ -51,10 +51,12 @@ zsh "$tools/linux-browser-pack.zsh" "$tag.x11" --editor-x11 >"$tag.packages"
 "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
   -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
 queue=false
+restart=false
+if [[ ${EDITOR_TEST_QUEUE:-0} == restart ]]; then queue=true; restart=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == 1 ]]; then queue=true; fi
 delay=false
 if [[ ${EDITOR_TEST_DELAY:-0} == 1 ]]; then delay=true; fi
-print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
+print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"restartQueue\":$restart,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
 tar --format=newc -cf "$tag.add" --no-recursion node_modules
 if [[ $# == 9 ]];then
   [[ $8 == [0-9]##.[0-9]##.[0-9]## && $8 != $6 && $9 == [a-f0-9](#c64) ]] || exit 2
@@ -84,6 +86,10 @@ for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' '
   grep -F "$line" "$tag.serial"
 done
 if [[ $queue == true ]]; then
+  if [[ $restart == true ]]; then
+    grep -F "EDITOR OFFLINE HOLD PASS" "$tag.out"
+    grep -F "EDITOR QUEUE RESTART PASS $version" "$tag.out"
+  fi
   grep -F "EDITOR HELD QUEUE PASS $version" "$tag.out"
   grep -F "HELD QUEUE JOURNAL PASS" "$tag.serial"
 else

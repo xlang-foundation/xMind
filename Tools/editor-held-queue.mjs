@@ -50,19 +50,36 @@ export function heldQueuePeer(editor,root){
   };
 }
 
-export async function driveHeldQueue(frame,editor,version){
+// Run only after the editor process has exited. The native owner stays up.
+export async function failWhileClosed(editor){
+  const list=()=>editor.command(["inbox",editor.session]);
+  const before=await list();
+  assert.deepEqual(before.items.map(i=>i.request_id),editor.ids);
+  assert.ok(before.items.every(i=>i.state==="queued"&&!i.hold_reason));
+  editor.release.resolve();
+  for(let i=0;i<40;i++){
+    const {items}=await list();
+    assert.deepEqual(items.map(item=>item.request_id),editor.ids);
+    if(items[0].hold_reason==="previous_turn_failed"){
+      assert.equal(items[1].hold_reason,"earlier_prompt");
+      console.log("EDITOR OFFLINE HOLD PASS",editor.session);
+      return;
+    }
+    await delay(100);
+  }
+  assert.fail("Both requests must be held before restarting the editor");
+}
+
+async function startQueue(frame,editor,version,submit,rows){
   const q=id=>frame.locator("#"+id);
-  const submit=async prompt=>{
-    await q("prompt").fill(prompt,{timeout:5000});
-    await q("send").click({timeout:5000});
-  };
   await submit(first);
   await Promise.race([editor.started.promise,delay(7000,null,{ref:false}).then(()=>{throw Error("First call missing");})]);
   const session=editor.session=await q("sessions").inputValue();
   assert.ok(session);
   await q("send").filter({hasText:"Queue"}).waitFor({timeout:5000});
   await submit(queued[0]);
-  const rows=frame.locator(".inbox-row[data-id]");
+  editor.run=await q("runs").inputValue();
+  assert.ok(editor.run);
   await rows.first().waitFor({timeout:5000});
   const id=await rows.first().getAttribute("data-id");
   const list=()=>editor.command(["inbox",session]);
@@ -70,16 +87,35 @@ export async function driveHeldQueue(frame,editor,version){
   assert.deepEqual(items.map(item=>item.request_id),[id]);
   const request_id="held_cli_2";
   editor.ids=[id,request_id];
-  const enqueue=expected=>editor.command(["enqueue",session,"--stdin"],
+  const enqueue=editor.enqueue=expected=>editor.command(["enqueue",session,"--stdin"],
     JSON.stringify({request_id,workspace_id,workspace_revision,prompt:queued[1]}),expected);
   assert.equal((await enqueue()).item.state,"queued");
   await rows.nth(1).waitFor({timeout:7000});
   assert.deepEqual(await rows.evaluateAll(rs=>rs.map(r=>r.dataset.id)),editor.ids);
   console.log("EDITOR QUEUED BOTH",version);
-  editor.release.resolve();
+}
+
+export async function driveHeldQueue(frame,editor,version){
+  const q=id=>frame.locator("#"+id);
+  const rows=frame.locator(".inbox-row[data-id]");
+  const submit=async prompt=>{
+    await q("prompt").fill(prompt,{timeout:5000});
+    await q("send").click({timeout:5000});
+  };
+  if(!editor.session){
+    await startQueue(frame,editor,version,submit,rows);
+    if(editor.restartQueue)return;
+    editor.release.resolve();
+  }
+  const {session,ids:[id,request_id],enqueue}=editor;
+  const list=()=>editor.command(["inbox",session]);
   await q("run-failure").filter({hasText:"503"}).waitFor({timeout:7000});
   const held=rows.first().locator(".inbox-hold").filter({hasText:"An earlier turn failed"});
   await held.waitFor({timeout:6000});
+  assert.equal(await q("sessions").inputValue(),session);
+  assert.equal(await q("runs").inputValue(),editor.run);
+  assert.deepEqual(await rows.evaluateAll(rs=>rs.map(r=>r.dataset.id)),editor.ids);
+  if(editor.restartQueue)console.log("EDITOR QUEUE RESTART PASS",version,session);
   assert.deepEqual((await list()).items.map(i=>i.hold_reason),["previous_turn_failed","earlier_prompt"]);
   await q("new").click({timeout:5000});
   await rows.first().waitFor({state:"detached",timeout:5000});

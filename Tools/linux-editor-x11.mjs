@@ -7,7 +7,7 @@ assert.equal(process.platform,"linux");
 assert.equal(process.getuid(),0);
 assert.equal(process.arch,"arm64");
 assert.equal(process.ppid,1);
-const {version,sha,delayCatalogue,heldQueue}=JSON.parse(fs.readFileSync("/editor-pin","utf8"));
+const {version,sha,delayCatalogue,heldQueue,restartQueue}=JSON.parse(fs.readFileSync("/editor-pin","utf8"));
 assert.match(version,/^\d+\.\d+\.\d+$/);
 assert.match(fs.readFileSync("/proc/cmdline","utf8"),/rdinit=\/init -- \/web_ui/);
 for(const p of ["/","/bin","/etc","/usr","/usr/bin","/lib","/node","/bin/busybox"])fs.chmodSync(p,0o755);
@@ -55,7 +55,7 @@ import {once} from "node:events";
 const {chromium}=await import("playwright-core");
 const {handoff}=await import("./linux-handoff-guest.mjs");
 const {driveSidebar}=await import("./editor-discovery.mjs");
-const workspace="/tmp/vue-benchmark",editor={delayCatalogue,heldQueue};
+const workspace="/tmp/vue-benchmark",editor={delayCatalogue,heldQueue,restartQueue};
 fs.mkdirSync(workspace);
 fs.copyFileSync("/package.json",workspace+"/package.json");
 fs.writeFileSync("/tmp/state.key",randomBytes(64),{mode:0o600,flag:"wx"});
@@ -108,29 +108,39 @@ try{
   }
   throw Error('Sidebar test deadline');
  }});`);
- const pipe="/tmp/test.pipe";
- assert.equal(spawnSync("/bin/busybox",["mkfifo","-m","600",pipe]).status,0);
- const env={...process.env,XMIND_UI_BACKEND_ORIGIN:"http://127.0.0.1:"+port,XMIND_UI_READY_FILE:"/tmp/ready",
-   XMIND_UI_TOKEN_PIPE:pipe,XMIND_UI_INSTALLED_PATH:installed};
- code=spawn(app+"/code",["--disable-gpu","--ozone-platform=x11","--disable-dev-shm-usage","--password-store=basic",
-  "--user-data-dir=/tmp/home/data","--extensions-dir=/tmp/extensions","--extensionDevelopmentPath=/tmp/driver",
-  "--extensionTestsPath=/tmp/driver.cjs","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes",
-  "--remote-debugging-address=127.0.0.1","--remote-debugging-port=9230",workspace],{stdio:["ignore",2,2],env});
- finished=once(code,"exit");
- for(let i=0;i<180&&code.exitCode===null&&!fs.existsSync("/tmp/ready");i++){
-  if(fs.existsSync(pipe))try{
-   fs.writeFileSync(pipe,fixture.auth,{flag:fs.constants.O_WRONLY|fs.constants.O_NONBLOCK});
-   fs.unlinkSync(pipe);
-  }catch(error){if(error.code!=="ENXIO")throw error;}
-  await delay(100);
+ async function launchEditor(){
+  const pipe="/tmp/test.pipe";
+  assert.equal(spawnSync("/bin/busybox",["mkfifo","-m","600",pipe]).status,0);
+  const env={...process.env,XMIND_UI_BACKEND_ORIGIN:"http://127.0.0.1:"+port,XMIND_UI_READY_FILE:"/tmp/ready",
+    XMIND_UI_TOKEN_PIPE:pipe,XMIND_UI_INSTALLED_PATH:installed};
+  code=spawn(app+"/code",["--disable-gpu","--ozone-platform=x11","--disable-dev-shm-usage","--password-store=basic",
+   "--user-data-dir=/tmp/home/data","--extensions-dir=/tmp/extensions","--extensionDevelopmentPath=/tmp/driver",
+   "--extensionTestsPath=/tmp/driver.cjs","--disable-workspace-trust","--disable-updates","--skip-welcome","--skip-release-notes",
+   "--remote-debugging-address=127.0.0.1","--remote-debugging-port=9230",workspace],{stdio:["ignore",2,2],env});
+  finished=once(code,"exit");
+  for(let i=0;i<180&&code.exitCode===null&&!fs.existsSync("/tmp/ready");i++){
+   if(fs.existsSync(pipe))try{
+    fs.writeFileSync(pipe,fixture.auth,{flag:fs.constants.O_WRONLY|fs.constants.O_NONBLOCK});
+    fs.unlinkSync(pipe);
+   }catch(error){if(error.code!=="ENXIO")throw error;}
+   await delay(100);
+  }
+  assert.ok(fs.existsSync("/tmp/ready"),"Linux sidebar did not open");
+  const status=JSON.parse(fs.readFileSync("/tmp/ready","utf8"));
+  assert.ok(status.opened&&status.installed&&status.version===version);
+  console.error("LINUX SIDEBAR OPEN",status.version);
+  await driveSidebar(chromium,9230,editor,status.version,"/tmp/state.sqlite");
+  fs.writeFileSync("/tmp/finish","done");
+  assert.deepEqual(await finished,[0,null]);
  }
- assert.ok(fs.existsSync("/tmp/ready"),"Linux sidebar did not open");
- const status=JSON.parse(fs.readFileSync("/tmp/ready","utf8"));
- assert.ok(status.opened&&status.installed&&status.version===version);
- console.error("LINUX SIDEBAR OPEN",status.version);
- await driveSidebar(chromium,9230,editor,status.version,"/tmp/state.sqlite");
- fs.writeFileSync("/tmp/finish","done");
- assert.deepEqual(await finished,[0,null]);
+ await launchEditor();
+ if(restartQueue){
+  fs.unlinkSync("/tmp/finish");
+  fs.unlinkSync("/tmp/ready");
+  const {failWhileClosed}=await import("./editor-held-queue.mjs");
+  await failWhileClosed(editor);
+  await launchEditor();
+ }
  if(previous){
   await install("/previous.vsix",previous);
   console.error("EDITOR ROLLBACK PASS",previous.version);

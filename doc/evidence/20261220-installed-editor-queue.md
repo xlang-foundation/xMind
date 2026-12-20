@@ -43,3 +43,23 @@ fixture on the new peer. These logs were preserved. The implementation
 under test stayed unchanged. This check covers a controlled outage and
 conversation switch. A live dispatch across a full editor restart still
 requires separate evidence.
+
+## Failure while the installed editor is closed
+
+With EDITOR_TEST_QUEUE=restart the first response stays pending until
+the installed VS Code process exits successfully. The native runtime
+stays up. The CLI first observes both queue IDs without holds. The test
+then releases the HTTP 503 and checks the two hold reasons through the
+CLI before starting a new editor process. On both systems the new
+process showed the same session, failed run, HTTP status, queue order
+and original request IDs without manual selection. The cancellation,
+late enqueue rejection, draft and final journal checks above passed.
+The bootstrap supplies the backend connection on both launches, so this
+does not test persistence of editor credentials.
+
+| Platform | Trial | Session | Failed turn |
+| --- | --- | --- | --- |
+| Mac ARM64 | editor1678 | 1447c7196917e906a1a7d71b113c526a | 568315b3a452423ba269f83f445436b3 |
+| Linux ARM64 | sidebar-20261220T164047Z-64590 | 692dd99b46729225ad024da16d807d41 | 0ad1a2b7e7894ebf96c4033682f99662 |
+
+Input inventories matched. These were controlled provider failures.
