@@ -50,7 +50,9 @@ codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
 zsh "$tools/linux-browser-pack.zsh" "$tag.x11" --editor-x11 >"$tag.packages"
 "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
   -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-print -r -- "{\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
+delay=false
+if [[ ${EDITOR_TEST_DELAY:-0} == 1 ]]; then delay=true; fi
+print -r -- "{\"delayCatalogue\":$delay,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
 tar --format=newc -cf "$tag.add" --no-recursion node_modules
 if [[ $# == 9 ]];then
   [[ $8 == [0-9]##.[0-9]##.[0-9]## && $8 != $6 && $9 == [a-f0-9](#c64) ]] || exit 2
@@ -80,6 +82,7 @@ for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' '
   grep -F "$line" "$tag.serial"
 done
 grep -F "EDITOR FIRST TURN PASS $version" "$tag.out"
+if [[ $delay == true ]]; then grep -F "EDITOR RETRY DELAY PASS $version" "$tag.out"; fi
 grep -F "EDITOR MODEL RETRY PASS $version" "$tag.out"
 if [[ $# == 9 ]];then grep -F "EDITOR ROLLBACK PASS $8" "$tag.serial";fi
 grep -F 'EDITOR UNINSTALL PASS' "$tag.serial"

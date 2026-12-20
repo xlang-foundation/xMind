@@ -1,4 +1,4 @@
-// Hang only the initial catalogue. Chat and a later explicit refresh stay healthy.
+// Hang or temporarily reject the initial catalogue. Chat and a later explicit refresh stay healthy.
 import assert from "node:assert/strict";
 const questions=["No tools. What is 17 plus 6?","No tools. Double the previous result."];
 const answers=["The sum is 23.","Twice that is 46."];
@@ -16,11 +16,17 @@ export function discoveryPeer(editor){
     async models(res){
       if(++reads===1){
         res.once("close",()=>{closed=true;});
-        return; // let the native deadline retire this connection
+        if(editor?.delayCatalogue){
+          editor.retryAt=Date.now()+12000;
+          res.writeHead(503,{"Content-Type":"application/json","Retry-After":"12"});
+          res.end(JSON.stringify({error:{message:"Temporary outage"}}));
+        }
+        return;
       }
       assert.equal(reads,2);
       assert.ok(closed);
       if(editor){
+        if(editor.delayCatalogue)assert.ok(Date.now()>=editor.retryAt);
         editor.retry.resolve();
         await editor.release.promise;
       }
@@ -29,7 +35,8 @@ export function discoveryPeer(editor){
     },
     reply(step,body){
       assert.equal(reads,Math.min(step,2));
-      assert.equal(closed,step>=2);
+      if(editor?.delayCatalogue&&step===1)assert.ok(Date.now()<editor.retryAt);
+      assert.equal(closed,step>=2||!!editor?.delayCatalogue);
       assert.equal(body.tools?.length??0,0);
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(questions[step-1]));
       if(step===2)assert.ok(body.messages.some(m=>m.role==="assistant"&&m.content.includes(answers[0])));

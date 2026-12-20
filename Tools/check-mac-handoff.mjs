@@ -30,7 +30,7 @@ const pem = execFileSync(process.env.OPENSSL || "openssl", [
 ], { encoding: "utf8" });
 const tls = { key: pem.match(/-----BEGIN PRIVATE KEY-----[^]+?-----END PRIVATE KEY-----/)[0],
   cert: pem.match(/-----BEGIN CERTIFICATE-----[^]+?-----END CERTIFICATE-----/)[0] };
-const editor=conflict==="discovery"&&process.env.EDITOR_TEST_VERSION?{}:undefined;
+const editor=conflict==="discovery"&&process.env.EDITOR_TEST_VERSION?{delayCatalogue:process.env.EDITOR_TEST_DELAY==="1"}:undefined;
 const files = new Map(), disposable = [];
 let browserTest,fixture, child, finished, deadline;
 const stop = () => child?.kill();

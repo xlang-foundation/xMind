@@ -89,7 +89,16 @@ export async function driveSidebar(chromium,port,editor,version){
   console.log("EDITOR FIRST TURN PASS",version);
   await q("catalogue-timeout").waitFor({timeout:35000});
   await q("prompt").fill(editor.prompts[1]);
-  await q("catalogue-timeout").getByRole("button",{name:"Retry model list"}).click({timeout:4000});
+  const retry=q("catalogue-timeout").getByRole("button",{name:"Retry model list"});
+  if(editor.delayCatalogue){
+    assert.match(await q("catalogue-timeout").innerText(),/HTTP 503.*Retry after/);
+    assert.ok(await retry.isDisabled());
+    assert.ok(await q("send").isEnabled());
+    assert.ok(Date.now()<editor.retryAt);
+    await delay(editor.retryAt-Date.now());
+    console.log("EDITOR RETRY DELAY PASS",version);
+  }
+  await retry.click({timeout:4000});
   await Promise.race([editor.retry.promise,delay(5000,null,{ref:false}).then(()=>{throw Error("Retry missing");})]);
   assert.equal(await q("prompt").inputValue(),editor.prompts[1]);
   assert.ok(await q("send").isEnabled());
