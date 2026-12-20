@@ -57,3 +57,38 @@ Edge verified the local UI after restart (1188). The native binaries
 match the [origin test](20261220-origin-approval.md). The controlled
 504 was an inference failure. The earlier live 504 occurred during
 model discovery. Live recovery through CantorServe remains unverified.
+
+## Lost Send acknowledgement after a write
+
+Set `EDGE_TEST_LOST_REPLY=1` for the same Mac resume or Linux
+handoff-resume exercise above. The browser driver intercepts the native
+POST response through CDP, verifies the accepted ID, holds it for 1.2 s
+and resets the connection. The test requires Edge to see the reset
+and the first status lookup to report completion. A slow fixture that
+is still running fails this timing precondition.
+
+Linux 1194 and 1195 finished the task in the journal while Edge timed
+out waiting for its answer. Mac 1196 reproduced the issue with the
+delayed reset. The browser selected the completed ID and skipped
+observation because there was no active run to watch. The initial
+route.fetch experiment (1191) returned 401. Mac 1192 and 1193 recovered
+without the deliberate delay and did not establish terminal timing.
+
+The browser now reads a snapshot for an already terminal admission.
+The updated Edge 159.0.4402.72 checks observed one POST, one connection
+reset, the same accepted ID, an empty composer, the saved answer before
+and after reload and a single file creation across the two turns.
+The independent five project tests passed on each backend.
+
+| Backend | Session | Recovered run |
+| --- | --- | --- |
+| Mac 1197 | d7d0a4ffed07fb15f76c2fe99c0b0de8 | 5f943d9da8294632a6fe8d6db6e5df7f |
+| Linux ARM64 1198 | 9c6ee3ec9992360de95db6ac95045f97 | 55cff0d97cdf41419f4961540881be05 |
+
+All 1,265 browser and editor tests passed with zero skips (1199).
+The 3,109 manifest entries and 19 additional checks matched. The local
+Mac service served browser.js SHA-256
+adec84585ca75d326ba59680453e6c95208e8fda5ef42fbf73359ef7d04add8d
+and passed the Edge startup check (1200). This used a controlled
+provider and Mac Edge for both backends. Terminal failure and
+cancellation under lost acknowledgement still need separate UI checks.

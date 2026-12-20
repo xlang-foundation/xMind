@@ -208,16 +208,80 @@ export async function resumeEdge(chromium,port){
       assert.equal(await q("runs").inputValue(),first);
       console.log("EDGE DRAFT PASS",reload?"reload":"live");
     }
+    const loseReply=process.env.EDGE_TEST_LOST_REPLY==="1";
+    const posts=[],reads=[],failures=[];
+    let accepted,routeError,status;
+    if(loseReply){
+      status=p.waitForResponse(r=>accepted&&new URL(r.url()).pathname==="/v1/runs/"+accepted)
+        .then(r=>r.json()).catch(()=>null);
+      p.on("request",req=>{
+        if(req.method()==="GET")reads.push(new URL(req.url()).pathname);
+        if(req.method()==="POST"&&new URL(req.url()).pathname==="/v1/runs")
+          posts.push(req.postDataJSON().id);
+      });
+      p.on("requestfailed",req=>{
+        if(req.method()==="POST"&&new URL(req.url()).pathname==="/v1/runs")
+          failures.push(req.failure()?.errorText);
+      });
+      // Drop only the response. Edge sends its own authenticated request.
+      const cdp=await p.context().newCDPSession(p);
+      cdp.on("Fetch.requestPaused",async ({requestId,request,responseStatusCode})=>{
+        try{
+          if(request.method!=="POST"){
+            await cdp.send("Fetch.continueRequest",{requestId});
+            return;
+          }
+          try{
+            const {id,session_id}=JSON.parse(request.postData);
+            assert.deepEqual(posts,[id]);
+            assert.equal(session_id,session);
+            assert.match(id,/^[0-9a-f]{32}$/);
+            assert.ok(responseStatusCode>=200&&responseStatusCode<300,"Admission returned "+responseStatusCode);
+            const {body,base64Encoded}=await cdp.send("Fetch.getResponseBody",{requestId});
+            assert.equal(JSON.parse(base64Encoded?Buffer.from(body,"base64").toString():body).id,id);
+            accepted=id;
+            // Let the fast local peer finish before the client checks its ID.
+            await new Promise(resolve=>setTimeout(resolve,1200));
+          }finally{
+            await cdp.send("Fetch.failRequest",{requestId,errorReason:"ConnectionReset"});
+          }
+        }catch(error){routeError??=error;}
+      });
+      await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/v1/runs",requestStage:"Response"}]});
+    }
     await prompt.fill(draft+"\nRead clamp.cjs to confirm the export. Do not edit anything.");
     await q("send").click();
+    if(loseReply){
+      const receipt=await status;
+      if(routeError)throw routeError;
+      assert.equal(receipt?.id,accepted);
+      assert.equal(receipt?.state,"completed");
+    }
     const answer="Confirmed the clamp export without rewriting it.";
-    await p.getByText(answer,{exact:true}).first().waitFor();
+    await p.getByText(answer,{exact:true}).first().waitFor().catch(async error=>{
+      if(loseReply)console.error("Admission observation",JSON.stringify({
+        accepted,posts,failures,status:await q("status").innerText(),
+        selected:await q("runs").inputValue(),reads:reads.filter(path=>accepted&&path.includes(accepted)).slice(-10)
+      }));
+      throw routeError??error;
+    });
     const second=await q("runs").inputValue();
     assert.ok(second&&second!==first);
+    if(loseReply){
+      assert.equal(second,accepted);
+      assert.ok(reads.includes("/v1/runs/"+second));
+      assert.equal(await prompt.inputValue(),"");
+    }
     await p.reload();
     await p.getByText(answer,{exact:true}).first().waitFor();
     assert.equal(await q("sessions").inputValue(),session);
     assert.equal(await q("runs").inputValue(),second);
+    if(loseReply){
+      if(routeError)throw routeError;
+      assert.deepEqual(posts,[second]);
+      assert.deepEqual(failures,["net::ERR_CONNECTION_RESET"]);
+      console.log("EDGE LOST REPLY PASS",second);
+    }
     console.log("EDGE RESUME PASS",browser.version(),JSON.stringify({session,first,second}));
   }finally{await browser.close()}
 }
