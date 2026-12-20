@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Queue recovery on Mac and Linux — 2026-12-19
+
+[Failure and restart checks](evidence/20261219-failed-queue.md) caught a
+race between queue lookup and a failing turn. After the fix, 60 Mac tests
+and six Linux journal scenarios passed, followed by five inbox repeats on
+each platform. In Edge, a real CantorServe 503 left the follow-up held
+after reload. Cancelling it created no run. The live success case remains open.
+
 ## Provider stream failures in Metrics — 2026-12-19
 
 [Saved Edge session and scoped CLI replay](evidence/20261219-stream-metrics.md)

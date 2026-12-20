@@ -68,6 +68,46 @@ int main(int argc,char** argv){
             PersistenceService store(path,paths);
             Owner owner(store,original,4,'a');
             SessionInboxService inbox(store,&owner);
+            store.create_session("blocked","Provider failed during a build").get();
+            store.start_prompt_run("compile","blocked",R"({"content":"Compile"})").get();
+            store.transition("compile",RunState::queued,RunState::running).get();
+            inbox.start();
+            inbox.enqueue("blocked",{"install","Install the compiled output"});
+            inbox.enqueue("blocked",{"launch","Launch the installed program"});
+            store.transition("compile",RunState::running,RunState::failed).get();
+            inbox.enqueue("blocked",{"explain","Explain the failure"});
+            store.create_session("independent","Unrelated project question").get();
+            inbox.enqueue("independent",{"readme","Read the README"});
+            until([&]{return inbox.receipt("independent","readme").state=="claimed";});
+            inbox.close();
+            check(owner.submissions==1 && store.runs("blocked").get().size()==1,
+                  "Failed build reached the executor or blocked independent work");
+            const auto run=store.claimed_input("independent","readme").get().run_id;
+            store.transition(run,RunState::queued,RunState::cancelled).get();
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'b');
+            SessionInboxService inbox(store,&owner);
+            inbox.start();
+            inbox.cancel("blocked","install");
+            check(inbox.receipt("blocked","launch").hold_reason=="previous_turn_failed" &&
+                  inbox.receipt("blocked","explain").hold_reason=="earlier_prompt",
+                  "Cancelling one failed dependency released the rest after restart");
+            inbox.cancel("blocked","launch");
+            until([&]{return inbox.receipt("blocked","explain").state=="claimed";});
+            inbox.close();
+            const auto run=store.claimed_input("blocked","explain").get().run_id;
+            check(owner.submissions==1 && store.runs("blocked").get().size()==2 &&
+                  store.session_inbox("blocked","install").get().front().state=="cancelled" &&
+                  store.session_inbox("blocked","launch").get().front().state=="cancelled",
+                  "Restart submitted a dependent action or duplicated fresh input");
+            store.transition(run,RunState::queued,RunState::cancelled).get();
+        }
+        {
+            PersistenceService store(path,paths);
+            Owner owner(store,original,4,'a');
+            SessionInboxService inbox(store,&owner);
             store.create_session("failed","Queued during failed build").get();
             store.start_prompt_run("build","failed",R"({"content":"Compile"})").get();
             store.transition("build",RunState::queued,RunState::running).get();
@@ -244,6 +284,6 @@ int main(int argc,char** argv){
             inspect.cancel("bytes","wide0");
             check(inspect.enqueue("bytes",{"smaller",message}).state=="queued","Cancelled bytes still billed");
         }
-        std::cout<<"Workspace change, membership change, same-root recovery, manual claim, legacy and long queue passed\n";
+        std::cout<<"Failed queue isolation and restart, workspace change, membership change, same-root recovery, manual claim, legacy and long queue passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

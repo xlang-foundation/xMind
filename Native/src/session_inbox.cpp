@@ -98,6 +98,10 @@ struct SessionInboxService::Impl {
         std::string locked_input;
         try{
             auto life=enter();
+            // A failing root marks its pending inputs held in the same
+            // transaction. Read the queue after observing root state, so a
+            // newly terminal root cannot release a pre-failure snapshot.
+            const bool active=session_has_active_root(session);
             const auto items=persistence.session_inbox(session).get();
             const auto next=std::find_if(items.begin(),items.end(),[](const auto& item){return item.state=="queued";});
             if(next==items.end()){
@@ -112,7 +116,7 @@ struct SessionInboxService::Impl {
                     found->second.retry_at=std::chrono::steady_clock::time_point::max();
                 return;
             }
-            if(session_has_active_root(session))throw RunBusy("Waiting for the active turn");
+            if(active)throw RunBusy("Waiting for the active turn");
             auto admission=admit();
             if(stopping||!executor||!executor->healthy()||!executor->available()||!owner_admission_open())throw RunUnavailable("Queued session execution is not currently available");
             std::optional<ProviderProfileAdmission> profile;std::string model;
