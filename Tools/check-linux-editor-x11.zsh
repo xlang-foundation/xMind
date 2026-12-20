@@ -39,7 +39,7 @@ fetch "$code" 29b3a13fb1e730602330c96406a97a3afb57f95c9ec5d20e9fb59acd4b639404 \
 read -r name relative digest < "$tools/linux-vue-packages.txt"
 [[ $name == busybox-static ]]
 fetch "${relative:t}" "$digest" "https://deb.debian.org/debian/$relative"
-scripts=(check-edge-usage.mjs application-client-v1.mjs linux-handoff-guest.mjs open-vscode-ui.cjs editor-discovery.mjs discovery-send.mjs linux-editor-x11.mjs)
+scripts=(editor-held-queue.mjs check-edge-usage.mjs application-client-v1.mjs linux-handoff-guest.mjs open-vscode-ui.cjs editor-discovery.mjs discovery-send.mjs linux-editor-x11.mjs)
 shasum -a256 "$base.cpio" "$image" "$init" "$binary" chromium.cpio "$code" "$vsix" \
   "$tools"/{linux-contract-vm.swift,check-linux-editor-x11.zsh,linux-browser-pack.zsh,linux-editor-x11-packages.txt} \
   "${(@)scripts/#/$tools/}" "$root/extensions/vscode/scripts/verify-installed-client.mjs" \
@@ -50,9 +50,11 @@ codesign --force --sign - --entitlements "$tag.plist" "$tag.vm"
 zsh "$tools/linux-browser-pack.zsh" "$tag.x11" --editor-x11 >"$tag.packages"
 "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
   -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
+queue=false
+if [[ ${EDITOR_TEST_QUEUE:-0} == 1 ]]; then queue=true; fi
 delay=false
 if [[ ${EDITOR_TEST_DELAY:-0} == 1 ]]; then delay=true; fi
-print -r -- "{\"delayCatalogue\":$delay,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
+print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
 tar --format=newc -cf "$tag.add" --no-recursion node_modules
 if [[ $# == 9 ]];then
   [[ $8 == [0-9]##.[0-9]##.[0-9]## && $8 != $6 && $9 == [a-f0-9](#c64) ]] || exit 2
@@ -78,16 +80,22 @@ cat "$tag.add" >>"$tag.cpio"
 shasum -a256 "$tag.vm" "$tag.cpio" >>"$tag.inputs"
 XMIND_TEST_EDITOR_X11=1 "$PWD/$tag.vm" "$PWD/$image" "$PWD/$tag.cpio" web_ui </dev/null >"$tag.out" 2>"$tag.serial"
 ! grep -F 'Initramfs unpacking failed' "$tag.serial" || exit 1
-for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' 'LINUX SIDEBAR OPEN' 'DISCOVERY SEND JOURNAL PASS' 'LINUX SIDEBAR PASS' 'XMIND WAIT /web_ui status=0' 'XMIND GUEST PASS';do
+for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' 'LINUX SIDEBAR OPEN' 'LINUX SIDEBAR PASS' 'XMIND WAIT /web_ui status=0' 'XMIND GUEST PASS';do
   grep -F "$line" "$tag.serial"
 done
-grep -F "EDITOR FIRST TURN PASS $version" "$tag.out"
-if [[ $delay == true ]]; then
-  grep -F "EDITOR RETRY DELAY PASS $version" "$tag.out"
-  grep -F "EDITOR CLI RECEIPTS PASS" "$tag.serial"
-  grep -F "EDITOR USAGE REOPEN PASS $version" "$tag.out"
+if [[ $queue == true ]]; then
+  grep -F "EDITOR HELD QUEUE PASS $version" "$tag.out"
+  grep -F "HELD QUEUE JOURNAL PASS" "$tag.serial"
+else
+  grep -F "DISCOVERY SEND JOURNAL PASS" "$tag.serial"
+  grep -F "EDITOR FIRST TURN PASS $version" "$tag.out"
+  if [[ $delay == true ]]; then
+    grep -F "EDITOR RETRY DELAY PASS $version" "$tag.out"
+    grep -F "EDITOR CLI RECEIPTS PASS" "$tag.serial"
+    grep -F "EDITOR USAGE REOPEN PASS $version" "$tag.out"
+  fi
+  grep -F "EDITOR MODEL RETRY PASS $version" "$tag.out"
 fi
-grep -F "EDITOR MODEL RETRY PASS $version" "$tag.out"
 if [[ $# == 9 ]];then grep -F "EDITOR ROLLBACK PASS $8" "$tag.serial";fi
 grep -F 'EDITOR UNINSTALL PASS' "$tag.serial"
 shasum -a256 -c "$tag.inputs" >"$tag.verified"

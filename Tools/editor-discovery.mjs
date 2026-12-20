@@ -78,6 +78,7 @@ export async function driveSidebar(chromium,port,editor,version,file){
     if(!frame)await delay(100);
   }
   assert.ok(frame,"No xMind composer");
+  if(editor.heldQueue)return (await import("./editor-held-queue.mjs")).driveHeldQueue(frame,editor,version);
   const q=id=>frame.locator("#"+id);
   const send=async i=>{
     await q("send").click({timeout:5000});

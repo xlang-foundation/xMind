@@ -1,0 +1,105 @@
+// Real installed editor and CLI, with only the TLS provider scripted.
+import assert from "node:assert/strict";
+import {existsSync} from "node:fs";
+import {join} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+
+const first="No tools. Explain how a queue works.";
+const queued=["Create held-sidebar.txt containing one line.","Create held-cli.txt containing one line."];
+const last="No tools. What is 11 plus 20?";
+const answer="The sum is 31.";
+
+export function heldQueuePeer(editor,root){
+  const unchanged=()=>{
+    for(const name of ["held-sidebar.txt","held-cli.txt"])assert.ok(!existsSync(join(root,name)));
+  };
+  unchanged();
+  editor.started=Promise.withResolvers();
+  editor.release=Promise.withResolvers();
+  return {
+    models(res){
+      res.writeHead(200,{"Content-Type":"application/json"});
+      res.end(JSON.stringify({object:"list",data:[{id:"handoff-test",object:"model"}]}));
+    },
+    async respond(step,body,res,send){
+      unchanged();
+      assert.ok(step<=2);
+      for(const prompt of queued)assert.ok(!JSON.stringify(body.messages).includes(prompt));
+      assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(step===1?first:last));
+      if(step===1){
+        editor.started.resolve();
+        await editor.release.promise;
+        res.writeHead(503,{"Content-Type":"application/json"});
+        res.end('{"error":{"code":"model_unavailable"}}');
+      }else send({content:answer});
+    },
+    audit(db,calls){
+      unchanged();
+      assert.equal(calls,2);
+      const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
+      assert.deepEqual(turns.map(t=>t.state),["failed","completed"]);
+      assert.ok(turns.every(t=>t.session_id===editor.session));
+      const items=db.prepare("select id,session_id,state,run_id,content from session_inbox order by rowid").all();
+      assert.deepEqual(items.map(r=>[r.id,r.session_id,r.state,r.run_id,r.content]),
+        queued.map((text,i)=>[editor.ids[i],editor.session,"cancelled",null,text]));
+      assert.equal(db.prepare("select count(*) n from operations").get().n,0);
+      const messages=db.prepare("select json_extract(payload,'$.content') text from messages where role='user' order by seq").all();
+      assert.deepEqual(messages.map(r=>r.text),[first,last]);
+      console.error("HELD QUEUE JOURNAL PASS",editor.session,turns[0].id,turns[1].id);
+    }
+  };
+}
+
+export async function driveHeldQueue(frame,editor,version){
+  const q=id=>frame.locator("#"+id);
+  const submit=async prompt=>{
+    await q("prompt").fill(prompt,{timeout:5000});
+    await q("send").click({timeout:5000});
+  };
+  await submit(first);
+  await Promise.race([editor.started.promise,delay(7000,null,{ref:false}).then(()=>{throw Error("First call missing");})]);
+  const session=editor.session=await q("sessions").inputValue();
+  assert.ok(session);
+  await q("send").filter({hasText:"Queue"}).waitFor({timeout:5000});
+  await submit(queued[0]);
+  const rows=frame.locator(".inbox-row[data-id]");
+  await rows.first().waitFor({timeout:5000});
+  const id=await rows.first().getAttribute("data-id");
+  const list=()=>editor.command(["inbox",session]);
+  const {items,workspace_id,workspace_revision}=await list();
+  assert.deepEqual(items.map(item=>item.request_id),[id]);
+  const request_id="held_cli_2";
+  editor.ids=[id,request_id];
+  const enqueue=expected=>editor.command(["enqueue",session,"--stdin"],
+    JSON.stringify({request_id,workspace_id,workspace_revision,prompt:queued[1]}),expected);
+  assert.equal((await enqueue()).item.state,"queued");
+  await rows.nth(1).waitFor({timeout:7000});
+  assert.deepEqual(await rows.evaluateAll(rs=>rs.map(r=>r.dataset.id)),editor.ids);
+  console.log("EDITOR QUEUED BOTH",version);
+  editor.release.resolve();
+  await q("run-failure").filter({hasText:"503"}).waitFor({timeout:7000});
+  const held=rows.first().locator(".inbox-hold").filter({hasText:"An earlier turn failed"});
+  await held.waitFor({timeout:6000});
+  assert.deepEqual((await list()).items.map(i=>i.hold_reason),["previous_turn_failed","earlier_prompt"]);
+  await q("new").click({timeout:5000});
+  await rows.first().waitFor({state:"detached",timeout:5000});
+  assert.notEqual(await q("sessions").inputValue(),session);
+  await q("sessions").selectOption(session,{timeout:5000});
+  await held.waitFor({timeout:5000});
+  assert.equal(await rows.count(),2);
+  assert.equal((await editor.command(["cancel-input",session,id])).item.state,"cancelled");
+  await frame.locator('.inbox-row[data-id="'+id+'"]').waitFor({state:"detached",timeout:7000});
+  await held.waitFor({timeout:5000});
+  assert.equal(await rows.first().getAttribute("data-id"),request_id);
+  assert.equal((await enqueue()).item.hold_reason,"previous_turn_failed");
+  await rows.first().locator(".inbox-cancel").click({timeout:4000});
+  await rows.first().waitFor({state:"detached",timeout:6000});
+  await enqueue(1);
+  assert.equal((await editor.command(["inbox",session,request_id])).item.state,"cancelled");
+  await frame.getByRole("button",{name:"Edit cancelled prompt"}).click({timeout:4000});
+  assert.equal(await q("prompt").inputValue(),queued[1]);
+  assert.ok(!(await list()).items.some(i=>i.state==="queued"));
+  await submit(last);
+  await frame.getByText(answer,{exact:true}).first().waitFor({timeout:7000});
+  console.log("EDITOR HELD QUEUE PASS",version);
+}
