@@ -115,6 +115,9 @@ if (driver === "--mac") {
     if (mode==="handoff-switch"||mode==="handoff-guidance"||mode==="handoff-nested"||changeBranch||changeOrigin) {
       const {switchEdge}=await import("./workspace-switch-edge.mjs");
       await switchEdge(chromium,56385,mode!=="handoff-switch",mode==="handoff-nested"||changeBranch||changeOrigin,changeBranch,changeOrigin);
+    } else if(mode==="handoff-git-review"){
+      const {gitReviewEdge}=await import("./git-review-handoff.mjs");
+      await gitReviewEdge(chromium,56385,false);
     } else if(mode==="handoff-cpp"){
       const {cppEdge}=await import("./cpp-handoff.mjs");
       await cppEdge(chromium,56385);

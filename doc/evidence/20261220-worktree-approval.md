@@ -71,3 +71,43 @@ Edge process and observed the startup provider model lookup. The local
 provider discovery endpoint returned HTTP 504 after 30,534 ms. Send
 remained enabled and the model selection was unchanged. This check
 did not submit a generation request or modify settings.
+
+## Agent inspection of dirty files
+
+External Mac Edge 159.0.4402.72 submitted two turns to each native
+runtime using a controlled TLS model. The first requested Git status
+for a tracked and an untracked path. After reload, the second asked
+for separate staged and unstaged patches. Edge checked each executable
+and literal argument vector before approving it. The model peer checked
+the UTF-8 encoding, length and exact bytes of each tool result against
+direct Git invocations. The CLI recorded two and three requests per
+turn. The journal contained exactly three successful approved commands.
+
+| Runtime | Session | Status, cached patch, working patch in bytes |
+| --- | --- | --- |
+| Mac 1326 | 808da9c16584a5f531c729218118f211 | 50, 0, 395 |
+| Linux ARM64 guest 1325 | 6658478f3f443079c0fe9e3cfd1c593b | 64, 209, 210 |
+
+The existing Mac Vue checkout had an unstaged change in
+`packages/reactivity/src/ref.ts` and an untracked `bitcount.cpp`.
+The pre/post Git state and untracked file digest matched. The guest
+used a linked worktree with staged and unstaged changes in
+`packages/shared/user work.txt` and untracked notes. Both platforms
+repeated the three scoped Git reads and matched their baselines.
+
+From the private state directory run
+`node "$tools/check-mac-handoff.mjs" "$program" "$sdk" "$web" git-review`
+using the controlled handoff binary and the existing Mac checkout
+described above. Use `handoff-git-review` in the Linux contracts
+launcher. Require GIT REVIEW EDGE PASS and GIT REVIEW JOURNAL PASS for
+the same session. The peer scripts the command choices and replies.
+This covers transport and command review. Live model judgment and
+automatic inspection before edits remain unverified.
+
+The initial Mac check 1322 expected a string instead of a structured
+stdout record. Mac 1323 passed after correcting the assertion. Guest
+1324 failed before command approval with Git only at /git. The guest
+now links its verified executable into /usr/bin. The final checks used
+the same five frozen harness files on both platforms. Four changed
+entries in the earlier 1318 manifest were these harness updates. The
+combined manifest verified 3,110 files including the new scenario.
