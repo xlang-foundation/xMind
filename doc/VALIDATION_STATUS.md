@@ -1,5 +1,16 @@
 # xMind validation status
 
+## CLI edits reviewed in VS Code and tested in Edge — 2026-12-19
+
+The [Mac application workflow](evidence/20261219-cli-secondary-edit.md)
+caught a missed single-file Extend instruction. After the fix, all 60
+native tests passed. The first live edit took two approvals and failed
+during reporting. A separate single-edit request passed recovery and
+replay checks. The first build proposal failed protocol validation.
+A new turn recovered from an empty response and built the target.
+The focused xlang3 regression passed. Edge and VS Code agreed on 75
+turns and 189 requests. Linux checks covered compilation only.
+
 ## Secondary workspace in installed VS Code — 2026-12-19
 
 The [Mac editor and Edge workflow](evidence/20261219-editor-secondary.md)

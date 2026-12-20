@@ -1658,6 +1658,12 @@ int main() {
         assert(pipes.no_commands);
         const auto apply=turn_limits("Apply your proposed fix for xlang3_curmodule_probe_import in CMakeLists.txt. Keep the change minimal and preserve the existing behavior for nested builds. Only edit that file. Do not run commands yet.");
         assert(apply.edit_target=="CMakeLists.txt"&&!apply.unresolved_target&&!apply.no_edits&&apply.no_commands);
+        const auto extend=turn_limits("Extend tests/cpp/native_path_tests.cpp with a regression check for two consecutive missing dictionary keys. Check that both lookups are invalid and that the existing callable still returns zero afterward. Keep all existing tests. Edit only this file, without running any commands.");
+        assert(extend.edit_target=="tests/cpp/native_path_tests.cpp"&&!extend.unresolved_target&&!extend.no_edits&&extend.no_commands);
+        assert(turn_limits("Please extend `src/My File.cpp` with a check. Modify only that file.").edit_target=="src/My File.cpp");
+        assert(turn_limits("Edit handler.cc, without executing shell commands.").no_commands);
+        assert(!turn_limits("Describe how to work without running any commands.").no_commands);
+        assert(!turn_limits("Extend tests/one.cc with a check.").edit_target);
         assert(turn_limits("Please apply the patch to `lib/Store Files/cache.cc`. Only edit this file.").edit_target=="lib/Store Files/cache.cc");
         assert(turn_limits("Apply the proposed change in src/App.vue. Only edit that file.").edit_target=="src/App.vue");
         {
@@ -1681,7 +1687,11 @@ int main() {
             assert(proposed_edit_context(follow,"src/cache.cc").empty());
         }
         assert(turn_limits("Please fix the leaked handle in `src/Helper Files/Io.cpp`. Only edit this file.").edit_target=="src/Helper Files/Io.cpp");
-        for(auto task:{"Finish the work in ../secret.ts. Only edit this file.",
+        for(auto task:{"Extend src/a.cc or src/b.cc. Edit only this file.",
+                       "Extend ../a.cc with logging. Only change this file.",
+                       "Extend src/a.cc. Also fix b.cc. Only edit that file.",
+                       "Extend src/a.cc. Do not read files. Edit only this file.",
+                       "Finish the work in ../secret.ts. Only edit this file.",
                        "Apply the fix in a.py or b.py. Only edit that file.",
                        "Apply your change in ../private.ts. Only edit this file.",
                        "Apply the patch for a.ts in b.ts. Only edit that file.",

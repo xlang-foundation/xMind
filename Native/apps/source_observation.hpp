@@ -549,6 +549,10 @@ struct WorkspaceRestrictions {
     void clause(std::string_view text){
         auto directive=text;
         if(directive.starts_with("then "))directive.remove_prefix(5);
+        for(std::string_view prefix:{"without running ","without executing "}){
+            if(directive.starts_with(prefix))
+                object(directive.substr(prefix.size()),false);
+        }
         for(std::string_view prefix:{"only change ","only edit ","only modify ","change only ","edit only ","modify only "}){
             if(!directive.starts_with(prefix))continue;
             const auto target=directive.substr(prefix.size());
@@ -1058,6 +1062,7 @@ inline std::optional<std::string_view> scoped_file_opening(std::string_view prom
         if(token.find_first_of("./\\`'\"")!=token.npos)return target;
     }
     if(this_file&&(prompt.starts_with("In ")||prompt.starts_with("in ")))return prompt.substr(3);
+    if(this_file&&(prompt.starts_with("Extend ")||prompt.starts_with("extend ")))return prompt.substr(7);
     // Resolve "Fix the ... in <path>. Only edit this file." only within
     // the opening imperative. Let scoped_file_target reject a second path.
     const bool apply=prompt.starts_with("Apply ")||prompt.starts_with("apply ");
