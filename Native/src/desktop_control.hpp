@@ -99,6 +99,8 @@ private:
             if(!target||!target->current())return error("target_unavailable");
             const bool blank=target->empty();
             if(!adapter.session_active())return error("session_unavailable");
+            if(!adapter.permitted())return error("accessibility_denied");
+            if(!target->current())return error("target_unavailable");
             Json result={{"application","TextEdit"},{"document",document},{"empty",blank}};
             if(blank&&writable){
                 ticket=adapter.nonce();
@@ -117,14 +119,16 @@ private:
         if(text.empty()||text.size()>4096||text.find('\0')!=text.npos)return error("invalid_arguments");
         if(!target||expected.empty()||args["ticket"]!=expected||now>=expires)return error("inspect_again");
         if(!adapter.session_active()){release();return error("session_unavailable");}
-        if(!adapter.permitted()||!target->current()||!target->empty()||!target->current()||Clock::now()>=expires){
+        if(!adapter.permitted()||!target->current()||!target->empty()||
+           !adapter.session_active()||!adapter.permitted()||!target->current()||Clock::now()>=expires){
             release();return error("target_changed");
         }
         // One effect per connection. Never retry after a missing acknowledgement.
         release();
         const auto outcome=target->insert(text,expires);
         if(outcome==Insertion::stopped)return error("stopped_before_input");
-        if(outcome!=Insertion::attempted||!adapter.session_active()||!adapter.permitted()||!target->current()||!target->matches(text))
+        if(outcome!=Insertion::attempted||!adapter.session_active()||!adapter.permitted()||!target->current()||!target->matches(text)||
+           !adapter.session_active()||!adapter.permitted()||!target->current())
             return error("input_outcome_uncertain");
         return {{"editor_verified",true},{"save_verified",false}};
     }

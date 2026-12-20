@@ -8,19 +8,26 @@ namespace {
 struct State {
     bool active=true,permitted=true,focused=true,blank=true,confirmed=true,ack=true,stopped=false;
     int active_checks=0,inactive_at=0,focus_checks=0,lose_focus_at=0,inserts=0,inspections=0;
+    enum class Change {none,focus,permission,session};
+    Change on_empty=Change::none,on_match=Change::none;
+    void change(Change event){
+        if(event==Change::focus)focused=false;
+        if(event==Change::permission)permitted=false;
+        if(event==Change::session)active=false;
+    }
     std::string value;
 };
 struct Control final: Target {
     State& s;
     explicit Control(State& state):s(state){}
     bool current() const override {return s.focused&&++s.focus_checks!=s.lose_focus_at;}
-    bool empty() const override {return s.blank;}
+    bool empty() const override {s.change(s.on_empty);return s.blank;}
     Insertion insert(std::string_view text,Clock::time_point) override {
         if(s.stopped)return Insertion::stopped;
         ++s.inserts;s.value=text;
         return s.ack?Insertion::attempted:Insertion::uncertain;
     }
-    bool matches(std::string_view text) const override {return s.confirmed&&text==s.value;}
+    bool matches(std::string_view text) const override {s.change(s.on_match);return s.confirmed&&text==s.value;}
 };
 struct Fake final: Adapter {
     mutable State s;
@@ -102,12 +109,36 @@ int main(){
                 check(session.invoke({{"action","status"}}).at("input_enabled")==false);
                 s.active=s.permitted=true;
             }
-            if(mode==4)s.inactive_at=s.active_checks+2; // lost after dispatch
+            if(mode==4)s.inactive_at=s.active_checks+3; // lost after dispatch
         }
         const auto result=session.invoke(write);
         check(result==error(mode==4?"input_outcome_uncertain":mode==1?"session_unavailable":"inspect_again"));
         s.active=true;
         check(session.invoke(write).contains("error")&&s.inserts==(mode==4?1:0));
+    }
+    // A native control read can block while the user switches windows,
+    // revokes permission or locks the screen.
+    for(auto change:{State::Change::focus,State::Change::permission,State::Change::session}){
+        for(int phase=0;phase<3;++phase){
+            Fake native;
+            auto& s=native.s;
+            Session session(native,"fixture.txt",true);
+            if(phase==0)s.on_empty=change;
+            auto observed=session.invoke(inspect);
+            if(phase==0){
+                check(observed.contains("error")&&!observed.contains("ticket"));
+                s.focused=s.permitted=s.active=true;
+                check(session.invoke(write)==error("inspect_again")&&s.inserts==0);
+                continue;
+            }
+            check(observed.at("ticket")==write["ticket"]);
+            if(phase==1)s.on_empty=change;
+            else s.on_match=change;
+            const auto result=session.invoke(write);
+            if(phase==1)check(result.contains("error")&&s.inserts==0);
+            else check(result==error("input_outcome_uncertain")&&s.inserts==1);
+            check(session.invoke(write)==error("released"));
+        }
     }
     for(int mode=0;mode<14;mode++){
         Fake native;
@@ -120,7 +151,7 @@ int main(){
             case 0:s.focused=false;break;
             case 1:s.permitted=false;break;
             case 2:s.blank=false;break;
-            case 3:s.lose_focus_at=3;break;
+            case 3:s.lose_focus_at=4;break;
             case 4:request["app"]="other";break;
             case 5:request["text"]=std::string(4097,'x');break;
             case 6:session.invoke(inspect,now);break;
@@ -130,7 +161,7 @@ int main(){
             case 10:s.ack=false;break;
             case 11:break; // verified insertion
             case 12:s.stopped=true;break;
-            case 13:s.lose_focus_at=4;break;
+            case 13:s.lose_focus_at=5;break;
         }
         auto result=session.invoke(request,now+std::chrono::seconds(mode==8?30:1));
         if(mode<=8)check(result.contains("error")&&s.inserts==0);
