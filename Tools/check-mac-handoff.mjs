@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "cli-deny"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "cli-deny", "catalogue"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -39,7 +39,7 @@ try {
     disposable.push(path);
   }
   const nodePath = realpathSync(process.execPath);
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files});
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files, catalogue:conflict === "catalogue"});
   child = spawn(program, ["serve", "--workspace", root, "--db", db,
     "--modules", sdk + "/modules", "--stdlib", sdk + "/lib/python3.14",
     "--web-assets", dir + "/ui", "--web-module-dir", web,
@@ -57,7 +57,10 @@ try {
   await fixture.configure(child);
   const port = Number(output.match(/http:\/\/127\.0\.0\.1:(\d+)\/ui\//)?.[1]);
   assert.ok(port, "No local web address");
-  await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:fixture.changeDuringReview});
+  if (conflict === "catalogue") {
+    const {checkDiscovery} = await import("./check-discovery-edge.mjs");
+    await checkDiscovery(port, true);
+  } else await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:fixture.changeDuringReview});
   await fixture.close();
 } catch (error) {
   throw fixture?.failure ?? error;

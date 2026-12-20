@@ -85,8 +85,12 @@ export async function outage(){
         data.unshift({id:'alternate-test',object:'model'});
         if(catalogues===3)console.error('VUE CATALOGUE replacement '+Date.now());
       }
-      res.writeHead(200,{'Content-Type':'application/json'});
-      res.end(JSON.stringify({object:'list',data}));
+      const sendModels=()=>{
+        res.writeHead(200,{'Content-Type':'application/json'});
+        res.end(JSON.stringify({object:'list',data}));
+      };
+      if(catalogueCheck&&catalogues===2)setTimeout(sendModels,12000);
+      else sendModels();
       return;
     }
     assert.equal(req.method,'POST');

@@ -56,3 +56,63 @@ shared request and exercises three independent late replies. The Mac
 editor and browser suite passed 1,248 tests (browser977.log). The Linux
 ARM64 simulated editor host passed 551 tests (ed977.log) on test VSIX
 0.1.152, SHA-256 6bd945c3e6385ae991f9c649b4c4ed89cd30cb087635f121cfdcd412b02e080f.
+
+## Slow single-response catalogues on Mac and Linux
+
+A native lookup has a 30-second overall deadline. OpenAI-compatible
+endpoints (including CantorServe) and OpenRouter can spend the remaining
+budget on their single response. Anthropic and Gemini keep the ten-second
+per-page limit within the same overall budget. The browser and extension
+allow 35 seconds for the native request. Saved-profile transient retries
+can start only within five seconds of dispatch. This window limits the
+start of a retry, not the duration of the final request.
+
+Run Tools/check-mac-handoff.mjs from the existing private benchmark
+directory with the test-only TLS executable, SDK bin directory, browser
+source and final argument `catalogue`. On Linux use the catalogue case
+of Tools/check-linux-web.zsh --contracts. These are controlled local TLS
+tests through external headless Edge 159.0.4402.72 on the Mac. The first
+lookup is shared between startup and Settings. The provider returns 429,
+which the UI shows through a local 502. Manually fetch again. The peer
+waits 12 seconds before returning a second model.
+
+| Edge result | Mac ARM64 | Linux ARM64 guest |
+| --- | --- | --- |
+| Original runtime 1053 | 502 then 504 | 502 then 504 |
+| Native change 1054 | 200 in 12,024 ms on retry | 200 in 12,034 ms on retry |
+| Updated client 1057 | 200 in 12,015 ms on retry | 200 in 12,018 ms on retry |
+
+In each successful trial, two catalogue reads and zero inference calls
+preserved the selected model. Settings closed and the extra model appeared.
+The Linux CLI also made four discovery reads without profile or session
+changes. With the real saved Mac profile, Edge still observed local HTTP
+504 after 30,097 ms (1055). This timeout alone cannot identify the cause.
+
+The Mac suite initially reported 97 missing index files and 21 missing
+runtime configurations (1056). With XMIND_BROWSER_TEST_ASSETS pointing to
+the benchmark UI and XMIND_BROWSER_TEST_HOST, MODULES, STDLIB and PACKAGES
+(using the same prefix) pointing to the native fixture and embedded xlang3
+SDK, all 1,255 tests passed across 38 files (1057).
+
+```sh
+node --test extensions/vscode/tests/*.test.js views/browser/tests/*.test.cjs
+```
+
+Local extension version 0.1.159 passed 557 checks each on Linux ARM64
+and Linux x64 under user emulation. Both included slow error and client
+timeout tests. The Darwin package was built without changing the installed
+editor. Package SHA-256 values follow.
+
+| Target | SHA-256 |
+| --- | --- |
+| darwin-arm64 | 25de792ece1cf0ef8801945c4c54084147b13b0c79c7dfbfbba5059efe562dff |
+| linux-arm64 | 6de3f5aa56bb30ee2d62ceac97240801b954ff358761c0d8119c8b2306f526bc |
+| linux-x64 | bf3688586bf69e22b5aa6c19b434b0b2eec5702b6b7e216d534fbcc0bc924a26 |
+
+After restart (1058), the served Mac client matched the source byte for
+byte. In visible Edge a new Vue session asked for the exact TypeScript
+target and module from the root tsconfig.json. The saved run
+`8063e5dd559d4de6a2da17b0b6766c52` recorded model.http_response status
+503 and run.failed with provider_http_error status 503. There were zero
+operation records. Metrics opened. Independent inspection found es2016
+and esnext, but the model gave no answer. This live test failed.

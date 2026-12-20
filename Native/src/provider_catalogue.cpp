@@ -41,7 +41,13 @@ std::vector<std::string> discover_provider_models(const ProviderCataloguePolicy&
         if(cancel.stop_requested())throw TransportCancelled("Provider model discovery cancelled");
         const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-std::chrono::steady_clock::now());
         if(remaining.count()<=0)throw TransportTimeout("Provider model discovery timed out");
-        HttpStreamRequest request;request.url=policy.endpoint;request.deadline=std::min(remaining,std::chrono::milliseconds(10000));request.idle_timeout=request.deadline;
+        // Only paged catalogues need to reserve time for a subsequent cursor.
+        // A single response can use the whole remaining discovery budget.
+        const bool paged=policy.format==ProviderCatalogueFormat::anthropic||policy.format==ProviderCatalogueFormat::gemini;
+        HttpStreamRequest request;
+        request.url=policy.endpoint;
+        request.deadline=paged?std::min(remaining,std::chrono::milliseconds(10000)):remaining;
+        request.idle_timeout=request.deadline;
         if(policy.format==ProviderCatalogueFormat::openrouter){
             request.url+="?limit=1000&supported_parameters=tools";
         }else if(policy.format==ProviderCatalogueFormat::anthropic){

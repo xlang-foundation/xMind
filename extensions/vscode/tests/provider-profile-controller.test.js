@@ -248,6 +248,28 @@ test('model discovery stops at native timeout and wrapped authentication or quot
  }));
 });
 
+test('legacy and saved-profile model listing allow the full native discovery budget',async()=>{
+ const {BackendClient}=require('../client');
+ const client=new BackendClient('http://127.0.0.1:8765',()=> 'synthetic-client-token-32-bytes-long');
+ const requests=[];
+ client.request=async(path,body,timeout)=>{requests.push([path,timeout]);return {models:[]};};
+ await client.discoverProviderModels(undefined,1);
+ await client.discoverProfileModels('saved','openai.compatible',undefined,1);
+ assert.deepEqual(requests,[['/v1/provider/models',35000],['/v1/provider/profiles/models',35000]]);
+});
+
+test('slow service errors do not start another full catalogue wait',async t=>{
+ const {BackendClient}=require('../client');
+ let now=0,calls=0;
+ t.mock.method(performance,'now',()=>now);
+ const error=BackendClient.responseError(502,{provider_status:503,detail:'Provider unavailable'});
+ const controller=new ProviderProfileController({providerProfiles:async()=>registry(),
+   discoverProfileModels:async()=>{calls++;now+=29000;throw error;}
+ },()=>{});
+ try{await assert.rejects(controller.discover(),e=>e===error);assert.equal(calls,1);}
+ finally{controller.dispose();}
+});
+
 test('saved model discovery shows each transient retry and stops on a wrapped refusal',async()=>{
  const {BackendClient}=require('../client');
  const posted=[];let calls=0;

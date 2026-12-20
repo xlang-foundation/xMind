@@ -57,9 +57,16 @@ export async function checkDiscovery(port, controlled) {
       assert.match(message, /429/);
       await fetch.click();
       await page.waitForFunction(
-        () => !document.querySelector("#provider-settings").open,
+        () => !document.querySelector("#provider-settings").open ||
+          !document.querySelector("#settings-save").disabled,
+        null, {timeout:35000},
       );
+      assert.equal(await page.locator("#provider-settings").evaluate(el => el.open), false,
+        "Model refresh did not finish successfully. HTTP " + statuses.join(", "));
+      const elapsed = Date.now() - reads[1];
       assert.deepEqual(statuses, [502, 200]);
+      assert.ok(elapsed >= 11500, "Expected the delayed catalogue response");
+      console.log("EDGE DELAYED CATALOGUE", elapsed, "ms");
       assert.equal(reads.length, 2);
       assert.equal(await model.inputValue(), selected);
       assert.ok(

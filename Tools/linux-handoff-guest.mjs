@@ -44,6 +44,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     copyFileSync("/outage.crt", "/etc/ssl/certs/ca-certificates.crt");
   }
   let port,
+    catalogues = 0,
     calls = 0,
     session,
     first,
@@ -61,11 +62,21 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   async function respond(req, res) {
     assert.ok(req.headers.authorization === "Bearer " + key);
     if (req.method === "GET" && req.url === "/v1/models") {
+      if (local?.catalogue) {
+        const firstRead = ++catalogues === 1;
+        await new Promise(resolve => setTimeout(resolve, firstRead ? 3000 : 12000));
+        if (firstRead) {
+          res.writeHead(429, {"Content-Type":"application/json"});
+          res.end('{"error":{"type":"rate_limit_error","message":"Test throttling"}}');
+          return;
+        }
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
           object: "list",
-          data: [{ id: "handoff-test", object: "model" }],
+          data: [{ id: "handoff-test", object: "model" },
+            ...(local?.catalogue ? [{id:"alternate-test", object:"model"}] : [])],
         }),
       );
       return;
@@ -335,6 +346,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         "TEST_KEY",
         "--activate",
       ]);
+      if (local?.catalogue) return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -386,6 +398,12 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     async close() {
       this.dispose();
       if (failure) throw failure;
+      if (local?.catalogue) {
+        assert.equal(catalogues, 2);
+        assert.equal(calls, 0);
+        console.error("MAC CATALOGUE PASS 2 reads 0 inference calls");
+        return;
+      }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
       if (conflict) {
         try { return await auditConflict(db); } finally { db.close(); }

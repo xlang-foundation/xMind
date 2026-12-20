@@ -700,7 +700,7 @@ class BackendClient {
   async cancelMcpAuthorization(id,binding) {
     executionIdentity(id);return validateMcpAuthorizationAttempt(await this.request(`/v1/mcp/authorization/attempts/${id}/cancel`,{}),{...binding,id});
   }
-  discoverProviderModels(api_key,expected_revision) { return this.request('/v1/provider/models',{api_key,expected_revision}); }
+  discoverProviderModels(api_key,expected_revision) { return this.request('/v1/provider/models',{api_key,expected_revision},35000); }
   configureProvider(model,api_key,expected_revision) { return this.request('/v1/provider/configuration',{model,api_key,expected_revision}); }
   async #providerSetupRequest(action,request) {
     if(!this.#connectionProviderSetupSupported)return this.request(action==='import'?'/v1/provider/configuration/import':action==='models'?'/v1/provider/profiles/models':'/v1/provider/profiles',request,action==='models'?35000:15000);
@@ -2349,6 +2349,9 @@ class ProviderProfileController {
         Object.assign(lookup,{epoch,binding:captured,route:route_id});
         this.savedLookup=lookup;
       }
+      // Permit quick readiness retries only. Each new lookup can itself take 30 seconds.
+      const now=()=>globalThis.performance?.now()??Date.now();
+      const retryUntil=now()+5000;
       try{catalogue=await this.client.discoverProfileModels(id,savedCredential?saved.route_id:route_id,key,this.state.revision);}
       catch(error){
         if(!this.current(epoch))return true;
@@ -2370,11 +2373,13 @@ class ProviderProfileController {
           let retryError=error;
           const delays=[250,500,1000];
           for(const [index,delay] of delays.entries()){
+            if(now()+delay>=retryUntil)break;
             const status=retryError.providerStatus??retryError.status;
             const reason=Number.isInteger(status)?'HTTP '+status:'Connection failed';
             this.post({type:'settings-state',busy:true,text:reason+' · Retrying model discovery · Attempt '+(index+2)+' of '+(delays.length+1)});
             await new Promise(resolve=>setTimeout(resolve,delay));
             if(!this.current(epoch))return true;
+            if(now()>=retryUntil)break;
             if(!this.bound(captured))throw new Error('Provider settings changed. Fetch models again.');
             try{catalogue=await this.client.discoverProfileModels(id,saved.route_id,undefined,this.state.revision);break;}
             catch(retry){if(!this.current(epoch))return true;if(!ProviderProfileController.retryDiscovery(retry))throw retry;retryError=retry;}
