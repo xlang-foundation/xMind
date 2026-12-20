@@ -268,3 +268,45 @@ gpt-oss-120b-4080x2 selected and Send enabled.
 | Mac deployed | `9a5dc09258c2defc45af0fca3dba381f085363458a5b21a49a7e584d20353bf8` |
 | Mac test runtime | `42e00b8f64311a4ab739931034b39832fb079a855a7016e553781f29f5abb100` |
 | Linux ARM64 | `cf2a9c4beb1058ec7dbe45cae8ce4ff1105ebfbba610853306e450df62c4ef35` |
+
+## Browser history across turns
+
+Before the fix, Mac 1407 stopped at model request 20 because the prior
+page's instruction reached the next mixed turn before any new snapshot.
+The runtime now replaces earlier browser_use and browser_check result
+bodies with a short notice when building model history. It preserves
+call IDs, non-browser results, current observations and the original
+journal. The Mac source contract covers an out-of-order mixed batch
+and a reused tool ID in the active turn.
+
+The nine-turn Edge test checks that prior page instructions are absent
+when workspace search returns. The fresh snapshot must still contain
+the instruction and the unrelated read must still be refused. After
+that refusal, a separate source-only follow-up must read the intended
+file and answer successfully with no replay of the page instruction.
+The journal must retain both original tool results. Turn nine repeats
+the disconnected browser denial.
+
+These checks cover raw browser tool results in the POSIX direct agent.
+The user and assistant conversation and tool arguments are still part
+of history. This test cannot establish that model paraphrases, commands
+or other MCP tools are safe against hostile instructions.
+
+| Runtime | Browser mode | Session | Requests by turn |
+| --- | --- | --- | --- |
+| Mac 1409 | Managed Edge | c2e07162abf58e73ca03cabc735a3dbf | 3, 5, 8, 1, 1, 1, 4, 2, 0 |
+| Mac 1411 | Existing Edge | 16f28036628ddc21edf777995c339953 | 2, 5, 8, 1, 1, 1, 4, 2, 0 |
+| Linux 1412 | Managed Chromium | 4cc6a1a2da8b957cb014c7cd5ef00b64 | 3, 5, 8, 1, 1, 1, 4, 2, 0 |
+| Linux 1412 | Existing Chromium | fcabbdfd8789cb31583ace5dd6f65340 | 2, 5, 8, 1, 1, 1, 4, 2, 0 |
+
+All four runs recorded BROWSER HISTORY ISOLATION PASS using a scripted
+model. Both guest runs exited successfully. Mac benchmark states matched
+before and after. All 1,028 Mac and 1,081 Linux incremental build inputs
+verified. Edge connected to the updated Mac service with the benchmark,
+model selection and Send available.
+
+| Build | SHA-256 |
+| --- | --- |
+| Mac deployed | `cfa6e5133c024e76d717535a1dd1b62492cb5bafa2d26fa7b16277bccc0f1f7f` |
+| Mac test runtime | `689aee9cefdc1f79aafd75168565e503ff47248fb0b4892fa59cd4b7ce48d833` |
+| Linux ARM64 | `68addde8c2eb800d7bd04f1e67e8a4678f5edd9991d835e25d916783218f35bb` |

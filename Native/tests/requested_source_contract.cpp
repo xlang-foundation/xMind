@@ -10,6 +10,25 @@
 int main() {
     {
         using namespace agentflow;
+        ModelRequest request;
+        request.messages={{MessageRole::user,"Inspect"},
+            {MessageRole::assistant,"",{{"one","browser_use","{}"},{"two","read_file","{}"},{"three","browser_check","{}"}}},
+            {MessageRole::tool,"source",{},"two"},
+            {MessageRole::tool,"prior check",{},"three"},
+            {MessageRole::tool,"prior page",{},"one","prior refusal",R"(["prior metadata"])"},
+            {MessageRole::assistant,"summary"},
+            {MessageRole::user,"Follow up"},
+            {MessageRole::assistant,"",{{"one","browser_use","{}"}}},
+            {MessageRole::tool,"fresh page",{},"one"}};
+        withhold_prior_browser_results(request);
+        const auto& m=request.messages;
+        assert(m.size()==9 && m[2].content=="source" && m[5].content=="summary");
+        assert(m[3].content==m[4].content && m[3].content.find("prior_browser_result")!=std::string::npos);
+        assert(m[4].tool_call_id=="one" && m[4].refusal.empty() && m[4].provider_items_json=="[]");
+        assert(m.back().content=="fresh page");
+    }
+    {
+        using namespace agentflow;
         BrowserReadScope scope;
         scope.requested="src/main.cpp";
         ModelRequest request;

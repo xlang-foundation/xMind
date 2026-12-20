@@ -878,6 +878,7 @@ class PosixAgent final : public RunExecutor {
                     }
                     request.messages.push_back(std::move(projected));
                 }
+                withhold_prior_browser_results(request);
                 if(turn==0 && request.messages.back().role==MessageRole::user){
                     browser_reads.requested=policy.edit_target;
                     if(!browser_reads.requested)

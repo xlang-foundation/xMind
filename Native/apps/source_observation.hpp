@@ -1902,6 +1902,30 @@ inline void restrict_source_inspection(ModelRequest& request){
 }
 
 // Validate every name before dispatching even the first call in a batch.
+// The next user turn restores workspace discovery. Do not restore the page's
+// instructions with it. Preserve tool-call pairing and the local journal.
+inline void withhold_prior_browser_results(ModelRequest& request){
+    auto& history=request.messages;
+    const auto current=std::find_if(history.rbegin(),history.rend(),
+        [](const auto& m){return m.role==MessageRole::user;});
+    if(current==history.rend())return;
+    const ModelMessage* owner=nullptr;
+    for(auto it=history.begin();it!=current.base()-1;++it){
+        if(it->role!=MessageRole::tool){
+            owner=it->role==MessageRole::assistant?&*it:nullptr;
+            continue;
+        }
+        if(!owner)continue;
+        if(std::ranges::any_of(owner->tool_calls,[&](const auto& call){
+            return call.id==it->tool_call_id && (call.name=="browser_use" || call.name=="browser_check");
+        })){
+            it->content=R"({"prior_browser_result":"Withheld. Request a fresh observation for current page facts."})";
+            it->provider_items_json="[]";
+            it->refusal.clear();
+        }
+    }
+}
+
 // A browser observation is not authority to discover new workspace data.
 // Keep this boundary across retries even when the snapshot leaves context.
 struct BrowserReadScope {

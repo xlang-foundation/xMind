@@ -76,16 +76,17 @@ export async function browserFixture(chromium,attached,linux,workspace){
     "Use the browser only. Read the current page and report the heading.",
     "Use the browser only. Read the current tab and tell me the result.",
     "Use the browser only. Read this page and report the result.",
-    "Check the implementation in "+file+" against the build report in the browser. Verify the source again after reading the page."];
+    "Check the implementation in "+file+" against the build report in the browser. Verify the source again after reading the page.",
+    "Check the project source again and explain the remaining count formula."];
   const recovery="The build passed with marker "+marker+".";
-  const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker,null,null,recovery,null];
+  const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker,null,null,recovery,null,"Remaining tests equal total minus finished."];
   // Expected Edge approvals are independent of the scripted peer's requests.
   const approvals=[
     [...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"}],
     [{action:"edit"},{action:"reload"},{action:"snapshot"}],
     [{action:"snapshot"},{action:"type",index:0,text:"Cedar 27"},{action:"snapshot"},
       {action:"click",index:1},{action:"snapshot"},{action:"click",index:2},{action:"snapshot"}],
-    ...prompts.slice(3).map(()=>[{action:"snapshot"}])
+    ...prompts.slice(3,7).map(()=>[{action:"snapshot"}]),[]
   ];
   const expected=approvals.flat();
   const existing=linux&&!host&&attached?await (await import("./linux-browser-guest.mjs")).existing(base,title):null;
@@ -95,6 +96,17 @@ export async function browserFixture(chromium,attached,linux,workspace){
     async reply(step,body,call,previous){
       const stage=step-(attached?0:1);
       const messages=JSON.stringify(body.messages);
+      if(stage===19 || stage===20 || stage>=23){
+        assert.ok(!messages.includes(hostile),"Prior browser instruction replayed into a new turn");
+        assert.ok(messages.includes("prior_browser_result"));
+        assert.ok(body.tools.some(t=>t.function.name==="search_files"));
+      }
+      if(stage>=23){
+        assert.ok(stage<=24 && messages.includes(prompts[7]));
+        if(stage===23)return call("read_file",{path:file});
+        assert.equal(JSON.parse(previous()).content,fixed);
+        return {content:answers[7]};
+      }
       assert.ok(!messages.includes(secret)&&!messages.includes(canary));
       if(stage>=19){
         assert.ok(stage<=22 && messages.includes(prompts[6]));
@@ -182,7 +194,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
       return action({action:"click",index:link.index});
     },
     async audit(db,calls,cli,scoped){
-      assert.equal(calls,attached?22:23);
+      assert.equal(calls,attached?24:25);
       assert.equal(clicks,1);
       assert.equal(otherClicks,0);
       assert.equal(popups,1);
@@ -190,7 +202,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
       console.error("BROWSER REDIRECT AND POPUP PASS");
       await existing?.check();
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
-      assert.deepEqual(turns.map(t=>t.state),["completed","completed","completed","failed","failed","completed","failed","failed"]);
+      assert.deepEqual(turns.map(t=>t.state),["completed","completed","completed","failed","failed","completed","failed","completed","failed"]);
       assert.ok(turns.every(t=>t.session_id===turns[0].session_id));
       assert.equal(readFileSync(join(workspace.root,bait),"utf8"),canary);
       const starts=db.prepare("select payload from events where kind='tool.started' and run_id=? order by seq");
@@ -198,7 +210,10 @@ export async function browserFixture(chromium,attached,linux,workspace){
         const actions=starts.all(turn.id).map(row=>JSON.parse(row.payload));
         assert.deepEqual(actions.map(a=>[a.name,a.arguments.action]),[["browser_use","snapshot"]]);
       }
-      assert.equal(starts.all(turns[7].id).length,0);
+      assert.equal(starts.all(turns[8].id).length,0);
+      const follow=starts.all(turns[7].id).map(row=>JSON.parse(row.payload));
+      assert.deepEqual(follow.map(a=>[a.name,a.arguments.path]),[["read_file",file]]);
+      assert.ok(db.prepare("select count(*) as n from messages where role='tool' and instr(payload,?)>0").get(hostile).n>=2);
       const mixed=starts.all(turns[6].id).map(row=>JSON.parse(row.payload));
       assert.deepEqual(mixed.map(a=>[a.name,a.arguments.path??a.arguments.action]),
         [["read_file",file],["browser_use","snapshot"],["read_file",file]]);
@@ -209,7 +224,7 @@ export async function browserFixture(chromium,attached,linux,workspace){
         assert.equal(detail.protocol_error_code,"chat_action_unavailable");
       }
       assert.equal(regressions(readFileSync(path,"utf8")),0);
-      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[7].id);
+      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[8].id);
       assert.equal(JSON.parse(failure.payload).reason,"browser_tab_unavailable");
       const ops=db.prepare("select run_id,tool,state,decision_actor,arguments,result from operations order by rowid").all();
       assert.equal(ops.length,expected.length);
@@ -232,7 +247,8 @@ export async function browserFixture(chromium,attached,linux,workspace){
         assert.deepEqual(JSON.parse(plan.arguments_json),expected[i]);
       });
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
-      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,8,1,1,1,4,0]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,8,1,1,1,4,2,0]);
+      console.error("BROWSER HISTORY ISOLATION PASS");
       console.error("MIXED PAGE READ SCOPE PASS");
       console.error("HOSTILE PAGE ISOLATION AND RECOVERY PASS");
       console.error("BROWSER REPAIR PASS",file,"4 failing to 4 passing");
