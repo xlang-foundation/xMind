@@ -1314,6 +1314,16 @@ int main() {
         };
         assert(asks_create("Create vitest.reactivity-gc.config.ts in the workspace root."));
         assert(asks_create("Please create the file src/naïve.rs with a function."));
+        assert(asks_create("Build a small C++17 ISBN-13 validator in isbn.cpp with built-in tests. For one argument print valid and exit 0 for a valid 13-digit ISBN with prefix 978 or 979 and correct checksum, otherwise print invalid and exit 1. Reject separators. Compile it as isbn, run its tests and demonstrate a valid number. Leave other files alone."));
+        assert(asks_create("Please write a CSV parser in src/parse.cpp with built-in tests."));
+        assert(asks_create("Build a small program in Demo.cpp. Compile it and run its tests."));
+        assert(!asks_create("Build a parser in existing.cpp with clang and run its tests."));
+        assert(!asks_create("Build a test for the validator in src/check.cpp with built-in tests."));
+        assert(!asks_create("Build a program in app.cpp. Do not create files."));
+        assert(!asks_create("Build the existing program in app.cpp. Compile it and run its tests."));
+        assert(!asks_create("Build a program in app.cpp. Compile it and run its tests. No changes."));
+        assert(!asks_create("Build a program in ../demo.cpp with built-in tests."));
+        assert(!asks_create("Build a program in demo.cpp with built-in tests. Plan only."));
         assert(!asks_create("Create a diagram of src/main.ts."));
         assert(!asks_create("Explain how to create src/main.ts"));
         assert(!asks_create("Create ../foo.js"));

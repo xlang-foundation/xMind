@@ -436,7 +436,8 @@ inline std::string_view described_file(std::string_view task){
         const auto subject=task.substr(0,pos);
         const auto noun=subject.substr(subject.rfind(' ')+1);
         if(noun!="file"&&noun!="program"&&noun!="utility"&&noun!="script"&&
-           noun!="module"&&noun!="tool"&&noun!="executable"&&noun!="cli"&&noun!="command")continue;
+           noun!="module"&&noun!="tool"&&noun!="executable"&&noun!="cli"&&noun!="command"&&
+           noun!="validator"&&noun!="parser"&&noun!="converter"&&noun!="calculator")continue;
         for(auto other:{" for "," from "," using "," with "," and "," or "," of "," existing "," in "})
             if(subject.find(other)!=subject.npos)return {};
         task.remove_prefix(pos+link.size());
@@ -3763,12 +3764,25 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.back().role==MessageRole::user && [&]{
             std::string_view task=intent;
             if(task.starts_with("please "))task.remove_prefix(7);
-            if(!task.starts_with("create "))return false;
-            task.remove_prefix(7);
+            const bool create=task.starts_with("create ");
+            const bool build=task.starts_with("build ");
+            if(!create&&!build&&!task.starts_with("write "))return false;
+            task.remove_prefix(task.find(' ')+1);
             for(auto restriction:{"do not create","don't create","do not write","don't write","plan only","no changes",
                                   "without writing","read-only","no file changes","no tools","without using tools"})
                 if(task.find(restriction)!=task.npos)return false;
             const auto described=described_file(task);
+            // "Build main.cpp" is compilation. Only focus on a new source
+            // proposal for a described artifact with explicit generation
+            // cues. Keep ambiguous requests on the normal workspace path.
+            if(!create){
+                if(described.empty() || (!task.starts_with("a ")&&!task.starts_with("an ")) ||
+                   task.find("existing")!=task.npos || task.find('?')!=task.npos ||
+                   task.find("do not edit")!=task.npos || task.find("don't edit")!=task.npos)return false;
+                if(build && (!compiler_source_name(described) ||
+                   (task.find("with built-in tests")==task.npos &&
+                    task.find("compile it and run its tests")==task.npos)))return false;
+            }
             for(std::string_view prefix:{"the file ","a file ","file "})
                 if(task.starts_with(prefix)){task.remove_prefix(prefix.size());break;}
             auto path=described.empty()?task.substr(0,task.find_first_of(" \t\r\n")):described;
