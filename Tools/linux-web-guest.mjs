@@ -16,6 +16,8 @@ const live =
 if (vue) live.prepareProvider();
 else if (live) live.prepare(workspace);
 else copyFileSync("/package.json", workspace + "/package.json");
+const outage = vue && existsSync("/receipt-outage.mjs")
+  ? await (await import("./receipt-outage.mjs")).outage() : null;
 const start = () => spawn(
   "/xmind",
   [
@@ -35,6 +37,7 @@ const start = () => spawn(
     "0",
     "--web-port",
     "56385",
+    ...(outage ? ["--web-provider-base", outage.base] : []),
     "--web-assets",
     "/ui",
     "--web-module-dir",
@@ -46,10 +49,10 @@ const start = () => spawn(
     env: {
       ...process.env,
       HOME: vue ? "/vue-home" : "/tmp",
-      XMIND_AUTH_TOKEN: randomBytes(32).toString("hex"),
+      XMIND_AUTH_TOKEN: outage?.auth ?? randomBytes(32).toString("hex"),
       XMIND_CREDENTIAL_KEY_FILE: "/tmp/state.key",
     },
-    stdio: ["ignore", "ignore", "inherit"],
+    stdio: ["ignore", outage ? "pipe" : "ignore", "inherit"],
   },
 );
 let child = start();
@@ -113,21 +116,23 @@ async function restart() {
 }
 try {
   await ready();
+  await outage?.configure(child);
   const audit = vue && existsSync("/linux-receipt-fault.mjs")
-    ? await (await import("./linux-receipt-fault.mjs")).receiptFault()
+    ? await (await import("./linux-receipt-fault.mjs")).receiptFault({withStop: !!outage})
     : null;
   const stall = vue && existsSync("/provider-stall.mjs")
     ? (await import("./provider-stall.mjs")).providerStall("/tmp/state.sqlite")
     : null;
   const bridge = channel(process.stdin, process.stdout, true, !!live, !!audit, stall);
-  const relay = live && (await live.listen(bridge));
+  const relay = live && !outage && (await live.listen(bridge));
   process.stdout.write("ready\n");
   try {
     await bridge.read(undefined, vue && (existsSync("/check-vue-recovery.mjs") || existsSync("/check-vue-mixed.mjs")) ? restart : undefined);
     audit?.();
+    outage?.close();
     stall?.audit();
   } finally {
-    relay?.close();
+    if(relay) relay.close();
     bridge.stop();
     process.stdin.destroy();
   }

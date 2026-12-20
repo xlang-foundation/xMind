@@ -81,3 +81,63 @@ These match the guest journal including elapsed times of 73172 and
 CantorServe showed the temporary credential as Revoked before shutdown.
 Guest and input integrity checks passed. This closes the attempt-count
 gap in the first run for this scenario only.
+
+## Clearing the composer after lost replies
+
+This is a controlled fault test. The guest uses its own temporary HTTPS
+peer, a generated test credential and no upstream provider relay. It
+does not require signing in or copying a CantorServe credential. The
+guest's test certificate and key are part of the private disposable
+image. Trust is confined to the guest. The production endpoint is unchanged.
+
+Use the same verified Vue base image as the live test. Stage the current
+browser assets in the validation directory. Select OpenSSL with support
+for req -addext. With the guest stopped, run the following on the Mac.
+
+```sh
+node --test Tools/check-receipt-fault.test.mjs
+OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl zsh Tools/check-linux-vue-live.zsh \
+  "$out" "$vue_stem" "$zig" "$image" "$ca_bundle" --cleared
+```
+
+Open the printed loopback URL in external Edge. Confirm outage-test,
+Default permissions and /tmp/vue-benchmark. Create one new conversation.
+Follow the [cleared Mac prompts and reload steps](20261219-mac-edge-receipt.md#reload-after-clearing-an-unconfirmed-send-or-queue).
+Review /usr/bin/node and every argument. In this Linux scenario use the
+same guest tab for the explicit stop after the controlled 503. Close the
+tab after the process ends. Send TERM to the printed host PID to grade the
+journal. Require both VUE CLEARED PASS and XMIND GUEST PASS.
+
+The successful December 19 Pacific run was vue-live-20261220T053921Z-90556.
+Its guest session was 0b674eb78ece25bc476905324c434371. Edge displayed
+Check previous run and Check previous queue entry after separate reloads,
+with the composer blank each time. The proxy dropped the first HTTP 202
+and first successful lookup for both actions. It counted two run POSTs
+(start and explicit stop) and one queue POST. The journal verifier checked
+the exact three prompts, one approved launch, one claim tied to the second
+run, the tsconfig.json digest, one failed request with HTTP 503, the stop
+and process retirement. Edge showed the same 41-line read on failure.
+The guest verified the source digest was unchanged. This is one passing
+fault scenario. It does not qualify a successful live model answer.
+
+| Input | SHA-256 |
+| --- | --- |
+| Linux xmind | e5ad8c523a819f72b9c6d77eee2e70ad19ca6f40a90a8eeae885b246bc7146f7 |
+| Guest image | 245b409cd8877f4deabe5d083447e6bfbaabf3b514b825a75ea122800097b3eb |
+| Vue source before and after | b89e1cc783baddaed0ec3e94d9ed6bd7e6f25bca10804c2f39c636e1b2f9f35d |
+
+The first fixture (053726Z-90246) failed because xMind requires HTTPS.
+The second (053801Z-90372) produced the visible 503 but failed the journal
+check. Its test peer omitted X-Request-ID, so the transport did not record
+a correlated HTTP response. The passing peer supplied a fresh 32-digit
+hex ID. Both failures remain in the local validation logs.
+
+For the Mac comparison run the same read-only checker against the real
+journal, full session ID and Vue path using the launcher's Node executable.
+
+```sh
+node Tools/check-vue-cleared.mjs "$db" "$session" "$workspace"
+```
+
+It passed for session 7955e4cd on macOS. That run used live CantorServe
+and an actual 503. The three proxy tests also passed on the host.

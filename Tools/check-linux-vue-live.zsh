@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--timeout|--stall|--readonly|--stop-stall]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --cleared || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--cleared|--timeout|--stall|--readonly|--stop-stall]'
   exit 2
 }
 tools=${0:A:h}
@@ -54,6 +54,9 @@ elif [[ ${6:-} == --mixed ]]; then
 elif [[ ${6:-} == --send ]]; then
   extra=(check-vue-send.mjs)
   audit=SEND
+elif [[ ${6:-} == --cleared ]]; then
+  extra=(check-vue-cleared.mjs receipt-outage.mjs linux-receipt-fault.mjs)
+  audit=CLEARED
 elif [[ ${6:-} == --receipt ]]; then
   extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)
   audit=RECEIPT
@@ -71,6 +74,18 @@ fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \
   -s ",^$binary$,xmind," "$tag.init" "$tag.files" "$binary" \
   -C "$tools" linux-{web-guest,web-channel,build-guest,vue-guest}.mjs "${extra[@]}" -C "${ca:h}" cacert.pem
+if [[ ${6:-} == --cleared ]]; then
+  # This VM has no upstream relay. Trust only its own temporary test peer.
+  trap 'rm -f "$tag.key" "$tag.crt"' EXIT
+  "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+    -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
+  tar --format=newc -cf - -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," "$tag.key" "$tag.crt" >>"$tag.add"
+  rm -f "$tag.key" "$tag.crt"
+  trap - EXIT
+  cmp ui/chat.js "$tools/../extensions/vscode/media/chat.js"
+  cmp ui/layout.js "$tools/../views/browser/layout.js"
+  tar --format=newc -cf - --no-recursion ui/{browser,chat,layout,xterm}.css ui/{browser,chat,client,layout,marked,patch-review,purify,terminal,xterm-fit,xterm}.js ui/index.html >>"$tag.add"
+fi
 cat "$base.cpio" "$tag.add" >"$tag.cpio"
 shasum -a256 "$tag.cpio" "$tag.vm" "$ca" "$binary" "$tools"/linux-{build-host,web-channel}.mjs >"$tag.inputs"
 node "$tools/linux-build-host.mjs" "$d/$tag.vm" "$image" "$d/$tag.cpio" vue_live "$relay" 2>"$tag.console" | tee "$tag.host"

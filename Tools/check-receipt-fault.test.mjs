@@ -48,7 +48,7 @@ for (const duplicate of [false,true]) {
     }
     if(duplicate) assert.equal(await exchange(inbox,'POST'),409);
     finished=true;
-    if(duplicate) assert.throws(audit,/queue must have one submission attempt/);
+    if(duplicate) assert.throws(audit,/queue submission count/);
     else audit();
   });
 }

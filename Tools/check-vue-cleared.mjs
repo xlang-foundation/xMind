@@ -1,0 +1,63 @@
+// Read-only journal proof for the cleared Send, Queue and explicit Stop.
+import {DatabaseSync} from 'node:sqlite';
+import {realpathSync,readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+const [file,session,workspace]=process.argv.slice(2);
+assert.ok(file&&session);
+const root=workspace?realpathSync(workspace):'/tmp/vue-benchmark';
+const args=['node_modules/serve/build/main.js','--no-clipboard','--no-port-switching','-l','tcp://127.0.0.1:5179','packages/shared'];
+const prompts=['/server start 5179 /package.json node '+args.join(' '),
+  'Check only the root tsconfig.json. What is the TypeScript target? No edits or commands.',
+  '/server stop 5179'];
+const db=new DatabaseSync(file,{readOnly:true});
+try{
+  db.exec('BEGIN');
+  const rows=sql=>db.prepare(sql).all(session);
+  const runs=rows('SELECT id,state FROM runs WHERE session_id=? ORDER BY rowid');
+  assert.deepEqual(runs.map(r=>r.state),['completed','failed','completed']);
+  const messages=rows("SELECT json_extract(payload,'$.content') text FROM messages WHERE session_id=? AND role='user' ORDER BY seq");
+  assert.equal(messages.length,3);
+  messages.forEach((msg,i)=>assert.ok(msg.text===prompts[i],'unexpected prompt '+i));
+  const queue=rows('SELECT run_id,content,state FROM session_inbox WHERE session_id=?');
+  assert.equal(queue.length,1);
+  assert.equal(queue[0].run_id,runs[1].id);
+  assert.ok(queue[0].content===prompts[1]&&queue[0].state==='claimed');
+  const scope=' WHERE run_id IN (SELECT id FROM runs WHERE session_id=?)';
+  const ops=rows('SELECT * FROM operations'+scope);
+  assert.equal(ops.length,1);
+  const [op]=ops,input=JSON.parse(op.arguments),result=JSON.parse(op.result);
+  assert.ok(op.run_id===runs[0].id&&op.tool==='run_process'&&op.state==='succeeded');
+  assert.equal(input.workdir,root);
+  assert.equal(input.executable,workspace?realpathSync(process.execPath):'/usr/bin/node');
+  assert.deepEqual(input.arguments,args);
+  assert.equal(result.process_tree_retired,true);
+  const events=rows('SELECT seq,kind,run_id,payload FROM events'+scope+' ORDER BY seq');
+  const get=kind=>events.filter(e=>e.kind===kind);
+  assert.deepEqual(events.filter(e=>e.kind.startsWith('run.')).map(e=>[e.run_id,e.kind]),
+    runs.flatMap(r=>['run.queued','run.running','run.'+r.state].map(k=>[r.id,k])));
+  const lifecycle=events.filter(e=>e.kind.startsWith('operation.'));
+  assert.deepEqual(lifecycle.map(e=>e.kind),['operation.awaiting_approval','operation.ready','operation.executing','operation.succeeded']);
+  for(const e of lifecycle)assert.ok(e.run_id===op.run_id&&JSON.parse(e.payload).operation_id===op.id);
+  assert.ok(lifecycle.at(-1).seq>get('run.running')[2].seq&&lifecycle.at(-1).seq<get('run.completed')[1].seq);
+  for(const kind of ['tool.started','tool.completed']){
+    const tools=get(kind);
+    assert.deepEqual(tools.map(e=>e.run_id),runs.map(r=>r.id));
+    const [start,read,stop]=tools.map(e=>JSON.parse(e.payload));
+    assert.equal(start.activity_id,op.id);
+    for(const [tool,action] of [[start,'start'],[stop,'stop']]){
+      assert.equal(tool.name,'dev_server');
+      assert.deepEqual(tool.arguments,{action,port:5179});
+    }
+    assert.equal(read.name,'read_file');
+    assert.equal(read.arguments.path,'tsconfig.json');
+    if(kind==='tool.completed')assert.equal(read.data.content_sha256,createHash('sha256').update(readFileSync(root+'/tsconfig.json')).digest('hex'));
+  }
+  for(const kind of ['budget.model_call.started','model.http_response','budget.model_call.finished'])
+    assert.deepEqual(get(kind).map(e=>e.run_id),[runs[1].id],kind);
+  assert.equal(JSON.parse(get('model.http_response')[0].payload).status,503);
+  const failure=JSON.parse(get('run.failed')[0].payload);
+  assert.equal(failure.reason,'provider_http_error');
+  assert.equal(failure.status,503);
+  console.log('One approved launch, one claimed follow-up, one 503, one stop and process retirement verified');
+}finally{db.close();}
