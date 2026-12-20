@@ -1,0 +1,15 @@
+HANDOFF model 1
+HANDOFF CLI 02e07997122d33c6596f15f251741caa app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF command exit {"session":"02e07997122d33c6596f15f251741caa","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","creation":"d9b5c15e157f63ba68911fb4be54e88e","run":"43400e28e14f47689e09a2f612e71918","operation":"4f45499327c3554e3eb0297bc0ec728e","pids":[50044,50045],"elapsed":30}
+HANDOFF model 4
+HANDOFF command recovery {"session":"02e07997122d33c6596f15f251741caa","run":"43400e28e14f47689e09a2f612e71918","operation":"4f45499327c3554e3eb0297bc0ec728e","blocked":"4640eb9c12154be99d58a95d68982cd9","attempt":"62f72388b7df131b88dbb2dc1952606a","calls":4,"state":"uncertain","reason":"server_restart","tokens":450}
+EDGE approve {"session":"02e07997122d33c6596f15f251741caa","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"d9b5c15e157f63ba68911fb4be54e88e"}
+EDGE approve {"session":"02e07997122d33c6596f15f251741caa","run":"43400e28e14f47689e09a2f612e71918","operation":"4f45499327c3554e3eb0297bc0ec728e"}
+EDGE interrupted command {"phase":"restart","session":"02e07997122d33c6596f15f251741caa","run":"43400e28e14f47689e09a2f612e71918","operation":"4f45499327c3554e3eb0297bc0ec728e"}
+EDGE interrupted command {"phase":"reload","session":"02e07997122d33c6596f15f251741caa","run":"43400e28e14f47689e09a2f612e71918","operation":"4f45499327c3554e3eb0297bc0ec728e"}
+EDGE approve {"session":"02e07997122d33c6596f15f251741caa","run":"4640eb9c12154be99d58a95d68982cd9","operation":"62f72388b7df131b88dbb2dc1952606a"}
+EDGE blocked command {"phase":"live","session":"02e07997122d33c6596f15f251741caa","blocked":"4640eb9c12154be99d58a95d68982cd9"}
+EDGE blocked command {"phase":"reload","session":"02e07997122d33c6596f15f251741caa","blocked":"4640eb9c12154be99d58a95d68982cd9"}

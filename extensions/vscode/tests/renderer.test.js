@@ -1991,6 +1991,17 @@ test('uncertain command stages use bound fixed labels without enabling reconcili
    assert.doesNotMatch(show(patch),/output capture stopped|lost contact|processes stopped/);
  }finally{r.dom.window.close();}
 });
+test('restart without a command receipt explains the missing release control',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const operation={...timedOutProcess(),result_json:JSON.stringify({reason:'server_restart'})};
+  r.send({type:'operations',operations:[operation]});
+  assert.match(doc.querySelector('.command-restart').textContent,/restarted.*processes stopped.*workspace changes.*verified stop and complete output/);
+  assert.equal(doc.querySelector('#operations textarea[aria-label="Process reconciliation note"]'),null);
+  r.send({type:'operations',operations:[timedOutProcess()]});
+  assert.equal(doc.querySelector('.command-restart'),null);
+ }finally{r.dom.window.close();}
+});
 test('uncertain process review cannot release quarantine with mismatched or incomplete evidence',()=>{
  const r=renderer(),doc=r.dom.window.document,operation=timedOutProcess(),receipt=JSON.parse(operation.result_json);
  try{

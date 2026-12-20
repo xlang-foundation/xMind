@@ -1,0 +1,19 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+LINUX UI READY
+HANDOFF model 1
+HANDOFF CLI c3054d8a4ab8dd59cb1b3127a606901d app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF command exit {"session":"c3054d8a4ab8dd59cb1b3127a606901d","first":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","creation":"3a47c12d6602c7c8e272824d5eb9dd80","run":"78a4f10d259c4d38933691c1a954c32b","operation":"1c4dbe7f634fad017735aad536bfc94a","pids":[491,497],"elapsed":35}
+LINUX UI READY
+HANDOFF model 4
+HANDOFF command recovery {"session":"c3054d8a4ab8dd59cb1b3127a606901d","run":"78a4f10d259c4d38933691c1a954c32b","operation":"1c4dbe7f634fad017735aad536bfc94a","blocked":"b907453e36c34ae5898a83ff0cfc80ad","attempt":"cf883074886c02d3db847572263b2a9c","calls":4,"state":"uncertain","reason":"server_restart","tokens":450}
+XMIND GUEST PASS
+EDGE approve {"session":"c3054d8a4ab8dd59cb1b3127a606901d","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"3a47c12d6602c7c8e272824d5eb9dd80"}
+EDGE approve {"session":"c3054d8a4ab8dd59cb1b3127a606901d","run":"78a4f10d259c4d38933691c1a954c32b","operation":"1c4dbe7f634fad017735aad536bfc94a"}
+EDGE interrupted command {"phase":"restart","session":"c3054d8a4ab8dd59cb1b3127a606901d","run":"78a4f10d259c4d38933691c1a954c32b","operation":"1c4dbe7f634fad017735aad536bfc94a"}
+EDGE interrupted command {"phase":"reload","session":"c3054d8a4ab8dd59cb1b3127a606901d","run":"78a4f10d259c4d38933691c1a954c32b","operation":"1c4dbe7f634fad017735aad536bfc94a"}
+EDGE approve {"session":"c3054d8a4ab8dd59cb1b3127a606901d","run":"b907453e36c34ae5898a83ff0cfc80ad","operation":"cf883074886c02d3db847572263b2a9c"}
+EDGE blocked command {"phase":"live","session":"c3054d8a4ab8dd59cb1b3127a606901d","blocked":"b907453e36c34ae5898a83ff0cfc80ad"}
+EDGE blocked command {"phase":"reload","session":"c3054d8a4ab8dd59cb1b3127a606901d","blocked":"b907453e36c34ae5898a83ff0cfc80ad"}

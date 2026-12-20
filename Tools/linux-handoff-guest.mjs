@@ -25,15 +25,22 @@ export async function handoff(root, local) {
   const test = `const test=require('node:test'), assert=require('node:assert/strict'), clamp=require('./clamp.cjs');
 for(const [a,b] of [[-7,-2],[-2,-2],[0,0],[3,3],[9,3]]) test('clamp '+a,()=>assert.equal(clamp(a,-2,3),b));
 `;
-  const reversed = `const test=require('node:test'), assert=require('node:assert/strict'), clamp=require('./clamp.cjs');
+  const crashMode=local ? undefined : existsSync("/crash-after-write") && readFileSync("/crash-after-write","utf8").trim();
+  const commandCrash=local ? local.commandCrash : crashMode==="handoff-crash-command";
+  const marker=root+"/clamp-process.pids";
+  let interrupted;
+  const reversed = commandCrash ? `require("node:fs").writeFileSync("clamp-process.pids",JSON.stringify([process.ppid,process.pid]),{flag:"wx"});
+console.log("Command started");
+setTimeout(()=>process.exit(1),30000);
+` : `const test=require('node:test'), assert=require('node:assert/strict'), clamp=require('./clamp.cjs');
 test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
 `;
   const original = "Math.max(min, Math.min(max, value))";
   const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
   const fixed = source.replace(original, replacement);
   const file = root + "/clamp.cjs";
-  const crash = local ? local.crash : existsSync("/crash-after-write");
-  const offlineEdit=local ? local.offlineEdit : crash && readFileSync("/crash-after-write","utf8").trim()==="handoff-crash-edit";
+  const crash = local ? local.crash : !!crashMode;
+  const offlineEdit=local ? local.offlineEdit : crashMode==="handoff-crash-edit";
   const addition='module.exports.unit = "degrees";\n';
   const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
@@ -129,17 +136,21 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (step === 10) testsReported(6, 0);
     if (step === 2) {
       assert.equal(readFileSync(file, "utf8"), source);
-      if (crash) {
+      if (crash && !commandCrash) {
         // Do not send headers. The preceding native create has returned to the model.
         waiting.resolve();
         return;
       }
     }
     if (crash && step === 3) {
-      assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
+      const target=commandCrash?"reversed.test.cjs":"clamp.test.cjs";
+      assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test "+target)));
       assert.equal(readFileSync(file, "utf8"), expectedFile);
     }
-    if (step === 4) testsReported(5, 0);
+    if (commandCrash && step===4) {
+      assert.ok(interrupted);
+      assert.ok(body.messages.some(m=>m.role==="user" && m.content.includes("Run node --test clamp.test.cjs")));
+    } else if (step === 4) testsReported(5, 0);
     const call = (name, args) => ({
       tool_calls: [
         {
@@ -156,8 +167,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const delta = [
       call("create_file", { path: "clamp.cjs", content: source }),
       { content: "Created clamp.cjs." },
-      tests("clamp.test.cjs"),
-      { content: "Five tests passed." },
+      tests(commandCrash?"reversed.test.cjs":"clamp.test.cjs"),
+      commandCrash ? tests("clamp.test.cjs") : { content: "Five tests passed." },
       tests("reversed.test.cjs"),
       call("read_file", { path: "clamp.cjs" }),
       call("edit_file", { path: "clamp.cjs", old_text: original, new_text: replacement }),
@@ -359,6 +370,36 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     base: "https://127.0.0.1:" + peer.address().port + "/v1",
     async interrupt(child) {
       assert.ok(crash);
+      if(commandCrash){
+        const alive=pid=>{
+          try{process.kill(pid,0);return true;}
+          catch(e){if(e.code==="ESRCH")return false;throw e;}
+        };
+        for(let i=0;i<200 && !existsSync(marker);i++)await new Promise(resolve=>setTimeout(resolve,25));
+        const pids=JSON.parse(readFileSync(marker,"utf8"));
+        assert.equal(pids.length,2);
+        assert.ok(pids.every(pid=>Number.isSafeInteger(pid)&&pid>1&&pid!==child.pid&&alive(pid)));
+        assert.notEqual(pids[0],pids[1]);
+        local?.files.set("clamp-process.pids",[JSON.stringify(pids)]);
+        assert.equal(calls,3);
+        const db=new DatabaseSync(local?.db ?? "/tmp/state.sqlite",{readOnly:true});
+        try{
+          const active=db.prepare("select id,run_id from operations where tool='run_process' and state='executing'").all();
+          assert.equal(active.length,1);
+          const [{id:operation,run_id:run}]=active;
+          assert.equal(db.prepare("select state from runs where id=? and session_id=?").get(run,session).state,"running");
+          interrupted={session,first,creation,run,operation,pids};
+        }finally{db.close();}
+        const exit=once(child,"close"),started=performance.now();
+        assert.ok(child.kill("SIGKILL"));
+        assert.equal((await exit)[1],"SIGKILL");
+        while(pids.some(alive)&&performance.now()-started<5000)await new Promise(resolve=>setTimeout(resolve,25));
+        const elapsed=Math.ceil(performance.now()-started);
+        assert.deepEqual(pids.filter(alive),[]);
+        assert.ok(elapsed<5000);
+        console.error("HANDOFF command exit",JSON.stringify({...interrupted,elapsed}));
+        return;
+      }
       let timer;
       try {
         await Promise.race([waiting.promise,new Promise((_,reject)=>{
@@ -400,9 +441,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       assert.ok(port);
       if (restart) {
-        assert.ok(crash && calls===2);
+        assert.ok(crash && calls===(commandCrash?3:2));
         assert.equal(readFileSync(file,"utf8"),expectedFile);
-        const events=await cli([...scoped,"watch",first,"--after",String(cursor),"--jsonl","--diagnostics"],"",1);
+        const events=await cli([...scoped,"watch",commandCrash?interrupted.run:first,"--after",commandCrash?"0":String(cursor),"--jsonl","--diagnostics"],"",1);
         assert.equal(events.at(-1).kind,"run.failed");
         assert.equal(events.at(-1).payload.reason,"server_restart");
         return;
@@ -489,6 +530,32 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const ops = db
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
+      if(commandCrash){
+        try{
+          const {run,operation,pids}=interrupted;
+          assert.equal(calls,4);
+          const blocked=runs[2].id,attempt=ops[2].id;
+          assert.deepEqual(runs.map(r=>[r.session_id,r.id,r.state]),[[session,first,"completed"],[session,run,"failed"],[session,blocked,"failed"]]);
+          assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"],
+            [operation,run,"run_process","uncertain"],[attempt,blocked,"run_process","cancelled"]]);
+          const events=await cli([...scoped,"watch",blocked,"--after","0","--jsonl","--diagnostics"],"",1);
+          assert.equal(events.at(-1).kind,"run.failed");
+          assert.equal(events.at(-1).payload.reason,"workspace_effect_uncertain");
+          assert.ok(!events.some(e=>e.kind==="operation.executing"));
+          const receipt=JSON.parse(db.prepare("select result from operations where id=?").get(operation).result);
+          assert.equal(receipt.reason,"server_restart");
+          assert.equal(readFileSync(marker,"utf8"),JSON.stringify(pids));
+          assert.equal(readFileSync(file,"utf8"),source);
+          assert.equal(readFileSync(root+"/reversed.test.cjs","utf8"),reversed);
+          const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
+          assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,1,1]);
+          assert.equal(usage.turns[1].failure_reason,"server_restart");
+          assert.equal(usage.turns[2].failure_reason,"workspace_effect_uncertain");
+          assert.equal(usage.summary.total.value,450);
+          console.error("HANDOFF command recovery",JSON.stringify({session,run,operation,blocked,attempt,calls,state:ops[1].state,reason:receipt.reason,tokens:usage.summary.total.value}));
+          return;
+        }finally{db.close();}
+      }
       if (crash) {
         try {
           assert.equal(calls,4);

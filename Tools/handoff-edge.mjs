@@ -251,6 +251,43 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       return;
     }
     await p.getByText("Created clamp.cjs.", { exact: true }).first().waitFor();
+    if(conflict==="crash-command"){
+      await p.locator("#prompt").fill("Run node --test reversed.test.cjs once and report the result. Do not change any files.");
+      await p.locator("#send").click();
+      await allow("Allow command","reversed.test.cjs");
+      const run=await p.locator("#runs").inputValue();
+      await changeDuringReview("crash");
+      for(const phase of ["restart","reload"]){
+        await p.reload();
+        await p.locator("#run-failure").getByText(/backend restarted/i).waitFor();
+        assert.equal(await p.locator("#sessions").inputValue(),session);
+        assert.equal(await p.locator("#runs").inputValue(),run);
+        await p.locator("#details-activity").click();
+        const panel=p.locator("#operation-activity");
+        await panel.waitFor();
+        if(!await panel.evaluate(el=>el.open))await p.locator("#operation-activity-summary").click();
+        const section=p.locator("#operations section[data-operation-id]").filter({has:p.locator(".command-restart")});
+        await section.waitFor();
+        const operation=await section.getAttribute("data-operation-id");
+        assert.match(await section.innerText(),/reversed\.test\.cjs/);
+        assert.match(await section.innerText(),/verified stop and complete output/);
+        assert.equal(await section.locator("textarea,.operation-actions .primary").count(),0);
+        console.log("EDGE interrupted command",JSON.stringify({phase,session,run,operation}));
+      }
+      await p.locator("#prompt").fill("Run node --test clamp.test.cjs once. Do not change files.");
+      await p.locator("#send").click();
+      await allow("Allow command","clamp.test.cjs");
+      const blocked=await p.locator("#runs").inputValue();
+      assert.ok(blocked&&blocked!==run&&blocked!==first);
+      for(const phase of ["live","reload"]){
+        if(phase==="reload")await p.reload();
+        await p.locator("#run-failure").getByText(/blocked this action before it started/i).waitFor();
+        assert.equal(await p.locator("#sessions").inputValue(),session);
+        assert.equal(await p.locator("#runs").inputValue(),blocked);
+        console.log("EDGE blocked command",JSON.stringify({phase,session,blocked}));
+      }
+      return;
+    }
     await restoreSaved(/Delete created file .*clamp\.cjs/);
     await allow("Allow deletion", "clamp.cjs");
     if (conflict === "delete") return await conflictNotice();
@@ -367,7 +404,25 @@ function verifyRestartMetrics(grid,offlineEdit=false){
     Input:"≥308",Output:"≥30","Total tokens":"≥338","Cached input":"≥60","Cache hit rate":"19.5%"};
   for(const [key,value] of Object.entries(expected))assert.equal(grid[key],value,key);
 }
-if (process.argv[2] === "--verify-restart") {
+if(process.argv[2]==="--verify-command-crash"){
+  const [log,edge]=process.argv.slice(3);
+  const exits=rows(log,"HANDOFF command exit ");
+  assert.equal(exits.length,1);
+  const {session,first,creation,run,operation,pids,elapsed}=exits[0];
+  assert.ok(session&&first&&creation&&run&&operation&&first!==run&&creation!==operation);
+  assert.ok(Number.isInteger(elapsed)&&elapsed>=0&&elapsed<5000);
+  assert.equal(pids.length,2);
+  assert.ok(pids.every(p=>Number.isSafeInteger(p)&&p>1)&&pids[0]!==pids[1]);
+  const approvals=rows(edge,"EDGE approve ");
+  assert.equal(approvals.length,3);
+  const {run:blocked,operation:attempt}=approvals[2];
+  assert.ok(blocked&&attempt&&blocked!==first&&blocked!==run&&attempt!==operation&&attempt!==creation);
+  assert.deepEqual(approvals,[{session,run:first,operation:creation},{session,run,operation},{session,run:blocked,operation:attempt}]);
+  assert.deepEqual(rows(edge,"EDGE blocked command "),["live","reload"].map(phase=>({phase,session,blocked})));
+  assert.deepEqual(rows(edge,"EDGE interrupted command "),["restart","reload"].map(phase=>({phase,session,run,operation})));
+  assert.deepEqual(rows(log,"HANDOFF command recovery "),[{session,run,operation,blocked,attempt,calls:4,state:"uncertain",reason:"server_restart",tokens:450}]);
+  console.log("HANDOFF MATCH command interrupted, two PIDs retired, no replay");
+}else if (process.argv[2] === "--verify-restart") {
   const [log,edge]=process.argv.slice(3);
   const recovered=rows(log,"HANDOFF recovered ");
   assert.equal(recovered.length,1);

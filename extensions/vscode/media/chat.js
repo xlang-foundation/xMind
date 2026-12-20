@@ -3033,6 +3033,8 @@ function operations(items){
       section.append(node('p',lostServer
         ?'The backend restarted and lost control of this server. It may still be running. Check which process owns the requested port before starting another server. xMind did not relaunch it.'
         :'Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));
+      if(!lostServer&&receipt?.reason==='server_restart'&&outcome?.output_artifact?.state!=='complete')
+        section.append(node('p','The backend restarted during this command. xMind cannot verify that all processes stopped or that all output was saved. Check running processes and workspace changes before continuing. Workspace release is unavailable without a verified stop and complete output.','inspection-note command-restart'));
       // Only the validated outcome for this operation and profile can justify review.
       if(outcome?.output_artifact?.state==='complete'){
         section.append(node('p','Inspect the workspace and the saved command output before releasing the quarantine. This records that you accept possible side effects; it does not claim the command had none.','inspection-note'));
