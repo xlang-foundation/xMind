@@ -92,16 +92,17 @@ int main(int argc,char** argv) {
                 execl(program,program,"/tmp","/","/tmp",option,static_cast<char*>(nullptr));
                 perror("commands");_exit(127);
             }
-            if((std::strcmp(argv[i],"/web_ui")==0 || std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
+            const bool live=std::strcmp(argv[i],"/build_live")==0;
+            if((live || std::strcmp(argv[i],"/web_ui")==0 || std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
                !start_loopback()){perror("loopback");_exit(126);}
-            if(std::strcmp(argv[i],"/web_ui")==0){
+            if(live || std::strcmp(argv[i],"/web_ui")==0){
                 int channel=open("/dev/hvc1",O_RDWR|O_NOCTTY);
                 termios raw{};
                 if(channel<0||tcgetattr(channel,&raw)){perror("guest channel");_exit(126);}
                 cfmakeraw(&raw);
                 if(tcsetattr(channel,TCSANOW,&raw)||dup2(channel,0)<0||dup2(channel,1)<0)_exit(126);
                 close(channel);
-                execl("/node","/node","/linux-web-guest.mjs",static_cast<char*>(nullptr));
+                execl("/node","/node","/linux-web-guest.mjs",live?"--live-build":nullptr,static_cast<char*>(nullptr));
             } else if(std::strcmp(argv[i],"/mcp_client")==0)
                 execl(argv[i],argv[i],"/node","/peer.mjs","/tmp",static_cast<char*>(nullptr));
             else if(std::strcmp(argv[i],"/mcp_dispatch")==0)

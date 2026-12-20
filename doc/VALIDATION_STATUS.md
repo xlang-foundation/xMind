@@ -1,5 +1,14 @@
 # xMind validation status
 
+## Linux and macOS C++ verification — 2026-12-19
+
+[Two live turns in Edge](evidence/20261219-linux-cpp-build.md) repaired
+a compiler dependency in the interval benchmark. Clean Linux GCC and
+Mac Clang builds passed. A Linux event stream disconnect error reproduced
+before the fix and passed after it. All 17 Linux scenarios and 32 Mac
+browser-server tests passed. Full Vue on Linux and Linux desktop testing
+remain open.
+
 ## Live Linux coding in Edge — 2026-12-19
 
 [Linux xMind using CantorServe](evidence/20261219-linux-live-cantorserve.md)

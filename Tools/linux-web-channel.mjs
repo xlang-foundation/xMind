@@ -2,7 +2,7 @@
 // accepts no destination from the wire. It only connects to its UI port.
 import { createInterface } from "node:readline";
 import { connect } from "node:net";
-export function channel(input, output, guest = false) {
+export function channel(input, output, guest = false, liveBuild = false) {
   const sockets = new Map();
   const lines = createInterface({ input });
   function add(id, socket) {
@@ -17,7 +17,8 @@ export function channel(input, output, guest = false) {
     socket.on("close", () => {
       if (sockets.delete(id)) output.write(id + " close\n");
     });
-    if (!guest) output.write(id + " open\n");
+    if (!guest && id > 0) output.write(id + " open\n");
+    if (guest && id < 0) output.write(id + " cantor\n");
   }
   function stop() {
     lines.close();
@@ -26,7 +27,7 @@ export function channel(input, output, guest = false) {
   }
   let count = 0;
   return {
-    accept: (socket) => add(++count, socket),
+    accept: (socket) => add(guest ? -++count : ++count, socket),
     stop,
     async read(ready) {
       for await (const line of lines) {
@@ -37,9 +38,23 @@ export function channel(input, output, guest = false) {
         }
         const [key, data] = line.split(" ");
         const id = Number(key);
-        if (!Number.isSafeInteger(id) || id <= 0 || !data)
+        if (
+          !Number.isSafeInteger(id) ||
+          id === 0 ||
+          (!liveBuild && id < 0) ||
+          !data
+        )
           throw Error("Invalid guest frame");
-        if (guest && data === "open" && !sockets.has(id)) {
+        // Only the explicit live fixture relays TLS. The peer cannot choose a destination.
+        if (
+          liveBuild &&
+          !guest &&
+          id < 0 &&
+          data === "cantor" &&
+          !sockets.has(id)
+        ) {
+          add(id, connect(443, "serve.cantorai.com"));
+        } else if (guest && id > 0 && data === "open" && !sockets.has(id)) {
           add(id, connect(56385, "127.0.0.1"));
         } else if (data === "close") {
           sockets.get(id)?.end();

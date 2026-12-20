@@ -7,7 +7,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const workspace = "/tmp/vue-benchmark";
 mkdirSync(workspace);
-copyFileSync("/package.json", workspace + "/package.json");
+const live =
+  process.argv[2] === "--live-build"
+    ? await import("./linux-build-guest.mjs")
+    : null;
+if (live) live.prepare(workspace);
+else copyFileSync("/package.json", workspace + "/package.json");
 const child = spawn(
   "/xmind",
   [
@@ -20,6 +25,9 @@ const child = spawn(
     "/stdlib",
     "--workspace",
     workspace,
+    ...(live
+      ? ["--workspace-edits", "approved", "--web-commands", "approved"]
+      : []),
     "--port",
     "0",
     "--web-port",
@@ -50,9 +58,11 @@ try {
       assert.equal(res.status, 200);
       assert.match(await res.text(), /id="prompt"/);
       console.error("LINUX UI READY");
-      const bridge = channel(process.stdin, process.stdout, true);
+      const bridge = channel(process.stdin, process.stdout, true, !!live);
+      const relay = live && (await live.listen(bridge));
       process.stdout.write("ready\n");
       await bridge.read();
+      relay?.close();
       process.stdin.destroy();
       break;
     }
@@ -62,3 +72,4 @@ try {
 } finally {
   child.kill();
 }
+if (live) live.verify(workspace);
