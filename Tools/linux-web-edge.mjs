@@ -115,6 +115,10 @@ if (driver === "--mac") {
     if (mode==="handoff-switch"||mode==="handoff-guidance"||mode==="handoff-nested"||changeBranch||changeOrigin) {
       const {switchEdge}=await import("./workspace-switch-edge.mjs");
       await switchEdge(chromium,56385,mode!=="handoff-switch",mode==="handoff-nested"||changeBranch||changeOrigin,changeBranch,changeOrigin);
+    } else if(mode==="handoff-browser-managed"||mode==="handoff-browser-existing"){
+      const {browserFixture}=await import("./browser-handoff.mjs");
+      const fixture=await browserFixture(chromium,mode==="handoff-browser-existing",{marker:process.env.XMIND_TEST_MARKER});
+      await fixture.drive(56385);
     } else if(mode==="handoff-server"||mode==="handoff-server-crash"){
       const {serverEdge}=await import("./server-handoff.mjs");
       await serverEdge(chromium,56385,undefined,mode==="handoff-server-crash"?restart:null);

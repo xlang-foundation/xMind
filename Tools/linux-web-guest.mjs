@@ -6,6 +6,7 @@ import { readFileSync, mkdirSync, copyFileSync, existsSync, writeFileSync } from
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
+if(existsSync("/linux-browser-guest.mjs"))(await import("./linux-browser-guest.mjs")).prepare();
 const workspace = "/tmp/vue-benchmark";
 const vue = process.argv[2] === "--live-vue";
 if (!vue) mkdirSync(workspace);

@@ -30,7 +30,8 @@ let web = names.contains { webTests.contains($0) }
 let commands = names.contains { commandTests.contains($0) || $0.hasPrefix("removal_") }
 let vueBuild = names.elementsEqual(["vue_build"]) || names.elementsEqual(["vue_live"])
 let editor = names.elementsEqual(["editor_contract"])
-config.memorySize = (vueBuild || editor ? 4096 : liveBuild ? 2560 : web ? 1792 : commands ? 1280 : 768) * 1024 * 1024
+let chromiumGuest = names.elementsEqual(["web_ui"]) && ProcessInfo.processInfo.environment["XMIND_TEST_CHROMIUM"] == "1"
+config.memorySize = (vueBuild || editor || chromiumGuest ? 4096 : liveBuild ? 2560 : web ? 1792 : commands ? 1280 : 768) * 1024 * 1024
 config.bootLoader = loader
 config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 let port = VZVirtioConsoleDeviceSerialPortConfiguration()

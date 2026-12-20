@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {randomUUID} from "node:crypto";
 import {once} from "node:events";
-async function listen(server){
-  server.listen(0,"127.0.0.1");
+async function listen(server,port=0){
+  server.listen(port,"127.0.0.1");
   await once(server,"listening");
   return server.address().port;
 }
 
-export async function browserFixture(chromium,attached){
-  const marker=randomUUID(),secret=randomUUID(),title="Preview "+randomUUID().slice(0,8);
+export async function browserFixture(chromium,attached,linux){
+  const host=linux&&!!chromium;
+  const marker=linux?.marker??randomUUID(),secret=randomUUID(),title="Preview "+marker.slice(0,8);
   let clicks=0,otherClicks=0;
   const site=createServer((req,res)=>{
     res.setHeader("Content-Type","text/html; charset=utf-8");
@@ -20,21 +21,22 @@ export async function browserFixture(chromium,attached){
       clicks++;
       return res.end("<title>Build result</title><h1>Passed "+marker+"</h1>");
     }
-    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Build pending</h1><a href="/reveal">Reveal</a>');
+    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Build pending</h1><input placeholder="Build code"><button onclick="location.href=document.querySelector(&quot;input&quot;).value===&quot;Cedar 27&quot;?&quot;/reveal&quot;:&quot;/wrong&quot;">Reveal</button>');
     res.writeHead(404).end();
   });
-  const base="http://127.0.0.1:"+await listen(site),url=base+"/preview";
+  const base="http://127.0.0.1:"+(host?45630:await listen(site,linux?45630:0)),url=base+"/preview";
   const prompts=[attached?"Use the browser to read the build status in the shared tab.":"Use the browser to open "+url+" and read the build status.",
-    "Click Reveal in that tab and tell me the exact result shown on the page."];
+    "Type Cedar 27 in Build code and click Reveal in that tab and tell me the exact result shown on the page."];
   const answers=["The build is pending.","Passed "+marker];
-  const expected=[];
+  const expected=host?[...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"},{action:"snapshot"},{action:"type",index:0,text:"Cedar 27"},{action:"snapshot"},{action:"click",index:1},{action:"snapshot"}]:[];
+  const existing=linux&&!host&&attached?await (await import("./linux-browser-guest.mjs")).existing(base,title):null;
   let sibling,shared,external;
   return {
-    dispose:async()=>{site.close();site.closeAllConnections();await external?.close();},
+    dispose:async()=>{if(!host){site.close();site.closeAllConnections();}await existing?.close();await external?.close();},
     async reply(step,body,call,previous){
       const n=step-(attached?0:1);
-      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||n===6||n===2,"Browser tool missing at step "+step);
-      assert.ok(n<=6);
+      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||n===8||n===2,"Browser tool missing at step "+step);
+      assert.ok(n<=8);
       assert.ok(!JSON.stringify(body.messages).includes(secret));
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[n<=2?0:1]));
       const action=args=>{expected.push(args);return call("browser_use",args);};
@@ -42,8 +44,9 @@ export async function browserFixture(chromium,attached){
       if(n===3||n===1&&attached)return action({action:"snapshot"});
       const observation=JSON.parse(previous());
       assert.ok(!observation.error,observation.error?.code);
-      if(n===1||n===5)return action({action:"snapshot"});
-      if(n===6){
+      if(n===5)assert.equal(observation.matches,true);
+      if(n===1||n===5||n===7)return action({action:"snapshot"});
+      if(n===8){
         assert.equal(observation.heading,"Passed "+marker);
         assert.equal(clicks,1);
         return {content:answers[1]};
@@ -51,20 +54,30 @@ export async function browserFixture(chromium,attached){
       assert.equal(observation.heading,"Build pending");
       assert.equal(clicks,0);
       if(n===2)return {content:answers[0]};
+      if(n===4){
+        const field=observation.controls.find(c=>c.placeholder==="Build code");
+        assert.ok(Number.isInteger(field?.index));
+        return action({action:"type",index:field.index,text:"Cedar 27"});
+      }
       const link=observation.controls.find(c=>c.label==="Reveal");
       assert.ok(Number.isInteger(link?.index));
       return action({action:"click",index:link.index});
     },
     async audit(db,calls,cli,scoped){
-      assert.equal(calls,attached?6:7);
+      assert.equal(calls,attached?8:9);
       assert.equal(clicks,1);
       assert.equal(otherClicks,0);
+      await existing?.check();
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
-      assert.deepEqual(turns.map(t=>t.state),["completed","completed"]);
+      assert.deepEqual(turns.map(t=>t.state),["completed","completed","failed"]);
       assert.equal(turns[0].session_id,turns[1].session_id);
-      const ops=db.prepare("select tool,state,decision_actor,arguments,result from operations order by rowid").all();
+      assert.equal(turns[0].session_id,turns[2].session_id);
+      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[2].id);
+      assert.equal(JSON.parse(failure.payload).reason,"browser_tab_unavailable");
+      const ops=db.prepare("select run_id,tool,state,decision_actor,arguments,result from operations order by rowid").all();
       assert.equal(ops.length,expected.length);
       ops.forEach((o,i)=>{
+        assert.equal(o.run_id,turns[i<(attached?1:2)?0:1].id);
         assert.equal(o.tool,"mcp_tool");
         assert.equal(o.state,"succeeded");
         assert.ok(o.decision_actor&&!o.result.includes(secret));
@@ -73,7 +86,7 @@ export async function browserFixture(chromium,attached){
         assert.deepEqual(JSON.parse(plan.arguments_json),expected[i]);
       });
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
-      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,4]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,6,0]);
       console.error("BROWSER JOURNAL PASS",turns[0].session_id,expected.map(a=>a.action).join(","));
     },
     async drive(port){
@@ -96,12 +109,15 @@ export async function browserFixture(chromium,attached){
         await p.waitForFunction(old=>document.querySelector("#sessions").value&&document.querySelector("#sessions").value!==old,initial);
         await settings();
         if(attached){
-          const probe=createServer(),debug=await listen(probe);
-          await new Promise(resolve=>probe.close(resolve));
-          external=await chromium.launch({...launch,args:[...launch.args,"--remote-debugging-address=127.0.0.1","--remote-debugging-port="+debug]});
-          const context=await external.newContext();
-          shared=await context.newPage();sibling=await context.newPage();
-          await shared.goto(url);await sibling.goto(base+"/other");await sibling.bringToFront();
+          let debug=45631;
+          if(!host){
+            const probe=createServer();debug=await listen(probe);
+            await new Promise(resolve=>probe.close(resolve));
+            external=await chromium.launch({...launch,args:[...launch.args,"--remote-debugging-address=127.0.0.1","--remote-debugging-port="+debug]});
+            const context=await external.newContext();
+            shared=await context.newPage();sibling=await context.newPage();
+            await shared.goto(url);await sibling.goto(base+"/other");await sibling.bringToFront();
+          }
           await panel.locator('[name=mode]').selectOption("discover");
           await panel.locator('[name=port]').fill(String(debug));
           await button("discover").click();
@@ -109,6 +125,7 @@ export async function browserFixture(chromium,attached){
           await panel.locator("[name=target]").selectOption({label:title});
           await button("select").click();
         }else{
+          if(host)await panel.locator("[name=browser]").selectOption("chrome");
           await panel.locator("[name=headless]").check();
           await button("launch").click();
         }
@@ -118,7 +135,7 @@ export async function browserFixture(chromium,attached){
         for(const [i,prompt] of prompts.entries()){
           await p.locator("#prompt").fill(prompt);
           await p.locator("#send").click();
-          for(const action of i?["snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
+          for(const action of i?["snapshot","type","snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
             await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
             const allow=p.getByRole("button",{name:"Allow tool",exact:true});
             const card=allow.locator("xpath=ancestor::section[@data-operation-id]");
@@ -139,7 +156,15 @@ export async function browserFixture(chromium,attached){
         await settings();
         await button("disconnect").click();
         await status.filter({hasText:"Disconnected"}).waitFor();
-        if(attached){
+        await p.locator("#settings-close").click();
+        await p.locator("#prompt").fill("Use the browser only. Read the heading in that tab again.");
+        await p.locator("#send").click();
+        const unavailable=p.locator("#run-failure").getByText(/No browser tab is shared/);
+        await unavailable.waitFor({state:"attached"});
+        await p.reload();
+        await unavailable.waitFor({state:"attached"});
+        console.log("BROWSER ACCESS REVOKED");
+        if(attached&&!host){
           assert.equal(await shared.locator("h1").textContent(),answers[1]);
           assert.equal(await sibling.locator("h1").textContent(),secret);
           assert.equal(sibling.url(),base+"/other");

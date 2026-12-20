@@ -92,7 +92,8 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 }
 
 export async function handoff(root, local) {
-  const browserTest=local?.browserTest;
+  const linuxBrowser=!local&&existsSync("/browser-mode")?JSON.parse(readFileSync("/browser-mode","utf8")):null;
+  const browserTest=linuxBrowser?await (await import("./browser-handoff.mjs")).browserFixture(null,linuxBrowser.attached,linuxBrowser):local?.browserTest;
   const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
   const serverModule=serverCrash&&!local?"./server-crash.mjs":"./server-handoff.mjs";
   const server=(local?local.server:serverCrash||existsSync("/server-handoff.mjs"))?(await import(serverModule)).serverPeer(root,local,serverCrash):null;
@@ -797,7 +798,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(context){try{return await context.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(discovery){try{return discovery.audit(db,calls);}finally{db.close();}}
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
-      if(browserTest){try{return await browserTest.audit(db,calls,cli,scoped);}finally{db.close();}}
+      if(browserTest){try{return await browserTest.audit(db,calls,cli,scoped);}finally{db.close();if(linuxBrowser)await browserTest.dispose();}}
       if(server){try{return await server.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(gitReview){try{return await gitReview.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}
