@@ -138,3 +138,28 @@ native journals and headless Edge. Acknowledgment saved the note and
 marked the recorded peer error failed. Disconnect and inherited-write
 remained uncertain with unchanged result text. This three-case browser
 test ran only on Mac and did not involve a model request.
+
+## Linux browser recovery follow-up
+
+The same Edge interaction now runs against the Linux owner. Use
+Tools/check-linux-web.zsh with --contracts and a verified journal base.
+Each mode boots separately. The guest starts the real stdio peer and
+opens its journal with the native web server. Edge on macOS accesses
+that server over the console bridge. The guest reopens the journal
+read-only after server shutdown to check the outcome independently.
+
+Targeted run mcp965 used the verified ui962.cpio and journal VM
+journal-20261220T051251Z-82022 with the dispatch fixture and guest
+scripts overlaid. Edge 159.0.4402.72 and Linux 6.12.115 ARM64 passed
+all three cases. The peer-error row changed to failed with one
+reconciliation event, the exact review note and the original receipt.
+Disconnect and inherited-write retained identical state and result
+fields with zero reconciliation events. Operation counts stayed fixed.
+See mcp965.<mode>.result and mcp965.<mode>.console. The Mac native
+owner passed all three cases again using the shared UI steps. The
+remaining Linux contract scenarios were outside this targeted run.
+
+A second pass (mcp969 on Linux) factored out mcp-review-journal.mjs.
+Both owners passed the same Edge steps and the same read-only SQLite
+assertions for receipt retention, acknowledgment counts and unchanged
+operation counts. The Mac script now uses Node's built-in SQLite module.

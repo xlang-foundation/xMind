@@ -76,3 +76,14 @@ journal recorded a single call lasting 30,157 ms and zero operations.
 There was no provider error code or retry hint. The Linux delay was
 controlled. No prolonged gap between headers and body was established
 for the live service.
+
+The subsequent Mac Edge check used the Vue benchmark and the saved
+default provider. The first two UI scripts targeted hidden new-session
+controls and submitted nothing. Using /new and Send opened session
+54e3e12b. Run e4409a4e read the root tsconfig.json. Its recorded SHA-256
+matched the independent file digest
+ec07c33b85f392eaedbb0126bd8bd186ecb775b25a2f6f0f950504277ec96427.
+There were zero operation rows. The provider returned HTTP 503 after
+52,058 ms (request 1dab31f06c19408ea11fef11f3eba2eb). Edge could still
+open Metrics. The run stayed failed. See live966.log through live968.log
+and the run events in the Mac benchmark journal.

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const { chromium } = createRequire(process.cwd() + "/package.json")(
   "playwright-core",
 );
-const [driver, image, archive] = process.argv.slice(2);
+const [driver, image, archive, mode] = process.argv.slice(2);
 async function exercise(port, workspace) {
   const browser = await chromium.launch({
     channel: "msedge",
@@ -99,7 +99,19 @@ if (driver === "--mac") {
     ]);
     server.listen(56385, "127.0.0.1");
     await once(server, "listening");
-    await exercise(56385, "/tmp/vue-benchmark");
+    if (mode) {
+      const { review } = await import("./mcp-review-ui.mjs");
+      const browser = await chromium.launch({channel:"msedge", args:["--use-mock-keychain"]});
+      try {
+        const page = await browser.newPage();
+        page.setDefaultTimeout(10000);
+        await page.goto("http://127.0.0.1:56385/ui/");
+        await review(page, mode);
+        console.log("EDGE MCP PASS",browser.version(),mode);
+      } finally {
+        await browser.close();
+      }
+    } else await exercise(56385, "/tmp/vue-benchmark");
   } finally {
     server.close();
     if (vm.exitCode === null) vm.stdin.write("stop\n");

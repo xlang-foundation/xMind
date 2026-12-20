@@ -18,12 +18,14 @@ else if (live) live.prepare(workspace);
 else copyFileSync("/package.json", workspace + "/package.json");
 const outage = vue && existsSync("/receipt-outage.mjs")
   ? await (await import("./receipt-outage.mjs")).outage() : null;
+const recovery = !live && existsSync("/mcp-mode")
+  ? await (await import("./linux-mcp-guest.mjs")).prepare(workspace) : null;
 const start = () => spawn(
   "/xmind",
   [
     "serve",
     "--db",
-    "/tmp/state.sqlite",
+    recovery?.db ?? "/tmp/state.sqlite",
     "--modules",
     "/",
     "--stdlib",
@@ -139,4 +141,5 @@ try {
 } finally {
   await stop();
 }
+await recovery?.verify();
 if (live && !vue) live.verify(workspace);

@@ -76,6 +76,15 @@ if [[ ${7:-} == --contracts ]]; then
     Native/tests/{posix_session_model,cli_host_retry,cli_a2a_resubscribe,application_cli_contract,edit_skip_replay,mcp_recovery_cli_contract,posix_mcp_dispatch_peer}.mjs
   cat "$tag.cpio" "$tag.contracts" "$tag.validator" >"$tag.tests.cpio"
   shasum -a256 "$tag.tests.cpio" linux-commands linux-mcp_dispatch >>"$tag.inputs"
+  for mode in peer-error disconnect inherited-write;do
+    print -r -- "$mode" > "$tag.mode"
+    tar --format=newc -cf "$tag.mcp-add" --no-recursion -s ",^$tag.mode$,mcp-mode," "$tag.mode" -C "$tools" linux-mcp-guest.mjs mcp-review-journal.mjs linux-web-guest.mjs
+    cat "$tag.tests.cpio" "$tag.mcp-add" >"$tag.mcp.cpio"
+    node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.mcp.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console" || { tail -22 "$tag.$mode.console";exit 1; }
+    grep -F "EDGE MCP PASS" "$tag.$mode.result"
+    grep -F "LINUX MCP JOURNAL PASS $mode " "$tag.$mode.console"
+    grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+  done
   for scenario in commands owner_loss server_owner_loss removal_before removal_rollback \
       removal_collision removal_modified removal_missing edit_skip session_model application_cli mcp_recovery; do
     "$d/$base.vm" "$image" "$d/$tag.tests.cpio" "$scenario" >"$tag.$scenario.serial" 2>"$tag.$scenario.err"

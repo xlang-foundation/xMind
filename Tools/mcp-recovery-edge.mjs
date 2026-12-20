@@ -1,5 +1,6 @@
+import { review } from "./mcp-review-ui.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { observeJournal } from "./mcp-review-journal.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
@@ -96,60 +97,10 @@ try {
           await new Promise((r) => setTimeout(r, 100));
         }
       }
-      await page.getByText("MCP dispatch", { exact: true }).first().waitFor();
-      if ((await page.locator("#sessions").inputValue()) !== "session")
-        await page.getByText("MCP dispatch", { exact: true }).first().click();
-      await page.waitForFunction(
-        () => document.querySelector("#runs").value === "run",
-      );
-      await page.locator("#details-activity").click();
-      const activity = page.locator("#operation-activity");
-      await activity.waitFor();
-      if (!(await activity.evaluate((el) => el.open)))
-        await page.locator("#operation-activity-summary").click();
-      const ops = page.locator("#operations");
-      const resolve = ops.getByRole("button", {
-        name: "Resolve recorded MCP error",
-      });
-      assert.ok(["peer-error", "disconnect", "inherited-write"].includes(mode));
-      const query = (sql) =>
-        execFileSync("sqlite3", ["-readonly", db, sql], {
-          encoding: "utf8",
-        }).trim();
-      const state = () =>
-        query("select state from operations where id='" + mode + "'");
-      const before = query(
-        "select result from operations where id='" + mode + "'",
-      );
-      assert.equal(state(), "uncertain");
-      if (mode === "peer-error") {
-        await resolve.waitFor();
-        assert.ok(await resolve.isDisabled());
-        await ops
-          .getByLabel("MCP error review note")
-          .fill("Checked the recorded fixture marker.");
-        await ops
-          .getByRole("checkbox", { name: /reviewed this tool error/ })
-          .check();
-        await resolve.click();
-        await resolve.waitFor({ state: "detached" });
-        assert.equal(state(), "failed");
-        assert.equal(
-          JSON.parse(
-            query("select result from operations where id='peer-error'"),
-          ).reconciliation.note,
-          "Checked the recorded fixture marker.",
-        );
-      } else {
-        await ops.getByText(/Check the target/).waitFor();
-        assert.equal(await resolve.count(), 0);
-        assert.equal(
-          query("select result from operations where id='" + mode + "'"),
-          before,
-        );
-        assert.equal(state(), "uncertain");
-      }
-      console.log("EDGE PASS", mode, state());
+      const verify = observeJournal(db, mode);
+      await review(page, mode);
+      const after = verify();
+      console.log("EDGE PASS", mode, after.row.state, after.events);
     } finally {
       server.kill();
       await stopped;
