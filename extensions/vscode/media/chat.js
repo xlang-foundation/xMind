@@ -227,7 +227,7 @@ const liveRetryReasons=new Map([
 ]);
 let nextDocument=false,documentCall=false,finishedAttempt,nextRetry;
 let turnTimer,turnOwner,turnStart,turnUpdate,turnRequests=0,turnSequence=0,turnStage='',hasStart=false;
-let lastRead='';
+let lastRead='',selectedRead;
 function readReceiptLabel(receipt){
   const path=receipt.arguments?.path,info=receipt.data;
   if(receipt.name!=='read_file'||receipt.activity_id!==receipt.operation_id||
@@ -653,6 +653,12 @@ function settleWorkPlan(){
 }
 function appendRunActivity(event){
   if(event)trackInterruptedReply(event);
+  // Historical replay has no live turn owner. Retain only the validated label.
+  if(event?.kind==='tool.completed'&&event.run_id&&event.run_id===byId('runs').value&&
+     Number.isSafeInteger(event.seq)&&event.seq>(selectedRead?.seq??0)&&event.data){
+    const label=readReceiptLabel(event.data);
+    if(label)selectedRead={run:event.run_id,seq:event.seq,label};
+  }
   if(!event||event.kind==='agent.provider_traffic'||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
   if(typeof event.run_id==='string'&&/^(?:[a-f0-9]{32}|app_[a-f0-9]{64})$/.test(event.run_id)){
     const detail=event.data,status=detail?.status;
@@ -708,7 +714,7 @@ function appendRunActivity(event){
   const output=byId('events');output.appendChild(document.createTextNode(line));runActivityLineLengths.push(line.length);runActivityCharCount+=line.length;
   while(runActivityLineLengths.length>RUN_ACTIVITY_MAX_LINES||runActivityCharCount>RUN_ACTIVITY_MAX_CHARS){runActivityCharCount-=runActivityLineLengths.shift();if(output.firstChild)output.removeChild(output.firstChild);}
 }
-function clearRunActivity(){clearReplyPreview();provisional=undefined;runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
+function clearRunActivity(){selectedRead=undefined;clearReplyPreview();provisional=undefined;runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
 let skillSnapshot,skillPending=false;
 const skillRows=new Map();
 function skillControls(){const disabled=skillPending||sessionBusy||activeRun||!skillSnapshot?.selection?.editable;for(const row of skillRows.values())row.button.disabled=disabled;byId('skills-clear').disabled=disabled;}
@@ -1936,6 +1942,7 @@ function syncFailedPrompt(){
 }
 let failedRun,failedActionList,failedActionKey;
 function resetFailure(){
+  selectedRead=undefined;
   clearPromptLookup();
   failedRun=failedActionList=failedActionKey=undefined;
   byId('run-failure').replaceChildren();byId('run-failure').hidden=true;byId('failure-notice').hidden=true;
@@ -2388,7 +2395,7 @@ function incompleteReplyMessage(code,state){
 function browserDispatchMessage(){
   return turnStopLabels.get('browser_dispatch_blocked')+' Check earlier actions in Activity and confirm the tab in Settings → Browser use before retrying.';
 }
-function runFailure(data,runId){
+function runFailure(data,runId,seq){
   const selected=byId('runs').value;
   if(selected&&runId&&selected!==runId)return;
   clearPromptLookup();failedRun=runId;failedActionKey=undefined;
@@ -2548,8 +2555,12 @@ function runFailure(data,runId){
     for(const [label,key,allowed] of fields)if(allowed.includes(data[key]))lines.push(label+': '+data[key]);
     if(lines.length){const detail=node('details');detail.append(node('summary','Recorded provider diagnostics'),node('pre',lines.join('\n')));card.append(detail);}
   }
+  if(selectedRead&&selectedRead.run===runId&&selected===runId&&Number.isSafeInteger(seq)&&selectedRead.seq<seq&&
+     ['provider_http_error','provider_timeout','provider_failure','provider_incomplete_action','agent_timeout'].includes(data?.reason))
+    card.append(node('p',selectedRead.label));
   failedActionList=node('section');failedActionList.hidden=true;
-  failedActionList.dataset.followUp=String(['provider_timeout','provider_incomplete_action'].includes(data?.reason));
+  failedActionList.dataset.followUp=String(['provider_timeout','provider_incomplete_action'].includes(data?.reason)||
+    (data?.reason==='provider_http_error'&&status===503));
   failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Run failed. '+providerTimeoutDetails(data):
     data?.reason==='provider_incomplete_action'?'Incomplete model response. Run failed.':'Run failed.';
   failedActionList.id='failure-actions';card.append(failedActionList);syncFailedActions();syncFailedPrompt();
@@ -4605,6 +4616,7 @@ window.addEventListener('message',event=>{
       picker.replaceChildren(options);picker.snapshot=signature;
     }else if(picker.value!==m.selected)picker.value=m.selected??'';
     const selected=m.runs.find(run=>run.id===m.selected);
+    if(selectedRead?.run!==selected?.id)selectedRead=undefined;
     if(failedRun&&failedRun!==selected?.id)resetFailure();
     selectRecoveryRun(selected?.id);
     // Keep an inspected result selected when another client starts a turn.
@@ -4672,7 +4684,7 @@ window.addEventListener('message',event=>{
     if(combined.length>262144){byId('status').textContent='Context was not added: the draft is too large. Select a smaller range.';return;}
     prompt.value=combined;resizePrompt();prompt.focus();
   }
-  else if(m.type==='event'){const event=m.event;appendRunActivity(event);observeTurn(event,m.lastObservedMs);if(event.kind==='run.failed')runFailure(event.data,event.run_id);else if(event.kind==='process.progress'){processProgress(event.data);return;}else if(event.kind==='process.output'){processOutput(event.data);}else if((event.kind==='model.text'||event.kind==='model.refusal')&&!event.data.pending){stream(event.data.text);}else if(event.kind==='model.usage'){streamUsage=event.data;if(!live)stream('');metrics(live.querySelector('.metrics'),{usage:streamUsage});}else if(event.kind==='model.tool_delta'){streamHasTools=true;}else if(event.kind==='model.finish'){streamHasTools=event.data.reason==='tool_calls';}else if(event.kind==='model.done'){if(live){live.hidden=streamHasTools;flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}}else if(event.kind==='conversation.assistant'||event.kind==='conversation.tool_turn')resetLive();}
+  else if(m.type==='event'){const event=m.event;appendRunActivity(event);observeTurn(event,m.lastObservedMs);if(event.kind==='run.failed')runFailure(event.data,event.run_id,event.seq);else if(event.kind==='process.progress'){processProgress(event.data);return;}else if(event.kind==='process.output'){processOutput(event.data);}else if((event.kind==='model.text'||event.kind==='model.refusal')&&!event.data.pending){stream(event.data.text);}else if(event.kind==='model.usage'){streamUsage=event.data;if(!live)stream('');metrics(live.querySelector('.metrics'),{usage:streamUsage});}else if(event.kind==='model.tool_delta'){streamHasTools=true;}else if(event.kind==='model.finish'){streamHasTools=event.data.reason==='tool_calls';}else if(event.kind==='model.done'){if(live){live.hidden=streamHasTools;flushMarkdown(live.querySelector('.message-body'));live.classList.remove('streaming');}}else if(event.kind==='conversation.assistant'||event.kind==='conversation.tool_turn')resetLive();}
   else if(m.type==='operations'){
     operations(m.operations);
   }

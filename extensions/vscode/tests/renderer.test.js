@@ -1036,6 +1036,11 @@ test('timeout follow-up uses confirmed outcomes only and never sends or overwrit
   assert.ok(prompt.value.endsWith(custom),'User edits to a recovery header must survive');
   history();
   fail('provider_http_error');assert.equal(button(),null);
+  const http=status=>r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'provider_http_error',status}}});
+  prompt.value='';http(503);
+  const before=r.posted.length;
+  button().click();assert.equal(prompt.value,draft);assert.equal(r.posted.length,before);
+  http(401);assert.equal(button(),null);
   prompt.value='';fail('provider_incomplete_action');assert.ok(button());
   const old=button();r.send({type:'operations',operations:[]});assert.equal(button(),null);
   old.click();assert.equal(prompt.value,'');
@@ -5541,4 +5546,28 @@ test('MCP required boolean needs an explicit choice and preserves false alongsid
    assert.equal(doc.getElementById('approval-notice').hidden,true);
   }finally{r.dom.window.close();}
  }
+});
+
+test('provider interruption retains only the selected earlier read on replay',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const a='a'.repeat(32),b='b'.repeat(32),id='c'.repeat(32);
+  const select=selected=>r.send({type:'runs',selected,runs:[{id:selected,state:'failed'}]});
+  const emit=(seq,kind,data,run_id=a)=>r.send({type:'event',event:{seq,kind,run_id,data}});
+  const read=(seq,path,run)=>emit(seq,'tool.completed',{name:'read_file',operation_id:id,activity_id:id,
+    arguments:{path},data:{offset:1,lines_read:41,content_sha256:a+b,content:'PRIVATE'}},run);
+  const fail=(seq,run=a,reason='provider_http_error')=>{
+    emit(seq,'run.failed',{reason,status:503},run);
+    return doc.getElementById('run-failure').textContent;
+  };
+  select(a);read(4,'tsconfig.json');read(3,'stale');read(5,'foreign',b);read(6,'../unsafe');
+  const card=fail(8);
+  assert.match(card,/HTTP 503.*Last read · tsconfig.json · lines 1–41/);
+  assert.doesNotMatch(card,/PRIVATE|stale|foreign|unsafe/);
+  assert.doesNotMatch(fail(3),/Last read/);
+  assert.match(fail(9,a,'provider_timeout'),/Last read · tsconfig.json/);
+  select(b);assert.doesNotMatch(fail(10,b),/Last read/);
+  select(a);assert.doesNotMatch(fail(11),/Last read/);
+  read(12,'again');r.send({type:'reset-run'});assert.doesNotMatch(fail(13),/Last read/);
+ }finally{r.dom.window.close();}
 });
