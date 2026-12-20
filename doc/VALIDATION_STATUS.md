@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Mac lost replies in Edge — 2026-12-19
+
+[Live Mac replay](evidence/20261219-mac-edge-receipt.md) confirmed one
+attempt each for Send and Queue despite four interrupted replies. Two
+turns completed with one approved command. Token totals and elapsed
+time matched the journal. Linux still needs the stricter attempt count.
+
 ## Linux lost replies in Edge — 2026-12-19
 
 [Send and Queue recovery](evidence/20261219-linux-edge-receipt.md) preserved

@@ -1,7 +1,8 @@
 // Read-only check after a dropped Send and Queue response in the Edge fixture.
 import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
-const [file,session]=process.argv.slice(2);
+import {realpathSync} from 'node:fs';
+const [file,session,workspace]=process.argv.slice(2);
 assert.ok(file&&session);
 const prompts=[
   'Run node --check scripts/build.js once and report the exit code. Do not edit files.',
@@ -31,9 +32,9 @@ try{
   assert.equal(op.tool,'run_process');
   assert.equal(op.state,'succeeded');
   const input=JSON.parse(op.arguments),result=JSON.parse(op.result);
-  assert.equal(input.executable,'/usr/bin/node');
+  assert.equal(input.executable,workspace ? realpathSync(process.execPath) : '/usr/bin/node');
   assert.deepEqual(input.arguments,['--check','scripts/build.js']);
-  assert.equal(input.workdir,'/tmp/vue-benchmark');
+  assert.equal(input.workdir,workspace ? realpathSync(workspace) : '/tmp/vue-benchmark');
   assert.equal(result.exit_code,0);
   assert.equal(result.process_tree_retired,true);
   assert.equal(result.output_artifact.state,'complete');

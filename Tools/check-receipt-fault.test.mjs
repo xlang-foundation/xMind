@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, request } from 'node:http';
 import test from 'node:test';
-import { receiptFault } from './linux-receipt-fault.mjs';
+import { macHeaders, receiptFault } from './linux-receipt-fault.mjs';
 
 function exchange(path, method='GET') {
   return new Promise((resolve,reject)=>{
@@ -52,3 +52,20 @@ for (const duplicate of [false,true]) {
     else audit();
   });
 }
+
+test('Mac proxy preserves origin checks and forwards only the isolated test cookie',()=>{
+  const origin='http://127.0.0.1:56386';
+  const cookie='xmind_view_56384=regular; other=ignored; xmind_view_56386=fixture';
+  const mapped=(origins,raw=cookie)=>macHeaders({
+    headers:{origin:origins[0],cookie:raw},
+    headersDistinct:{origin:origins}
+  });
+  assert.equal(mapped(['http://127.0.0.1:56384']),null);
+  assert.equal(mapped([origin,origin]),null);
+  assert.equal(mapped([]).origin,undefined);
+  assert.equal(mapped([origin],'xmind_view_56384=regular').cookie,undefined);
+  assert.equal(mapped([origin],cookie+'; xmind_view_56386=duplicate').cookie,undefined);
+  assert.deepEqual(mapped([origin]),{
+    origin:'http://127.0.0.1:56384',host:'127.0.0.1:56384',cookie:'xmind_view_56384=fixture'
+  });
+});
