@@ -46,3 +46,38 @@ run list polling. On macOS Node 26.12.0, with the guest stopped,
 tests, including detection of a duplicate rejected with HTTP 409.
 The live run establishes accepted counts only. Repeat with the stricter
 counter and separately exercise the Mac runtime under reply loss.
+
+## Strict attempt counter replay
+
+The [second guest receipt](20261219-linux-edge-retry.receipts) records
+the same Linux binary and Vue digest in `vue-live-20261220T033327Z-57749`.
+The setup and prompts above were unchanged. This time the proxy counted
+requests before forwarding, including attempts that might fail. It
+recorded one attempt and one acceptance each for Send and Queue.
+There were 51 successful run lookups and 48 inbox lookups including
+polling. The first successful lookup of each type was truncated.
+
+Edge kept both drafts until their respective Check actions and recovered
+run `ae017fa1c54a4e19931428c31cfd4340`. Refresh preserved one queued
+prompt. After an empty streamed response, the JSON retry reached approval.
+Operation `20c49ba6b5cf008012bd46317fc84f1c` ran once in 443 ms and
+exited 0. Inbox item `inbox_9bdafb2e39034f1fb2708101cb5d099b` became run
+`967bd011024dbc803c51e3dfcd317952`. Its answer confirmed the previous
+result without another tool call.
+
+| Edge request | Input | Output | Cache | Total | Model time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.1 Retried | 1036 | 36 | 0 | 1072 | 22.21 s |
+| 1.2 Tool | 1083 | 35 | 0 | 1118 | 21.76 s |
+| 1.3 Reply | 1236 | 23 | 0 | 1259 | 22.74 s |
+| 2.1 Reply | 1684 | 52 | 0 | 1736 | 32.89 s from SQLite |
+
+The first three rows were expanded in Edge. The second turn was checked
+using its single-request summary. Both summaries persisted after reload.
+The first showed 3355 input, 94 output, 0 cached, 3449 total and 1m 13.2s.
+The second showed 1684 input, 52 output, 0 cached, 1736 total and 32.90s.
+These match the guest journal including elapsed times of 73172 and
+32898 ms. The empty request contributed 1072 tokens to the first total.
+CantorServe showed the temporary credential as Revoked before shutdown.
+Guest and input integrity checks passed. This closes the attempt-count
+gap in the first run for this scenario only.

@@ -46,7 +46,7 @@ elif [[ ${6:-} == --send ]]; then
   extra=(check-vue-send.mjs)
   audit=SEND
 elif [[ ${6:-} == --receipt ]]; then
-  extra=(check-vue-receipt.mjs linux-receipt-fault.mjs)
+  extra=(check-vue-receipt.mjs linux-receipt-fault.mjs check-edge-usage.mjs)
   audit=RECEIPT
 fi
 tar --format=newc -cf "$tag.add" -s ",^$tag.init$,init," -s ",^$tag.files$,vue-files," \

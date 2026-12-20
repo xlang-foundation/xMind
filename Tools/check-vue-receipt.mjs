@@ -2,6 +2,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import assert from 'node:assert/strict';
 import {realpathSync} from 'node:fs';
+import {ledger} from './check-edge-usage.mjs';
 const [file,session,workspace]=process.argv.slice(2);
 assert.ok(file&&session);
 const prompts=[
@@ -48,3 +49,9 @@ try{
   }
   console.log(JSON.stringify({session,run:runs[0].id,inbox:queued.id,followup:runs[1].id,operation:op.id}));
 }finally{db.close()}
+const turns=ledger(file,session);
+assert.equal(turns.length,2);
+for(const [index,turn] of turns.entries()){
+  assert.ok(turn.calls.length>0);
+  console.log('VUE USAGE '+(index+1)+' '+JSON.stringify(turn));
+}

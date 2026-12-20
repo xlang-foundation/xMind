@@ -5,14 +5,15 @@
 [Live Mac replay](evidence/20261219-mac-edge-receipt.md) confirmed one
 attempt each for Send and Queue despite four interrupted replies. Two
 turns completed with one approved command. Token totals and elapsed
-time matched the journal. Linux still needs the stricter attempt count.
+time matched the journal.
 
 ## Linux lost replies in Edge — 2026-12-19
 
 [Send and Queue recovery](evidence/20261219-linux-edge-receipt.md) preserved
 both drafts until confirmation. SQLite showed two completed turns and one
-command after four interrupted replies. The stricter duplicate submission
-counter passed two Mac fixture tests and awaits live replay.
+command after four interrupted replies. The [strict replay](evidence/20261219-linux-edge-receipt.md#strict-attempt-counter-replay)
+counted one attempt per action and matched four requests to SQLite,
+including the empty response that triggered an automatic retry.
 
 ## Local Send timing on Mac and Linux — 2026-12-19
 
