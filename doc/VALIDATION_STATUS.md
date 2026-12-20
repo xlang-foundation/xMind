@@ -1,5 +1,11 @@
 # xMind validation status
 
+## Linux guest verification and CLI parity — 2026-12-20
+
+[Four Linux Edge scenarios and two CLI suites on each platform](evidence/20261220-linux-receipts.md)
+passed. The launcher now requires ordered guest exit records and checks
+that Edge and the guest agree on browser sessions and lost-write IDs.
+
 ## Lost MCP write review — 2026-12-20
 
 [Edge on Mac and Linux ARM64 runtimes](evidence/20261220-mcp-http-write.md#inspecting-a-lost-write-in-the-same-session)

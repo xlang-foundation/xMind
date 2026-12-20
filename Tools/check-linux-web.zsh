@@ -50,13 +50,10 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,queue-stop,source-handoff,check-edge-usage,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,queue-stop,source-handoff,check-edge-usage,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/check-linux-receipt.mjs" "$tools/linux-vue-packages.txt" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
-! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
-tr -d '\r' <"$tag.console" | grep '^XMIND ' | tee "$tag.receipts"
-printf '%s\n' 'XMIND KERNEL Linux 6.12.115-0-virt aarch64' 'XMIND START /web_ui' \
-  'XMIND WAIT /web_ui status=0' 'XMIND GUEST PASS' | cmp - "$tag.receipts"
+node "$tools/check-linux-receipt.mjs" "$tag.console" web_ui | tee "$tag.receipts"
 grep -q '^EDGE PASS ' "$tag.result"
 shasum -a256 -c "$tag.inputs"
 if [[ ${7:-} == --contracts ]]; then
@@ -184,7 +181,7 @@ if [[ ${7:-} == --contracts ]]; then
         done < "$tools/linux-vue-packages.txt"
       fi
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
-      grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+      node "$tools/check-linux-receipt.mjs" "$tag.$mode.console" web_ui "$mode" "$tag.$mode.result"
       if [[ $mode == handoff-source ]];then
         grep -F "SOURCE CLOCK PASS" "$tag.$mode.result"
         grep -F "SOURCE EDGE PASS" "$tag.$mode.result"
@@ -272,15 +269,12 @@ if [[ ${7:-} == --contracts ]]; then
     node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.mcp.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console" || { tail -22 "$tag.$mode.console";exit 1; }
     grep -F "EDGE MCP PASS" "$tag.$mode.result"
     grep -F "LINUX MCP JOURNAL PASS $mode " "$tag.$mode.console"
-    grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+    node "$tools/check-linux-receipt.mjs" "$tag.$mode.console" web_ui "$mode" "$tag.$mode.result"
   done
   for scenario in commands owner_loss server_owner_loss removal_before removal_rollback \
       removal_collision removal_modified removal_missing edit_skip session_model application_cli mcp_recovery; do
     "$d/$base.vm" "$image" "$d/$tag.tests.cpio" "$scenario" >"$tag.$scenario.serial" 2>"$tag.$scenario.err"
-    ! grep -q 'Initramfs unpacking failed' "$tag.$scenario.serial" || exit 1
-    tr -d '\r' <"$tag.$scenario.serial" | grep '^XMIND ' | tee "$tag.$scenario.receipts"
-    printf '%s\n' 'XMIND KERNEL Linux 6.12.115-0-virt aarch64' "XMIND START /$scenario" \
-      "XMIND WAIT /$scenario status=0" 'XMIND GUEST PASS' | cmp - "$tag.$scenario.receipts"
+    node "$tools/check-linux-receipt.mjs" "$tag.$scenario.serial" "$scenario" | tee "$tag.$scenario.receipts"
   done
   grep -Fq 'Interrupted edit stayed uncertain across two restarts, blocked retry and preserved user correction' "$tag.commands.serial"
   grep -Fq 'Stop before creation and during approved creation and shortening passed' "$tag.commands.serial"
