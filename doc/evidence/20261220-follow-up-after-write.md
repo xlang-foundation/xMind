@@ -90,5 +90,42 @@ The 3,109 manifest entries and 19 additional checks matched. The local
 Mac service served browser.js SHA-256
 adec84585ca75d326ba59680453e6c95208e8fda5ef42fbf73359ef7d04add8d
 and passed the Edge startup check (1200). This used a controlled
-provider and Mac Edge for both backends. Terminal failure and
-cancellation under lost acknowledgement still need separate UI checks.
+provider and Mac Edge for both backends.
+
+## Lost acknowledgement on failure or denial
+
+Repeat the same resume exercise with each environment value below.
+The first turn still creates clamp.cjs and fails with HTTP 504.
+
+- `EDGE_TEST_LOST_REPLY=failed` makes the peer return HTTP 502 after
+  reading the file. The selected turn must show 502 before and after
+  reload, with no stale 504, private provider diagnostic or follow-up
+  based on the preceding write.
+- `EDGE_TEST_LOST_REPLY=denied` asks for a reversed-bounds fix. With
+  the first tab's admission response held, a second tab selects the
+  same run and denies the proposed edit. Only then does Edge reset
+  the first response. The first tab must show the denial in the
+  conversation, including after reload, without a pending approval
+  or stale failure. CLI diagnostics and the single cancellation event
+  must agree on permission_denied.
+
+| Backend and case | Session | Recovered run |
+| --- | --- | --- |
+| Mac denial 1207 | f79aec43c92564bcd1c81a90039d67cd | c419dfce386b48bb8463f65c7838ccd0 |
+| Mac failure 1208 | 2841bbabdc6a52187fdc4db1e6efee6e | a56e7938fa6a49f78adaac9777630e01 |
+| Linux ARM64 denial 1209 | bfd12099edb74aaace6c42bb14a2f50c | 8d7bf7ce074a4d27a712fe1bea482321 |
+| Linux ARM64 failure 1210 | ab939e38798d82f4e98da8b699d0af3d | bbcb7acc2ee64b0480d7c64d8c7286f4 |
+
+All four cases used Edge 159.0.4402.72 on Mac. Each had one follow-up
+POST, one observed connection reset, two requests per turn, one
+successful creation, unchanged file contents and five passing tests.
+The 3,109 manifest entries and both driver and guest input checks
+matched. Mac attempts 1202–1206 exposed fixture problems including
+a single-page browser context, a read-only prompt incompatible with
+the proposed edit and looking for a failure card on cancellation.
+Their logs remain separate from passing evidence.
+
+In check 1211 the live UI model discovery request returned HTTP 504
+after 30.47 seconds. The selected model stayed unchanged and Send
+remained enabled. The controlled denial covers two tabs in one
+workspace. Cross-workspace Stop and live provider recovery remain open.

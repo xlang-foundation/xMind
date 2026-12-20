@@ -91,7 +91,7 @@ if [[ ${7:-} == --contracts ]]; then
         peer=linux-handoff-guest.mjs
         marker=()
         if [[ $mode == handoff-resume ]];then
-          print -r -- "$mode" > "$tag.resume"
+          print -r -- "${EDGE_TEST_LOST_REPLY:-$mode}" > "$tag.resume"
           marker=("$tag.resume")
         fi
         if [[ $mode == handoff-switch || $mode == handoff-guidance || $mode == handoff-nested || $mode == handoff-checkout || $mode == handoff-worktree || $mode == handoff-origin ]];then

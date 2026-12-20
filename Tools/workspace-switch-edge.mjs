@@ -169,7 +169,8 @@ export async function switchEdge(chromium, port, guidance=false, nested=false, c
 export async function resumeEdge(chromium,port){
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   try{
-    const p=await browser.newPage({viewport:{width:1460,height:940}});
+    const context=await browser.newContext({viewport:{width:1460,height:940}});
+    const p=await context.newPage();
     p.setDefaultTimeout(12000);
     const q=id=>p.locator("#"+id);
     await p.goto("http://127.0.0.1:"+port+"/ui/");
@@ -208,7 +209,9 @@ export async function resumeEdge(chromium,port){
       assert.equal(await q("runs").inputValue(),first);
       console.log("EDGE DRAFT PASS",reload?"reload":"live");
     }
-    const loseReply=process.env.EDGE_TEST_LOST_REPLY==="1";
+    const mode=process.env.EDGE_TEST_LOST_REPLY;
+    assert.ok([undefined,"1","failed","denied"].includes(mode));
+    const loseReply=!!mode,denied=mode==="denied",failed=mode==="failed";
     const posts=[],reads=[],failures=[];
     let accepted,routeError,status;
     if(loseReply){
@@ -240,8 +243,27 @@ export async function resumeEdge(chromium,port){
             const {body,base64Encoded}=await cdp.send("Fetch.getResponseBody",{requestId});
             assert.equal(JSON.parse(base64Encoded?Buffer.from(body,"base64").toString():body).id,id);
             accepted=id;
-            // Let the fast local peer finish before the client checks its ID.
-            await new Promise(resolve=>setTimeout(resolve,1200));
+            if(denied){
+              const other=await p.context().newPage();
+              other.setDefaultTimeout(6000);
+              try{
+                await other.goto(p.url());
+                const runs=other.locator("#runs");
+                await runs.locator('option[value="'+id+'"]').waitFor({state:"attached"});
+                if(await runs.inputValue()!==id)await runs.selectOption(id);
+                await other.getByRole("button",{name:"Review pending action",exact:true}).first().click();
+                const deny=other.getByRole("button",{name:"Deny",exact:true});
+                await deny.waitFor();
+                assert.equal(await other.locator("#runs").inputValue(),id);
+                assert.equal(await other.locator("#sessions").inputValue(),session);
+                assert.match(await deny.locator("xpath=ancestor::section[@data-operation-id]").innerText(),/clamp\.cjs/);
+                await deny.click();
+                await other.locator(".turn-denial").waitFor();
+              }finally{await other.close();}
+            }else{
+              // Let the fast local peer finish before the client checks its ID.
+              await new Promise(resolve=>setTimeout(resolve,1200));
+            }
           }finally{
             await cdp.send("Fetch.failRequest",{requestId,errorReason:"ConnectionReset"});
           }
@@ -249,16 +271,30 @@ export async function resumeEdge(chromium,port){
       });
       await cdp.send("Fetch.enable",{patterns:[{urlPattern:"*/v1/runs",requestStage:"Response"}]});
     }
-    await prompt.fill(draft+"\nRead clamp.cjs to confirm the export. Do not edit anything.");
+    await prompt.fill(draft+"\nRead clamp.cjs to confirm the export. "+(denied?"Propose a fix for reversed bounds.":"Do not edit anything."));
     await q("send").click();
     if(loseReply){
       const receipt=await status;
       if(routeError)throw routeError;
       assert.equal(receipt?.id,accepted);
-      assert.equal(receipt?.state,"completed");
+      assert.equal(receipt?.state,denied?"cancelled":failed?"failed":"completed");
     }
     const answer="Confirmed the clamp export without rewriting it.";
-    await p.getByText(answer,{exact:true}).first().waitFor().catch(async error=>{
+    const observe=async()=>{
+      if(!failed&&!denied)return p.getByText(answer,{exact:true}).first().waitFor();
+      if(denied){
+        const notice=p.locator(".turn-denial");
+        await notice.waitFor();
+        assert.match(await notice.innerText(),/Permission denied.*operation did not run/);
+        assert.equal(await p.locator(".operation-actions .primary").count(),0);
+        assert.equal(await failure.isVisible(),false);
+      }else{
+        await failure.getByText(/HTTP 502/).first().waitFor();
+        assert.doesNotMatch(await failure.innerText(),/HTTP 504|Private fixture/);
+      }
+      assert.equal(await q("draft-follow-up").count(),0);
+    };
+    await observe().catch(async error=>{
       if(loseReply)console.error("Admission observation",JSON.stringify({
         accepted,posts,failures,status:await q("status").innerText(),
         selected:await q("runs").inputValue(),reads:reads.filter(path=>accepted&&path.includes(accepted)).slice(-10)
@@ -273,14 +309,14 @@ export async function resumeEdge(chromium,port){
       assert.equal(await prompt.inputValue(),"");
     }
     await p.reload();
-    await p.getByText(answer,{exact:true}).first().waitFor();
+    await observe();
     assert.equal(await q("sessions").inputValue(),session);
     assert.equal(await q("runs").inputValue(),second);
     if(loseReply){
       if(routeError)throw routeError;
       assert.deepEqual(posts,[second]);
       assert.deepEqual(failures,["net::ERR_CONNECTION_RESET"]);
-      console.log("EDGE LOST REPLY PASS",second);
+      console.log("EDGE LOST REPLY PASS",second,mode);
     }
     console.log("EDGE RESUME PASS",browser.version(),JSON.stringify({session,first,second}));
   }finally{await browser.close()}

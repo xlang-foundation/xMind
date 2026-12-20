@@ -115,6 +115,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
   const fixed = source.replace(original, replacement);
   const resume=local?local.resume:existsSync("/resume-check");
+  const outcome=resume&&(local?process.env.EDGE_TEST_LOST_REPLY:readFileSync("/resume-check","utf8").trim());
+  const denyResume=outcome==="denied",failResume=outcome==="failed";
   const switching=local?local.switching:existsSync("/workspace-check");
   const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
   const linked=mode==="handoff-worktree";
@@ -288,7 +290,14 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         assert.match(prompt,/Read clamp.cjs to confirm the export/);
         assert.doesNotMatch(prompt,/Private fixture|Unsent draft/);
       }
-      if(step===4)observed(original);
+      if(step===4){
+        observed(original);
+        if(failResume){
+          res.writeHead(502,{"Content-Type":"application/json"});
+          res.end(JSON.stringify({error:{message:"Private fixture second failure"}}));
+          return;
+        }
+      }
     }
     if (crash && step === 3) {
       const target=commandCrash?"reversed.test.cjs":"clamp.test.cjs";
@@ -313,6 +322,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       executable: "node", arguments: ["--test", ...paths],
     });
     const delta = resume&&step>=3 ? (step===3?call("read_file",{path:relative}):
+      denyResume?call("edit_file",{path:relative,old_text:original,new_text:replacement}):
       {content:"Confirmed the clamp export without rewriting it."}) : nested&&step>=6 ? [
       call("read_file",{path:relative}),
       call("edit_file",{path:relative,old_text:original,new_text:replacement}),
@@ -697,13 +707,28 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         try{
           assert.equal(calls,4);
           assert.equal(first,runs[0].id);
-          assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,"completed"]]);
-          assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"]]);
+          assert.deepEqual(runs.map(r=>[r.session_id,r.state]),[[session,"failed"],[session,denyResume?"cancelled":failResume?"failed":"completed"]]);
+          const expected=[[creation,first,"create_file","succeeded"]];
+          if(denyResume)expected.push([ops[1].id,runs[1].id,"replace_file","denied"]);
+          assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),expected);
           const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
           assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,2]);
           assert.equal(usage.turns[0].failure_reason,"provider_http_error");
           const failure=JSON.parse(db.prepare("SELECT payload FROM events WHERE kind='run.failed' AND run_id=?").get(first).payload);
           assert.equal(failure.status,504);
+          if(failResume||denyResume){
+            const kind=denyResume?"run.cancelled":"run.failed";
+            const events=db.prepare("SELECT payload FROM events WHERE kind=? AND run_id=?").all(kind,runs[1].id);
+            assert.equal(events.length,1);
+            const terminal=JSON.parse(events[0].payload);
+            if(denyResume){
+              assert.equal(terminal.reason,"permission_denied");
+              assert.equal(usage.turns[1].cancellation_reason,terminal.reason);
+            }else{
+              assert.equal(terminal.status,502);
+              assert.equal(usage.turns[1].failure_reason,"provider_http_error");
+            }
+          }
           assert.equal(readFileSync(file,"utf8"),source);
           const result=spawnSync(node,["--test","clamp.test.cjs"],{cwd:root,encoding:"utf8",timeout:10000});
           assert.equal(result.status,0);
