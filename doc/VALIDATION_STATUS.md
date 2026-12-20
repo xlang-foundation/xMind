@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Lost MCP write review — 2026-12-20
+
+[Edge on Mac and Linux ARM64 runtimes](evidence/20261220-mcp-http-write.md#inspecting-a-lost-write-in-the-same-session)
+verified one write per runtime after a lost reply, service restart
+and two blocked requests. Only the original session linked to the
+earlier operation. The authenticated test service ran on loopback.
+
 ## Browser command isolation — 2026-12-20
 
 [Four ten-turn Edge workflows](evidence/20261220-browser-command.md)

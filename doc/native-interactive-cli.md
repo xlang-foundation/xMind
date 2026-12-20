@@ -44,7 +44,7 @@ or `skill_guidance_unavailable`.
 ## Recovering a command with an uncertain outcome
 
 If an earlier uncertain operation holds a resource needed by a new
-`run_process`, `create_file`, `replace_file` or `patch_file` request,
+`mcp_tool`, `run_process`, `create_file`, `replace_file` or `patch_file` request,
 the backend records the new attempt as `cancelled` with reason
 `workspace_effect_uncertain`. There is no pending approval to answer.
 Activity shows **blocked before approval**. When the earlier operation
@@ -54,6 +54,8 @@ belongs to this workspace and conversation, new receipts include
 Both controls navigate saved records without issuing decisions. Older
 receipts and holds from another conversation may lack the link. You can
 still read the current file to compare it with the proposed change.
+For a lost MCP reply, use the original request ID to check the target
+service. A restart or new conversation does not clear an uncertain write.
 Full Access and trusted profiles cannot override the hold. When the
 resource becomes uncertain during review, the final execution check
 still blocks the action. See the [Mac and Linux restart checks](evidence/20261220-command-restart.md#checking-before-approval).

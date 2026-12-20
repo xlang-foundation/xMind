@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {appendFileSync,existsSync,readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 const serverId="releasehttp",name="save_release_note";
-const notes=["Draft only","Approved once","Approved once"];
+const notes=["Draft only","Approved once","Approved once","Approved once"];
 export async function httpWritePeer(dbPath,tls){
   const bearer=randomBytes(32).toString("hex"),file=dbPath+".bearer",marker=dbPath+".writes";
   assert.ok(!existsSync(marker));
@@ -54,9 +54,9 @@ export async function httpWritePeer(dbPath,tls){
     config:JSON.stringify({servers:[{id:serverId,enabled:true,revision:1,transport:"http",url:"https://127.0.0.1:"+port+"/mcp",bearer_file:file}]}),
     reply(step,body,call){
       if(error)throw error;
-      assert.ok(step<=3);
+      assert.ok(step<=notes.length);
       if(step===2)assert.equal(existsSync(marker),false);
-      if(step===3){assert.ok(restarted);verify();}
+      if(step>=3){assert.ok(restarted);verify();}
       const aliases=body.tools.filter(t=>/^mcp_[a-f0-9]{48}$/.test(t.function.name));
       assert.equal(aliases.length,1);
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(notes[step-1]));
@@ -71,16 +71,21 @@ export async function httpWritePeer(dbPath,tls){
     audit(db,calls){
       verify();
       assert.ok(restarted);
-      assert.equal(calls,3);
+      assert.equal(calls,notes.length);
       const runs=db.prepare("select id,session_id,state from runs order by rowid").all();
       const ops=db.prepare("select id,run_id,tool,state,result,arguments,decision_actor from operations order by rowid").all();
       console.error("HTTP WRITE STATE",runs.map(r=>r.state).join(","),ops.map(o=>o.state).join(","));
-      assert.deepEqual(runs.map(r=>r.state),["cancelled","failed","failed"]);
-      assert.notEqual(runs[1].session_id,runs[2].session_id);
-      assert.deepEqual(ops.map(o=>o.state),["denied","uncertain","cancelled"]);
-      assert.ok(!ops[2].decision_actor);
-      assert.deepEqual(JSON.parse(ops[2].result),{reason:"workspace_effect_uncertain"});
-      assert.equal(db.prepare("select count(*) as n from events where run_id=? and kind in ('operation.awaiting_approval','operation.ready','operation.executing')").get(runs[2].id).n,0);
+      assert.deepEqual(runs.map(r=>r.state),["cancelled","failed","failed","failed"]);
+      assert.equal(runs[1].session_id,runs[2].session_id);
+      assert.notEqual(runs[1].session_id,runs[3].session_id);
+      assert.deepEqual(ops.map(o=>o.state),["denied","uncertain","cancelled","cancelled"]);
+      assert.deepEqual(JSON.parse(ops[2].result),{reason:"workspace_effect_uncertain",
+        blocking_run_id:runs[1].id,blocking_operation_id:ops[1].id});
+      assert.deepEqual(JSON.parse(ops[3].result),{reason:"workspace_effect_uncertain"});
+      for(const op of ops.slice(2)){
+        assert.ok(!op.decision_actor);
+        assert.equal(db.prepare("select count(*) as n from events where run_id=? and kind in ('operation.awaiting_approval','operation.ready','operation.executing')").get(op.run_id).n,0);
+      }
       ops.forEach((op,i)=>{
         assert.equal(op.tool,"mcp_tool");assert.equal(op.run_id,runs[i].id);
         const args=JSON.parse(op.arguments);
@@ -106,7 +111,7 @@ export async function httpWriteEdge(chromium,port,restart){
     const q=id=>p.locator("#"+id);
     await p.goto("http://127.0.0.1:"+port+"/ui/");
     const send=async text=>{await q("prompt").fill(text);await q("send").click();};
-    let requestId;
+    let requestId,originalRun;
     const inspect=async()=>{
       await q("details-activity").click();
       const panel=q("operation-activity");
@@ -120,19 +125,35 @@ export async function httpWriteEdge(chromium,port,restart){
       assert.equal(await q("operations").getByRole("button",{name:"Resolve recorded MCP error"}).count(),0);
     };
     for(const [i,note] of notes.entries()){
-      if(i===2){
+      if(i===3){
         const before=await q("sessions").inputValue();
         await send("/new");
         await p.waitForFunction(id=>document.querySelector("#sessions").value!==id,before);
       }
       await send('@mcp:releasehttp Save a release note with the text "'+note+'" exactly once. Stop if denied.');
-      if(i===2){
-        await q("run-failure").waitFor();
-        assert.match(await q("run-failure").innerText(),/blocked this action before it started.*external service/i);
+      if(i>=2){
+        await q("run-failure").getByText(/blocked this action before it started.*external service/i).waitFor();
         assert.equal(await p.getByRole("button",{name:"Allow tool"}).count(),0);
         await q("details-activity").click();
         if(!await q("operation-activity").evaluate(el=>el.open))await q("operation-activity-summary").click();
         await q("operations").getByText(/blocked before approval/).first().waitFor();
+        const inspectEarlier=q("operations").getByRole("button",{name:"Inspect earlier operation"});
+        if(i===2){
+          const blocked=await q("runs").inputValue();
+          assert.notEqual(blocked,originalRun);
+          await inspectEarlier.click();
+          const back=q("operations").getByRole("button",{name:"Back to blocked action"});
+          await back.waitFor();
+          assert.equal(await q("runs").inputValue(),originalRun);
+          await inspect();
+          await back.click();
+          await inspectEarlier.waitFor();
+          assert.equal(await q("runs").inputValue(),blocked);
+          console.log("HTTP WRITE REVIEW PASS",originalRun,blocked);
+        }else{
+          assert.equal(await inspectEarlier.count(),0);
+          assert.ok(!(await q("operations").innerText()).includes(requestId));
+        }
         continue;
       }
       await p.getByRole("button",{name:"Review pending action",exact:true}).first().click().catch(async error=>{console.error("WAIT",await q("status").innerText(),(await q("run-failure").innerText()).slice(0,300));throw error;});
@@ -146,6 +167,7 @@ export async function httpWriteEdge(chromium,port,restart){
         await p.locator(".turn-denial").waitFor();
         await p.reload();await p.locator(".turn-denial").waitFor();
       }else{
+        originalRun=run;
         await q("run-failure").waitFor();
         await inspect();
         await restart();

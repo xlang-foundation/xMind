@@ -106,3 +106,36 @@ Edge checked session, workspace, composer, Activity and Metrics (mac1276).
 | chat.js | `ab60b1d0479d84c880e91f4c76ebe88bf78310f3074394d131dc9a107a154c1f` |
 
 Live discovery in Edge returned HTTP 504 after 30.513 seconds (availability1277). Send stayed enabled and the model selection was unchanged.
+
+## Inspecting a lost write in the same session
+
+The latest [four-turn scenario](../../Tools/http-write-handoff.mjs)
+supersedes the three-turn procedure above. Use the same launchers.
+Deny the draft, then approve a write whose reply the peer drops.
+Restart the runtime and the authenticated loopback peer. Reload Edge.
+Request the same write in the same session, then again in a new session.
+Both attempts must stop before approval. In the original conversation,
+follow **Inspect earlier operation**, check the request ID, then use
+**Back to blocked action**. The new conversation must show neither a
+link nor the original request ID in its operations panel.
+
+| Runtime | Evidence | Original request |
+| --- | --- | --- |
+| Mac ARM64 | switch1490 | `xmind-461b2822e43171229703208a00047e13-4` |
+| Linux ARM64 VM | switch1491.handoff-http-write | `xmind-3ba8fc83b946933f59b1e3aeb5b421c6-4` |
+
+On both, the Edge 159.0.4402.72 request ID matched the peer record and
+SQLite receipt. The two run IDs in HTTP WRITE REVIEW PASS matched the
+second and third runs in HTTP WRITE JOURNAL PASS. Four controlled model
+requests produced one tools/call and one independent file record per
+platform. Operation states were denied, uncertain, cancelled and cancelled.
+Neither blocked attempt had an approval, ready or execution event.
+The bearer was absent from the database and WAL. The original effect
+remained uncertain. These checks do not establish reconciliation with
+an external production service.
+
+The [Mac handoff and Linux binaries](20261220-browser-command.md#controlled-results)
+were unchanged. Scenario SHA-256 was
+`797f3a0d9fcd78247c53a19f1a721953e6405acaf5ff91e19ff058a5cfea4892`.
+Both focused runs verified input hashes. Linux ran the extracted
+handoff-http-write case. The full launcher still exits 1 under zsh -n.
