@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Request metrics across clients — 2026-12-20
+
+[Saved receipts and cache coverage](evidence/20261220-token-rows.md)
+matched 16 historical requests in Mac Edge before and after reload.
+A separate controlled replay on Mac and Linux ARM64 verified partial
+totals in Edge and agreement between the CLI and editor client for
+13 requests across three turns. Live inference remains unverified.
+
 ## Queue recovery on Mac and Linux — 2026-12-19
 
 [Failure and restart checks](evidence/20261219-failed-queue.md) caught a

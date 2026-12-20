@@ -2,8 +2,55 @@
 // proposes and applies the two reviewed changes in the existing workspace.
 import assert from "node:assert/strict";
 import {closeSync,constants,fstatSync,openSync,readFileSync,realpathSync,writeFileSync} from "node:fs";
+import {createRequire} from "node:module";
 import {join} from "node:path";
 import {runInNewContext} from "node:vm";
+
+// Numeric counts only, from the first 13 requests in a saved CantorServe
+// session. Omit cache on requests 4 and 10 to test incomplete coverage.
+const samples=[
+  [[1176,87,0],[1707,49,0],[1902,50,1705],[2247,269,null],[2273,512,0],[2441,327,0]],
+  [[2823,171,0],[3049,69,0],[3253,72,3047],[3395,60,null]],
+  [[3736,186,3393],[4279,50,0],[4746,38,0]]
+];
+
+export async function checkTokenRows(page,turns){
+  await page.locator("#details-metrics").click();
+  const panel=page.locator("#inspector-metrics");
+  const all=turns.flat(),paired=all.filter(r=>r[2]!==null);
+  const sum=(rows,i)=>rows.reduce((n,r)=>n+(r[i]??0),0);
+  const count=n=>n.toLocaleString("en-US");
+  const totals=rows=>[0,1,2].map(i=>{
+    const known=rows.filter(r=>r[i]!==null);
+    if(!known.length)return "—";
+    return (known.length===rows.length?"":"≥")+count(sum(known,i));
+  });
+  const grid=panel.locator(".session-stat-grid").first();
+  await grid.waitFor();
+  const stats=await grid.locator(":scope > div").evaluateAll(nodes=>
+    Object.fromEntries(nodes.map(n=>[n.querySelector("dt").innerText,n.querySelector("dd").innerText])));
+  assert.equal(stats.Requests,count(all.length));
+  assert.equal(stats.Turns,count(turns.length));
+  assert.deepEqual([stats.Input,stats.Output,stats["Cached input"]],totals(all));
+  assert.equal(stats["Total tokens"],count(sum(all,0)+sum(all,1)));
+  assert.equal(stats["Cache hit rate"],(100*sum(paired,2)/sum(paired,0)).toFixed(1)+"%");
+  if(paired.length<all.length){
+    const zero=paired.filter(r=>r[2]===0).length;
+    const note="Cache counts · "+(paired.length-zero)+" positive · "+zero+" zero · "+(all.length-paired.length)+" unavailable";
+    assert.ok((await panel.innerText()).includes(note),note);
+    assert.ok((await panel.innerText()).includes("Cache rate based on "+paired.length+" of "+all.length+" requests."));
+  }
+  for(const [index,rows] of turns.entries()){
+    const detail=panel.locator("details.turn-usage").nth(turns.length-index-1);
+    if(!await detail.evaluate(el=>el.open))await detail.locator("summary").click();
+    const table=detail.locator("table");
+    assert.equal(await table.getAttribute("aria-label"),"Requests for turn "+(index+1));
+    const cells=await table.locator("tbody tr,tfoot tr").evaluateAll(nodes=>
+      nodes.map(n=>Array.from(n.cells,c=>c.innerText).slice(0,4)));
+    assert.deepEqual(cells,[...rows.map((r,i)=>[String(i+1),...totals([r])]),["All",...totals(rows)]]);
+  }
+  console.log("EDGE TOKEN ROWS PASS",all.length,stats["Cached input"],stats["Cache hit rate"]);
+}
 
 const scope="packages/shared",vue=scope+"/src/makeMap.ts";
 const lib=scope+"/xmind 数量.cjs",consumer=scope+"/xmind price.cjs",ignored=scope+"/xmind-preview.log";
@@ -29,6 +76,11 @@ export function sourcePeer(root,local){
   const get=path=>readFileSync(join(root,path),"utf8");
   const original=get(vue);
   return {
+    usage(step){
+      const [input,output,cache]=samples.flat()[step-1];
+      return {prompt_tokens:input,completion_tokens:output,total_tokens:input+output,
+        ...(cache===null?{}:{prompt_tokens_details:{cached_tokens:cache}})};
+    },
     reply(step,body,call,previous){
       const turn=step<=6?0:step<=10?1:2;
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[turn]));
@@ -99,7 +151,7 @@ export function sourcePeer(root,local){
       assert.equal(get(consumer),final);
       return {content:answers[1]};
     },
-    async audit(db,calls,cli,scoped){
+    async audit(db,calls,cli,scoped,{port,auth}){
       assert.equal(calls,13);
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
       assert.deepEqual(turns.map(t=>t.state),["completed","failed","completed"]);
@@ -130,8 +182,30 @@ export function sourcePeer(root,local){
         assert.equal(name,"./xmind 数量.cjs");return helper;
       }});
       assert.deepEqual([0,2,9].map(n=>price(n)),[2,8,29]);
-      const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
+      const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--limits","--timing","--diagnostics","--json"]);
       assert.deepEqual(usage.turns.map(t=>t.requests.length),[6,4,3]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.map(r=>[r.input,r.output,r.cache??null])),samples);
+      assert.deepEqual(usage.summary.cache,{value:8145,reported:11,partial:true});
+      assert.equal(usage.summary.cache_rate_requests,11);
+      assert.ok(Math.abs(usage.summary.cache_rate_percent-100*8145/31385)<1e-9);
+      assert.equal(usage.summary.total.value,38967);
+      console.error("SOURCE CLI USAGE PASS");
+      // The editor and browser ship this same client. Force a short page
+      // so missing older requests cannot hide behind a full transcript.
+      const require=createRequire(import.meta.url);
+      const {BackendClient}=require(local?"../extensions/vscode/client.js":"/ui/client.js");
+      const client=new BackendClient("http://127.0.0.1:"+port,()=>auth);
+      const page=await client.historyPage(turns[0].session_id,2);
+      assert.equal(page.has_more,true);
+      assert.equal(page.turn_metrics.length,usage.turns.length);
+      for(const [i,turn] of page.turn_metrics.entries()){
+        const saved=usage.turns[i];
+        assert.equal(turn.run_id,saved.run_id);
+        assert.equal(turn.state,saved.state);
+        assert.equal(turn.elapsed_ms,saved.summary.elapsed_ms.value);
+        assert.deepEqual(turn.requests,saved.requests);
+      }
+      console.error("SOURCE PAGED USAGE PASS");
       const [caps]=await cli([...scoped,"capabilities","--json"]);
       assert.equal(caps.features.watch_search_coverage,true);
       const watch=(seq,extra=[])=>cli([...scoped,"watch",turns[0].id,"--after",String(seq),"--jsonl","--tool-receipts",...extra]);
@@ -202,6 +276,7 @@ export async function sourceEdge(chromium,port){
     await approve(consumer,updated,final);
     const answer=p.getByText(answers[1],{exact:true}).first();
     await answer.waitFor();await p.reload();await answer.waitFor();
+    await checkTokenRows(p,samples);
     console.log("SOURCE EDGE PASS",browser.version(),await p.locator("#sessions").inputValue());
   }finally{await browser.close();}
 }

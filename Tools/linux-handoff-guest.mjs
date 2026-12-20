@@ -442,7 +442,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       },
       {
         choices: [],
-        usage: {
+        usage: repositoryTest?.usage?.(step) ?? {
           prompt_tokens: 100 + step,
           completion_tokens: 10,
           total_tokens: 110 + step,
@@ -801,7 +801,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
       if(browserTest){try{return await browserTest.audit(db,calls,cli,scoped);}finally{db.close();if(linuxBrowser)await browserTest.dispose();}}
       if(server){try{return await server.audit(db,calls,cli,scoped);}finally{db.close();}}
-      if(repositoryTest){try{return await repositoryTest.audit(db,calls,cli,scoped);}finally{db.close();}}
+      if(repositoryTest){try{return await repositoryTest.audit(db,calls,cli,scoped,sourceTest?{port,auth}:undefined);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}
       if (conflict) {
         try { return await auditConflict(db); } finally { db.close(); }
