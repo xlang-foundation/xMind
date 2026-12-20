@@ -216,6 +216,19 @@ void reported_tests_contract(){
     const auto expected=Json{{"runner","Vitest"},{"total",462},{"passed",458},{"skipped",4},{"failed",0},{"todo",0}};
     require(footer(vitest_output)==expected,"Vitest test count vs file count");
     require(footer(tap)==Json{{"runner","TAP"},{"total",3},{"passed",1},{"failed",1},{"skipped",0},{"todo",1}},"TAP counts");
+    const std::string rustGreen="\nrunning 1 test\r\ntest math::add ... ok\r\n\r\n"
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s\r\n";
+    const std::string rustRed="running 3 tests\ntest a ... FAILED\ntest b ... ignored, offline\ntest c ... ok\n"
+        "failures:\n---- a stdout ----\nPRIVATE\nfailures:\n    a\n"
+        "test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.23s\n";
+    const std::string rustEmpty="running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s\n";
+    require(footer(rustGreen)==Counts{1,1}.summary("Rust")&&footer(rustRed)==Counts{3,1,1,1}.summary("Rust")&&
+            footer(rustEmpty)==Counts{0}.summary("Rust"),"Rust test verdicts, ignores and filters");
+    for(const auto& bad:{rustGreen+rustEmpty,rustRed+tap,rustGreen+"trailing",rustGreen.substr(rustGreen.find("test result:")),
+            std::string(rustRed).replace(rustRed.find("1 failed"),8,"0 failed"),
+            std::string(rustGreen).replace(rustGreen.find("0 measured"),10,"1 measured"),
+            std::string(rustGreen).replace(rustGreen.find("0.00s"),5,"1.2.3s")})
+        require(footer(bad).is_null(),"Ambiguous or inconsistent Rust output accepted");
     require(footer(vitest_output+tap).is_null()&&footer("Tests 42 passed (42)").is_null()&&
         footer(vitest_output+"more output").is_null(),"ambiguous or incomplete footer");
     for(auto bad:{"4 passed (5)","-1 passed (-1)","1 passed | 2 passed (2)","4 passed | (4)",

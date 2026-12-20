@@ -83,7 +83,7 @@ inline Json saved_counts(const Json& op,const Json& result){
            bytes!=result.at("stdout").at("byte_count"))return nullptr;
         const auto& report=op.at("reported_tests");
         const auto& runner=report.at("runner").get_ref<const std::string&>();
-        if(runner!="CTest"&&runner!="Node"&&runner!="TAP"&&runner!="Vitest")return nullptr;
+        if(runner!="CTest"&&runner!="Node"&&runner!="TAP"&&runner!="Vitest"&&runner!="Rust")return nullptr;
         const auto count=[&](const char* key){
             const auto& value=report.at(key);
             return value.is_number_integer()&&value>=0&&value<=99999999?value.get<int>():-1;

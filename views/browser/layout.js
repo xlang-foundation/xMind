@@ -459,7 +459,7 @@
   }
   function reportedTestLabel(value){
     const {runner,total,passed,failed,skipped,todo,cancelled=0}=value??{};
-    if(!['Vitest','TAP','Node','CTest'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
+    if(!['Vitest','TAP','Node','CTest','Rust'].includes(runner)||![total,passed,failed,skipped,todo,cancelled].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999)||
        total!==passed+failed+skipped+todo+cancelled)return '';
     if(total===0)return runner+' reported 0 tests · No tests ran';
     return runner+' reported '+total+(total===1?' test':' tests')+' · '+passed+' passed · '+failed+' failed'+

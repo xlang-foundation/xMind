@@ -181,9 +181,59 @@ inline Json ctest(View output,Json* failures=nullptr){
     }
     return summary;
 }
+// Rust's default libtest format. Keep ignored cases as skipped. Filtered
+// cases were never selected, and measurements are not test verdicts.
+inline Json rust(View output){
+    Counts counts;
+    bool failures=false,finished=false;
+    while(!output.empty()){
+        const auto end=output.find('\n');
+        auto line=trim(output.substr(0,end));
+        output=end==output.npos?View{}:output.substr(end+1);
+        if(line.empty())continue;
+        if(finished)return nullptr;
+        if(counts.total<0){
+            if(!line.starts_with("running "))return nullptr;
+            line.remove_prefix(8);
+            const auto space=line.find(' ');
+            counts.total=number(line.substr(0,space));
+            if(counts.total<0||space==line.npos||line.substr(space)!=(counts.total==1?" test":" tests"))return nullptr;
+        }else if(line.starts_with("test result: ")){
+            const View prefix=counts.failed?"test result: FAILED. ":"test result: ok. ";
+            if(!line.starts_with(prefix)||failures!=(counts.failed>0))return nullptr;
+            line.remove_prefix(prefix.size());
+            const auto field=[&](View suffix){
+                const auto pos=line.find(suffix);
+                if(pos==line.npos)return -1;
+                const int value=number(line.substr(0,pos));
+                line.remove_prefix(pos+suffix.size());
+                return value;
+            };
+            if(field(" passed; ")!=counts.passed||field(" failed; ")!=counts.failed||
+               field(" ignored; ")!=counts.skipped||field(" measured; ")!=0||
+               field(" filtered out; finished in ")<0||!line.ends_with('s'))return nullptr;
+            line.remove_suffix(1);
+            const auto dot=line.find('.');
+            if(dot==line.npos||number(line.substr(0,dot))<0||number(line.substr(dot+1))<0)return nullptr;
+            finished=true;
+        }else if(line=="failures:"){
+            if(!counts.failed)return nullptr;
+            failures=true;
+        }else if(!failures){
+            const auto split=line.rfind(" ... ");
+            if(!line.starts_with("test ")||split==line.npos||split<=5)return nullptr;
+            const auto verdict=line.substr(split+5);
+            if(verdict=="ok")++counts.passed;
+            else if(verdict=="FAILED")++counts.failed;
+            else if(verdict=="ignored"||verdict.starts_with("ignored, "))++counts.skipped;
+            else return nullptr;
+        }else if(line.starts_with("running "))return nullptr;
+    }
+    return finished?counts.summary("Rust"):Json(nullptr);
+}
 inline Json footer(View output){
     const auto original=output;
-    bool isCTest=false;
+    bool isCTest=false,isRust=false;
     // Retain only the last nonempty lines. Reject multiple suite summaries.
     std::array<View,8> tail{};
     int summaries=0;
@@ -194,6 +244,7 @@ inline Json footer(View output){
         const auto line=trim(output.substr(0,end));
         if(!line.empty()){
             if(line.find("% tests passed")!=line.npos){++summaries;isCTest=true;}
+            if(line.starts_with("test result: ")){++summaries;isRust=true;}
             if(line.starts_with("Tests ")||line.starts_with("# tests ")||line.starts_with("ℹ tests "))++summaries;
             // Node's spec reporter repeats failures after the counts.
             // Freeze the footer, but keep scanning for conflicting summaries.
@@ -216,6 +267,7 @@ inline Json footer(View output){
         output.remove_prefix(end+1);
     }
     if(summaries!=1)return nullptr;
+    if(isRust)return rust(original);
     if(isCTest)return ctest(original);
     if(tail[4].starts_with("Test Files ")&&tail[5].starts_with("Tests ")&&
        tail[6].starts_with("Start at ")&&tail[7].starts_with("Duration "))

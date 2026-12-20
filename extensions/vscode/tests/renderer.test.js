@@ -1619,6 +1619,7 @@ test('runner counts stay separate from the actual exit code and omit unknown fie
   };
   try{
     assert.match(show({...counts,runner:'CTest'}),/exit 7.*CTest reported 3 tests · 2 passed · 0 failed · 1 skipped/);
+    assert.match(show({...counts,runner:'Rust'}),/exit 7.*Rust reported 3 tests · 2 passed · 0 failed · 1 skipped/);
     assert.match(show({...counts,runner:'Node'}),/exit 7.*Node reported 3 tests · 2 passed · 0 failed/);
     assert.match(show({...counts,runner:'Node',skipped:0,cancelled:1}),/exit 7.*2 passed · 0 failed · 1 cancelled/);
     for(const cancelled of [1,-1,'1',null])

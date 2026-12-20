@@ -946,6 +946,11 @@ test('command activity joins exact process receipts in either order and exposes 
     operations(item);tool(item.id,'tool.started');tool(item.id,'tool.failed',{exit_code:item.id==='conflict'?1:134});
     assert.doesNotMatch(Array.from(rows()).at(-1).getAttribute('aria-label'),/Signal/);
   }
+  const rust=receipt('rust',101);
+  rust.result_json=JSON.stringify({...JSON.parse(rust.result_json),truncated:false});
+  rust.reported_tests={runner:'Rust',total:3,passed:1,failed:1,skipped:1,todo:0};
+  operations(rust);tool('rust','tool.started');tool('rust','tool.failed',{exit_code:101});
+  assert.match(Array.from(rows()).at(-1).textContent,/Exit 101.*Rust reported 3 tests · 1 passed · 1 failed · 1 skipped/);
   assert.doesNotMatch(doc.querySelector('#activity-finished').textContent,/PRIVATE/);
  }finally{win.close();}
 });

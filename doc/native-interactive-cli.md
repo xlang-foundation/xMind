@@ -1610,12 +1610,18 @@ attempt and its `tool` and `state`, even if a later attempt succeeded.
 
 * For `run_process`, inspect `process.termination`, `exit_code` and `elapsed_ms`.
   A successful operation can record a failing test command.
-  When present, `process.reported_tests` holds `runner` (Vitest, TAP, Node or CTest),
+  When present, `process.reported_tests` holds `runner` (Vitest, TAP, Node, Rust or CTest),
   `total`, `passed`, `failed`, `skipped` and `todo`. Node and TAP summaries
   also include `cancelled` when positive. Add this count to the other outcomes
   to reconcile the total. A cancelled test can appear in a normally exited
   process. The CLI reads a single recognizable summary from complete
   UTF-8 stdout after process exit.
+  Rust uses the default libtest output. Ignored tests count as skipped.
+  Filtered tests are excluded. If Cargo runs several test binaries, query
+  a single target such as `cargo test --lib` or `cargo test --test NAME`
+  for a count. Multiple summaries, benchmark measurements and incomplete
+  results leave the count unknown. Check that tests actually ran before
+  treating an all-ignored suite as evidence.
   For CTest, disabled cases count as skipped and appear in the total.
   When CTest prints only its project header on stdout and the exact
   no-tests diagnostic on stderr, the CLI reports `total: 0`. This means

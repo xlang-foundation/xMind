@@ -1141,7 +1141,8 @@ if(process.platform!=='win32'){
       byte_count:Buffer.byteLength(aborted),retained_bytes:Buffer.byteLength(aborted)}}),
     command('no-match',empty),command('partial',{...empty,truncated:true}),
     saved('saved'),saved('other-run',{run_id:'other'}),saved('bad-total',{},{total:63}),
-    saved('partial-size',{stdout_bytes:33449}),saved('foreign',{operation_id:'other'})]);
+    saved('partial-size',{stdout_bytes:33449}),saved('foreign',{operation_id:'other'}),
+    saved('rust',{},{runner:'Rust',total:3,passed:1,failed:1,skipped:1})]);
   }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
@@ -1563,9 +1564,10 @@ if(process.platform!=='win32'){
    assert.equal(result.run_id,run_id);assert.equal(result.session_id,session_id);
    assert.equal(result.state,'failed');assert.equal(result.workspace_id,workspace_id);
    const rows=result.operations;
-   assert.equal(rows.length,32);
+   assert.equal(rows.length,33);
    assert.deepEqual(rows[27].process.reported_tests,{runner:'CTest',total:62,passed:42,failed:20,skipped:0,todo:0});
-   for(const row of rows.slice(28))assert.equal(row.process.reported_tests,undefined);
+   for(const row of rows.slice(28,32))assert.equal(row.process.reported_tests,undefined);
+   assert.deepEqual(rows[32].process.reported_tests,{runner:'Rust',total:3,passed:1,failed:1,skipped:1,todo:0});
    assert.deepEqual(rows[25].process,{exit_code:0,elapsed_ms:0,termination:'exited',
     reported_tests:{runner:'CTest',total:0,passed:0,failed:0,skipped:0,todo:0}});
    assert.equal(rows[26].process.reported_tests,undefined);
@@ -1925,6 +1927,7 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.operations[25].process.exit_code,0);
        assert.deepEqual(outcomes.operations[25].process.reported_tests,{runner:'CTest',total:0,passed:0,failed:0,skipped:0,todo:0});
        assert.equal(outcomes.operations[26].process.reported_tests,undefined);
+       assert.deepEqual(outcomes.operations[32].process.reported_tests,{runner:'Rust',total:3,passed:1,failed:1,skipped:1,todo:0});
        assert.equal(outcomes.operations[6].state,'uncertain');
        assert.equal(outcomes.operations[2].change,null);
        assert.deepEqual(outcomes.operations[10].browser_check,{passed:true});
