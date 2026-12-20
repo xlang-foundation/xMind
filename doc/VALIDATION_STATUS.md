@@ -1,5 +1,14 @@
 # xMind validation status
 
+## MCP subprocess health on Linux and macOS — 2026-12-19
+
+[The independent stdio peer](evidence/20261219-linux-arm64-guest.md#live-mcp-subprocess-on-linux-and-macos)
+exposed stale readiness after exit on both systems. After the fix,
+three Linux ARM64 boots passed all six contracts. Both Mac MCP contracts
+passed three times and the full 60-test Mac native suite passed. The
+Mac journal test also verified one approved write and zero writes on
+denial or form decline. Linux journal-backed dispatch remains open.
+
 ## Linux ARM64 execution and MCP input identities — 2026-12-19
 
 [Three cold Linux boots on Apple Silicon](evidence/20261219-linux-arm64-guest.md)

@@ -48,6 +48,22 @@ void failure(char** argv,const std::string& mode) {
     rejected([&]{client.list_tools({},std::chrono::steady_clock::now()+5s);});
     rejected([&]{client.connect(std::chrono::steady_clock::now()+5s);});
 }
+void idle_exit(char** argv,const std::string& mode,std::optional<unsigned> expected){
+    McpStdioClient client(configuration(argv,mode));
+    client.connect(std::chrono::steady_clock::now()+5s);
+    require(client.list_tools({},std::chrono::steady_clock::now()+5s).tools.size()==1,"Missing final tool page");
+    const auto until=std::chrono::steady_clock::now()+2s;
+    while(client.ready()&&std::chrono::steady_clock::now()<until)std::this_thread::sleep_for(10ms);
+    require(!client.ready(),"Exited idle peer still reported ready");
+    for(int i=0;i<2;++i){
+        const auto observed=client.status();
+        require(observed.exit_code==expected&&observed.faulted==!expected.has_value(),"Exit status lost before shutdown");
+    }
+    rejected([&]{client.list_tools({},std::chrono::steady_clock::now()+5s);});
+    client.shutdown();
+    const auto final=client.status();
+    require(final.closed&&final.exit_code==expected&&final.faulted==!expected.has_value(),"Retirement lost peer exit status");
+}
 void cancellation(char** argv) {
     McpStdioClient client(configuration(argv,"cancel"));client.connect(std::chrono::steady_clock::now()+5s);
     std::stop_source cancel;std::jthread request([&]{std::this_thread::sleep_for(100ms);cancel.request_stop();});
@@ -107,6 +123,10 @@ int main(int argc,char** argv){
     if(argc!=4)return 2;
     try {
         success(argv,"modern");success(argv,"legacy");
+        idle_exit(argv,"idle-exit",0);idle_exit(argv,"idle-error",17);
+#ifndef _WIN32
+        idle_exit(argv,"idle-signal",std::nullopt);
+#endif
         for(const auto* mode:{"duplicate","bad-schema","unknown-id","modern-request","modern-input-required","flood","closed","timeout"})failure(argv,mode);
         cancellation(argv);subscription(argv);subscription_cancellation(argv);
         subscription_rejection(argv,"subscription-bad-ack");subscription_rejection(argv,"subscription-bad-event");

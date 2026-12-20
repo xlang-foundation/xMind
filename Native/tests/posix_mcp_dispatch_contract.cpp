@@ -175,6 +175,8 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
     McpToolRegistry registry(client,store,workspace,"dispatch-"+mode,1,Clock::now()+5s,{},nullptr,changed);
     const auto tools=registry.definitions();
     require(tools.size()==1,"fixture discovery");
+    const bool form=mode=="form-accept"||mode=="form-decline";
+    std::string answered;
     const auto invoke=[&](const std::string& id,OperationDecision decision,McpToolRegistry& target,std::string arguments=""){
         if(arguments.empty())arguments=mode=="complete"?R"({"url":"https://example.invalid/"})":R"({"body":"record","tags":["test"]})";
         std::stop_source cancel;
@@ -199,6 +201,20 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
                     decided=true;
                 }
             }catch(const NotFound&){}
+            if(form&&decided&&answered.empty()){
+                const auto pending=store.mcp_input_requests("run").get();
+                if(pending.empty())continue;
+                const auto& q=pending.front();
+                require(id==mode&&pending.size()==1&&q.operation_id==id&&q.request_key=="confirm-10"&&
+                    q.peer_tool=="fixture.write"&&q.config_revision==1&&q.server_config_id=="dispatch-"+mode&&
+                    marker.lines().size()==1,"wrong form binding or premature write");
+                const auto response=mode=="form-accept"?R"({"action":"accept","content":{"approved":true}})":R"({"action":"decline"})";
+                try{store.answer_mcp_input_request("other",q.id,response,"local-owner").get();
+                    throw std::runtime_error("unrelated run answered form");}catch(const NotFound&){}
+                answered=store.answer_mcp_input_request("run",q.id,response,"local-owner").get().id;
+                try{store.answer_mcp_input_request("run",q.id,response,"local-owner").get();
+                    throw std::runtime_error("form was answered twice");}catch(const Conflict&){}
+            }
             if(id=="cancel"&&marker.lines().size()==3)cancel.request_stop();
         }
         return job.get();
@@ -218,6 +234,23 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         require(marker.lines().size()==1&&saved.state==OperationState::failed&&
             Json::parse(saved.result_json).at("reason")=="mcp_catalogue_unverified_before_dispatch",
             "refresh failure misclassified as dispatched");
+    }else if(form){
+        try{invoke("denied",OperationDecision::deny,registry);throw std::runtime_error("denial ignored");}
+        catch(const PermissionDenied&){}
+        require(store.operation("denied").get().state==OperationState::denied&&answered.empty()&&
+            store.mcp_input_requests("run").get().empty()&&marker.lines().size()==1,"denial triggered a form or write");
+        const auto receipt=Json::parse(invoke(mode,OperationDecision::allow,registry));
+        const bool accepted=mode=="form-accept";
+        const auto saved=store.operation(mode).get();
+        require(!answered.empty()&&store.mcp_input_request(answered).get().state=="answered"&&
+            store.mcp_input_requests("run").get().empty()&&saved.state==OperationState::succeeded&&
+            saved.result_json.find("PRIVATE")==std::string::npos,"missing or unsafe continuation receipt");
+        const auto reply=Json::parse(receipt.at("response_json").get<std::string>());
+        require(reply.at("result").at("structuredContent").at("written")==accepted&&
+            reply.at("id")==receipt.at("request_id"),"wrong continuation result");
+        std::vector<std::string> expected{"fixture"};
+        if(accepted)expected.push_back("record "+receipt.at("request_id").get<std::string>());
+        require(marker.lines()==expected,"form response caused wrong number of writes");
     }else if(mode=="complete"||mode=="stable"){
         if(mode=="stable"){
             for(const auto* bad:{R"({"body":"","tags":[]})",R"({"body":"x","tags":["other"]})",
@@ -282,6 +315,7 @@ int main(int argc,char** argv){
     try{
         std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","silent-schema","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
         if(recovery)modes={"peer-error","disconnect","process"};
+        else modes.insert(modes.end(),{"form-accept","form-decline"});
         for(const auto& mode:modes){
             Temporary journal(argv[1]);
             const auto lock=journal.path+".backend-lock";

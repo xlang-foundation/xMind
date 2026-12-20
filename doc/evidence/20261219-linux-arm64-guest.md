@@ -97,3 +97,82 @@ PE32+ executable SHA-256
   Native/src/mcp_{wire,requests,handshake,subscriptions,http_metadata,http_stream,tool_codec}.cpp \
   -o "$out/mcp_wire.exe"
 ```
+
+## Live MCP subprocess on Linux and macOS
+
+The optional `--mcp` check runs the production POSIX stdio transport
+and native client against the same independent Node peer as macOS.
+The first five binaries remain static. The sixth uses glibc because the
+client needs the closefrom spawn action. The guest has no network.
+Node runs only the peer. Download the pinned packages once to the
+existing output directory on the host. Tools/linux-mcp-peer.zsh checks
+each SHA-256 before extraction and compares the guest file list against
+the allowed set before boot.
+
+```sh
+(
+  set -e
+  cd "$out"
+  curl -fsSLO https://nodejs.org/dist/v26.12.0/node-v26.12.0-linux-arm64.tar.xz
+  curl -fsSLO https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.36-9+deb12u14_arm64.deb
+  for lib in libstdc++6 libgcc-s1 libatomic1; do
+    curl -fsSLO "https://deb.debian.org/debian/pool/main/g/gcc-12/${lib}_12.2.0-14+deb12u1_arm64.deb"
+  done
+)
+zsh Tools/check-linux-arm64.zsh "$out" "$zig" "$out/Image" --mcp
+```
+
+Use the repeat command above with `mcp_client` appended after
+`mcp_wire`. For the Mac native build, run these tests in order.
+
+```sh
+cmake --build "$build" -j 4
+ctest --test-dir "$build" -R '^native_posix_mcp_(dispatch_)?contract$' --repeat until-fail:3 -V
+ctest --test-dir "$build" -j3 --output-on-failure
+```
+
+### Failure and fix
+
+The initial subprocess run passed the existing checks. A new case
+returned one valid catalogue page and closed the peer while the client
+was idle. Both systems reported “Exited idle peer still reported ready”
+after two seconds. Linux recorded a wait status of 256 and failed the
+guest receipt check. The old transport only recorded exit during shutdown.
+
+POSIX status now uses nonblocking waitid with WNOWAIT. This keeps the
+child available for the owning shutdown path and preserves the group
+leader until cleanup. The test checks clean exit, exit 17 and termination
+by signal. Each case must stop advertising readiness, return consistent
+status across observations, reject further discovery and retain its
+outcome after shutdown.
+
+### Final observations
+
+- The Linux ARM64 guest passed all six contracts on each of three cold
+  boots. The ordered receipt digest was
+  `1d9557af6885c1ccc3cc870e3cb29cf9ac5e49928853ef4cff2f5f987373aa7f`.
+  The guest archive SHA-256 was
+  `4b6c3df2d2ec0033f8464bbf37b70c45ec38938c062e74bb564506bfd0be1586`.
+  All 2875 recorded inputs matched. A separate default run without
+  the optional peer passed all five original tests.
+- On macOS ARM64 both focused tests passed three times, then all 60
+  native tests passed in 36.94 seconds on the incremental validation
+  build. Both platforms exercised negotiation, pagination, malformed
+  messages, cancellation, deadlines, disconnects and subscription handling.
+- Mac dispatch also used the real journal and a second independent peer.
+  Denial produced no form or file write. After approval, the peer requested
+  the registered root under key `0` and a form under `confirm-10`. It
+  checked the exact root and answer, original arguments, opaque continuation
+  state and a new request ID. Unrelated-run answers and duplicate submissions
+  were rejected. Acceptance wrote one marker. Declining wrote none.
+  The final structured reply agreed with the file evidence, and the
+  operation receipt did not expose the private continuation state.
+- Mac executable SHA-256
+  `65e941b188879a8f65aa342d8889a2d3ebaaae3509b901aa447a6092bf1c3e57`.
+  After an idle restart, external Edge reopened the same session with
+  78 turns and 193 requests. The benchmark source matched its preview.
+
+The form decisions were supplied through the Mac native persistence
+fixture. Linux did not run that journal-backed dispatch case. Neither
+the subprocess checks nor reconnecting Edge establishes live model
+selection of the peer or approval through the web form.

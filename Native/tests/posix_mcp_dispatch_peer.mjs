@@ -3,10 +3,13 @@
 import {appendFileSync,readFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
+import {basename} from 'node:path';
+import {pathToFileURL} from 'node:url';
 const [mode,marker,schema]=process.argv.slice(2);
 const reply=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\n');
 const dynamic=['notify','drift','duplicate','refresh-loss','stable'].includes(mode);
 const external=mode!=='complete';
+const interactive=mode==='form-accept'||mode==='form-decline';
 const inputSchema={type:'object',properties:{body:{type:'string',minLength:1,maxLength:32},
   tags:{type:'array',items:{type:'string',enum:['test','demo']},maxItems:2}},
   required:['body','tags'],additionalProperties:false};
@@ -51,6 +54,15 @@ for await(const line of createInterface({input:process.stdin})){
     if(!first){
       first=id;
       assert.equal(readFileSync(marker,'utf8'),'fixture\n');
+      if(interactive){
+        assert.equal(params.inputResponses,undefined);
+        reply(id,{resultType:'input_required',requestState:'PRIVATE-CONTINUATION',inputRequests:{
+          '0':{method:'roots/list',params:{}},
+          'confirm-10':{method:'elicitation/create',params:{mode:'form',message:'Write the fixture?',
+            requestedSchema:{type:'object',properties:{approved:{type:'boolean'}},required:['approved'],additionalProperties:false}}}
+        }});
+        continue;
+      }
       appendFileSync(marker,(external?params.arguments.body+' ': '')+id+'\n');
       if(mode==='complete'||mode==='stable')reply(id,{resultType:'complete',content:[],structuredContent:{written:true}});
       else if(mode==='peer-error')reply(id,{resultType:'complete',isError:true,content:[{type:'text',text:'PRIVATE'}]});
@@ -62,6 +74,17 @@ for await(const line of createInterface({input:process.stdin})){
       assert.notEqual(id,first);
       assert.equal(params.requestState,'PRIVATE-CONTINUATION');
       second=id;
+      if(interactive){
+        const written=mode==='form-accept';
+        assert.deepEqual(params.inputResponses,{
+          '0':{roots:[{name:basename(process.cwd()),uri:pathToFileURL(process.cwd()).href}]},
+          'confirm-10':written?{action:'accept',content:{approved:true}}:{action:'decline'}
+        });
+        assert.equal(readFileSync(marker,'utf8'),'fixture\n');
+        if(written)appendFileSync(marker,'record '+id+'\n');
+        reply(id,{resultType:'complete',content:[],structuredContent:{written}});
+        continue;
+      }
       appendFileSync(marker,id+'\n');
       if(mode==='disconnect')process.exit(0);
     }

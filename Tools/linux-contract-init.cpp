@@ -44,7 +44,10 @@ int main(int argc,char** argv) {
         std::printf("XMIND START %s\n",argv[i]);
         auto pid=fork();
         if(pid==0){
-            execl(argv[i],argv[i],static_cast<char*>(nullptr));
+            if(std::strcmp(argv[i],"/mcp_client")==0)
+                execl(argv[i],argv[i],"/node","/peer.mjs","/tmp",static_cast<char*>(nullptr));
+            else
+                execl(argv[i],argv[i],static_cast<char*>(nullptr));
             perror("exec");
             _exit(127);
         }

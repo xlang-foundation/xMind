@@ -30,6 +30,20 @@ struct McpStdioProcess::Impl {
     int fd=-1;
     pid_t pid=-1;
     McpStdioStatus state{};
+    // Observe the exact child without reaping it. The group leader must
+    // remain reserved until shutdown has retired any descendants.
+    std::optional<McpStdioStatus> observe() const {
+        auto result=state;
+        siginfo_t info{};
+        int rc;
+        do{rc=waitid(P_PID,pid,&info,WEXITED|WNOHANG|WNOWAIT);}while(rc<0&&errno==EINTR);
+        if(rc<0)return std::nullopt;
+        if(info.si_pid==pid){
+            if(info.si_code==CLD_EXITED)result.exit_code=info.si_status;
+            else result.faulted=true;
+        }
+        return result;
+    }
     void wait(short events,Deadline end,std::stop_token stop){
         for(;;){
             if(stop.stop_requested())throw McpTransportCancelled("MCP cancelled");
@@ -80,7 +94,13 @@ McpStdioProcess::McpStdioProcess(const McpStdioConfiguration& c):impl_(std::make
     impl_->fd=std::exchange(pair.fd[0],-1);
 }
 McpStdioProcess::~McpStdioProcess(){shutdown();}
-McpStdioStatus McpStdioProcess::status()const{return impl_->state;}
+McpStdioStatus McpStdioProcess::status()const{
+    if(impl_->state.closed)return impl_->state;
+    if(auto observed=impl_->observe())return *observed;
+    auto failed=impl_->state;
+    failed.faulted=true;
+    return failed;
+}
 void McpStdioProcess::shutdown()noexcept{
     if(impl_->state.closed)return;
     impl_->state.closed=true;
@@ -89,8 +109,8 @@ void McpStdioProcess::shutdown()noexcept{
     // until group cleanup so that it cannot be recycled before the signal.
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(1);
     while(std::chrono::steady_clock::now()<deadline){
-        siginfo_t info{};
-        if(waitid(P_PID,impl_->pid,&info,WEXITED|WNOHANG|WNOWAIT)!=0 || info.si_pid)break;
+        const auto observed=impl_->observe();
+        if(!observed||observed->faulted||observed->exit_code)break;
         pollfd p{impl_->fd,POLLIN,0};
         if(poll(&p,1,10)>0){
             char bytes[4096];
@@ -98,10 +118,13 @@ void McpStdioProcess::shutdown()noexcept{
         }
     }
     close(std::exchange(impl_->fd,-1));
+    // A child reaped outside this owner no longer pins its process group.
+    if(!impl_->observe()){impl_->state.faulted=true;return;}
     kill(-impl_->pid,SIGKILL);
     int status=0;
     while(waitpid(impl_->pid,&status,0)<0){if(errno!=EINTR)return;}
     if(WIFEXITED(status))impl_->state.exit_code=WEXITSTATUS(status);
+    else impl_->state.faulted=true;
 }
 void McpStdioProcess::write(std::string_view bytes,Deadline end,std::stop_token stop){
     while(!bytes.empty()){

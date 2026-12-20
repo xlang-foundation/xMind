@@ -3,8 +3,8 @@
 # supplies an existing output directory, the Zig executable and kernel Image.
 set -euo pipefail
 umask 077
-[[ $# == 3 && -d $1 && -x $2 && -f $3 && $(uname -sm) == 'Darwin arm64' ]] || {
-  print -u2 'Usage: check-linux-arm64.zsh existing-output-dir zig-path Image'
+[[ ( $# == 3 || ( $# == 4 && $4 == --mcp ) ) && -d $1 && -x $2 && -f $3 && $(uname -sm) == 'Darwin arm64' ]] || {
+  print -u2 'Usage: check-linux-arm64.zsh existing-output-dir zig-path Image [--mcp]'
   exit 2
 }
 out=${1:A}
@@ -17,7 +17,7 @@ base="$out/$tag"
 print "Evidence in $base.*"
 inventory(){
   git ls-files -z Native | xargs -0 shasum -a256
-  shasum -a256 Tools/{linux-contract-init.cpp,linux-contract-vm.swift,check-linux-arm64.zsh} "$zig" "$image"
+  shasum -a256 Tools/{linux-contract-init.cpp,linux-contract-vm.swift,check-linux-arm64.zsh,linux-mcp-peer.zsh} "$zig" "$image"
 }
 inventory >"$base.inputs"
 flags=(-target aarch64-linux-musl -std=c++20 -static -O1 -s -Werror=multichar -fexperimental-library
@@ -35,12 +35,21 @@ compile_case requested_source
 compile_case cli_plan_review
 compile_case model_stream Native/src/model_stream.cpp
 compile_case mcp_wire Native/src/mcp_{wire,requests,handshake,subscriptions,http_metadata,http_stream,tool_codec}.cpp
+if [[ ${4:-} == --mcp ]]; then
+  source Tools/linux-mcp-peer.zsh
+  prepare_mcp_peer
+  cases+=(mcp_client)
+fi
 swiftc Tools/linux-contract-vm.swift -o "$base.vm"
 print '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>' >"$base.plist"
 codesign --force --sign - --entitlements "$base.plist" "$base.vm"
 members=("$tag.init")
 for name in "${cases[@]}";do members+=("$tag.$name");done
-(cd "$out";tar --format=newc -cf "$tag.cpio" -s ",^$tag\\.,," "${members[@]}")
+if [[ ${4:-} == --mcp ]]; then
+  archive_mcp_peer
+else
+  (cd "$out";tar --format=newc -cf "$tag.cpio" -s ",^$tag\\.,," "${members[@]}")
+fi
 shasum -a256 "$base.vm" "$base.cpio" >"$base.boot"
 inventory | cmp - "$base.inputs"
 "$base.vm" "$image" "$base.cpio" "${cases[@]}" >"$base.serial" 2>"$base.err"

@@ -15,6 +15,15 @@ function page(request){
     send({id:-17,method:'sampling/createMessage',params:{messages:[]}});return;
   }
   if(mode==='closed'){input.close();process.exit(0);}
+  if(mode==='idle-exit'||mode==='idle-error'||mode==='idle-signal'){
+    assert.equal(pages,1);
+    const page={jsonrpc:'2.0',id:request.id,result:{resultType:'complete',tools:[tool]}};
+    process.stdout.write(JSON.stringify(page)+'\n',()=>{
+      if(mode==='idle-signal')process.kill(process.pid,'SIGKILL');
+      else process.exit(mode==='idle-exit'?0:17);
+    });
+    return;
+  }
   if(mode==='timeout' || mode==='cancel'){listing=request.id;return;}
   if(mode==='modern-request'){send({id:'forbidden-modern-ping',method:'ping'});return;}
   if(mode==='flood'){for(let i=0;i<300;i++)send({method:'notifications/message',params:{level:'debug',data:'labeled fixture'}});return;}
