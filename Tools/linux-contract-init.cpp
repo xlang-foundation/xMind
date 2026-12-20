@@ -5,6 +5,9 @@
 #include <cstring>
 #include <cerrno>
 #include <fcntl.h>
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
@@ -18,6 +21,18 @@ static void poweroff(bool passed) {
     sync();
     reboot(RB_POWER_OFF);
     _exit(1);
+}
+
+static bool start_loopback() {
+    int fd=socket(AF_INET,SOCK_DGRAM,0);
+    if(fd<0)return false;
+    ifreq request{};
+    std::strcpy(request.ifr_name,"lo");
+    bool ok=ioctl(fd,SIOCGIFFLAGS,&request)==0;
+    request.ifr_flags|=IFF_UP;
+    ok=ok&&ioctl(fd,SIOCSIFFLAGS,&request)==0;
+    close(fd);
+    return ok;
 }
 
 int main(int argc,char** argv) {
@@ -44,8 +59,19 @@ int main(int argc,char** argv) {
         std::printf("XMIND START %s\n",argv[i]);
         auto pid=fork();
         if(pid==0){
+            if((std::strcmp(argv[i],"/mcp_dispatch")==0 || std::strcmp(argv[i],"/http_cli")==0) &&
+               !start_loopback()){perror("loopback");_exit(126);}
             if(std::strcmp(argv[i],"/mcp_client")==0)
                 execl(argv[i],argv[i],"/node","/peer.mjs","/tmp",static_cast<char*>(nullptr));
+            else if(std::strcmp(argv[i],"/mcp_dispatch")==0)
+                execl(argv[i],argv[i],"/tmp","/","/tmp","/node","/dispatch.mjs",static_cast<char*>(nullptr));
+            else if(std::strcmp(argv[i],"/http_cli")==0){
+                execl("/node","/node","/http_cli_contract.mjs","/xmind_server","/xmind_cli","/","/tmp",static_cast<char*>(nullptr));
+            }
+            else if(std::strcmp(argv[i],"/sqlite")==0 ||
+                    std::strcmp(argv[i],"/repository")==0 ||
+                    std::strcmp(argv[i],"/persistence_service")==0)
+                execl(argv[i],argv[i],"/","/tmp",static_cast<char*>(nullptr));
             else
                 execl(argv[i],argv[i],static_cast<char*>(nullptr));
             perror("exec");

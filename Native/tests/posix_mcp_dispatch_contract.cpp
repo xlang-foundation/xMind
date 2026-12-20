@@ -5,6 +5,9 @@
 #include "agentflow/json_schema.hpp"
 #include "../apps/posix_mcp_servers.hpp"
 #include "../src/cantorserve_actions.hpp"
+#include "agentflow/http_server.hpp"
+#include "httplib.h"
+#include <random>
 #include <fstream>
 #include <iostream>
 #include <future>
@@ -16,6 +19,42 @@ using Json=nlohmann::json;
 using Clock=std::chrono::steady_clock;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
+// Exercise the same loopback form API used by the browser. Only the peer
+// and the disposable journal in this test can observe a successful answer.
+std::string answer_form(PersistenceService& store,const std::string& id,const std::string& response){
+    std::random_device random;
+    std::string token;
+    for(int i=0;i<64;++i)token+="0123456789abcdef"[random()&15];
+    HttpServer server(store,token);
+    const int port=server.bind(0);
+    require(port>0,"form server bind failed");
+    std::jthread listener([&](std::stop_token stop){
+        std::stop_callback shutdown(stop,[&]{server.stop();});
+        if(!stop.stop_requested())server.listen();
+    });
+    httplib::Client client("127.0.0.1",port);
+    const httplib::Headers headers={{"Authorization","Bearer "+token}};
+    const std::string base="/v1/runs/run/mcp-inputs",path=base+"/"+id;
+    const auto listed=client.Get(base,headers);
+    require(listed&&listed->status==200,"form listing failed");
+    const auto pending=Json::parse(listed->body).at("requests");
+    require(pending.size()==1&&pending.front().at("id")==id,"wrong form listed");
+    const auto post=[&](const std::string& route,const std::string& answer,int status){
+        auto reply=client.Post(route,headers,Json{{"response_json",answer}}.dump(),"application/json");
+        require(reply&&reply->status==status,"unexpected MCP form HTTP status");
+        return reply->body;
+    };
+    const auto unauthenticated=client.Post(path,Json{{"response_json",response}}.dump(),"application/json");
+    require(unauthenticated&&unauthenticated->status==401,"unauthenticated form answer");
+    post("/v1/runs/other/mcp-inputs/"+id,response,404);
+    post(path,R"({"action":"accept","content":{"approved":"true"}})",400);
+    require(store.mcp_input_request(id).get().state=="waiting","invalid answer settled the form");
+    const auto saved=Json::parse(post(path,response,200));
+    require(saved.at("state")=="answered"&&saved.at("run_id")=="run"&&saved.at("id")==id,
+            "wrong form answer receipt");
+    post(path,response,409);
+    return id;
+}
 struct Temporary {
     std::string path;
     explicit Temporary(const std::string& root):path(root+"/mcp-dispatch-XXXXXX"){
@@ -175,7 +214,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
     McpToolRegistry registry(client,store,workspace,"dispatch-"+mode,1,Clock::now()+5s,{},nullptr,changed);
     const auto tools=registry.definitions();
     require(tools.size()==1,"fixture discovery");
-    const bool form=mode=="form-accept"||mode=="form-decline";
+    const bool form=mode.starts_with("form-");
     std::string answered;
     const auto invoke=[&](const std::string& id,OperationDecision decision,McpToolRegistry& target,std::string arguments=""){
         if(arguments.empty())arguments=mode=="complete"?R"({"url":"https://example.invalid/"})":R"({"body":"record","tags":["test"]})";
@@ -208,10 +247,12 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
                 require(id==mode&&pending.size()==1&&q.operation_id==id&&q.request_key=="confirm-10"&&
                     q.peer_tool=="fixture.write"&&q.config_revision==1&&q.server_config_id=="dispatch-"+mode&&
                     marker.lines().size()==1,"wrong form binding or premature write");
-                const auto response=mode=="form-accept"?R"({"action":"accept","content":{"approved":true}})":R"({"action":"decline"})";
+                const auto response=mode=="form-cancel"?R"({"action":"cancel"})":
+                    mode=="form-decline"?R"({"action":"decline"})":
+                    Json{{"action","accept"},{"content",{{"approved",mode=="form-accept"}}}}.dump();
                 try{store.answer_mcp_input_request("other",q.id,response,"local-owner").get();
                     throw std::runtime_error("unrelated run answered form");}catch(const NotFound&){}
-                answered=store.answer_mcp_input_request("run",q.id,response,"local-owner").get().id;
+                answered=answer_form(store,q.id,response);
                 try{store.answer_mcp_input_request("run",q.id,response,"local-owner").get();
                     throw std::runtime_error("form was answered twice");}catch(const Conflict&){}
             }
@@ -320,7 +361,7 @@ int main(int argc,char** argv){
     try{
         std::vector<std::string> modes={"configured","complete","regex","reference","bad-type","peer-error","changed","invalid-output","notify","drift","silent-schema","duplicate","refresh-loss","stable","disconnect","malformed","timeout","cancel"};
         if(recovery)modes={"peer-error","disconnect","process"};
-        else modes.insert(modes.end(),{"form-accept","form-decline"});
+        else modes.insert(modes.end(),{"form-accept","form-no","form-decline","form-cancel"});
         for(const auto& mode:modes){
             Temporary journal(argv[1]);
             const auto lock=journal.path+".backend-lock";

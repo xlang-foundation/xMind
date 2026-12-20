@@ -1,5 +1,15 @@
 # xMind validation status
 
+## Linux ARM64 database, server and CLI — 2026-12-19
+
+[Linux journal verification](evidence/20261219-linux-arm64-journal.md)
+passed five checks on each of three cold boots with native xlang3,
+SQLite, persistence, MCP dispatch and HTTP/CLI integration. macOS
+passed all 60 native tests. On both platforms the authenticated MCP
+form route accepted Yes, No, Decline and Cancel. Only Yes produced
+a write. The original seven Linux contracts also passed again. A
+live Linux browser and model workflow remains open.
+
 ## Mac Edge MCP submissions and Linux ARM64 validation — 2026-12-19
 
 [The live form check](evidence/20261219-edge-mcp-form.md) reproduced
@@ -10,7 +20,7 @@ count, [the same follow-up](evidence/20261219-edge-mcp-form.md#follow-up-on-the-
 reported no write correctly. All 60 Mac native tests passed on that build.
 An interrupted MCP resource read and explicit reconnect passed on the Mac
 and across three Linux ARM64 boots with all seven guest contracts.
-Linux end-to-end HTTP remains open.
+The later Linux run above covers the HTTP form API and CLI.
 
 ## MCP subprocess health on Linux and macOS — 2026-12-19
 

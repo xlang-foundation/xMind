@@ -556,8 +556,8 @@ if(BUILD_TESTING)
       add_executable(xmind_posix_mcp_dispatch_contract tests/posix_mcp_dispatch_contract.cpp
         src/posix_mcp_stdio.cpp src/mcp_client.cpp src/mcp_tool_registry.cpp
         src/posix_workspace_files.cpp src/approved_workspace_edit.cpp src/path_ignore.cpp src/path_glob.cpp)
-      target_include_directories(xmind_posix_mcp_dispatch_contract PRIVATE include third_party)
-      target_link_libraries(xmind_posix_mcp_dispatch_contract PRIVATE agentflow_core agentflow_policy
+      target_include_directories(xmind_posix_mcp_dispatch_contract PRIVATE include third_party third_party/cpp-httplib)
+      target_link_libraries(xmind_posix_mcp_dispatch_contract PRIVATE agentflow_http agentflow_core agentflow_policy
         agentflow_xlang3 agentflow_mcp_wire agentflow_models agentflow_mcp_http)
       add_test(NAME native_posix_mcp_dispatch_contract COMMAND xmind_posix_mcp_dispatch_contract
         "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}"

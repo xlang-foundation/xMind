@@ -9,7 +9,7 @@ const [mode,marker,schema]=process.argv.slice(2);
 const reply=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\n');
 const dynamic=['notify','drift','duplicate','refresh-loss','stable'].includes(mode);
 const external=mode!=='complete';
-const interactive=mode==='form-accept'||mode==='form-decline';
+const interactive=['form-accept','form-no','form-decline','form-cancel'].includes(mode);
 const inputSchema={type:'object',properties:{body:{type:'string',minLength:1,maxLength:32},
   tags:{type:'array',items:{type:'string',enum:['test','demo']},maxItems:2}},
   required:['body','tags'],additionalProperties:false};
@@ -78,7 +78,8 @@ for await(const line of createInterface({input:process.stdin})){
         const written=mode==='form-accept';
         assert.deepEqual(params.inputResponses,{
           '0':{roots:[{name:basename(process.cwd()),uri:pathToFileURL(process.cwd()).href}]},
-          'confirm-10':written?{action:'accept',content:{approved:true}}:{action:'decline'}
+          'confirm-10':mode==='form-cancel'?{action:'cancel'}:mode==='form-decline'?{action:'decline'}:
+            {action:'accept',content:{approved:written}}
         });
         assert.equal(readFileSync(marker,'utf8'),'fixture\n');
         if(written)appendFileSync(marker,'record '+id+'\n');
