@@ -44,15 +44,23 @@ struct McpStdioProcess::Impl {
         }
         return result;
     }
-    void wait(short events,Deadline end,std::stop_token stop){
+    bool wait(short events,Deadline end,std::stop_token stop){
         for(;;){
             if(stop.stop_requested())throw McpTransportCancelled("MCP cancelled");
             if(std::chrono::steady_clock::now()>=end)throw McpTransportTimeout("MCP deadline");
             if(fd<0)throw McpTransportError("Closed MCP channel");
             pollfd poller{fd,events,0};
             const auto n=poll(&poller,1,15);
-            if(n>0)return;
-            if(n<0 && errno!=EINTR)throw McpTransportError("MCP poll failed");
+            if(n<0){
+                if(errno==EINTR)continue;
+                throw McpTransportError("MCP poll failed");
+            }
+            if(n>0&&events==POLLIN)return true;
+            // A helper can inherit the socket and keep it open after the
+            // negotiated peer dies. Never send more work to a known exit.
+            const auto peer=observe();
+            if(!peer||peer->faulted||peer->exit_code)return false;
+            if(n>0)return true;
         }
     }
 };
@@ -128,7 +136,7 @@ void McpStdioProcess::shutdown()noexcept{
 }
 void McpStdioProcess::write(std::string_view bytes,Deadline end,std::stop_token stop){
     while(!bytes.empty()){
-        impl_->wait(POLLOUT,end,stop);
+        if(!impl_->wait(POLLOUT,end,stop))throw McpTransportError("MCP peer exited");
         auto n=send(impl_->fd,bytes.data(),bytes.size(),MSG_NOSIGNAL);
         if(n<0 && (errno==EINTR||errno==EAGAIN))continue;
         if(n<=0)throw McpTransportError("MCP write failed");
@@ -137,9 +145,12 @@ void McpStdioProcess::write(std::string_view bytes,Deadline end,std::stop_token 
 }
 std::optional<std::string> McpStdioProcess::read(Deadline end,std::stop_token stop){
     for(;;){
-        impl_->wait(POLLIN,end,stop);
+        const bool readable=impl_->wait(POLLIN,end,stop);
+        // A final frame may have arrived between poll and waitid. Drain
+        // available bytes before reporting EOF to the protocol decoder.
         char buf[8192];
         auto n=recv(impl_->fd,buf,sizeof buf,0);
+        if(n<0&&errno==EAGAIN&&!readable)return {};
         if(n<0 && (errno==EINTR||errno==EAGAIN))continue;
         if(n<0)throw McpTransportError("MCP read failed");
         if(n==0)return {};

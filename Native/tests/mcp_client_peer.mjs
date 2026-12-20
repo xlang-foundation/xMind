@@ -1,8 +1,19 @@
 // Independent real pipe fixture. No model, production MCP configuration or
 // tool effects. Catalog descriptions intentionally contain untrusted hints.
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 const mode=process.argv[2], input=createInterface({input:process.stdin});
+function leaveHelper(finalBytes){
+  // A helper keeps the local channel open after the negotiated peer exits.
+  const helper=spawn(process.execPath,['-e','setTimeout(()=>{},6000)'],
+    {stdio:['inherit','inherit','ignore']});
+  helper.once('spawn',()=>{
+    if(finalBytes)process.stdout.write(finalBytes,()=>process.exit(23));
+    else process.exit(23);
+  });
+}
+if(mode==='buffered-exit')leaveHelper('final frame\n');
 let resourceReads=0;
 let initialized=false,ack=false,listing,ping=false,unsupported=false,pages=0,cancelled=false,resourcePages=0,templatePages=0,promptPages=0,subscriptionRequest;
 const send=value=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\n');
@@ -16,6 +27,7 @@ function page(request){
     send({id:-17,method:'sampling/createMessage',params:{messages:[]}});return;
   }
   if(mode==='closed'){input.close();process.exit(0);}
+  if(mode==='inherited-output')return leaveHelper();
   if(mode==='idle-exit'||mode==='idle-error'||mode==='idle-signal'){
     assert.equal(pages,1);
     const page={jsonrpc:'2.0',id:request.id,result:{resultType:'complete',tools:[tool]}};

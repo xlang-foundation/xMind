@@ -64,6 +64,39 @@ void idle_exit(char** argv,const std::string& mode,std::optional<unsigned> expec
     const auto final=client.status();
     require(final.closed&&final.exit_code==expected&&final.faulted==!expected.has_value(),"Retirement lost peer exit status");
 }
+#ifndef _WIN32
+void buffered_exit(char** argv){
+    McpStdioProcess peer(configuration(argv,"buffered-exit"));
+    const auto deadline=std::chrono::steady_clock::now()+4s;
+    while(!peer.status().exit_code&&std::chrono::steady_clock::now()<deadline)
+        std::this_thread::sleep_for(10ms);
+    require(peer.status().exit_code==23,"Peer did not exit with buffered data");
+    bool rejected_write=false;
+    try{peer.write("late request\n",deadline);}
+    catch(const McpTransportTimeout&){throw;}
+    catch(const McpTransportError&){rejected_write=true;}
+    require(rejected_write,"Sent work after peer exit");
+    std::string received;
+    while(const auto bytes=peer.read(deadline))received+=*bytes;
+    require(received=="final frame\n","Buffered output lost or duplicated");
+    peer.shutdown();
+    require(peer.status().exit_code==23,"Lost peer status after draining");
+}
+void inherited_output(char** argv){
+    McpStdioClient client(configuration(argv,"inherited-output"));
+    client.connect(std::chrono::steady_clock::now()+5s);
+    const auto start=std::chrono::steady_clock::now();
+    bool disconnected=false;
+    try{(void)client.list_tools({},start+4s);}
+    catch(const McpTransportTimeout&){throw std::runtime_error("Inherited stdout hid peer exit until deadline");}
+    catch(const McpTransportError&){disconnected=true;}
+    const auto elapsed=std::chrono::steady_clock::now()-start;
+    require(disconnected&&elapsed<2s,"Exited peer did not promptly interrupt discovery");
+    require(!client.ready()&&client.status().closed&&client.status().exit_code==23,"Lost peer exit status");
+    rejected([&]{client.list_tools({},std::chrono::steady_clock::now()+5s);});
+    std::cout<<"MCP inherited stdout detached in "<<std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()<<" ms\n";
+}
+#endif
 void interrupted_read(char** argv){
     const std::string uri="file:///fixture/readme.md";
     const auto deadline=[]{return std::chrono::steady_clock::now()+5s;};
@@ -153,6 +186,8 @@ int main(int argc,char** argv){
         idle_exit(argv,"idle-exit",0);idle_exit(argv,"idle-error",17);
 #ifndef _WIN32
         idle_exit(argv,"idle-signal",std::nullopt);
+        buffered_exit(argv);
+        inherited_output(argv);
         interrupted_read(argv);
 #endif
         for(const auto* mode:{"duplicate","bad-schema","unknown-id","modern-request","modern-input-required","flood","closed","timeout"})failure(argv,mode);
