@@ -54,7 +54,7 @@ export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
     assert.ok(lstatSync(portFile).mtimeMs>=started-100);
     const port=Number(readFileSync(portFile,"utf8").split("\n")[0]);
     assert.ok(port>0&&port<65536);
-    await driveSidebar(chromium,port,editor,version);
+    await driveSidebar(chromium,port,editor,version,prefix+".sqlite");
   }finally{
     editor.release.resolve();
     if(child&&!exited){
@@ -69,7 +69,7 @@ export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
   assert.equal(await done,0);
 }
 
-export async function driveSidebar(chromium,port,editor,version){
+export async function driveSidebar(chromium,port,editor,version,file){
   const code=await chromium.connectOverCDP("http://127.0.0.1:"+port,{timeout:5000});
   let frame;
   for(let i=0;i<80&&!frame;i++){
@@ -108,4 +108,24 @@ export async function driveSidebar(chromium,port,editor,version){
   assert.ok((await q("model").locator("option").allTextContents()).includes("alternate-test"));
   assert.equal(await q("model").inputValue(),"handoff-test");
   console.log("EDITOR MODEL RETRY PASS",version);
+  if(!editor.delayCatalogue)return;
+  await q("prompt").fill(editor.prompts[2]);
+  await send(2);
+  const {ledger,checkEditorUsage}=await import("./check-edge-usage.mjs");
+  const session=await q("sessions").inputValue();
+  assert.ok(session);
+  const ready=q("inspector-metrics").locator("details.turn-usage").nth(2);
+  await ready.waitFor({state:"attached",timeout:5000});
+  const recorded=ledger(file,session);
+  const calls=recorded.map(turn=>turn.calls.map(c=>[c.input,c.output,c.cache]));
+  assert.deepEqual(calls,[[[101,10,20]],[[102,10,0]],[[103,10,null]]]);
+  const totals=await checkEditorUsage(frame,file,session);
+  await q("new").click({timeout:5000});
+  await ready.waitFor({state:"detached",timeout:5000});
+  assert.notEqual(await q("sessions").inputValue(),session);
+  await q("sessions").selectOption(session,{timeout:5000});
+  await ready.waitFor({state:"attached",timeout:5000});
+  assert.deepEqual(await checkEditorUsage(frame,file,session),totals);
+  editor.usage={session,recorded,totals};
+  console.log("EDITOR USAGE REOPEN PASS",version,JSON.stringify(totals));
 }

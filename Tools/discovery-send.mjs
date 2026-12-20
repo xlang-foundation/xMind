@@ -10,9 +10,14 @@ for(let i=1;i<=sampleSize;i++){
 
 export function discoveryPeer(editor){
   let reads=0,closed=false;
-  const prompts=editor?questions.slice(0,2):questions;
-  if(editor)Object.assign(editor,{prompts,replies:answers.slice(0,2),retry:Promise.withResolvers(),release:Promise.withResolvers()});
+  const prompts=editor?questions.slice(0,editor.delayCatalogue?3:2):questions;
+  if(editor)Object.assign(editor,{prompts,replies:answers.slice(0,prompts.length),retry:Promise.withResolvers(),release:Promise.withResolvers()});
   return {
+    usage(step){
+      if(!editor?.delayCatalogue)return;
+      return {prompt_tokens:100+step,completion_tokens:10,total_tokens:110+step,
+        ...(step===3?{}:{prompt_tokens_details:{cached_tokens:step===1?20:0}})};
+    },
     async models(res){
       if(++reads===1){
         res.once("close",()=>{closed=true;});
@@ -42,7 +47,7 @@ export function discoveryPeer(editor){
       if(step===2)assert.ok(body.messages.some(m=>m.role==="assistant"&&m.content.includes(answers[0])));
       return {content:answers[step-1]};
     },
-    audit(db,calls){
+    async audit(db,calls,cli,scoped){
       assert.equal(calls,prompts.length);
       assert.equal(reads,2);
       assert.ok(closed);
@@ -55,6 +60,23 @@ export function discoveryPeer(editor){
         assert.deepEqual(messages.all(role,runs[0].session_id).map(m=>m.content),expected);
       assert.equal(db.prepare("SELECT count(*) AS n FROM session_inbox").get().n,0);
       assert.equal(db.prepare("SELECT count(*) AS n FROM operations").get().n,0);
+      if(editor?.delayCatalogue){
+        const {session,recorded,totals}=editor.usage;
+        assert.equal(session,runs[0].session_id);
+        const [{summary,turns}]=await cli([...scoped,"usage",session,"--json"]);
+        assert.deepEqual(turns.map(t=>t.run_id),runs.map(r=>r.id));
+        const fields=r=>[r.input,r.output,r.cache,r.ms,r.ttft];
+        assert.deepEqual(turns.map(t=>t.requests.map(fields)),
+          recorded.map(t=>t.calls.map(c=>fields({...c,cache:c.cache??undefined,ttft:c.first??undefined}))));
+        assert.deepEqual([summary.turns,summary.requests,summary.retries],[3,3,0]);
+        assert.deepEqual([summary.input.value,summary.output.value,summary.total.value],[306,30,336]);
+        assert.deepEqual(summary.cache,{value:20,reported:2,partial:true});
+        assert.equal(summary.cache_rate_requests,2);
+        assert.ok(Math.abs(summary.cache_rate_percent-100*20/203)<1e-9);
+        assert.equal(summary.model_ms.value,totals.modelMs);
+        assert.equal(summary.elapsed_ms.value,totals.wallMs);
+        console.error("EDITOR CLI RECEIPTS PASS",session);
+      }
       console.error("DISCOVERY SEND JOURNAL PASS",runs[0].session_id,runs.length,runs[editor?0:2].id,runs.at(-1).id);
     }
   };

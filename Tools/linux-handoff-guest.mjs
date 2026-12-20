@@ -446,7 +446,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       },
       {
         choices: [],
-        usage: repositoryTest?.usage?.(step) ?? {
+        usage: repositoryTest?.usage?.(step) ?? discovery?.usage(step) ?? {
           prompt_tokens: 100 + step,
           completion_tokens: 10,
           total_tokens: 110 + step,
@@ -801,7 +801,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
       if(context){try{return await context.audit(db,calls,cli,scoped);}finally{db.close();}}
-      if(discovery){try{return discovery.audit(db,calls);}finally{db.close();}}
+      if(discovery){try{return await discovery.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
       if(browserTest){try{return await browserTest.audit(db,calls,cli,scoped);}finally{db.close();if(linuxBrowser)await browserTest.dispose();}}
       if(server){try{return await server.audit(db,calls,cli,scoped);}finally{db.close();}}

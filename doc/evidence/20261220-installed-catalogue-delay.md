@@ -49,3 +49,43 @@ after 30.541 s. Retry was available and the saved model stayed selected.
 This probe did not submit a live chat. The previous CantorServe HTTP
 503 inference failure remains open. Linux x64 and Windows were outside
 this test.
+
+## Installed editor and CLI accounting after reopening a session
+
+The delay mode now adds a third prompt after the list recovers. Run the
+same commands above on 0.1.170. Use the expanded sidebar in a real VS
+Code process and compare the native CLI against the same session. This
+test creates an empty conversation, waits for the previous metrics to
+disappear, switches back and checks the expanded rows again. It does
+not restart the application. The peer rejects extra model requests.
+
+| Request | Input | Output | Cached input |
+| --- | ---: | ---: | ---: |
+| 1 | 101 | 10 | 20 |
+| 2 | 102 | 10 | 0 |
+| 3 | 103 | 10 | omitted |
+
+The expected session totals are 306 input, 30 output, 336 total and
+≥20 cached. The CLI hit rate has denominator 203 because only two
+requests supplied cache counts. The editor check reads the native
+journal independently and verifies request rows, time to first token,
+durations, the cache coverage note and session totals. CLI checks
+compare the run IDs, per-request counts and timings, totals, cache
+coverage and hit rate. Each turn has one request in this case.
+
+The initial editor checks passed in editor1637 and
+sidebar-20261220T161706Z-44300. The first CLI check (editor1639)
+expected JSON null for an absent cache count. SQLite returned null
+but the CLI omitted the optional field per the
+[usage schema](../session-usage-v1.schema.json). The corrected check
+expects an absent value here and numeric zero on request 2.
+
+Both final checks passed with unchanged inputs and matching totals.
+
+| Platform | Evidence | Session |
+| --- | --- | --- |
+| Mac ARM64 | editor1640 | b0cb9f4c7619c2cd84447071437a4956 |
+| Linux ARM64 | sidebar-20261220T161853Z-46587 | 4c844f694c4d723ee3287f958058c17a |
+
+Linux also passed the install, rollback and uninstall checks. These are
+controlled provider receipts. Live provider reconciliation remains open.

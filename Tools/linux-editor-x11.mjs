@@ -128,7 +128,7 @@ try{
  const status=JSON.parse(fs.readFileSync("/tmp/ready","utf8"));
  assert.ok(status.opened&&status.installed&&status.version===version);
  console.error("LINUX SIDEBAR OPEN",status.version);
- await driveSidebar(chromium,9230,editor,status.version);
+ await driveSidebar(chromium,9230,editor,status.version,"/tmp/state.sqlite");
  fs.writeFileSync("/tmp/finish","done");
  assert.deepEqual(await finished,[0,null]);
  if(previous){

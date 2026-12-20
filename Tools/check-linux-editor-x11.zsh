@@ -39,7 +39,7 @@ fetch "$code" 29b3a13fb1e730602330c96406a97a3afb57f95c9ec5d20e9fb59acd4b639404 \
 read -r name relative digest < "$tools/linux-vue-packages.txt"
 [[ $name == busybox-static ]]
 fetch "${relative:t}" "$digest" "https://deb.debian.org/debian/$relative"
-scripts=(application-client-v1.mjs linux-handoff-guest.mjs open-vscode-ui.cjs editor-discovery.mjs discovery-send.mjs linux-editor-x11.mjs)
+scripts=(check-edge-usage.mjs application-client-v1.mjs linux-handoff-guest.mjs open-vscode-ui.cjs editor-discovery.mjs discovery-send.mjs linux-editor-x11.mjs)
 shasum -a256 "$base.cpio" "$image" "$init" "$binary" chromium.cpio "$code" "$vsix" \
   "$tools"/{linux-contract-vm.swift,check-linux-editor-x11.zsh,linux-browser-pack.zsh,linux-editor-x11-packages.txt} \
   "${(@)scripts/#/$tools/}" "$root/extensions/vscode/scripts/verify-installed-client.mjs" \
@@ -82,7 +82,11 @@ for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' '
   grep -F "$line" "$tag.serial"
 done
 grep -F "EDITOR FIRST TURN PASS $version" "$tag.out"
-if [[ $delay == true ]]; then grep -F "EDITOR RETRY DELAY PASS $version" "$tag.out"; fi
+if [[ $delay == true ]]; then
+  grep -F "EDITOR RETRY DELAY PASS $version" "$tag.out"
+  grep -F "EDITOR CLI RECEIPTS PASS" "$tag.serial"
+  grep -F "EDITOR USAGE REOPEN PASS $version" "$tag.out"
+fi
 grep -F "EDITOR MODEL RETRY PASS $version" "$tag.out"
 if [[ $# == 9 ]];then grep -F "EDITOR ROLLBACK PASS $8" "$tag.serial";fi
 grep -F 'EDITOR UNINSTALL PASS' "$tag.serial"
