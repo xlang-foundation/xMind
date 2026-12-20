@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Command arguments and order — 2026-12-20
+
+The [literal command replay](evidence/20261220-literal-commands.md)
+passed the original two-program prompt in Mac Edge. Both program
+outputs matched their receipts. Mac and Linux ARM64 passed the
+focused command restrictions and application CLI checks.
+The live runs use Default permissions in the existing Vue workspace.
+
 ## C++ project generation in Edge — 2026-12-20
 
 The [GCD exercise](evidence/20261220-gcd.md) produced three files.

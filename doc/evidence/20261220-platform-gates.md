@@ -11,6 +11,8 @@ backend or a Linux desktop.
 The [C++ project trial](20261220-gcd.md) records the failed test
 build on both targets, independent CLI results and the subsequent
 prompt and application CLI checks. Full project qualification remains open.
+The [command follow-up](20261220-literal-commands.md) covers argument
+preservation and ordered launches after both programs were built.
 
 | Gate | Mac evidence | Linux evidence | Remaining proof |
 | --- | --- | --- | --- |

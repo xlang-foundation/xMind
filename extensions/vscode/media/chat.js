@@ -141,6 +141,7 @@ const draftProgressLabels=new Map([
 const rejectedProposalLabels=new Map([
   ['rebuild_required','xMind skipped the executable because its source changed. Rebuild before testing.'],
   ['unexpected_arguments','xMind skipped the command because it included extra arguments. No command ran.'],
+  ['command_scope_mismatch','xMind skipped an action that did not match the requested command sequence or arguments. No new command ran.'],
   ['build_failed','xMind skipped the executable because its build failed. Rebuild before testing.'],
   ['create_end','A new file lacked a complete block ending with END_CREATE. xMind skipped the entire proposal.'],
   ['create_sequence','The new file list contained an invalid path, a duplicate, extra text or too many files. xMind skipped the entire proposal.'],

@@ -1,6 +1,7 @@
 #include "../apps/requested_source.hpp"
 #include "../apps/source_observation.hpp"
 #include "../apps/work_plan.hpp"
+#include "../apps/command_replay.hpp"
 #include "../src/cantorserve_actions.hpp"
 #ifdef NDEBUG
 #undef NDEBUG
@@ -8,6 +9,72 @@
 #include <cassert>
 
 int main() {
+    {
+        using namespace agentflow;
+        using Json=nlohmann::json;
+        int launches=0;
+        auto attempt=[&](CommandReplay& replay,std::string exe,Json argv,int status=0){
+            ModelToolCall call{"proposal","run_command",Json{{"executable",exe},{"arguments",argv}}.dump()};
+            return replay.invoke(call,true,[&]{
+                return Json{{"operation_id",std::to_string(++launches)},{"termination","exited"},
+                            {"process_tree_retired",true},{"exit_code",status}};
+            },[](auto,bool){assert(false);});
+        };
+        const auto none=Json::array();
+        CommandReplay pair;
+        pair.observe_request("Run ./unit and ./Calc 48 18 now. Report the actual output of both programs. No compilation or edits.");
+        auto refused=[](const Json& result){
+            assert(result.at("executed")==false && result.at("error").at("code")=="command_scope_mismatch");
+        };
+        refused(attempt(pair,"./Calc",none));
+        refused(attempt(pair,"./Calc",{"48","18"}));
+        refused(attempt(pair,"./unit",{"48","18"}));
+        assert(launches==0);
+        assert(attempt(pair,"./unit",none).at("exit_code")==0);
+        refused(attempt(pair,"./Calc",none));
+        refused(attempt(pair,"./Calc",{"18","48"}));
+        refused(attempt(pair,"./calc",{"48","18"}));
+        refused(attempt(pair,"sh",{"-c","./Calc 48 18"}));
+        assert(launches==1);
+        assert(attempt(pair,"./Calc",{"48","18"}).at("exit_code")==0);
+        refused(attempt(pair,"./unit",none));
+        CommandReplay exact;
+        exact.observe_request("Run exactly ./unit and show its output.");
+        assert(attempt(exact,"./unit",none).at("exit_code")==0);
+        refused(attempt(exact,"./Calc",{"48","18"}));
+        assert(launches==3);
+        auto offered=[](const CommandReplay& replay){
+            ModelRequest request;
+            request.tools={{"run_command","","{}"},{"run_validation","","{}"},{"edit_file","","{}"},
+                           {"read_command_output","","{}"}};
+            replay.defer_execution(request);
+            std::vector<std::string> names;
+            for(const auto& tool:request.tools)names.push_back(tool.name);
+            return names;
+        };
+        assert(offered(exact)==std::vector<std::string>{"read_command_output"});
+        CommandReplay direct;
+        direct.observe_request("Please run ./bin/Calc -5 00. Show the actual stdout and exit code.");
+        assert((offered(direct)==std::vector<std::string>{"run_command","read_command_output"}));
+        refused(attempt(direct,"./bin/Calc",{"-5","0"}));
+        auto failure=[](){return Json{{"error",{{"code","validation_unavailable"}}}};};
+        auto notify=[](auto,bool){assert(false);};
+        ModelToolCall proposal{"id","run_command",R"({"executable":"./bin/Calc","arguments":["-5","00"]})"};
+        assert(direct.invoke(proposal,true,failure,notify)==failure());
+        for(const auto& other:{"run_validation","edit_file","dev_server"})
+            refused(direct.invoke({"id",other,"{}"},true,[]()->Json{assert(false);return {};},notify));
+        assert(attempt(direct,"./bin/Calc",{"-5","00"},2).at("exit_code")==2);
+        refused(attempt(direct,"./bin/Calc",{"-5","00"}));
+        assert(launches==4);
+        for(auto prompt:{"Do not run ./unit.","Run ./unit and then fix it.","Run ./unit && ./other.",
+                         "Run ./unit twice.","Build and run ./unit.","Run ./unit. Then run ./unit --help.",
+                         "Run ./unit and ./unit.","Run ./unit and show its output then edit main.cpp.",
+                         "Run ./unit 'two words'.","Run ./unit 5?"}){
+            CommandReplay general;
+            general.observe_request(prompt);
+            assert(offered(general).size()==4);
+        }
+    }
     {
         using namespace agentflow;
         ModelRequest request;

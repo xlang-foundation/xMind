@@ -8,6 +8,7 @@
 #include <set>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace agentflow {
 // One run only. Match literal argv or profile, ignoring model call IDs.
@@ -21,6 +22,74 @@ class CommandReplay {
     std::string no_argument_program_;
     bool direct_invocation_=false;
     std::string exit_request_, compile_operation_;
+
+    // Only constrain proposals. Never turn text into a dispatch, shell
+    // expansion or approval. Compare original bytes, including case.
+    struct Launch {std::string executable; std::vector<std::string> arguments;};
+    std::vector<Launch> requested_;
+    std::size_t next_=0;
+    static std::vector<Launch> launch_scope(std::string_view lower,std::string_view original){
+        if(lower.size()!=original.size()||lower.size()>4096||!lower.starts_with("run "))return {};
+        lower.remove_prefix(4);
+        original.remove_prefix(4);
+        const bool exact=lower.starts_with("exactly ");
+        if(exact){lower.remove_prefix(8);original.remove_prefix(8);}
+        // Only simple workspace invocations. Leave requests involving
+        // shell syntax, quoting, edits or other steps to existing policy.
+        if(!lower.starts_with("./")||lower.find_first_not_of(
+            "abcdefghijklmnopqrstuvwxyz0123456789_./+-= ")!=lower.npos)return {};
+        while(lower.ends_with(' '))lower.remove_suffix(1);
+        if(lower.ends_with('.'))lower.remove_suffix(1);
+        const auto report=std::min({lower.find(". show "),lower.find(". report "),
+                                    lower.find(" and show "),lower.find(" and report ")});
+        if(report!=lower.npos){
+            auto tail=lower.substr(report);
+            for(std::string_view restriction:{". no compilation or edits",". no edits",". no compilation",". do not rebuild"})
+                if(tail.ends_with(restriction)){tail.remove_suffix(restriction.size());break;}
+            tail.remove_prefix(tail.starts_with(". ")?2:5);
+            while(!tail.empty()){
+                const auto end=tail.find(' ');
+                const auto word=tail.substr(0,end);
+                constexpr std::string_view words=" show report me the its their actual of both programs and output outputs stdout stderr exit code codes status results ";
+                if(word.empty()||words.find(" "+std::string(word)+" ")==words.npos)return {};
+                if(end==tail.npos)break;
+                tail.remove_prefix(end+1);
+            }
+            lower=lower.substr(0,report);
+        }
+        if(lower.ends_with(" now"))lower.remove_suffix(4);
+        std::vector<Launch> launches;
+        while(!lower.empty()){
+            const auto split=lower.find(" and ./");
+            auto command=lower.substr(0,split);
+            const auto space=command.find(' ');
+            auto name=command.substr(0,space);
+            if(!name.starts_with("./")||name.size()<3||name.ends_with('.')||name.ends_with('/')||
+               name.find("..")!=name.npos||name.find("//")!=name.npos||launches.size()>=8)return {};
+            Launch item{std::string(original.substr(0,name.size())),{}};
+            for(std::size_t pos=name.size();pos<command.size();){
+                ++pos;
+                const auto end=command.find(' ',pos);
+                const auto arg=command.substr(pos,end-pos);
+                if(arg.empty()||arg=="-"||arg=="and"||arg=="then"||item.arguments.size()>=64)return {};
+                if(!exact && !arg.starts_with('-') && !arg.starts_with("./") &&
+                   (arg.find_first_of("0123456789")==arg.npos || arg.find_first_not_of("0123456789.+")!=arg.npos))return {};
+                item.arguments.emplace_back(original.substr(pos,arg.size()));
+                pos+=arg.size();
+            }
+            // Repeated invocations may be intentional. Leave retry handling
+            // to the existing replay policy instead of consuming a skip.
+            for(const auto& prior:launches)
+                if(prior.executable==item.executable && prior.arguments==item.arguments)return {};
+            launches.push_back(std::move(item));
+            if(split==lower.npos)break;
+            lower.remove_prefix(split+5);
+            original.remove_prefix(split+5);
+        }
+        // Preserve the older no-argument and rebuild policy for bare runs.
+        if(!exact && report==lower.npos && launches.size()==1 && launches.front().arguments.empty())return {};
+        return launches;
+    }
 
     static std::string package_scope(std::string_view task){
         for(auto broad:{"all tests","all the tests","entire suite","full suite","whole suite","all packages"})
@@ -549,6 +618,8 @@ public:
         command_requested_=edit_first_ || task.starts_with("run ") || task.starts_with("execute ") ||
             task.starts_with("build and run ") || task.starts_with("compile and run ");
         const auto question=task.substr(0,task.find("\n\nattached workspace files:"));
+        requested_=launch_scope(question,command_instruction(prompt).substr(0,question.size()));
+        next_=0;
         auto mentions=[&](std::string_view word){return question.find(word)!=question.npos;};
         test_and_example_=(mentions("built-in test")||mentions("self-test")||mentions("self test")) &&
             (mentions("demonstrat")||mentions("example")||mentions("sample"));
@@ -567,6 +638,11 @@ public:
         explain_output_=command_requested_ && question.find("explain why")!=question.npos;
     }
     void defer_execution(ModelRequest& request) const {
+        if(!requested_.empty()){
+            std::erase_if(request.tools,[&](const auto& tool){
+                return tool.name!="read_command_output" && (tool.name!="run_command" || next_>=requested_.size());
+            });
+        }
         if(!edit_first_||file_changes_||request.messages.empty())return;
         const auto removed=std::erase_if(request.tools,[](const auto& tool){
             return tool.name=="run_command"||tool.name=="run_validation"||tool.name=="dev_server";
@@ -791,6 +867,12 @@ public:
     }
     std::string guidance() const {
         auto info=command_guidance();
+        if(!requested_.empty()){
+            if(next_==requested_.size())info+=" All requested launches have recorded exits. Report the observed results only. Do not propose another command.";
+            else info+=" Match program "+std::to_string(next_+1)+" of "+std::to_string(requested_.size())+
+                       " in the current request and every argument in order, including case. "
+                       "Do not use commands from previous turns. Propose only one command for review at a time.";
+        }
         if(latest_signal_&&(!file_changes_||exit_after_write_))
             info+=" The recorded signal applies to the launched process. It does not establish that a child crashed "
                   "or that a warning caused the failure. For a result request, briefly report the exit code, signal, "
@@ -947,6 +1029,16 @@ public:
     template<class Dispatch,class Notice>
     Json invoke(const ModelToolCall& call, bool single, Dispatch dispatch, Notice notice) {
         const auto id = key(call);
+        const bool scoped=!requested_.empty() && call.name!="read_command_output";
+        if(scoped){
+            const auto args=Json::parse(call.arguments_json,nullptr,false);
+            if(next_>=requested_.size() || id.empty() || call.name!="run_command" ||
+               args.at("executable")!=requested_[next_].executable ||
+               args.at("arguments")!=Json(requested_[next_].arguments))
+                return {{"executed",false},{"error",{{"code","command_scope_mismatch"},
+                    {"message",next_>=requested_.size()?"No command ran. Report the existing results without further launches.":
+                        "No command ran. Match the next program and every argument in the latest request exactly, in order."}}}};
+        }
         if(!id.empty()&&!test_package_.empty()&&call.name=="run_command"&&outside_package(Json::parse(call.arguments_json)))
             return {{"executed",false},{"error",{{"code","test_scope_mismatch"},
                 {"message","No process started. Use only the requested test selector "+test_package_+" or clarify the command."}}}};
@@ -1042,6 +1134,8 @@ public:
             return result;
         }
         const auto code = exit_code(result);
+        if(scoped && code && !result.contains("skipped") && (!result.contains("executed")||result["executed"]==true))
+            ++next_;
         if(!code || *code!=0)check_.reset();
         if (!code) return result;
         latest_exit_=*code;
