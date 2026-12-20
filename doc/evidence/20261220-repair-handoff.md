@@ -66,4 +66,51 @@ In repair1016 the driver saw the previous approval before it retired.
 It now waits for that operation's control to disappear. Runs 1017 and
 1018 passed before adding the parent status checks. The separate live
 Mac lookup in discovery1018 returned 504 after 10,061 ms. Live
-CantorServe repair and a Mac-native replay remain unverified.
+CantorServe repair remains unverified.
+
+## Mac and Linux replay 1023
+
+[macOS 26.7.3 ARM64](20261220-mac1023.receipts) and
+[Linux 6.12 ARM64 guest](20261220-linux1023.receipts) each passed
+three turns in external headless Edge. The same scripted model required
+the failed test name, the exit code and structured counts for the exact
+preceding tool call. Both retained the failed command before the edit.
+The independent six tests and 303 numerical comparisons passed on both.
+
+Mac attempts 1020 and 1021 exposed an incorrect test assumption.
+The 847-byte stdout had a 768-byte tail starting at offset 79. It omitted
+the summary line. The structured result still contained one failure.
+Both runs stopped before repair. Run 1022 passed after correcting the
+assertion. Run 1023 repeated the check after fixture error handling changes.
+The existing Vue checkout had identical Git diff and status hashes before
+and after. Live model discovery in Edge returned HTTP 504 in 10,030 ms.
+
+The Mac test executable uses the existing native build with a test-only
+libcurl transport restricted to loopback HTTPS and a disposable CA.
+Peer and host verification stay enabled. The installed runtime and system
+trust settings are unchanged. Run from the repository with absolute paths
+to the trusted Ninja build, SDK bin and existing benchmark state directory.
+The latter contains ui, vue-benchmark and playwright-core in node_modules.
+Use OpenSSL 3 and keep the three clamp fixture paths free.
+
+```sh
+repo=$PWD
+zsh Tools/build-mac-stall.zsh "$build" --handoff
+(
+  cd "$state" || exit 1
+  export OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl
+  node "$repo/Tools/check-mac-handoff.mjs" "$build/Native/xmind-handoff-only" \
+    "$sdk" "$repo/views/browser" >mac.result 2>mac.console &&
+  node "$repo/Tools/handoff-edge.mjs" --verify mac.console mac.result
+)
+for platform in mac linux; do
+  record="doc/evidence/20261220-${platform}1023.receipts"
+  node Tools/handoff-edge.mjs --verify "$record" "$record"
+done
+```
+
+Linux reused cli1019.cpio (the Linux application test image above)
+and retry1013.ui. Mac executable SHA-256 values follow.
+
+- Original 7c2f31554f6e334ecc690f979791df258905dc3a84fa4490e28e67c959428271
+- Test 6dba2b6d97d8e61d217da5ba007eff22bcfd8c65831406d9b926147d27052e71

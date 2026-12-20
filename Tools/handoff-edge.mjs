@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-export async function handoffEdge(chromium) {
+export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port = 56385 } = {}) {
   const browser = await chromium.launch({
     channel: "msedge",
     headless: true,
@@ -9,7 +9,7 @@ export async function handoffEdge(chromium) {
   const p = await browser.newPage({ viewport: { width: 1500, height: 940 } });
   p.setDefaultTimeout(7500);
   try {
-    await p.goto("http://127.0.0.1:56385/ui/");
+    await p.goto("http://127.0.0.1:" + port + "/ui/");
     let session, first;
     const allow = async (name, ...targets) => {
       await p
@@ -36,7 +36,7 @@ export async function handoffEdge(chromium) {
       if (name === "Allow command") {
         const argv = visible.match(/Executable and literal argument vector\s*(\[[^\]]+\])/);
         assert.ok(argv, "Missing literal argument vector");
-        assert.deepEqual(JSON.parse(argv[1]), ["/usr/bin/node", "--test", ...targets]);
+        assert.deepEqual(JSON.parse(argv[1]), [nodePath, "--test", ...targets]);
       } else assert.ok(visible.includes("Math.max"));
       for (const path of targets) assert.ok(visible.includes(path), "Missing approval target " + path);
       assert.equal(await p.locator("#access-mode").inputValue(), "default");

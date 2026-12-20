@@ -1,0 +1,78 @@
+// Run from the private benchmark state directory. Never use a personal profile.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { lstatSync, realpathSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, dirname, join } from "node:path";
+import { handoff } from "./linux-handoff-guest.mjs";
+import { handoffEdge } from "./handoff-edge.mjs";
+
+const [program, sdk, web] = process.argv.slice(2);
+assert.equal(process.platform, "darwin");
+assert.equal(basename(program), "xmind-handoff-only");
+process.umask(0o077);
+const dir = process.cwd(), root = join(dir, "vue-benchmark");
+assert.equal(realpathSync(root), root);
+for (const name of ["clamp.cjs", "clamp.test.cjs", "reversed.test.cjs"])
+  assert.equal(lstatSync(join(root, name), { throwIfNoEntry: false }), undefined);
+for (const key of Object.keys(process.env))
+  if (key.startsWith("XMIND_")) delete process.env[key];
+const { chromium } = createRequire(join(dir, "package.json"))("playwright-core");
+const prefix = join(dir, "handoff-" + randomBytes(10).toString("hex"));
+const db = prefix + ".sqlite", ca = prefix + ".crt", secret = prefix + ".key";
+const pem = execFileSync(process.env.OPENSSL || "openssl", [
+  "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+  "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-addext",
+  "subjectAltName=IP:127.0.0.1", "-keyout", "/dev/stdout", "-out", "/dev/stdout",
+], { encoding: "utf8" });
+const tls = { key: pem.match(/-----BEGIN PRIVATE KEY-----[^]+?-----END PRIVATE KEY-----/)[0],
+  cert: pem.match(/-----BEGIN CERTIFICATE-----[^]+?-----END CERTIFICATE-----/)[0] };
+const files = new Map(), disposable = [];
+let fixture, child, finished, deadline;
+const stop = () => child?.kill();
+try {
+  for (const [path, data] of [[ca, tls.cert + "\n"], [secret, randomBytes(64)]]) {
+    writeFileSync(path, data, {flag:"wx"});
+    disposable.push(path);
+  }
+  const nodePath = realpathSync(process.execPath);
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files});
+  child = spawn(program, ["serve", "--workspace", root, "--db", db,
+    "--modules", sdk + "/modules", "--stdlib", sdk + "/lib/python3.14",
+    "--web-assets", dir + "/ui", "--web-module-dir", web,
+    "--web-packages", sdk + "/lib/worldsense-site-packages",
+    "--workspace-edits", "approved", "--web-commands", "approved",
+    "--port", "0", "--web-port", "0", "--web-provider-base", fixture.base],
+    { cwd: dirname(program), env: {...process.env, XMIND_AUTH_TOKEN:fixture.auth,
+      XMIND_CREDENTIAL_KEY_FILE:secret, XMIND_HANDOFF_CA:ca}, stdio:["ignore","pipe","inherit"] });
+  finished = once(child, "close");
+  deadline = setTimeout(stop, 90000);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  let output = "";
+  child.stdout.on("data", chunk => { output += chunk; });
+  await fixture.configure(child);
+  const port = Number(output.match(/http:\/\/127\.0\.0\.1:(\d+)\/ui\//)?.[1]);
+  assert.ok(port, "No local web address");
+  await handoffEdge(chromium, {nodePath, port});
+  await fixture.close();
+} catch (error) {
+  throw fixture?.failure ?? error;
+} finally {
+  clearTimeout(deadline);
+  stop();
+  const force = setTimeout(() => child?.kill("SIGKILL"), 3000);
+  await finished;
+  clearTimeout(force);
+  fixture?.dispose();
+  for (const path of disposable) unlinkSync(path);
+  for (const [name, expected] of files) {
+    const file = join(root, name);
+    const stat = lstatSync(file, {throwIfNoEntry:false});
+    if (!stat) continue;
+    assert.ok(stat.isFile() && expected.includes(readFileSync(file, "utf8")), "Unexpected contents left in " + file);
+    unlinkSync(file);
+  }
+}
