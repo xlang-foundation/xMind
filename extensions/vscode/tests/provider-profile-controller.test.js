@@ -195,3 +195,19 @@ test('disposing or changing backend cannot publish late discovery or send a pend
  const controller=new ProviderProfileController({providerProfiles:async()=>registry(),discoverProfileModels:()=>pending,saveProviderProfile:async()=>{writes++;}},value=>posted.push(value),()=>current);
  const discovery=controller.discover('synthetic-pending-key','','anthropic.messages');await new Promise(resolve=>setImmediate(resolve));const count=posted.length;current=false;release({models:[{id:'fixture-claude'}]});await discovery;assert.equal(posted.length,count);assert.equal(controller.draft,undefined);assert.equal(writes,0);controller.dispose();
 });
+
+test('a discarded discovery cannot replace a newer catalogue or retry a late failure',async()=>{
+ for(const failure of [false,true]){
+  const posted=[];let finish,calls=0;
+  const first=new Promise((resolve,reject)=>{finish=()=>failure?reject(Object.assign(Error('late'),{status:503})):resolve({models:[{id:'old'}]});});
+  const controller=new ProviderProfileController({providerProfiles:async()=>registry(),discoverProfileModels:async()=>++calls===1?first:{models:[{id:'current'}]}},m=>posted.push(m));
+  try{
+   await controller.refresh();
+   const lookup=controller.discover(undefined,'openai','openai.responses');
+   controller.discardDiscovery();
+   await lookup;await controller.discover(undefined,'openai','openai.responses');
+   const count=posted.length;finish();await new Promise(resolve=>setImmediate(resolve));
+   assert.deepEqual(controller.choice().ids,['current']);assert.equal(calls,2);assert.equal(posted.length,count);
+  }finally{finish();controller.dispose();}
+ }
+});

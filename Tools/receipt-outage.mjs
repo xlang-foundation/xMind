@@ -10,11 +10,23 @@ export async function outage(){
   const key=randomBytes(32).toString('hex');
   let calls=0,port;
   const retry=existsSync('/check-restored-usage.mjs');
+  const slowCatalogue=existsSync('/slow-catalogue');
+  let catalogues=0,lateReply=false;
   copyFileSync('/outage.crt','/etc/ssl/certs/ca-certificates.crt');
   const peer=createServer({key:readFileSync('/outage.key'),cert:readFileSync('/outage.crt')},(req,res)=>{
 
     if(req.method==='GET'&&req.url==='/v1/models'){
       req.resume();
+      if(slowCatalogue&&++catalogues===2){
+        console.error('VUE CATALOGUE pending '+Date.now());
+        setTimeout(()=>{
+          res.writeHead(200,{'Content-Type':'application/json'});
+          res.end(JSON.stringify({object:'list',data:[{id:'retired-test',object:'model'}]}));
+          lateReply=true;
+          console.error('VUE CATALOGUE retired reply '+Date.now());
+        },12000);
+        return;
+      }
       res.writeHead(200,{'Content-Type':'application/json'});
       res.end(JSON.stringify({object:'list',data:[{id:'outage-test',object:'model'}]}));
       return;
@@ -74,6 +86,7 @@ export async function outage(){
     async close(){
       peer.close();peer.closeAllConnections();
       assert.equal(calls,retry?2:1);
+      if(slowCatalogue)assert.ok(lateReply&&catalogues>=2,'missing delayed catalogue');
       if(retry)(await import('./check-restored-usage.mjs')).verifyUsage(port,this.auth);
     }
   };

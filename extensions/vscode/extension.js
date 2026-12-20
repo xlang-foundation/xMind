@@ -63,6 +63,7 @@ async function activate(context) {
   let receiveSubscription,disposeSubscription;
   let contextReadyView,pendingEditorContexts=[];
   let messages = Promise.resolve();
+  let discoveryIntent;
   let reviewed = new Map();
   const approvalHistory=new ApprovalHistory();
   let sessionPermissionRequests = new Map();
@@ -840,6 +841,11 @@ async function activate(context) {
       // overwrite the observed session or display one session's response in another.
       const sendOwner=message?.type==='send'?{session:sessionId,generation,loading:loadingSession!==undefined}:undefined;
       const queuedAuthority=connection.metadata.authority_id;
+      if(message?.type==='discardProviderKey'){
+        discoveryIntent=undefined;
+        profileController?.discardDiscovery();
+      }
+      const discovery=message?.type==='saveProviderKey'?(discoveryIntent={}):undefined;
       messages = messages.then(async () => {
         let ticket=message?.type==='send'?message.ticket:undefined;
         let refreshFailed=false;
@@ -850,6 +856,7 @@ async function activate(context) {
         try {
         if (panel !== view||workspaceBackend.epoch!==workspaceEpoch) return;
         if (!message || typeof message.type !== 'string') return;
+        if(discovery&&discoveryIntent!==discovery){delete message.key;return;}
         if(queuedAuthority!==connection.metadata.authority_id)
           throw new Error('The server restarted. Review the action and try again.');
         if(selecting&&intent!==selectionIntent)return;

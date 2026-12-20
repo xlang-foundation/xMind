@@ -528,6 +528,12 @@ class BrowserController {
     if(current())await this.poll();
   }
   handle(message){
+    // Release a pending read before the serialized discard and the next Send.
+    if(message?.type==='discardProviderKey'){
+      this.discoveryIntent=undefined;
+      this.profileController?.discardDiscovery();
+    }
+    const discovery=message?.type==='saveProviderKey'?(this.discoveryIntent={}):undefined;
     // The picker already shows the new conversation. Retire the old
     // transcript and controls before waiting behind an outstanding read.
     const selecting=message?.type==='select'&&typeof message.id==='string';
@@ -579,6 +585,7 @@ class BrowserController {
         this.post({type:'submission-result',ticket,accepted,...details});ticket=undefined;
       };
       try{
+        if(discovery&&this.discoveryIntent!==discovery){delete message.key;return;}
         if(selecting&&intent!==this.selectionIntent)return;
         if(sendOwner&&(sendOwner.loading||this.loadingSession!==undefined))
           throw new Error('Conversation not loaded. Refresh before sending.');

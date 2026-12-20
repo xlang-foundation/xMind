@@ -5623,3 +5623,32 @@ test('pending HTTP error replaces first-token wait without settling or retrying 
   assert.equal(r.posted.filter(m=>['send','cancel'].includes(m.type)).length,0);
  }finally{win.close();}
 });
+
+test('model discovery dialog releases discarded requests and ignores background completion',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ const dialog=doc.getElementById('provider-settings'),save=doc.getElementById('settings-save');
+ const input=doc.getElementById('provider-key'),status=doc.getElementById('settings-status');
+ dialog.showModal=()=>{dialog.open=true;};
+ dialog.close=()=>{dialog.open=false;dialog.dispatchEvent(new win.Event('close'));};
+ const open=()=>doc.getElementById('settings').click();
+ const submit=()=>doc.getElementById('provider-form').dispatchEvent(new win.Event('submit',{cancelable:true}));
+ const done=()=>r.send({type:'settings-state',busy:false,complete:true,text:'Models fetched'});
+ try{
+  open();input.value='fixture-only';
+  done();assert.ok(dialog.open);assert.equal(input.value,'fixture-only');
+  for(const action of ['close','escape','route','profile']){
+   input.value='fixture-only';submit();
+   r.send({type:'settings-state',busy:true,text:'Fetching models…'});
+   assert.ok(save.disabled);assert.equal(input.value,'');
+   const count=r.posted.length;submit();assert.equal(r.posted.length,count);
+   if(action==='close')doc.getElementById('settings-close').click();
+   else if(action==='escape'){dialog.dispatchEvent(new win.Event('cancel'));dialog.close();}
+   else doc.getElementById(action==='route'?'provider-name':'provider-profile').dispatchEvent(new win.Event('change'));
+   assert.equal(r.posted.at(-1).type,'discardProviderKey');
+   if(!dialog.open)open();
+   assert.equal(save.disabled,false,action);assert.equal(status.textContent,'');
+   done();assert.ok(dialog.open);assert.equal(save.disabled,false);
+  }
+  input.value='fixture-only';submit();done();assert.equal(dialog.open,false);
+ }finally{win.close();}
+});

@@ -1622,3 +1622,37 @@ for(const change of ['resource','grant_id','action','revoked','duplicate','curre
   }
  }finally{view.dispose();}
 });
+
+test('discarding slow saved model discovery releases the browser command queue before the provider replies',async()=>{
+ const posted=[],state={revision:1,active:'saved',profiles:[{id:'saved',route_id:'openai.responses',provider:'openai',model:'original',revision:1}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true}]};
+ let started,reply;
+ const ready=new Promise(resolve=>{started=resolve;});
+ const waiting=new Promise(resolve=>{reply=resolve;});
+ const view=new BrowserController({providerProfiles:async()=>state,discoverProfileModels:()=>{started();return waiting;}},value=>posted.push(value));
+ view.refreshCapabilities=async()=>{};
+ view.readContext=async()=>{};
+ try{
+  const lookup=view.handle({type:'saveProviderKey',key:'',profile:'saved',route:'openai.responses'});
+  await ready;
+  let released=false;
+  const discard=view.handle({type:'discardProviderKey'}).then(()=>{released=true;});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(released,'discard waited behind the provider');
+  reply({models:[{id:'retired'}]});
+  await Promise.all([lookup,discard]);await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(view.profileController.choice(),undefined);
+  assert.ok(!posted.some(m=>m.complete||JSON.stringify(m).includes('retired')));
+ }finally{reply({models:[]});view.dispose();}
+});
+
+test('discard before dispatch suppresses a queued provider lookup and removes its key',async()=>{
+ const view=new BrowserController({},()=>{});let calls=0;
+ view.discover=async()=>{calls++;};view.refreshCapabilities=async()=>{};view.readContext=async()=>{};
+ const message={type:'saveProviderKey',key:'fixture-unsent'};
+ try{
+  const first=view.handle(message);
+  assert.equal(message.key,undefined);
+  await Promise.all([first,view.handle({type:'discardProviderKey'})]);
+  assert.equal(calls,0);
+ }finally{view.dispose();}
+});

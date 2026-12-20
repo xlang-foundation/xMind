@@ -2276,9 +2276,23 @@ class ProviderProfileController {
     if(this.state.revision===binding.expected_provider_revision&&this.state.active===binding.provider_profile_id)return false;
     this.invalidate({catalogue:true});this.present();const wire=this.wire(this.state.active);if(wire)this.post({type:'provider-wire',wire});return true;
   }
+  discardDiscovery(){
+    // Only local observation is cancelled. A read already sent to the
+    // provider can finish, but its epoch no longer owns the catalogue.
+    this.invalidate();
+    this.releaseDiscovery?.();
+  }
   async discover(key,id,route_id){
+    let release;
+    const discarded=new Promise(resolve=>{release=()=>resolve(true);});
+    this.releaseDiscovery=release;
+    try{return await Promise.race([discarded,this.discoverCatalogue(key,id,route_id)]);}
+    finally{if(this.releaseDiscovery===release)this.releaseDiscovery=undefined;}
+  }
+  async discoverCatalogue(key,id,route_id){
+    const before=this.epoch;
     if(!this.state&&!await this.refresh())return false;
-    if(this.disposed||!this.state)return true;
+    if(this.epoch!==before||this.disposed||!this.state)return true;
     this.invalidate({catalogue:true});const epoch=this.epoch;
     try{
       if(!this.current(epoch))return true;
@@ -2301,6 +2315,7 @@ class ProviderProfileController {
       let captured=this.binding(id);const savedCredential=!!saved&&key===undefined;let catalogue;
       try{catalogue=await this.client.discoverProfileModels(id,savedCredential?saved.route_id:route_id,key,this.state.revision);}
       catch(error){
+        if(!this.current(epoch))return true;
         // Another xMind view can update provider metadata while this page is
         // open. Saved-key discovery is read-only, so refresh once and retry
         // only while the selected profile identity and route are unchanged.

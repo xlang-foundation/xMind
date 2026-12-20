@@ -3,8 +3,8 @@
 set -euo pipefail
 setopt extendedglob
 umask 077
-[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --cleared || $6 == --cleared-retry || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
-  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--cleared|--cleared-retry|--timeout|--stall|--readonly|--stop-stall]'
+[[ ( $# == 5 || ( $# == 6 && ( $6 == --recovery || $6 == --mixed || $6 == --send || $6 == --receipt || $6 == --cleared || $6 == --cleared-retry || $6 == --cleared-discovery || $6 == --timeout || $6 == --stall || $6 == --readonly || $6 == --stop-stall ) ) ) && $2 == vue-[0-9]##T[0-9]##Z-[0-9]## ]] || {
+  print -u2 'Usage: check-linux-vue-live.zsh directory vue-stem zig Image CA-bundle [--recovery|--mixed|--send|--receipt|--cleared|--cleared-retry|--cleared-discovery|--timeout|--stall|--readonly|--stop-stall]'
   exit 2
 }
 tools=${0:A:h}
@@ -83,6 +83,12 @@ if [[ ${6:-} == --cleared* ]]; then
   tar --format=newc -cf - -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," "$tag.key" "$tag.crt" >>"$tag.add"
   rm -f "$tag.key" "$tag.crt"
   trap - EXIT
+  if [[ $6 == --cleared-discovery ]]; then
+    : >"$tag.slow"
+    tar --format=newc -cf - -s ",^$tag.slow$,slow-catalogue," "$tag.slow" >>"$tag.add"
+  fi
+  cmp ui/browser.js "$tools/../views/browser/browser.js"
+  cmp ui/client.js "$tools/../extensions/vscode/client.js"
   cmp ui/chat.js "$tools/../extensions/vscode/media/chat.js"
   cmp ui/layout.js "$tools/../views/browser/layout.js"
   tar --format=newc -cf - --no-recursion ui/{browser,chat,layout,xterm}.css ui/{browser,chat,client,layout,marked,patch-review,purify,terminal,xterm-fit,xterm}.js ui/index.html >>"$tag.add"
@@ -99,6 +105,17 @@ grep -Fxq "VUE XMIND $candidate" "$tag.receipts"
 if [[ -n ${6:-} ]]; then
   grep -q '^VUE SOURCE unchanged ' "$tag.receipts"
   grep -q "^VUE $audit PASS " "$tag.receipts"
+  if [[ $6 == --cleared-discovery ]]; then
+    # Both submissions must be accepted before the obsolete list arrives.
+    awk '
+      /^VUE CATALOGUE pending / {start=$4}
+      /^VUE DROPPED run POST 202$/ {run=NR}
+      /^VUE DROPPED queue POST 202$/ {queue=NR}
+      /^VUE CATALOGUE retired reply / {end=$5; late=NR}
+      /^VUE CATALOGUE pending / {early=NR}
+      END {exit !(early && early<run && run<queue && queue<late && end-start>=12000)}
+    ' "$tag.receipts"
+  fi
   shasum -a256 -c "$tag.inputs"
   exit 0
 fi

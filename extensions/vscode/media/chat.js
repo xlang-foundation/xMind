@@ -3708,7 +3708,7 @@ function releaseFailedAction(action,text){
       reason.textContent=text;
     }
   }else if(type==='saveProviderKey'){
-    if(settings.open){byId('settings-status').textContent=text;byId('settings-save').disabled=false;}
+    if(settings.open&&byId('settings-save').disabled)finishModelFetch(text);
   }else if(type==='context-compact'){
     if(contextSubmitting&&displayedContext&&displayedContext.session_id===action.session&&
        displayedContext.model_id===action.model&&displayedContext.head_revision===action.expected_head_revision)
@@ -4232,6 +4232,15 @@ permissionGrantsDialog.addEventListener('close',()=>{byId('permission-grants-lis
 const settings=byId('provider-settings');
 let profileState;
 let settingsProfileSelection;
+function finishModelFetch(text=''){
+  byId('settings-save').disabled=false;
+  byId('settings-status').textContent=text;
+}
+function discardModelFetch(){
+  finishModelFetch();
+  byId('provider-key').value='';
+  api.postMessage({type:'discardProviderKey'});
+}
 function savedProviders(){
   const select=byId('footer-provider');select.replaceChildren();
   const profiles=profileState?.profiles||[],active=profiles.find(value=>value.id===profileState?.active);
@@ -4262,8 +4271,8 @@ function profileRoutes(previous){
   const keyStatus=byId('provider-key-status');keyStatus.hidden=!selected;keyStatus.textContent=selected?'Saved provider key is configured on this xMind backend and will be used automatically. You do not need to enter it here.':'';
   choose.disabled=!routes.length;byId('profile-use').disabled=!selected||selected.id===profileState.active;
 }
-byId('provider-profile').onchange=()=>{settingsProfileSelection=byId('provider-profile').value;byId('provider-key').value='';byId('settings-status').textContent='';profileRoutes();api.postMessage({type:'discardProviderKey'});};
-byId('provider-name').onchange=()=>{byId('provider-key').value='';api.postMessage({type:'discardProviderKey'});};
+byId('provider-profile').onchange=()=>{settingsProfileSelection=byId('provider-profile').value;discardModelFetch();profileRoutes();};
+byId('provider-name').onchange=discardModelFetch;
 byId('profile-use').onclick=()=>{byId('provider-key').value='';api.postMessage({type:'select-provider',id:byId('provider-profile').value});};
 settings.addEventListener('close',()=>{settingsProfileSelection=undefined;});
 function openSettings(section){
@@ -4429,10 +4438,18 @@ function renderMcpResources(message){
     if(templates.length>100)row.append(node('p',`Showing 100 of ${templates.length} resource templates.`,'hint'));
   }
 }
-byId('settings-close').onclick=()=>{api.postMessage({type:'discardProviderKey'});settings.close();};
-settings.addEventListener('cancel',()=>api.postMessage({type:'discardProviderKey'}));
+byId('settings-close').onclick=()=>{discardModelFetch();settings.close();};
+settings.addEventListener('cancel',discardModelFetch);
 settings.addEventListener('close',()=>{byId('provider-key').value='';byId('settings').focus();});
-byId('provider-form').onsubmit=event=>{event.preventDefault();const key=byId('provider-key').value;byId('provider-key').value='';byId('settings-save').disabled=true;byId('settings-status').textContent='Fetching models…';api.postMessage({type:'saveProviderKey',key,...(profileState?{profile:byId('provider-profile').value,route:byId('provider-name').value}:{})});};
+byId('provider-form').onsubmit=event=>{
+  event.preventDefault();
+  if(byId('settings-save').disabled)return;
+  const key=byId('provider-key').value;
+  byId('provider-key').value='';
+  byId('settings-save').disabled=true;
+  byId('settings-status').textContent='Fetching models…';
+  api.postMessage({type:'saveProviderKey',key,...(profileState?{profile:byId('provider-profile').value,route:byId('provider-name').value}:{})});
+};
 function renderModels(models,selected){byId('model').replaceChildren();const profiles=profileState?.profiles||[],active=profiles.find(profile=>profile.id===profileState?.active),placeholderText=models.length?'Choose a model':profiles.length?(active?'Retry model discovery':'Choose a saved provider'):'Add a provider in Settings';const help=models.length?'Choose a discovered model':profiles.length?(active?'Model discovery failed; retry with the saved provider in Settings':'Choose a provider below to load models from its saved profile'):'Open Settings to add a provider and load models';const placeholder=node('option',placeholderText);placeholder.value='';placeholder.disabled=true;placeholder.selected=!models.some(model=>model.id===selected);byId('model').append(placeholder);for(const model of models){const option=node('option',model.id);option.value=model.id;option.selected=model.id===selected;byId('model').append(option);}byId('model').disabled=!models.length;byId('model').title=help;refreshSendControl();}
 window.addEventListener('message',event=>{
   if(globalThis.xMindView&&(event.source!==window||event.origin!==location.origin))return;
@@ -4695,7 +4712,16 @@ window.addEventListener('message',event=>{
   }
   else if(m.type==='permission-grants-error'){byId('permission-grants-status').textContent=m.text||'Could not load saved permissions.';}
   else if(m.type==='provider-wire'){const label=byId('provider-mode');label.textContent=m.wire==='gemini-generate-content'?'Gemini GenerateContent':m.wire==='anthropic-messages'?'Claude Messages':providerWireLabel(m.wire)||'';label.hidden=!label.textContent;}
-  else if(m.type==='settings-state'){byId('settings-status').textContent=m.text;byId('settings-save').disabled=!!m.busy;if(m.complete && settings.open)settings.close();}
+  else if(m.type==='settings-state'){
+    // Automatic catalogue refreshes must not dismiss Settings or clear an
+    // unsent key. Discarded requests may never send a terminal message.
+    if(!byId('settings-save').disabled)return;
+    if(m.busy)byId('settings-status').textContent=m.text;
+    else{
+      finishModelFetch(m.text);
+      if(m.complete&&settings.open)settings.close();
+    }
+  }
   else if(m.type==='mcp-authorization'){renderMcpSettings(m);}
   else if(m.type==='mcp-resources'){renderMcpResources(m);}
   else if(m.type==='mcp-inputs'){renderMcpInputs(m.requests);}
