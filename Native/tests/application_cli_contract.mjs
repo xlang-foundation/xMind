@@ -1134,6 +1134,9 @@ if(process.platform!=='win32'){
    const channel=data=>({encoding:'utf-8',data,byte_count:Buffer.byteLength(data),retained_bytes:Buffer.byteLength(data)});
    const empty={exit_code:0,truncated:false,stdout:channel('Test project /private/'+token+'\n'),
      stderr:channel('No tests were found!!!\n')};
+   const suite=(id,exit_code,passed,failed,skipped,state)=>command(id,{
+    exit_code,truncated:false,stdout:channel('ℹ tests 2\nℹ suites 0\nℹ pass '+passed+'\nℹ fail '+failed+
+      '\nℹ cancelled 0\nℹ skipped '+skipped+'\nℹ todo 0\nℹ duration_ms 2.73\n')},state);
    const patch={patch_id:'patch',patch_index:0,action:'move'};
    const to='src/new.ts';
    const check=(id,observation,overrides={},rpc={})=>{
@@ -1167,7 +1170,11 @@ if(process.platform!=='win32'){
     command('no-match',empty),command('partial',{...empty,truncated:true}),
     saved('saved'),saved('other-run',{run_id:'other'}),saved('bad-total',{},{total:63}),
     saved('partial-size',{stdout_bytes:33449}),saved('foreign',{operation_id:'other'}),
-    saved('rust',{},{runner:'Rust',total:3,passed:1,failed:1,skipped:1})]);
+    saved('rust',{},{runner:'Rust',total:3,passed:1,failed:1,skipped:1}),
+    ...(scenario==='outcomeHost'?[
+     suite('all-pass',0,2,0,0),suite('nonzero',1,2,0,0),suite('some-skipped',0,1,0,1),
+     suite('all-skipped',0,0,0,2),suite('failed-assertion',0,1,1,0),suite('op-failed',0,2,0,0,'failed')
+    ]:[])]);
   }
   const inboxPath='/v1/sessions/'+session_id+'/inbox';
   if(req.url===inboxPath){
@@ -1982,6 +1989,12 @@ if(process.platform!=='win32'){
        assert.equal(outcomes.state,'completed');
        assert.equal(outcomes.operations[1].change.source_path,'src/年 度.ts');
        assert.equal(outcomes.operations[4].process.exit_code,1);
+       assert.equal(outcomes.operations[4].process.test_status,'failed');
+       assert.equal(outcomes.operations[24].process.test_status,'cancelled');
+       assert.equal(outcomes.operations[25].process.test_status,'no_tests_run');
+       assert.equal(outcomes.operations[26].process.test_status,undefined);
+       assert.deepEqual(outcomes.operations.slice(33).map(op=>op.process?.test_status),
+        ['passed','failed','partial','no_tests_run','failed','failed']);
        assert.equal(outcomes.operations[24].process.termination,'exited');
        assert.deepEqual(outcomes.operations[24].process.reported_tests,{runner:'Node',total:2,passed:1,failed:0,cancelled:1,skipped:0,todo:0});
        assert.deepEqual(outcomes.operations[4].process.reported_tests,{runner:'CTest',total:2,passed:1,failed:1,skipped:0,todo:0});

@@ -1651,6 +1651,23 @@ only the lookup. An unavailable snapshot does not imply zero operations.
 The [Node client](../Tools/application-client-v1.mjs) also exports
 `readTurnOutcomes` for hosts that manage their own checkpoints.
 
+For each validated runner summary, the Node client derives
+`operation.process.test_status` in `readTurnOutcomes` and `store.outcomes`.
+The CLI JSON stays unchanged. A successful dispatch can still have a
+nonzero exit. Show each attempt in order, including failures before an edit.
+See the [repair replay](evidence/20261220-repair-handoff.md).
+
+| First matching condition | Test status |
+| --- | --- |
+| No validated runner counts | Field absent |
+| Operation outcome uncertain | `uncertain` |
+| At least one failed test | `failed` |
+| At least one cancelled test | `cancelled` |
+| Failed operation or nonzero exit | `failed` |
+| Zero passed, including a fully skipped suite | `no_tests_run` |
+| Some passed, others skipped or todo | `partial` |
+| All passed with successful operation and exit zero | `passed` |
+
 After a terminal event or a reconnect, check the scoped capability list for
 `outcomes` in `json_commands`. Use the same authenticated backend and workspace
 as the original turn. The lookup issues read-only requests and requires a

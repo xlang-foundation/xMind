@@ -1,0 +1,29 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+XMIND START /web_ui
+HANDOFF model 1
+HANDOFF CLI 479fe8c02e297586bb5f31e30a70d413 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF model 5
+HANDOFF model 6
+HANDOFF model 7
+HANDOFF model 8
+HANDOFF model 9
+HANDOFF model 10
+HANDOFF journal {"runs":[{"id":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","session_id":"479fe8c02e297586bb5f31e30a70d413","state":"completed"},{"id":"a0c0012ae8834cf6944bb530c9e49e60","session_id":"479fe8c02e297586bb5f31e30a70d413","state":"completed"},{"id":"6724660cfb2c42c8ad669a4013218bb8","session_id":"479fe8c02e297586bb5f31e30a70d413","state":"completed"}],"ops":[{"id":"451525f563748cbf86f22cb1256a1aab","run_id":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","tool":"create_file","state":"succeeded"},{"id":"a3bcf0b77f707d7bdf46976903af0c37","run_id":"a0c0012ae8834cf6944bb530c9e49e60","tool":"run_process","state":"succeeded"},{"id":"ba67f09602947d4b25fbe9236a992838","run_id":"6724660cfb2c42c8ad669a4013218bb8","tool":"run_process","state":"succeeded"},{"id":"d0935ba6f2df51bc68d5ff3482a8879c","run_id":"6724660cfb2c42c8ad669a4013218bb8","tool":"replace_file","state":"succeeded"},{"id":"d682d20f1568dac7820a7140b540c466","run_id":"6724660cfb2c42c8ad669a4013218bb8","tool":"run_process","state":"succeeded"},{"id":"6833040792b4f89961bd8e26447e11a0","run_id":"6724660cfb2c42c8ad669a4013218bb8","tool":"run_process","state":"succeeded"}],"calls":10}
+HANDOFF test outcomes 1 []
+HANDOFF test outcomes 2 [[0,5,0]] passed
+HANDOFF test outcomes 3 [[1,0,1],[0,1,0],[0,6,0]] failed passed passed
+HANDOFF PASS 3 turns 10 requests 6 tests
+XMIND WAIT /web_ui status=0
+XMIND GUEST PASS
+EDGE approve {"session":"479fe8c02e297586bb5f31e30a70d413","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"451525f563748cbf86f22cb1256a1aab"}
+EDGE approve {"session":"479fe8c02e297586bb5f31e30a70d413","run":"a0c0012ae8834cf6944bb530c9e49e60","operation":"a3bcf0b77f707d7bdf46976903af0c37"}
+EDGE approve {"session":"479fe8c02e297586bb5f31e30a70d413","run":"6724660cfb2c42c8ad669a4013218bb8","operation":"ba67f09602947d4b25fbe9236a992838"}
+EDGE approve {"session":"479fe8c02e297586bb5f31e30a70d413","run":"6724660cfb2c42c8ad669a4013218bb8","operation":"d0935ba6f2df51bc68d5ff3482a8879c"}
+EDGE approve {"session":"479fe8c02e297586bb5f31e30a70d413","run":"6724660cfb2c42c8ad669a4013218bb8","operation":"d682d20f1568dac7820a7140b540c466"}
+EDGE approve {"session":"479fe8c02e297586bb5f31e30a70d413","run":"6724660cfb2c42c8ad669a4013218bb8","operation":"6833040792b4f89961bd8e26447e11a0"}
+EDGE REPAIR RECEIPTS ["Command · exit 1 · 2 arguments\nNode reported 1 test · 0 passed · 1 failed","Edited clamp.cjs","Command · exit 0 · 2 arguments\nNode reported 1 test · 1 passed · 0 failed","Command · exit 0 · 3 arguments\nNode reported 6 tests · 6 passed · 0 failed"]
+EDGE HANDOFF PASS 159.0.4402.72

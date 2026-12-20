@@ -1,5 +1,6 @@
 // Deterministic model responses in an isolated Linux VM. Real CLI and native tools.
 import assert from "node:assert/strict";
+import { readTurnOutcomes } from "./application-client-v1.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:https";
 import {
@@ -22,7 +23,14 @@ export async function handoff(root) {
   const test = `const test=require('node:test'), assert=require('node:assert/strict'), clamp=require('./clamp.cjs');
 for(const [a,b] of [[-7,-2],[-2,-2],[0,0],[3,3],[9,3]]) test('clamp '+a,()=>assert.equal(clamp(a,-2,3),b));
 `;
+  const reversed = `const test=require('node:test'), assert=require('node:assert/strict'), clamp=require('./clamp.cjs');
+test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
+`;
+  const original = "Math.max(min, Math.min(max, value))";
+  const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
+  const fixed = source.replace(original, replacement);
   const file = root + "/clamp.cjs";
+  writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
   writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
   mkdirSync("/usr/bin", { recursive: true });
   if (!existsSync("/usr/bin/node")) linkSync("/node", "/usr/bin/node");
@@ -55,7 +63,26 @@ for(const [a,b] of [[-7,-2],[-2,-2],[0,0],[3,3],[9,3]]) test('clamp '+a,()=>asse
       assert.ok(body.stream);
       const step = ++calls;
       console.error("HANDOFF model", step);
-      assert.ok(step <= 4);
+      assert.ok(step <= 10);
+      const observed = (needle) => {
+        const results = body.messages.filter(m => m.role === "tool");
+        const result = results.find(m => m.tool_call_id === "handoff-" + (step - 1));
+        if (!result?.content.includes(needle))
+          console.error("HANDOFF missing", needle, JSON.stringify(results.map(m => ({
+            match: m.content.includes(needle), length: m.content.length,
+            previous: m.tool_call_id === "handoff-" + (step - 1),
+          }))));
+        assert.ok(result?.content.includes(needle), "Missing tool evidence for " + needle);
+      };
+      if (step === 6) {
+        observed("fail 1");
+        observed("reversed bounds");
+        assert.equal(readFileSync(file, "utf8"), source);
+      }
+      if (step === 7) observed(original);
+      if (step === 8) assert.equal(readFileSync(file, "utf8"), fixed);
+      if (step === 9) observed("pass 1");
+      if (step === 10) observed("pass 6");
       if (step === 2) assert.equal(readFileSync(file, "utf8"), source);
       if (step === 4)
         assert.ok(
@@ -75,17 +102,21 @@ for(const [a,b] of [[-7,-2],[-2,-2],[0,0],[3,3],[9,3]]) test('clamp '+a,()=>asse
           },
         ],
       });
-      const delta =
-        step === 1
-          ? call("create_file", { path: "clamp.cjs", content: source })
-          : step === 2
-            ? { content: "Created clamp.cjs." }
-            : step === 3
-              ? call("run_command", {
-                  executable: "node",
-                  arguments: ["--test", "clamp.test.cjs"],
-                })
-              : { content: "Five tests passed." };
+      const tests = (...paths) => call("run_command", {
+        executable: "node", arguments: ["--test", ...paths],
+      });
+      const delta = [
+        call("create_file", { path: "clamp.cjs", content: source }),
+        { content: "Created clamp.cjs." },
+        tests("clamp.test.cjs"),
+        { content: "Five tests passed." },
+        tests("reversed.test.cjs"),
+        call("read_file", { path: "clamp.cjs" }),
+        call("edit_file", { path: "clamp.cjs", old_text: original, new_text: replacement }),
+        tests("reversed.test.cjs"),
+        tests("clamp.test.cjs", "reversed.test.cjs"),
+        { content: "Reversed bounds failed before the fix. All six tests now pass." },
+      ][step-1];
       res.writeHead(200, {
         "Content-Type": "text/event-stream",
         "X-Request-ID": "fixture-" + step,
@@ -236,21 +267,22 @@ for(const [a,b] of [[-7,-2],[-2,-2],[0,0],[3,3],[9,3]]) test('clamp '+a,()=>asse
         .all();
       db.close();
       console.error("HANDOFF journal " + JSON.stringify({ runs, ops, calls }));
-      assert.equal(runs.length, 2);
+      assert.equal(runs.length, 3);
       assert.equal(ops[0].id, creation);
       assert.deepEqual(
         ops.map((o) => o.state),
-        ["succeeded", "succeeded"],
+        ["succeeded", "succeeded", "succeeded", "succeeded", "succeeded", "succeeded"],
       );
       assert.equal(runs[0].id, first);
       assert.ok(
         runs.every((r) => r.session_id === session && r.state === "completed"),
       );
-      assert.equal(readFileSync(file, "utf8"), source);
+      assert.equal(readFileSync(file, "utf8"), fixed);
+      assert.equal(readFileSync(root + "/reversed.test.cjs", "utf8"), reversed);
       assert.equal(readFileSync(root + "/clamp.test.cjs", "utf8"), test);
       assert.deepEqual(
         ops.map((o) => o.tool),
-        ["create_file", "run_process"],
+        ["create_file", "run_process", "run_process", "replace_file", "run_process", "run_process"],
       );
       const resumed = await cli([
         ...scoped,
@@ -275,53 +307,58 @@ for(const [a,b] of [[-7,-2],[-2,-2],[0,0],[3,3],[9,3]]) test('clamp '+a,()=>asse
       );
       assert.deepEqual(
         usage.turns.map((t) => t.requests.length),
-        [2, 2],
+        [2, 2, 6],
       );
       assert.deepEqual(
         usage.turns.flatMap((t) =>
           t.requests.map((r) => [r.input, r.output, r.cache, r.total]),
         ),
-        [101, 102, 103, 104].map((n) => [n, 10, 20, n + 10]),
+        Array.from({length: 10}, (_, i) => [101+i, 10, 20, 111+i]),
       );
       for (const [field, value] of Object.entries({
-        input: 410,
-        output: 40,
-        total: 450,
-        cache: 80,
+        input: 1055,
+        output: 100,
+        total: 1155,
+        cache: 200,
       }))
         assert.equal(usage.summary[field].value, value);
       for (const [i, run] of runs.entries()) {
         const [outcome] = await cli([...scoped, "outcomes", run.id, "--json"]);
         assert.equal(outcome.session_id, session);
         assert.equal(outcome.run_id, run.id);
-        assert.equal(outcome.operations.length, 1);
-        const [op] = outcome.operations;
-        assert.equal(ops[i].run_id, run.id);
-        assert.equal(op.operation_id, ops[i].id);
-        assert.equal(op.state, "succeeded");
-        if (i) {
-          assert.equal(op.process.exit_code, 0);
-          assert.equal(op.process.reported_tests.passed, 5);
-        }
+        const expected = ops.filter(op => op.run_id === run.id);
+        assert.deepEqual(outcome.operations.map(op => op.operation_id), expected.map(op => op.id));
+        const checks = outcome.operations.filter(op => op.process).map(({process}) => [
+          process.exit_code, process.reported_tests?.passed, process.reported_tests?.failed,
+        ]);
+        const host = await readTurnOutcomes({
+          program: "/xmind", port: Number(port), token: auth, workspace: root,
+          checkpoint: {run_id:run.id, session_id:session}, terminal:"run.completed",
+        });
+        assert.deepEqual(host.operations.map(op => op.operation_id), expected.map(op => op.id));
+        const labels = host.operations.filter(op => op.process).map(op => op.process.test_status);
+        assert.deepEqual(labels, [[], ["passed"], ["failed","passed","passed"]][i]);
+        console.error("HANDOFF test outcomes", i+1, JSON.stringify(checks), labels.join(" "));
+        assert.deepEqual(checks, [[], [[0,5,0]], [[1,0,1],[0,1,0],[0,6,0]]][i]);
       }
-      assert.equal(calls, 4);
-      const independent = spawnSync("/node", ["--test", "clamp.test.cjs"], {
+      assert.equal(calls, 10);
+      const independent = spawnSync("/node", ["--test", "clamp.test.cjs", "reversed.test.cjs"], {
         cwd: root,
         encoding: "utf8",
         timeout: 5000,
       });
       assert.equal(independent.status, 0);
-      assert.match(independent.stdout, /pass 5/);
+      assert.match(independent.stdout, /pass 6/);
       const oracle = spawnSync(
         "/node",
         [
           "-e",
-          "const f=require('./clamp.cjs');for(let i=-50;i<=50;i++)if(f(i,1,7)!==(i<1?1:i>7?7:i))process.exit(1)",
+          "const f=require('./clamp.cjs');for(let i=-50;i<=50;i++)for(const [a,b] of [[1,7],[7,1],[1,1]])if(f(i,a,b)!==[a,b,i].sort((x,y)=>x-y)[1])process.exit(1)",
         ],
         { cwd: root, timeout: 5000 },
       );
       assert.equal(oracle.status, 0);
-      console.error("HANDOFF PASS 2 turns 4 requests 5 tests");
+      console.error("HANDOFF PASS 3 turns 10 requests 6 tests");
     },
   };
 }

@@ -361,6 +361,14 @@ export async function readTurnOutcomes({program, port, token, workspace, checkpo
             throw Error('Invalid reported test counts');
           result.process.reported_tests = {runner,total,passed,failed,skipped,todo};
           if (cancelled) result.process.reported_tests.cancelled = cancelled;
+          // Operation state describes dispatch. Evaluate each test invocation
+          // separately, including failed attempts preceding a successful fix.
+          result.process.test_status = state === 'uncertain' ? 'uncertain'
+            : failed ? 'failed'
+            : cancelled ? 'cancelled'
+            : state !== 'succeeded' || exit_code !== 0 ? 'failed'
+            : !passed ? 'no_tests_run'
+            : skipped || todo ? 'partial' : 'passed';
         }
       }
     }

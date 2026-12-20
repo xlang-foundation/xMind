@@ -11,7 +11,7 @@ export async function handoffEdge(chromium) {
   try {
     await p.goto("http://127.0.0.1:56385/ui/");
     let session, first;
-    const allow = async (name) => {
+    const allow = async (name, ...targets) => {
       await p
         .getByText("Review pending action", { exact: true })
         .first()
@@ -34,21 +34,20 @@ export async function handoffEdge(chromium) {
       const operation = await section.getAttribute("data-operation-id");
       assert.ok(operation);
       if (name === "Allow command") {
-        assert.ok(visible.includes("--test"));
-        assert.ok(visible.includes("node"));
+        const argv = visible.match(/Executable and literal argument vector\s*(\[[^\]]+\])/);
+        assert.ok(argv, "Missing literal argument vector");
+        assert.deepEqual(JSON.parse(argv[1]), ["/usr/bin/node", "--test", ...targets]);
       } else assert.ok(visible.includes("Math.max"));
-      assert.ok(
-        visible.includes(
-          name === "Allow creation" ? "clamp.cjs" : "clamp.test.cjs",
-        ),
-      );
+      for (const path of targets) assert.ok(visible.includes(path), "Missing approval target " + path);
       assert.equal(await p.locator("#access-mode").inputValue(), "default");
       console.log(
         "EDGE approve " + JSON.stringify({ session: active, run, operation }),
       );
       await button.click();
+      await p.locator('section[data-operation-id="' + operation + '"]')
+        .getByRole("button", { name, exact:true }).waitFor({state:"hidden"});
     };
-    await allow("Allow creation");
+    await allow("Allow creation", "clamp.cjs");
     await p.getByText("Created clamp.cjs.", { exact: true }).first().waitFor();
     await p
       .locator("#prompt")
@@ -56,21 +55,43 @@ export async function handoffEdge(chromium) {
         "Run node --test clamp.test.cjs and report the result. Do not edit any files.",
       );
     await p.locator("#send").click();
-    await allow("Allow command");
+    await allow("Allow command", "clamp.test.cjs");
     await p.getByText("Five tests passed.", { exact: true }).first().waitFor();
+    await p.locator("#prompt").fill(
+      "Run the reversed bounds test in reversed.test.cjs. Fix clamp.cjs so it handles either order of the bounds, then rerun the failing test and both suites. Leave tests unchanged.",
+    );
+    await p.locator("#send").click();
+    await allow("Allow command", "reversed.test.cjs");
+    await allow("Allow edit", "clamp.cjs", "Math.min(min, max)");
+    await allow("Allow command", "reversed.test.cjs");
+    await allow("Allow command", "clamp.test.cjs", "reversed.test.cjs");
+    await p.getByText("Reversed bounds failed before the fix. All six tests now pass.", {exact:true}).first().waitFor();
     await p.reload();
+    const record = p.locator("#history details.completed-actions");
+    const heading = record.locator("summary");
+    await heading.waitFor();
+    assert.match(await heading.innerText(), /1 failed command/);
+    assert.match(await heading.innerText(), /Test reports before the latest edit · 1 of 3/);
+    await heading.click();
+    const receipts = await record.locator("bdi").allInnerTexts();
+    assert.equal(receipts.length, 4);
+    assert.match(receipts[0], /exit 1.*0 passed · 1 failed/s);
+    assert.match(receipts[1], /Edited clamp\.cjs/);
+    assert.match(receipts[2], /exit 0.*1 passed · 0 failed/s);
+    assert.match(receipts[3], /exit 0.*6 passed · 0 failed/s);
+    console.log("EDGE REPAIR RECEIPTS", JSON.stringify(receipts));
     await p.locator("#details-metrics").click();
     await p
       .locator("#inspector-metrics")
-      .getByText("450", { exact: true })
+      .getByText("1,155", { exact: true })
       .first()
       .waitFor();
     assert.equal(await p.locator("#sessions").inputValue(), session);
-    for (const number of [1, 2]) {
+    for (const number of [1, 2, 3]) {
       const metrics = p.locator("#inspector-metrics");
       await metrics
         .locator("summary")
-        .filter({ hasText: "Turn " + number + " · 2 requests" })
+        .filter({ hasText: "Turn " + number + " · " + (number === 3 ? 6 : 2) + " requests" })
         .click();
       const table = metrics.getByRole("table", {
         name: "Requests for turn " + number,
@@ -83,11 +104,12 @@ export async function handoffEdge(chromium) {
         );
       assert.deepEqual(
         cells.map((row) => row.slice(1, 4)),
-        [99 + 2 * number, 100 + 2 * number].map((n) => [String(n), "10", "20"]),
+        Array.from({length: number === 3 ? 6 : 2}, (_, i) => [String(99 + 2 * number + i), "10", "20"]),
       );
     }
     console.log("EDGE HANDOFF PASS", browser.version());
   } catch (error) {
+    console.error(error.message.slice(0,300));
     console.log((await p.locator("body").innerText()).slice(-940));
     throw error;
   } finally {
@@ -105,13 +127,13 @@ if (process.argv[2] === "--verify") {
   const approved = rows(process.argv[4], "EDGE approve ");
   assert.deepEqual(
     approved,
-    journal.runs.map((run, i) => ({
-      session: run.session_id,
-      run: run.id,
-      operation: journal.ops[i].id,
+    journal.ops.map((op) => ({
+      session: journal.runs.find(run => run.id === op.run_id).session_id,
+      run: op.run_id,
+      operation: op.id,
     })),
   );
   console.log(
-    "HANDOFF MATCH both session, run and operation identities verified",
+    "HANDOFF MATCH all session, run and operation identities verified",
   );
 }
