@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {channel} from 'node:diagnostics_channel';
 import {existsSync} from 'node:fs';
 import {readFile,realpath,rm,stat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -453,7 +454,7 @@ const saved=[
 const binding={generation:'a'.repeat(32),attempt_id:'b'.repeat(32)};
 const limited={reason:'provider_http_error',status:429,provider_error_code:'rate_limit_exceeded',retry_at_ms:1900000000000};
 const stalled={reason:'provider_timeout',timeout_kind:'idle',idle_ms:30000,deadline_ms:90000,elapsed_ms:31000,received_output:false};
-let mode='disconnect',seen=[],detach;
+let mode='disconnect',seen=[],detach,frozenWatch;
 const observer=createServer((req,res)=>{
  assert.equal(req.method,'GET');
  assert.equal(req.headers.authorization,'Bearer '+token);
@@ -470,7 +471,10 @@ const observer=createServer((req,res)=>{
  const after=Number(url.searchParams.get('after'));
  seen.push(after);
  if(mode==='idle'){
-  detach.abort();
+  if(frozenWatch){
+   assert.ok(frozenWatch.kill('SIGSTOP'));
+   setTimeout(()=>detach.abort(),100);
+  }else detach.abort();
   const timer=setTimeout(()=>res.destroy(),3000);
   res.once('close',()=>clearTimeout(timer));
   return;
@@ -789,6 +793,27 @@ try{
   await assert.rejects(idle(),{name:'AbortError'});
   await assert.rejects(idle(),{name:'AbortError'});
   assert.deepEqual(seen,[11]);
+  if(process.platform!=='win32'){
+   // Stop only our watch subprocess after the backend receives its GET.
+   // Linux can leave SIGTERM pending while stopped. macOS may exit immediately.
+   const children=channel('child_process');
+   const capture=({process:child})=>child.once('spawn',()=>{
+    if(child.spawnfile===connection.program&&child.spawnargs.includes('watch'))frozenWatch=child;
+   });
+   let rescued=false;
+   const rescue=setTimeout(()=>{rescued=true;frozenWatch?.kill('SIGKILL');},4000);
+   children.subscribe(capture);
+   try{
+    detach=new AbortController();seen=[];
+    await assert.rejects(idle(),{name:'AbortError'});
+    assert.deepEqual(seen,[11]);
+    assert.equal(rescued,false,'Host hung waiting for a stopped observer');
+    assert.ok(['SIGTERM','SIGKILL'].includes(frozenWatch?.signalCode));
+    console.log('Stopped watch subprocess detached without cancelling the backend run',frozenWatch.signalCode);
+   }finally{
+    children.unsubscribe(capture);clearTimeout(rescue);frozenWatch=undefined;
+   }
+  }
   mode='resume';seen=[];detach=new AbortController();
   const committed=[];
   await assert.rejects(followTurn({...connection,signal:detach.signal,commit:async(event,cursor)=>{

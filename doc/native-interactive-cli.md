@@ -1371,6 +1371,15 @@ Implement `saveBoth` as one transaction scoped to the authenticated backend,
 workspace and caller. Deduplicate by run and sequence. Return a promise that
 resolves only when durable. If it rejects, the client stops its own observer
 and propagates the error. Reload the previous checkpoint before reconnecting.
+
+Pass an `AbortSignal` as `options.signal` to stop observing. The Node
+client requests termination of its own CLI subprocess. If that observer
+is still running after one second, the client force-stops it. This also
+covers a suspended Linux watcher that cannot respond to the initial
+signal. The backend run remains independent. Use the explicit cancel
+command to request cancellation of the work. An in-flight `saveBoth`
+transaction still needs to settle before the caller can resume safely.
+
 Without a checkpoint, call `recover(savedInput)` on the same authenticated
 backend and workspace. Keep the original session ID if one was supplied.
 The Node caller derives the v1 lookup key from the original request ID,

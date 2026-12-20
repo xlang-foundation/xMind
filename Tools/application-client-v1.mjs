@@ -16,6 +16,15 @@ async function invoke(program,port,token,args,input,consume,signal){
     signal,shell:false,windowsHide:true,env:{...process.env,XMIND_AUTH_TOKEN:token}
   });
   const closed=new Promise(resolve=>child.once('close',resolve));
+  // spawn's AbortSignal sends SIGTERM. A stopped Linux observer can leave
+  // that signal pending forever, including while stdout awaits more data.
+  const running=()=>child.pid!==undefined&&child.exitCode===null&&child.signalCode===null;
+  let escalation;
+  function boundDetach(){
+    if(escalation||!running())return;
+    escalation=setTimeout(()=>{if(running())child.kill('SIGKILL');},1000);
+  }
+  signal?.addEventListener('abort',boundDetach,{once:true});
   let failed=false;
   child.once('error',()=>{failed=true;});
   child.stdin.on('error',()=>{failed=true;});
@@ -46,8 +55,13 @@ async function invoke(program,port,token,args,input,consume,signal){
     return code;
   }finally{
     // This subprocess is our observer. Never cancel the backend run on detach.
-    if(child.exitCode===null&&child.signalCode===null)child.kill();
+    if(running()){
+      boundDetach();
+      if(!child.killed)child.kill();
+    }
     await closed;
+    clearTimeout(escalation);
+    signal?.removeEventListener('abort',boundDetach);
   }
 }
 
