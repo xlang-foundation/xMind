@@ -166,3 +166,30 @@ Edge 159.0.4402.72 connected to the Vue workspace on port 56384.
 In live1702 the catalogue request returned HTTP 504 after 30.1 seconds.
 The selected model remained unchanged, Send stayed enabled and retry
 was available. This check sent no inference request.
+
+## Recovery after rejection
+
+The extended `EDITOR_TEST_QUEUE=changed` scenario submits a third
+message in the restored sidebar after the failed run becomes visible.
+The user asks for the final comment without running or editing the
+file. The controlled provider requests a fresh read and checks the
+returned contents byte for byte, including the new comment. It rejects
+unanswered tool calls and orphaned results in either follow-up request.
+The sidebar must show the quote with the failure banner cleared. Open
+a new session, switch back and verify the selected run and usage again.
+
+The CLI must retain `command_input_changed` on the second turn.
+The journal must still have exactly the successful creation and failed
+command. The three turns account for one, two and two requests.
+The fixture supplies 515 input and 60 output tokens. Four requests
+report 164 cached input tokens in total and one measurement is
+unavailable, so the sidebar displays ≥164. These counts exercise
+partial reporting independently of live CantorServe availability.
+
+| ARM64 platform | Trial | Completed follow-up run |
+| --- | --- | --- |
+| Mac | editor1705 | ed56715aab984c5dbf405f48b1edcd93 |
+| Linux guest | sidebar-20261220T170027Z-81927 | 56b3c3f156fc4a938d1c502f7b27eb16 |
+
+Both passed on the 0.1.171 installations and test runtimes identified
+above. The backend remained running through both editor launches.

@@ -91,6 +91,7 @@ for line in 'X DISPLAY READY' 'NATIVE EDITOR API READY' 'INSTALLED FILES PASS' '
 done
 if [[ $changed == true ]]; then
   grep -F "EDITOR CHANGED INPUT PASS $version" "$tag.out"
+  grep -F "EDITOR INPUT RECOVERY PASS $version" "$tag.out"
   grep -F "CHANGED INPUT JOURNAL PASS" "$tag.serial"
 elif [[ $review == true ]]; then
   grep -F "EDITOR OFFLINE REVIEW PASS" "$tag.out"

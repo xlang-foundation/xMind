@@ -18,7 +18,27 @@ const first="No tools. What should a sum of an empty list return?";
 const task="Create queued-sum.test.cjs with a sum function and Node tests for empty and signed lists. Run node --test queued-sum.test.cjs and report the result.";
 const answer="Both tests passed.";
 const note="// User change while approval is pending.\n";
+const follow="Read queued-sum.test.cjs again and quote its final comment. Do not run anything or edit the file.";
+const quoted=note.trim();
 const counts=[[101,10,0],[102,11,35],[103,12,null],[104,13,64]];
+// A permissive test provider could accept an orphaned command call that
+// a real chat-completions endpoint would reject on the next turn.
+function checkToolPairs(messages){
+  const pending=new Set();
+  for(const message of messages){
+    if(message.role==="tool"){
+      assert.ok(pending.delete(message.tool_call_id),"Unmatched tool result");
+      continue;
+    }
+    assert.equal(pending.size,0,"Unanswered tool call before "+message.role);
+    for(const call of message.tool_calls??[]){
+      assert.equal(message.role,"assistant");
+      assert.ok(call.id&&!pending.has(call.id));
+      pending.add(call.id);
+    }
+  }
+  assert.equal(pending.size,0,"Missing final tool result");
+}
 export function reviewPeer(editor,root,local){
   const path=join(root,file),node=local?.node??"/node";
   const journal=local?.db??"/tmp/state.sqlite";
@@ -27,7 +47,7 @@ export function reviewPeer(editor,root,local){
   local?.files.set(file,[source]);
   const started=Promise.withResolvers();
   const release=editor.release=Promise.withResolvers();
-  let session,firstRun,input,run,creation,command;
+  let session,firstRun,input,run,creation,command,recovering=false,recoveryRun;
   const receipt=async()=> (await editor.command(["inbox",session,input])).item;
   editor.waitForReview=async()=>{
     assert.equal((await receipt()).state,"queued");
@@ -125,6 +145,27 @@ export function reviewPeer(editor,root,local){
       await q("run-failure").filter({hasText:"command did not start"}).waitFor({timeout:7000});
       assert.equal(readFileSync(path,"utf8"),source+note);
       console.log("EDITOR CHANGED INPUT PASS",version,session,run,command);
+      recovering=true;
+      await submit(follow);
+      await frame.getByText(quoted,{exact:true}).first().waitFor({timeout:9000});
+      assert.equal(await q("sessions").inputValue(),session);
+      recoveryRun=await q("runs").inputValue();
+      assert.ok(recoveryRun&&![firstRun,run].includes(recoveryRun));
+      await q("run-failure").waitFor({state:"hidden",timeout:5000});
+      const metrics=q("inspector-metrics").locator("details.turn-usage");
+      await metrics.first().filter({hasText:"Turn 3 · completed"}).waitFor({state:"attached",timeout:5000});
+      assert.match(await metrics.nth(1).textContent(),/Turn 2 · failed/);
+      const totals=await checkEditorUsage(frame,journal,session);
+      await q("new").click({timeout:5000});
+      await metrics.first().waitFor({state:"detached",timeout:5000});
+      assert.notEqual(await q("sessions").inputValue(),session);
+      await q("sessions").selectOption(session,{timeout:5000});
+      await frame.getByText(quoted,{exact:true}).first().waitFor({timeout:7000});
+      await metrics.first().filter({hasText:"Turn 3 · completed"}).waitFor({state:"attached",timeout:5000});
+      assert.equal(await q("runs").inputValue(),recoveryRun);
+      assert.deepEqual(await checkEditorUsage(frame,journal,session),totals);
+      await q("run-failure").waitFor({state:"hidden",timeout:5000});
+      console.log("EDITOR INPUT RECOVERY PASS",version,recoveryRun,JSON.stringify(totals));
       return;
     }
     await frame.getByText(answer,{exact:true}).first().waitFor({timeout:7000});
@@ -151,7 +192,7 @@ export function reviewPeer(editor,root,local){
   };
   return {
     usage(step){
-      const [input,output,cache]=counts[step-1];
+      const [input,output,cache]=step===5&&recovering?[105,14,65]:counts[step-1];
       return {prompt_tokens:input,completion_tokens:output,total_tokens:input+output,
         ...(cache===null?{}:{prompt_tokens_details:{cached_tokens:cache}})};
     },
@@ -160,6 +201,19 @@ export function reviewPeer(editor,root,local){
       res.end(JSON.stringify({object:"list",data:[{id:"handoff-test",object:"model"}]}));
     },
     async respond(step,body,res,send,call){
+      if(recovering){
+        const messages=body.messages;
+        checkToolPairs(messages);
+        assert.ok(messages.filter(m=>m.role==="user").at(-1).content.includes(follow));
+        assert.ok(messages.some(m=>m.role==="assistant"&&m.content?.includes("Zero.")));
+        assert.equal(readFileSync(path,"utf8"),source+note);
+        if(step===4)return send(call("read_file",{path:file}));
+        assert.equal(step,5);
+        const result=JSON.parse(messages.at(-1).content);
+        assert.equal(messages.at(-1).role,"tool");
+        assert.equal(result.content,source+note);
+        return send({content:quoted});
+      }
       assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(step===1?first:task));
       if(step===1){
         started.resolve();
@@ -181,13 +235,16 @@ export function reviewPeer(editor,root,local){
     },
     async audit(db,calls){
       if(editor.changedInput){
-        assert.equal(calls,3);
+        assert.equal(calls,5);
         const rows=db.prepare("select id,state,result from operations order by rowid").all();
         assert.deepEqual(rows.map(o=>[o.id,o.state]),[[creation,"succeeded"],[command,"failed"]]);
         assert.equal(JSON.parse(rows[1].result).reason,"command_input_changed");
         const usage=await editor.command(["usage",session,"--diagnostics"]);
-        assert.deepEqual(usage.turns.map(t=>t.state),["completed","failed"]);
+        assert.deepEqual(usage.turns.map(t=>[t.run_id,t.state,t.requests.length]),
+          [[firstRun,"completed",1],[run,"failed",2],[recoveryRun,"completed",2]]);
         assert.equal(usage.turns[1].failure_reason,"command_input_changed");
+        assert.deepEqual(usage.turns.flatMap(t=>t.requests.map(r=>[r.input,r.output,r.cache??null])),
+          [...counts,[105,14,65]]);
         assert.equal(readFileSync(path,"utf8"),source+note);
         console.error("CHANGED INPUT JOURNAL PASS",session,run,command);
         return;
