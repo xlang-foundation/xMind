@@ -4,7 +4,26 @@ const patchReview=globalThis.XMindPatchReview.patchReview;
 const canRestoreFileOperation=globalThis.XMindPatchReview.canRestoreFileOperation;
 let execution=false,activeRun=false,sessionBusy=false,live,streamText='',streamUsage=null,promptFiles=[],historySignature;
 let cancellingRun;
+const stopNotice=document.createElement('div');
+stopNotice.id='stop-unconfirmed';stopNotice.className='approval-notice';
+stopNotice.hidden=true;stopNotice.setAttribute('role','alert');
+byId('failure-notice').before(stopNotice);
+function clearStopNotice(){
+  stopNotice.hidden=true;stopNotice.textContent='';delete stopNotice.dataset.runId;
+}
+// A normal status refresh can arrive immediately after the failed POST.
+// Keep the warning separate from live progress until this run settles.
+function stopUnconfirmed(id){
+  if(!id||id!==cancellingRun)return;
+  stopPending();
+  if(!activeRun||id!==turnOwner||id!==byId('runs').value)return;
+  stopNotice.dataset.runId=id;
+  stopNotice.hidden=false;
+  stopNotice.textContent='Stop was not confirmed. Check Activity before trying Stop again.';
+  progress('Stop unconfirmed');byId('status').textContent=stopNotice.textContent;
+}
 function stopPending(id){
+  if(id)clearStopNotice();
   cancellingRun=id;
   const button=byId('cancel');
   button.disabled=!!id||switchingWorkspace();button.textContent=id?'Cancelling…':'Stop';
@@ -4190,6 +4209,7 @@ byId('new').onclick=()=>{
 // A press begun on one run must not land on its successor. Preserve the
 // element during polling, but retire the click target at a run boundary.
 function syncStopControl(id){
+  if(!stopNotice.hidden&&stopNotice.dataset.runId!==id)clearStopNotice();
   let button=byId('cancel');
   if(button.dataset.runId&&button.dataset.runId!==id){
     const next=button.cloneNode(false);
@@ -4217,7 +4237,7 @@ function stopSelected(){
   if(switchingWorkspace()||this!==byId('cancel')||!id||id!==turnOwner||id!==byId('runs').value||!activeRun||cancellingRun)return;
   stopPending(id);
   try{api.postMessage({type:'cancel',run_id:id});}
-  catch{stopPending();byId('status').textContent='Could not reach xMind. Check run status before retrying Stop.';}
+  catch{stopUnconfirmed(id);}
 }
 byId('attach-files').onclick=()=>api.postMessage({type:'attach-files',files:promptFiles});
 const archiveExport=byId('session-export'),archiveImport=byId('session-import'),archiveFile=byId('session-archive-file');
@@ -5002,7 +5022,7 @@ window.addEventListener('message',event=>{
       const rejected=id&&id===m.rejectedAdmission;
       finishSend({ticket,accepted:false,...(rejected?{rejection:'rejected'}:dispatched)});
     }
-    stopPending();refreshSendControl();
+    stopUnconfirmed(cancellingRun);refreshSendControl();
   }
   else if(m.type==='submission-dispatched'&&globalThis.xMindView&&pendingSend&&pendingSend.ticket===m.ticket){
     if(!pendingSend.dispatched)pendingSend.dispatched={checkRun:m.checkRun,checkQueue:m.checkQueue};
@@ -5161,9 +5181,7 @@ window.addEventListener('message',event=>{
   else if(m.type==='a2a-task-follow-up'){
     const item=currentOperations.find(operation=>operation.id===m.id),followUp=m.followUp;if(item?.tool==='a2a_delegate'&&item.state==='succeeded'&&followUp?.operation_id===item.id&&Number.isSafeInteger(followUp.sequence)&&followUp.follow_up_state==='acknowledged'){byId('status').textContent='Remote agent acknowledged your follow-up · '+followUp.task_id;}
   }
-  else if(m.type==='cancel-error'&&cancellingRun===m.run_id){
-    stopPending();progress('Stop unconfirmed');byId('status').textContent='Stop was not confirmed. Check the selected run before trying again.';
-  }
+  else if(m.type==='cancel-error')stopUnconfirmed(m.run_id);
   else if(m.type==='approval-pending'){
     const row=operationRows.get(m.id);
     if(row?.deciding&&row.checkTicket&&row.checkTicket===m.ticket&&row.runId===m.run_id){

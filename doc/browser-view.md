@@ -45,6 +45,12 @@ use **Cancel** beside that prompt first and wait for confirmation.
 If the prompt already started, use **Inspect run** to check its progress
 and stop that run separately. Stopping cannot undo completed changes.
 
+If you see **Stop was not confirmed**, open **Activity** and check the
+selected run. A lost reply can mean the runtime already stopped it.
+xMind checks for updated status without sending another Stop. If the same
+run is still active, you can try Stop again. If a queued prompt took its
+place, the Stop button now applies to that new run.
+
 After a failed turn, xMind holds the prompts that were waiting for it.
 Review the earlier results, cancel any obsolete prompt and edit the
 cancelled text if needed. Reattach files before sending it again.

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Stop acknowledgement loss — 2026-12-20
+
+[Two Edge failure cases](evidence/20261220-queue-stop.md#stop-request-and-acknowledgement-loss)
+passed on Mac and Linux ARM64. A failed Stop now remains visible during
+status refreshes. Dropping a successful cancellation reply triggered no
+automatic repeat and the queued run retained its own permission review.
+
 ## Stop with a queued edit — 2026-12-20
 
 [Mac and Linux Edge runs](evidence/20261220-queue-stop.md) reproduced and

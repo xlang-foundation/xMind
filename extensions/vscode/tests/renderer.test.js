@@ -3726,7 +3726,17 @@ test('Stop is immediate, bound to the selected run, and cannot be retargeted by 
   r.send({type:'cancel-error',run_id:'two'});assert.equal(button.disabled,false);
   assert.match(doc.getElementById('status').textContent,/not confirmed/);
   assert.equal(doc.getElementById('operation-activity').inert,false);
-  button.click();runs('two','cancelled');assert.equal(doc.getElementById('cancel').hidden,true);
+  const warning=doc.getElementById('stop-unconfirmed');
+  runs('two','running');
+  assert.equal(warning.hidden,false);assert.equal(warning.dataset.runId,'two');
+  assert.match(warning.textContent,/not confirmed/);
+  button.click();assert.equal(warning.hidden,true);
+  r.send({type:'submission-disconnected'});assert.equal(warning.hidden,false);
+  runs('three','running');assert.equal(warning.hidden,true);
+  r.send({type:'cancel-error',run_id:'two'});assert.equal(warning.hidden,true);
+  doc.getElementById('cancel').click();
+  r.send({type:'cancel-error',run_id:'three'});assert.equal(warning.hidden,false);
+  runs('three','cancelled');assert.equal(warning.hidden,true);assert.equal(doc.getElementById('cancel').hidden,true);
   assert.equal(doc.getElementById('status').textContent,'cancelled');
  }finally{r.dom.window.close();}
 });

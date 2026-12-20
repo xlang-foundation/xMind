@@ -122,6 +122,37 @@ export async function queueEdge(chromium,port){
     const stop=q("cancel");
     await stop.waitFor();
     assert.equal(await stop.getAttribute("data-run-id"),first);
+    const lost=process.env.EDGE_TEST_STOP_LOSS==="1";
+    const notice=q("stop-unconfirmed");
+    let interception,interceptError,ackLost=false;
+    if(lost){
+      // The first click cannot reach the runtime. Require an explicit
+      // second click and then lose only the acknowledgement of that POST.
+      const path="**/runs/"+first+"/cancel";
+      await p.route(path,route=>route.abort("connectionreset"),{times:1});
+      await stop.click();
+      await p.waitForFunction(()=>document.querySelector("#cancel:enabled")?.textContent==="Stop");
+      await p.waitForFunction(()=>document.querySelector("#model-call-clock")?.textContent.match(/Model call ([2-9]|[1-9][0-9]+)s/));
+      assert.equal(stops.length,1);
+      assert.equal(await q("runs").inputValue(),first);
+      console.error("STOP AFTER POLL",await q("status").textContent(),await q("turn-progress-text").textContent());
+      assert.ok(await notice.isVisible(),"Stop failure vanished while the same request was active");
+      assert.match(await notice.innerText(),/Stop.*not confirmed/i);
+      assert.equal(await row.getAttribute("data-inbox-id"),inbox);
+      await p.unroute(path);
+      interception=await p.context().newCDPSession(p);
+      interception.on("Fetch.requestPaused",async e=>{
+        try{
+          assert.equal(e.request.method,"POST");
+          assert.ok(new URL(e.request.url).pathname.endsWith("/runs/"+first+"/cancel"));
+          assert.equal(e.responseStatusCode,202);
+          await interception.send("Fetch.failRequest",{requestId:e.requestId,errorReason:"ConnectionReset"});
+          ackLost=true;
+          console.error("STOP ACK LOST",e.responseStatusCode);
+        }catch(error){interceptError=error;}
+      });
+      await interception.send("Fetch.enable",{patterns:[{urlPattern:"*/runs/*/cancel",requestStage:"Response"}]});
+    }
     const old=await stop.elementHandle();
     await old.evaluate(button=>button.addEventListener("click",()=>{
       window.pendingStop=button.disabled&&button.textContent==="Cancelling…";
@@ -134,6 +165,12 @@ export async function queueEdge(chromium,port){
     await p.waitForFunction(id=>document.querySelector("#runs").value&&document.querySelector("#runs").value!==id,first,{timeout:5000});
     const elapsed=Math.ceil(performance.now()-start);
     assert.ok(elapsed<=5000);
+    if(interceptError)throw interceptError;
+    if(interception){
+      assert.ok(ackLost,"Expected a dropped Stop acknowledgement");
+      await interception.detach();
+      assert.ok(await notice.isHidden());
+    }
     const next=await q("runs").inputValue();
     await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
     const deny=p.getByRole("button",{name:"Deny",exact:true});
@@ -141,8 +178,8 @@ export async function queueEdge(chromium,port){
     assert.ok((await deny.locator("xpath=ancestor::section[@data-operation-id]").innerText()).includes(file));
     await old.evaluate(b=>b.click());
     assert.equal(await q("runs").inputValue(),next);
-    assert.equal(stops.length,1);
-    assert.ok(stops[0].endsWith("/runs/"+first+"/cancel"));
+    assert.equal(stops.length,lost?2:1);
+    assert.ok(stops.every(path=>path.endsWith("/runs/"+first+"/cancel")));
     await deny.click();
     await deny.waitFor({state:"detached"});
     await p.waitForFunction(()=>document.querySelector("#send:enabled")?.textContent.trim()==="Send ↑");
@@ -151,7 +188,7 @@ export async function queueEdge(chromium,port){
     await done.waitFor();await p.reload();await done.waitFor();
     assert.equal(await q("sessions").inputValue(),session);
     assert.equal(await row.count(),0);
-    assert.equal(stops.length,1);
+    assert.equal(stops.length,lost?2:1);
     console.log("QUEUE STOP EDGE PASS",browser.version(),session,ack,elapsed);
   }finally{await browser.close()}
 }
