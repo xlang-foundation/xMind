@@ -237,3 +237,46 @@ As a positive control on 0.1.173, repeat with `EDITOR_TEST_QUEUE=review`.
 Mac editor1729 and Linux sidebar-20261220T171818Z-95237 approved the
 creation and the command separately in VS Code. The two Node tests
 passed in xMind and independently on each platform.
+
+## Pre-existing command input edited during approval
+
+Use the installed 0.1.175 extension with the same discovery and Linux
+X11 drivers above. Set `EDITOR_TEST_QUEUE=existing`. The fixture creates
+`queued-sum.test.cjs` exclusively in the existing benchmark before the
+first turn. The scripted TLS peer proposes `node --test queued-sum.test.cjs`
+on turn two without a preceding file tool. With VS Code closed and
+approval pending, the driver appends a comment. Approve from the second
+editor process under Default access.
+
+Before the fix Mac editor1754 failed with an unexpected follow-up model
+request. The retained handoff-26b3b151e4345a25d9f4 journal recorded
+run_process succeeded with exit code 0 on the modified file.
+
+| Test | macOS ARM64 | Linux ARM64 guest |
+| --- | --- | --- |
+| Changed file | editor1757 | gui1758, sidebar-20261220T174010Z-10830 |
+| Unchanged control, EDITOR_TEST_QUEUE=review | editor1759 | gui1760, sidebar-20261220T174103Z-12374 |
+
+Both platforms recorded one failed operation with reason
+`command_input_changed`. The editor said the command did not start.
+Turn three read the new comment. Session switching retained the correct
+run and usage (4 requests, 413 input and 49 output tokens). In the
+control, creation and command were approved separately and both Node
+tests passed inside xMind and in an independent run. Linux also passed
+extension rollback and removal.
+
+The additional POSIX check compares identity, size, mtime and ctime for
+regular files named directly by workspace command or server arguments.
+It does not read file contents or follow symlinks. It cannot cover
+transitive imports, paths embedded in flags, parent traversal, paths
+absent at proposal, or edits between the final check and process access.
+The Mac TLS test binary was 4372d5888faf7945913cab92c6fcbf1cbf0cde5e7ea31d69ea7a9d35eae82ef8.
+The Linux binary was c6757b95aaf87780a5d3cb67579809189ba8cbdb241b18b733dd4872554092f9.
+
+Mac application CLI contract mac1761 passed on the regular binary
+9ca39af3366066a40daf41e1a9a00024a779419907f9409b8c4d71becaef1c11.
+External Edge 159.0.4402.72 passed draft preservation, retry timing,
+HTTP history and resume with a controlled 503 on Mac retry1763 and
+Linux switch1764. These checks do not establish live inference.
+The idle Mac service switched to this regular binary after backups
+before1762. Both journals retained their row counts and /ui/ returned 200.

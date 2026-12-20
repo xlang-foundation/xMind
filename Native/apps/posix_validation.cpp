@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <poll.h>
 #include <regex>
 #include <curl/curl.h>
@@ -890,7 +891,54 @@ std::string PosixValidation::command(PersistenceService& store,const std::string
     return impl_->execute(store,run,operation,resolve_command(std::move(executable),std::move(arguments)),expiry,cancel,guidance,turn_deadline);
 }
 
-static void acquire_process(PersistenceService& store,const std::string& operation,OperationSpec& spec,
+// Snapshot literal workspace files even when this turn never read them.
+// Probe metadata only, without following links or opening a device or FIFO.
+namespace {
+struct ArgumentStamp {
+    dev_t device;
+    ino_t inode;
+    off_t size;
+    time_t modified,changed;
+    long modified_ns,changed_ns;
+    bool operator==(const ArgumentStamp&) const = default;
+};
+
+std::optional<ArgumentStamp> argument_stamp(int parent,const std::filesystem::path& path){
+    const auto unavailable=[]()->std::optional<ArgumentStamp>{
+        if(errno==ENOENT||errno==ENOTDIR||errno==ELOOP||errno==ENAMETOOLONG||errno==EACCES)
+            return std::nullopt;
+        throw ProcessBeforeDispatchError("Cannot inspect command input");
+    };
+    std::optional<Fd> directory;
+    for(const auto& part:path.parent_path()){
+        if(part==".")continue;
+        int next=::openat(parent,part.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        if(next<0)return unavailable();
+        directory.emplace(next);
+        parent=next;
+    }
+    struct stat st{};
+    if(::fstatat(parent,path.filename().c_str(),&st,AT_SYMLINK_NOFOLLOW)!=0)return unavailable();
+    if(!S_ISREG(st.st_mode))return std::nullopt;
+#ifdef __APPLE__
+    const auto modified=st.st_mtimespec,changed=st.st_ctimespec;
+#else
+    const auto modified=st.st_mtim,changed=st.st_ctim;
+#endif
+    return ArgumentStamp{st.st_dev,st.st_ino,st.st_size,modified.tv_sec,changed.tv_sec,
+        modified.tv_nsec,changed.tv_nsec};
+}
+
+Fd command_root(const ExecutionWorkspaceMetadata& workspace){
+    Fd root(::open(workspace.root.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC));
+    if(directory_identity(root.get())!=workspace.workspace_id)
+        throw ProcessBeforeDispatchError("Workspace directory changed");
+    return root;
+}
+}
+
+static void acquire_process(const ExecutionWorkspaceMetadata& workspace,const ValidationCommand& command,
+    PersistenceService& store,const std::string& operation,OperationSpec& spec,
     std::int64_t expiry,std::stop_token cancel,const InstructionPrecondition& guidance){
     guidance.validate();
     if(guidance.verify){
@@ -898,10 +946,25 @@ static void acquire_process(PersistenceService& store,const std::string& operati
         payload["repository_guidance"]=Json::parse(guidance.metadata_json);
         spec.arguments_json=payload.dump();
     }
+    std::map<std::filesystem::path,ArgumentStamp> inputs;
+    if(command.id=="workspace-command"||command.id=="development-server"){
+        const auto root=command_root(workspace);
+        for(const auto& arg:command.arguments){
+            std::filesystem::path path(arg);
+            if(path.is_absolute())path=path.lexically_relative(workspace.root);
+            if(!path.has_filename()||std::find(path.begin(),path.end(),"..")!=path.end())continue;
+            if(auto stamp=argument_stamp(root.get(),path))inputs.emplace(path,*stamp);
+        }
+    }
     PermissionWaiter(store).acquire(operation,spec,expiry,cancel);
     try{
         if(guidance.verify)guidance.verify(cancel);
         if(guidance.before_effect)guidance.before_effect(operation,cancel);
+        if(!inputs.empty()){
+            const auto root=command_root(workspace);
+            for(const auto& [path,stamp]:inputs)
+                if(argument_stamp(root.get(),path)!=stamp)throw CommandInputChanged{};
+        }
     }catch(const CommandInputChanged&){
         try{store.finish_operation(operation,OperationState::failed,R"({"reason":"command_input_changed"})").get();}
         catch(...){throw ProcessOutcomeUnrecorded("Command input conflict could not be recorded");}
@@ -949,7 +1012,7 @@ std::string PosixValidation::Impl::execute(PersistenceService& store,const std::
         {"workdir",workspace.root},{"directory_id",workspace.workspace_id},{"timeout_ms",budget.count()},
         {"output_limit",output_limit},{"environment",std::move(environment)},{"background",false},{"persistent",false}}.dump(),
         {"process-profile:"+profile}};
-    acquire_process(store,operation,spec,expiry,cancel,guidance);
+    acquire_process(workspace,command,store,operation,spec,expiry,cancel,guidance);
     return dispatch(store,run,operation,command,std::min(budget,remaining()),cancel,false);
 }
 
@@ -1071,7 +1134,7 @@ std::string PosixValidation::server(PersistenceService& store,const std::string&
             {"workdir",workspace.root},{"directory_id",workspace.workspace_id},{"timeout_ms",service_timeout.count()},
             {"output_limit",output_limit},{"environment",Json::array()},{"background",true},{"persistent",true},
             {"server_action",action},{"server_url",job->url}}.dump(),{"process-service:"+operation}};
-        acquire_process(store,operation,spec,expiry,cancel,guidance);
+        acquire_process(workspace,command,store,operation,spec,expiry,cancel,guidance);
         try{
             if(cancel.stop_requested())throw ProcessBeforeDispatchError("Cancelled");
             if(restart)(void)collect();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {spawnSync} from "node:child_process";
 import {join} from "node:path";
-import {lstatSync,readFileSync,openSync,closeSync,constants,writeSync} from "node:fs";
+import {writeFileSync,lstatSync,readFileSync,openSync,closeSync,constants,writeSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {checkEditorUsage,ledger} from "./check-edge-usage.mjs";
 
@@ -15,7 +15,7 @@ test("empty", () => assert.equal(sum([]), 0));
 test("signed", () => assert.equal(sum([5, -7]), -2));
 `;
 const first="No tools. What should a sum of an empty list return?";
-const task="Create queued-sum.test.cjs with a sum function and Node tests for empty and signed lists. Run node --test queued-sum.test.cjs and report the result.";
+const createTask="Create queued-sum.test.cjs with a sum function and Node tests for empty and signed lists. Run node --test queued-sum.test.cjs and report the result.";
 const answer="Both tests passed.";
 const note="// User change while approval is pending.\n";
 const counts=[[101,10,0],[102,11,35],[103,12,null],[104,13,64]];
@@ -38,6 +38,8 @@ function checkToolPairs(messages){
   assert.equal(pending.size,0,"Missing final tool result");
 }
 export function reviewPeer(editor,root,local){
+  const existing=editor.existingInput;
+  const task=existing?"Run the existing Node tests and report the result. Do not edit files.":createTask;
   const stop=editor.stopReview,interrupted=stop||editor.changedInput;
   const finalSource=editor.changedInput?source+note:source;
   const follow="Read queued-sum.test.cjs again and quote its "+(stop?"first line":"final comment")+". Do not run anything or edit the file.";
@@ -47,6 +49,7 @@ export function reviewPeer(editor,root,local){
   const journal=local?.db??"/tmp/state.sqlite";
   const absent=()=>assert.equal(lstatSync(path,{throwIfNoEntry:false}),undefined);
   absent();
+  if(existing)writeFileSync(path,source,{flag:"wx"});
   local?.files.set(file,[source]);
   const started=Promise.withResolvers();
   const release=editor.release=Promise.withResolvers();
@@ -58,31 +61,35 @@ export function reviewPeer(editor,root,local){
     const db=new DatabaseSync(journal,{readOnly:true});
     try{
       const pending=db.prepare("select id,run_id from operations where state='awaiting_approval'");
-      for(let i=0;i<80&&!creation;i++){
+      for(let i=0;i<80&&!creation&&!command;i++){
         const row=pending.get();
-        if(row){creation=row.id;run=row.run_id;}
+        if(row){if(existing)command=row.id;else creation=row.id;run=row.run_id;}
         else await delay(100);
       }
-      assert.ok(creation,"Missing offline approval");
+      assert.ok(creation||command,"Missing offline approval");
       const item=await receipt();
       assert.deepEqual([item.state,item.run_id],["claimed",run]);
       assert.notEqual(run,firstRun);
-      const review=await editor.command(["review",run,creation]);
-      assert.equal(review.session_id,session);
-      assert.equal(review.tool,"create_file");
-      const args=JSON.parse(review.arguments_json);
-      assert.deepEqual([args.path,args.after_content],[file,source]);
-      absent();
-      if(interrupted){
-        const decision=await editor.command(["decide",run,creation,"--stdin"],
-          JSON.stringify({review_id:review.review_id,decision:"allow"}));
-        assert.equal(decision.operation_id,creation);
-        for(let i=0;i<80&&!command;i++){
-          const row=pending.get();
-          if(row&&row.id!==creation){command=row.id;assert.equal(row.run_id,run);}
-          else await delay(100);
+      if(!existing){
+        const review=await editor.command(["review",run,creation]);
+        assert.equal(review.session_id,session);
+        assert.equal(review.tool,"create_file");
+        const args=JSON.parse(review.arguments_json);
+        assert.deepEqual([args.path,args.after_content],[file,source]);
+        absent();
+        if(interrupted){
+          const decision=await editor.command(["decide",run,creation,"--stdin"],
+            JSON.stringify({review_id:review.review_id,decision:"allow"}));
+          assert.equal(decision.operation_id,creation);
+          for(let i=0;i<80&&!command;i++){
+            const row=pending.get();
+            if(row&&row.id!==creation){command=row.id;assert.equal(row.run_id,run);}
+            else await delay(100);
+          }
+          assert.ok(command,"Missing command review");
         }
-        assert.ok(command,"Missing command review");
+      }
+      if(interrupted){
         const proposal=await editor.command(["review",run,command]);
         assert.equal(proposal.tool,"run_process");
         assert.deepEqual(JSON.parse(proposal.arguments_json).arguments,["--test",file]);
@@ -97,7 +104,7 @@ export function reviewPeer(editor,root,local){
           local?.files.get(file).push(source+note);
         }finally{closeSync(fd);}
       }
-      console.log("EDITOR OFFLINE REVIEW PASS",session,input,run,creation);
+      console.log("EDITOR OFFLINE REVIEW PASS",session,input,run,creation??command);
     }finally{db.close();}
   };
   editor.driveReview=async(frame,version)=>{
@@ -207,6 +214,7 @@ export function reviewPeer(editor,root,local){
   };
   return {
     usage(step){
+      if(existing&&step>=2)step++;
       const [input,output,cache]=step===5&&recovering?[105,14,65]:counts[step-1];
       return {prompt_tokens:input,completion_tokens:output,total_tokens:input+output,
         ...(cache===null?{}:{prompt_tokens_details:{cached_tokens:cache}})};
@@ -216,6 +224,8 @@ export function reviewPeer(editor,root,local){
       res.end(JSON.stringify({object:"list",data:[{id:"handoff-test",object:"model"}]}));
     },
     async respond(step,body,res,send,call){
+      if(existing&&step===2)assert.ok(!body.messages.some(m=>m.role==="tool"));
+      if(existing&&step>=2)step++;
       if(recovering){
         const messages=body.messages;
         checkToolPairs(messages);
@@ -250,21 +260,21 @@ export function reviewPeer(editor,root,local){
     },
     async audit(db,calls){
       if(interrupted){
-        assert.equal(calls,5);
+        assert.equal(calls,existing?4:5);
         const rows=db.prepare("select id,state,result from operations order by rowid").all();
         const terminal=stop?"cancelled":"failed";
-        assert.deepEqual(rows.map(o=>[o.id,o.state]),[[creation,"succeeded"],[command,terminal]]);
+        assert.deepEqual(rows.map(o=>[o.id,o.state]),existing?[[command,terminal]]:[[creation,"succeeded"],[command,terminal]]);
         if(stop){
           assert.equal(db.prepare("select decision_actor from operations where id=?").get(command).decision_actor,"");
           const events=db.prepare("select kind from events where run_id=? and kind like 'operation.%' order by seq").all(run);
           assert.deepEqual(events.slice(-2).map(e=>e.kind),["operation.awaiting_approval","operation.cancelled"]);
-        }else assert.equal(JSON.parse(rows[1].result).reason,"command_input_changed");
+        }else assert.equal(JSON.parse(rows.at(-1).result).reason,"command_input_changed");
         const usage=await editor.command(["usage",session,"--diagnostics"]);
         assert.deepEqual(usage.turns.map(t=>[t.run_id,t.state,t.requests.length]),
-          [[firstRun,"completed",1],[run,terminal,2],[recoveryRun,"completed",2]]);
+          [[firstRun,"completed",1],[run,terminal,existing?1:2],[recoveryRun,"completed",2]]);
         if(!stop)assert.equal(usage.turns[1].failure_reason,"command_input_changed");
         assert.deepEqual(usage.turns.flatMap(t=>t.requests.map(r=>[r.input,r.output,r.cache??null])),
-          [...counts,[105,14,65]]);
+          [...counts.filter((_,i)=>!existing||i!==1),[105,14,65]]);
         assert.equal(readFileSync(path,"utf8"),finalSource);
         console.error(stop?"STOP REVIEW JOURNAL PASS":"CHANGED INPUT JOURNAL PASS",session,run,command);
         return;
