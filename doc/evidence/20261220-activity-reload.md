@@ -57,3 +57,42 @@ The focused guest run used the current binary and UI overlays. Require
 SOURCE CLOCK PASS, SOURCE EDGE PASS, SOURCE JOURNAL PASS and on Linux
 XMIND GUEST PASS. The controlled provider delay is separate from the
 live HTTP 503 above.
+
+## Directional transfer motion in Activity
+
+Run `node Tools/check-activity-motion.mjs "$d/ui"` with the staged
+browser assets and Playwright Core in the existing validation directory
+`$d`. This is an offline layout replay in external headless Edge. The
+driver serves the staged HTML, CSS and layout script from intercepted
+requests, with no backend, editor or model traffic. The first replay
+(motion1793) found browser pointers on both transfers and MCP.
+
+On Edge 159.0.4402.72 motion1797 verified six simultaneous animations
+using computed styles and the browser animation API. Upload rises,
+download drops, click moves a pointer, the peer signal travels between
+endpoints, write moves a pencil and command blinks a caret. Typed values,
+command arguments, transfer paths and URL queries from the fixture
+stayed out of Activity. The test switched on reduced motion, disconnected,
+reconnected, waited through 15 seconds without updates, replayed approval
+and denial, then opened the static history. It checked the denied edit,
+exit 0 and six rows without animation. This does not demonstrate a real
+file transfer or parallel tool dispatch.
+
+Separately run the [Edge recovery exercise](20261220-follow-up-after-write.md#same-line-changes-during-retry-after)
+with the same controlled peer. Both real backends waited on the actual
+clamp.cjs creation proposal under Default. The live write row showed
+the name, waiting phase and zero animations. After approval one completed
+write remained, with no running rows, including after narrow reload.
+The journal checks and follow-up read passed.
+
+| Backend | Local log | Session |
+| --- | --- | --- |
+| Mac ARM64 | retry1795 | 151589fcdc5bb12e93fdead4ce66b93b |
+| Linux ARM64 guest | switch1796 | 83ce6e7e05d48ef9fd79c9d32753c4f4 |
+
+The public CantorServe readiness probe returned HTTP 503 after 30.40 s.
+
+Browser and editor suites1798 passed 1,287 tests with zero skips using
+the embedded xlang3 fixture. Idle restart after before1799 backups
+retained both journal counts. The served chat.js, layout.js and
+layout.css matched the staged assets byte for byte.

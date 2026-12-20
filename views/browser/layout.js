@@ -768,9 +768,10 @@
     write:['M4 3h9M4 3v17h15v-7M7 17h5','M9 13l1-4 8-8 3 3-8 8Z'],
     command:['M2 4h20v16H2Z M6 9l3 3-3 3','M12 15h5'],
     browser:['M2 4h20v16H2Z M2 8h20','M10 10v7l2-2 3 3 1-1-3-3 3-1Z'],
-    download:['M3 15v5h18v-5','M12 2v12m-5-5 5 5 5-5'],
+    download:['M3 16v5h18v-5','M12 4v11m-5-5 5 5 5-5'],
+    upload:['M3 16v5h18v-5','M12 16V5m-5 5 5-5 5 5'],
     delete:['M5 7h14l-1 14H6Z','M3 4h18M9 2h6'],
-    peer:['M2 6h5v12H2ZM17 6h5v12h-5Z','M9 12h6m-3-3 3 3-3 3']
+    peer:['M2 6h4v12H2ZM18 6h4v12h-4Z','M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0']
   };
   // Only display fixed action names and a URL origin. Never project typed
   // text, query strings, filenames or arbitrary model fields into activity.
@@ -787,11 +788,12 @@
   // named "path" can contain private input. Only show bound identifiers.
   const peerIdentifier=value=>typeof value==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(value)?value:'';
   function makeActivityRow(scope,data){
-    const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name),kind=visualFor(data.name);
+    const isMcp=/^mcp_[0-9a-f]{48}$/.test(data.name);
     const raw=isMcp?{}:parseArguments(data.arguments||data.arguments_json)||{};
     const desktop=data.name==='desktop_use';
     const browser=data.name==='browser_use';
     const args=desktop?{action:raw.action}:browser?{action:raw.action,url:raw.url}:raw;
+    const kind=browser&&(args.action==='upload'||args.action==='download')?args.action:visualFor(data.name);
     const resource=desktop?(args.action==='status'?'Desktop access':args.action==='inspect'?'Focused document':'Desktop MCP'):resourceLabel(args);
     const card=make('details',undefined,'activity-item'),summary=make('summary'),dot=make('span',undefined,'activity-dot');
     const label=make('span',undefined,'activity-tool-label'),stateLabel=make('span',undefined,'activity-tool-state');

@@ -265,6 +265,11 @@ export async function resumeEdge(chromium,port){
     const session=await q("sessions").inputValue(),first=await q("runs").inputValue();
     assert.ok(session&&first);
     assert.match(await allow.locator("xpath=ancestor::section[@data-operation-id]").innerText(),/clamp\.cjs/);
+    const pending=q("activity-running").locator('[data-kind="write"][data-phase="waiting"]');
+    await pending.waitFor({state:"attached"});
+    assert.equal(await pending.locator("strong").textContent(),"clamp.cjs");
+    assert.equal(await p.locator(".live-activity").getAttribute("data-motion"),"off");
+    assert.equal(await pending.evaluate(row=>row.getAnimations({subtree:true}).length),0);
     await allow.click();
     const failure=q("run-failure"),prompt=q("prompt");
     const delayed=process.env.EDGE_TEST_LOST_REPLY==="retry";
@@ -285,6 +290,12 @@ export async function resumeEdge(chromium,port){
         await p.reload();
       }
       await failure.getByText("HTTP "+original[0],{exact:false}).first().waitFor();
+      const written=q("activity-finished").locator('[data-kind="write"][data-state="completed"]');
+      await written.waitFor({state:"attached"});
+      assert.equal(await written.locator("strong").textContent(),"clamp.cjs");
+      assert.equal(await written.evaluate(row=>row.getAnimations({subtree:true}).length),0);
+      assert.equal(await q("activity-running").locator(".activity-item").count(),0);
+      console.log("EDGE STATIC WRITE PASS",reload?"reload":"live");
       const saved=await historyFailure(...original);
       originalFailure??=saved;
       assert.equal(saved,originalFailure);

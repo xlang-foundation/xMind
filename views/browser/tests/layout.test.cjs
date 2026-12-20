@@ -1047,8 +1047,11 @@ test('browser activity names the action and only binds a safe origin to the exac
   const tool=(id,action,kind='tool.started')=>send({type:'event',event:{run_id:'root',kind,seq:++seq,
    data:{activity_id:id,operation_id:id,name:'browser_use',arguments:{action,text:'SECRET',path:'SECRET'},data:{elapsed_ms:17}}}});
   tool('nav','navigate');tool('choose','select');tool('other','SECRET');
+  tool('up','upload');tool('down','download');tool('listing','downloads');
   const rows=[...doc.querySelectorAll('#activity-running .activity-item')];
-  assert.deepEqual(rows.map(row=>row.querySelector('strong').textContent),['Open page','Select option','Browser action']);
+  assert.deepEqual(rows.map(row=>row.querySelector('strong').textContent),
+    ['Open page','Select option','Browser action','Upload file','Download file','List downloads']);
+  assert.deepEqual(rows.map(row=>row.dataset.kind),['browser','browser','browser','upload','download','browser']);
   const operation=run_id=>({id:'nav',run_id,tool:'mcp_tool',state:'awaiting_approval',arguments_json:JSON.stringify({
    peer_tool:'browser_use',arguments_json:JSON.stringify({action:'navigate',url:'https://example.org/SECRET?q=SECRET'})})});
   send({type:'operations',operations:[operation('different')]});
@@ -1058,6 +1061,10 @@ test('browser activity names the action and only binds a safe origin to the exac
   tool('choose','select','tool.completed');
   assert.equal(doc.querySelectorAll('#activity-finished .activity-item').length,1);
   assert.equal(JSON.parse(rows[1].querySelector('pre:not(.activity-output)').textContent).action,'Select option');
+  tool('down','download','tool.completed');
+  tool('up','upload','tool.failed');
+  assert.equal(doc.querySelector('#activity-finished [data-kind=upload]').dataset.state,'failed');
+  assert.equal(doc.querySelector('#activity-finished [data-kind=download]').dataset.state,'completed');
   for(const row of rows)assert.doesNotMatch(row.textContent,/SECRET/);
  }finally{win.close();}
 });

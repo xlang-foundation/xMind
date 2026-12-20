@@ -283,14 +283,18 @@ body select option:disabled{color:#9ea9ba}
   [data-kind=read]{--action-motion:activity-scan}
   [data-kind=write]{--action-motion:activity-pencil}
   [data-kind=command]{--action-motion:activity-caret}
-  [data-kind=browser],[data-kind=peer]{--action-motion:activity-pointer}
+  [data-kind=browser]{--action-motion:activity-pointer}
+  [data-kind=peer]{--action-motion:activity-exchange}
+  [data-kind=upload]{--action-motion:activity-rise}
   [data-kind=download]{--action-motion:activity-drop}
 }
 @keyframes activity-scan{0%,100%{transform:translateY(-2px)}50%{transform:translateY(3px)}}
 @keyframes activity-pencil{0%,100%{transform:translate(-3px,3px)}60%{transform:translate(1px,1px)}}
 @keyframes activity-pointer{0%,100%{transform:translate(2px,1px)}50%{transform:translate(-1px,-1px)}}
 @keyframes activity-caret{0%,100%{opacity:1}50%{opacity:.12}}
-@keyframes activity-drop{0%{transform:translateY(-3px);opacity:.2}65%,100%{transform:translateY(2px);opacity:1}}
+@keyframes activity-drop{0%{transform:translateY(-3px);opacity:.3}65%,100%{transform:translateY(2px);opacity:1}}
+@keyframes activity-rise{0%{transform:translateY(2px);opacity:.3}65%,100%{transform:translateY(-3px);opacity:1}}
+@keyframes activity-exchange{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
 #activity-earlier{margin:0 0 12px;padding:0;border:0;background:none}
 #activity-earlier>summary{cursor:pointer;color:#a7bad2;font-size:12px;padding:6px 0}
 .activity-paging{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-variant-numeric:tabular-nums}
