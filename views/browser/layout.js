@@ -379,6 +379,11 @@
   clockLine.hidden=true;now.after(clockLine);
   const modelClock=byId('model-call-clock');
   if(modelClock)clockLine.after(modelClock);
+  const commandResult=make('div',undefined,'activity-time');
+  commandResult.id='activity-command-result';
+  commandResult.setAttribute('role','status');
+  commandResult.hidden=true;
+  (modelClock||clockLine).after(commandResult);
   let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
   let startedAt,lastUpdate,ticker,requestNumber=0,fragments=0,backendStart,awaitingSince;
   const seconds=ms=>Math.max(0,Math.floor(ms/1000))+'s';
@@ -671,6 +676,21 @@
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||!!activityStage||activityRows.size>0;finished.hidden=finishedList.children.length===0&&!archive.length;
     let finishedText='Finished · '+finishedList.children.length+(archive.length?' recent · '+archive.length+' earlier'+(earlierFailures?' ('+earlierFailures+' failed)':''):'');
     const history=[...activityRows.values()].filter(row=>row.state!=='running');
+    // Parallel commands can finish in a different order than they started.
+    // Use the same reconciled outcome as history, including late test receipts.
+    let latest;
+    if(activePhase())for(const row of history){
+      if(row.scope===activityRun&&row.commandSequence>(latest?.commandSequence||0))latest=row;
+    }
+    let result='';
+    if(latest){
+      const exe=latest.args.executable;
+      const name=typeof exe==='string'&&/^[a-zA-Z0-9_.+-]{1,48}$/.test(exe)?exe:'';
+      result=['Last command',name,latest.stateLabel.textContent,latest.duration.textContent,
+        latest.testLabel?.textContent].filter(Boolean).join(' · ');
+    }
+    if(commandResult.textContent!==result)commandResult.textContent=result;
+    commandResult.hidden=!result;
     const failedTests=history.filter(row=>row.evidence?.assertion_failed&&row.kind==='command').length;
     const cancelledTests=history.filter(row=>row.evidence?.tests_cancelled).length;
     const emptyTests=history.filter(row=>row.evidence?.no_tests_run).length;
@@ -1107,6 +1127,9 @@
       row.updated=row.started;
       row.observed=lastUpdate;
     }
+    if(!child&&event.run_id===activityRun&&kind!=='tool.started'&&row.kind==='command'&&
+       row.boundId&&row.boundId===data.operation_id&&row.name===data.name&&Number.isSafeInteger(event.seq))
+      row.commandSequence=event.seq;
     renderActivityRow(row,toolState,kind==='tool.started'?undefined:data.data);
     if(!late)activityStage='';
     syncActivity();

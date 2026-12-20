@@ -1434,3 +1434,33 @@ test('active Ninja counters stay scoped to validated build stdout and retire on 
   }
  }finally{win.close();}
 });
+
+test('Activity keeps the last finished command visible while waiting for the model',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=(selected,state='running')=>send({type:'runs',selected,runs:[{id:selected,state}]});
+  const emit=(seq,kind,id,executable,exit_code)=>send({type:'event',event:{seq,kind,run_id:'root',data:{
+   name:'run_command',activity_id:id,operation_id:id,arguments:{executable,arguments:['PRIVATE']},
+   data:{exit_code,elapsed_ms:340,stdout:'PRIVATE'}}}});
+  select('root');
+  const result=doc.getElementById('activity-command-result');
+  emit(1,'tool.started','a','ctest');emit(2,'tool.started','b','make');
+  assert.ok(result.hidden);
+  emit(4,'tool.completed','a','ctest',0);
+  emit(3,'tool.failed','b','make',1);
+  emit(5,'budget.model_call.started');
+  assert.equal(doc.getElementById('activity-now').textContent,'Waiting for model…');
+  assert.equal(result.hidden,false);
+  assert.equal(result.textContent,'Last command · ctest · Ran · Exit 0 · 340 ms total');
+  send({type:'operations',operations:[{id:'a',run_id:'root',tool:'run_process',state:'succeeded',
+   result_json:JSON.stringify({operation_id:'a',exit_code:0,termination:'exited',process_tree_retired:true,truncated:false}),
+   reported_tests:{runner:'CTest',total:2,passed:1,failed:1,skipped:0,todo:0}}]});
+  assert.match(result.textContent,/Tests failed · Exit 0 .*CTest reported 2 tests · 1 passed · 1 failed/);
+  assert.doesNotMatch(result.textContent,/PRIVATE/);
+  assert.equal(doc.getElementById('activity-finished').open,false);
+  select('root','completed');assert.ok(result.hidden);
+  select('next');assert.equal(result.textContent,'');
+ }finally{win.close();}
+});

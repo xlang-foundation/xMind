@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Live command results in Activity — 2026-12-19
+
+The [Edge workflow](evidence/20261219-activity-command-result.md)
+showed exit 8 and 52 passed, 10 failed while CantorServe was still
+responding. A fresh client recovered the result before turn completion.
+All 359 browser tests passed with the embedded xlang3 fixture.
+
 ## CLI edits reviewed in VS Code and tested in Edge — 2026-12-19
 
 The [Mac application workflow](evidence/20261219-cli-secondary-edit.md)
