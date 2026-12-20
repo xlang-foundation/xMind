@@ -116,3 +116,60 @@ target and module from the root tsconfig.json. The saved run
 503 and run.failed with provider_http_error status 503. There were zero
 operation records. Metrics opened. Independent inspection found es2016
 and esnext, but the model gave no answer. This live test failed.
+
+## Duplicate saved profiles in Edge
+
+In the real Mac workspace, Settings listed two CantorServe Qwen profiles
+with identical labels (1063). Only one used the current file-backed key
+store. A read-only lookup on that profile timed out. The older Keychain
+profile was left alone. A separate application CLI probe returned 401
+from local authentication before provider dispatch. The CantorServe
+portal independently reported a broker call failure on sign-in.
+This does not establish the cause of each model service error.
+
+The updated Settings and footer show a consistent profile identifier
+when the displayed provider name repeats. The identifier comes from the
+public profile ID. It does not use the key. Generated IDs use the first
+eight UUID characters when unique. A collision falls back to the full ID.
+Both controls submit the full identity. After restart (1066), visible
+Microsoft Edge showed distinct labels for both Qwen profiles and GPT-OSS
+remained selected. Registry revision 12 was unchanged.
+
+### Reproduction
+
+Use the same Mac and Linux catalogue fixtures described above. The first
+run (1064) checked the labels and verified inspection made no extra request.
+The extended check (1065) saves two different test keys with the same
+provider and model. The test server verifies each authorization header
+without logging it. Check these outcomes in order.
+
+1. Settings joins startup discovery. The active profile receives HTTP 429.
+2. Explicit retry retrieves two models after 12 seconds. The selected
+   model stays unchanged.
+3. Reopen Settings, confirm both pickers distinguish the two profiles
+   and select the alternate in Settings. There are still only two reads.
+4. Fetch with the alternate profile. Only its own key reaches the peer,
+   exactly once. The UI reports the fixture's HTTP 403. Close Settings.
+   The original profile and model remain selected. No inference occurred.
+
+| Edge 159.0.4402.72 on Mac | Active reads | Alternate reads | Successful retry |
+| --- | ---: | ---: | ---: |
+| Mac ARM64 backend | 2 | 1 | 12,018 ms |
+| Linux ARM64 guest | 2 | 1 | 12,017 ms |
+
+The Linux CLI then made four independent reads and preserved profile
+and session state. The Mac suite passed all 1,257 tests. The renderer
+regression covers a reordered profile list, typed key removal, overlapping
+short identifiers and a user-defined ID matching a generated short name.
+The initial assertion expected the browser host's normalized undefined
+key. The renderer sends an empty string, which the host normalizes.
+
+Local Linux VSIX 0.1.161 passed 559 checks each on ARM64 and x64 under
+user emulation. Neither suite skipped any tests. The Darwin package was
+built without changing the user's VS Code installation.
+
+| Target | Local VSIX SHA-256 |
+| --- | --- |
+| darwin-arm64 | e311319518f475af0d3646dc574b1af464c45313a53297a693124216fe618808 |
+| linux-arm64 | 63824a803d44c5bb5ae349fda6c27c9687ffe6cf8e3d21917b64725e21f74578 |
+| linux-x64 | 2ae4d29818d8b617e8eabeea1caab68de2016539b3cc68f803d5bdc798b0e237 |

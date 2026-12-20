@@ -547,6 +547,42 @@ test('run inspector suppresses malformed or secret-bearing provider metadata',()
     r.send({type:'runs',runs:[{id:'fixture-run',state:'cancelled',provider_context:invalid}],selected:'fixture-run',busy:false});const area=r.dom.window.document.getElementById('run-context');assert.equal(area.hidden,true);assert.equal(area.textContent,'');
   }r.dom.window.close();
 });
+test('same-provider profiles stay distinct across Settings and the footer without changing selection',()=>{
+ const r=renderer(),doc=r.dom.window.document,settings=doc.getElementById('provider-profile'),footer=doc.getElementById('footer-provider');
+ const make=id=>({id,provider:'cantorserve',model:'same-model',route_id:'openai.compatible',revision:1});
+ const a=make('openai-compatible-11aa22bb-1234-4000-8000-111111111111'),b=make('cantorserve-66cc77dd-1234-4000-8000-222222222222');
+ const render=profiles=>r.send({type:'provider-profiles',active:a.id,profiles,
+   routes:[{id:'openai.compatible',provider:'cantorserve',wire:'chat-completions',discovery:true}]});
+ const labels=(select,id)=>[...select.options].find(option=>option.value===id).textContent;
+ try{
+  render([a,b]);
+  for(const [profile,tag] of [[a,'11aa22bb'],[b,'66cc77dd']]){
+   assert.equal(labels(footer,profile.id),'CantorServe · '+tag);
+   assert.equal(labels(settings,profile.id),'CantorServe · '+tag+' · same-model');
+  }
+  const dialog=doc.getElementById('provider-settings');
+  dialog.showModal=()=>{dialog.open=true;};
+  doc.getElementById('settings').click();
+  doc.getElementById('provider-key').value='discard-this-draft';
+  settings.value=b.id;settings.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(doc.getElementById('provider-key').value,'');
+  render([b,a]);assert.equal(settings.value,b.id);assert.equal(footer.value,a.id);
+  doc.getElementById('settings-save').click();
+  const lookup=r.posted.at(-1);
+  assert.equal(lookup.type,'saveProviderKey');assert.equal(lookup.profile,b.id);
+  assert.equal(lookup.key,'');
+  assert.ok(!r.posted.some(m=>m.type==='select-provider'));
+  const collision=make('cantorserve-11aa22bb-1234-4000-8000-333333333333');
+  render([a,b,collision,make('66cc77dd')]);
+  for(const select of [settings,footer]){
+   const values=[...select.options].map(o=>o.textContent);
+   assert.equal(new Set(values).size,values.length);
+   assert.ok(labels(select,a.id).includes(a.id));
+   assert.ok(labels(select,b.id).includes(b.id));
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('profile Settings offers saved and new providers and keeps discovered models in the footer',()=>{
  const r=renderer(),doc=r.dom.window.document;try{
   r.send({type:'provider-profiles',active:'saved-openai',profiles:[{id:'saved-openai',provider:'openai',model:'fixture-openai',route_id:'openai.responses'}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true},{id:'anthropic.messages',provider:'anthropic',wire:'anthropic-messages',discovery:true}]});

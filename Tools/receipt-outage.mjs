@@ -45,21 +45,28 @@ async function verifyCliDiscovery(port,auth,key,reads){
 }
 
 export async function outage(){
-  const key=randomBytes(32).toString('hex');
+  const key=randomBytes(32).toString('hex'),secondKey=randomBytes(32).toString('hex');
   let calls=0,port;
   const catalogueCheck=existsSync('/catalogue-check');
   const retryTime=catalogueCheck&&readFileSync('/catalogue-check','utf8').trim()==='retry-time';
   const retry=existsSync('/check-restored-usage.mjs');
   const slowCatalogue=existsSync('/slow-catalogue');
   const refetch=slowCatalogue&&readFileSync('/slow-catalogue','utf8').trim()==='--cleared-refetch';
-  let catalogues=0,lateReply=false;
+  let catalogues=0,secondReads=0,lateReply=false;
   copyFileSync('/outage.crt','/etc/ssl/certs/ca-certificates.crt');
   const peer=createServer({key:readFileSync('/outage.key'),cert:readFileSync('/outage.crt')},(req,res)=>{
 
     if(req.method==='GET'&&req.url==='/v1/models'){
       req.resume();
       if(catalogueCheck&&!retryTime){
-        assert.equal(req.headers.authorization,'Bearer '+key);
+        if(req.headers.authorization==='Bearer '+secondKey){
+          assert.equal(catalogues,2);
+          assert.equal(++secondReads,1);
+          res.writeHead(403,{'Content-Type':'application/json'});
+          res.end('{"error":{"message":"Fixture access denied"}}');
+          return;
+        }
+        assert.ok(req.headers.authorization==='Bearer '+key);
         if(++catalogues%2===1){
           // Allow Settings to join the startup request before the upstream refusal.
           setTimeout(()=>{
@@ -147,6 +154,12 @@ export async function outage(){
         const save=spawnSync('/xmind',['--port',port,'save-profile','outage','openai.compatible','outage-test','0','TEST_KEY','--activate'],
           {env:{...process.env,XMIND_AUTH_TOKEN:this.auth,TEST_KEY:key},timeout:15000});
         assert.equal(save.status,0,'could not activate isolated test profile');
+        if(catalogueCheck&&!retryTime){
+          const extra=spawnSync('/xmind',['--port',port,'save-profile','test-18bc019f-968a-43fb-bfa2-445656e13589',
+            'openai.compatible','outage-test','1','TEST_KEY'],
+            {env:{...process.env,XMIND_AUTH_TOKEN:this.auth,TEST_KEY:secondKey},timeout:15000});
+          assert.equal(extra.status,0,'could not save second isolated profile');
+        }
         child.stdout.resume();return;
       }
       throw Error('Missing native port');
@@ -161,7 +174,8 @@ export async function outage(){
       if(catalogueCheck){
         assert.equal(catalogues,2);
         assert.equal(calls,0);
-        console.error('LINUX CATALOGUE PASS 2 reads 0 inference calls');
+        assert.equal(secondReads,1);
+        console.error('LINUX CATALOGUE PASS 2 active reads 1 alternate read 0 inference calls');
         try{
           await verifyCliDiscovery(port,this.auth,key,()=>catalogues);
           assert.equal(calls,0);

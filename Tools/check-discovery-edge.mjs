@@ -74,6 +74,32 @@ export async function checkDiscovery(port, controlled) {
           "alternate-test",
         ),
       );
+      // Two profiles share a provider and model. Selecting one for inspection
+      // must not activate it or trigger a third lookup.
+      await page.locator("#settings").click();
+      const profiles=page.locator("#provider-profile"),footer=page.locator("#footer-provider");
+      const active=await footer.inputValue(),other="test-18bc019f-968a-43fb-bfa2-445656e13589";
+      assert.ok(active && active!==other);
+      assert.equal(await profiles.inputValue(),active);
+      for(const picker of [profiles,footer]){
+        const rows=await picker.evaluate(el=>Array.from(el.options,o=>[o.value,o.text]).filter(([id])=>id));
+        assert.equal(rows.length,2);
+        assert.notEqual(rows[0][1],rows[1][1]);
+        assert.match(new Map(rows).get(other),/ · 18bc019f(?: · |$)/);
+      }
+      await profiles.selectOption(other);
+      assert.equal(await profiles.inputValue(),other);
+      assert.equal(await footer.inputValue(),active);
+      assert.equal(reads.length,2);
+      await fetch.click();
+      await page.locator("#settings-status").filter({hasText:/403/}).waitFor({timeout:6000});
+      assert.deepEqual(statuses,[502,200,502]);
+      assert.equal(await profiles.inputValue(),other);
+      await page.locator("#settings-close").click();
+      assert.equal(await footer.inputValue(),active);
+      assert.equal(await model.inputValue(),selected);
+      assert.equal(reads.length,3);
+      console.log("EDGE DUPLICATE PROFILE PASS");
       console.log("EDGE DISCOVERY RECOVERY PASS");
     } else {
       if (statuses[0] === 504) assert.match(message, /timed out/);

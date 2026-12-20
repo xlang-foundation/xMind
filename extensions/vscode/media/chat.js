@@ -4401,11 +4401,34 @@ function discardModelFetch(){
   byId('provider-key').value='';
   api.postMessage({type:'discardProviderKey'});
 }
+// The same provider and model can have different saved keys. Use public
+// profile IDs only for display, keeping the full ID as the selection value.
+function savedProfileOption(profile,profiles,settings){
+  const name=p=>providerLabel(p.provider,p.id);
+  const peers=profiles.filter(p=>name(p)===name(profile));
+  const tag=id=>/-([0-9a-f]{8})-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.exec(id)?.[1]||id;
+  let label=name(profile);
+  if(peers.length>1){
+    const short=tag(profile.id);
+    const unique=peers.every(p=>p.id===profile.id||tag(p.id)!==short);
+    label+=' · '+(unique?short:profile.id);
+  }
+  const model=profile.model||'Choose a model';
+  if(settings||!profile.model)label+=' · '+model;
+  const option=node('option',label);
+  option.value=profile.id;
+  option.title=profile.id+' · '+model;
+  return option;
+}
 function savedProviders(){
   const select=byId('footer-provider');select.replaceChildren();
   const profiles=profileState?.profiles||[],active=profiles.find(value=>value.id===profileState?.active);
   const placeholder=node('option',profiles.length?'Choose provider':'Add a provider in Settings');placeholder.value='';placeholder.disabled=true;placeholder.selected=!active;select.append(placeholder);
-  for(const profile of profiles){const option=node('option',providerLabel(profile.provider,profile.id)+(profile.model?'':' · Choose a model'));option.value=profile.id;option.selected=profile.id===active?.id;option.title=profile.id+' · '+(profile.model||'Choose a model');if(profiles.filter(value=>value.provider===profile.provider).length>1)option.textContent+=' · '+profile.id;select.append(option);}
+  for(const profile of profiles){
+    const option=savedProfileOption(profile,profiles,false);
+    option.selected=profile.id===active?.id;
+    select.append(option);
+  }
   select.hidden=!profileState;select.disabled=!profiles.length;
 }
 byId('footer-provider').onchange=()=>{
@@ -4847,7 +4870,9 @@ window.addEventListener('message',event=>{
   else if(m.type==='provider-clear'){profileState=undefined;savedProviders();byId('profile-controls').hidden=true;byId('provider-key').value='';}
   else if(m.type==='provider-profiles'){
     const previous=settings.open?{profile:byId('provider-profile').value,saved:profileState?.profiles.find(profile=>profile.id===byId('provider-profile').value),route:profileState?.routes.find(route=>route.id===byId('provider-name').value)}:undefined;
-    profileState=m;savedProviders();byId('profile-controls').hidden=false;const profiles=byId('provider-profile');profiles.replaceChildren();for(const profile of m.profiles){const option=node('option',providerLabel(profile.provider,profile.id)+' · '+(profile.model||'Choose a model'));option.value=profile.id;profiles.append(option);}const add=node('option','Add profile');add.value='';profiles.append(add);
+    profileState=m;savedProviders();byId('profile-controls').hidden=false;const profiles=byId('provider-profile');profiles.replaceChildren();
+    for(const profile of m.profiles)profiles.append(savedProfileOption(profile,m.profiles,true));
+    const add=node('option','Add profile');add.value='';profiles.append(add);
     const preferred=settings.open&&settingsProfileSelection!==undefined&&(settingsProfileSelection===''||m.profiles.some(profile=>profile.id===settingsProfileSelection))?settingsProfileSelection:m.active;
     profiles.value=preferred;settingsProfileSelection=profiles.value;profileRoutes(previous);refreshSendControl();
   }

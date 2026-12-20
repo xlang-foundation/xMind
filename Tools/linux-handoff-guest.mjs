@@ -18,6 +18,7 @@ import { execFile, spawnSync } from "node:child_process";
 export async function handoff(root, local) {
   const program = local?.program ?? "/xmind", node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),
+    secondKey = randomBytes(32).toString("hex"),
     auth = randomBytes(32).toString("hex");
   const source =
     "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n";
@@ -44,7 +45,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     copyFileSync("/outage.crt", "/etc/ssl/certs/ca-certificates.crt");
   }
   let port,
-    catalogues = 0,
+    catalogues = 0, secondReads = 0,
     calls = 0,
     session,
     first,
@@ -60,6 +61,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     }),
   );
   async function respond(req, res) {
+    if (local?.catalogue && req.headers.authorization === "Bearer " + secondKey) {
+      assert.equal(catalogues, 2);
+      assert.equal(req.method, "GET");
+      assert.equal(req.url, "/v1/models");
+      assert.equal(++secondReads, 1);
+      res.writeHead(403, {"Content-Type":"application/json"});
+      res.end('{"error":{"message":"Fixture access denied"}}');
+      return;
+    }
     assert.ok(req.headers.authorization === "Bearer " + key);
     if (req.method === "GET" && req.url === "/v1/models") {
       if (local?.catalogue) {
@@ -169,7 +179,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   }
   peer.listen(0, "127.0.0.1");
   await once(peer, "listening");
-  async function cli(args, input = "", expected = 0) {
+  async function cli(args, input = "", expected = 0, profileKey = key) {
     return new Promise((resolve, reject) => {
       const child = execFile(
         program,
@@ -179,13 +189,13 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           env: {
             ...process.env,
             XMIND_AUTH_TOKEN: auth,
-            ...(args[0] === "save-profile" ? { TEST_KEY: key } : {}),
+            ...(args[0] === "save-profile" ? { TEST_KEY: profileKey } : {}),
           },
           timeout: 16000,
         },
         (err, out, stderr) => {
           try {
-            assert.ok(![key, auth].some((x) => (out + stderr).includes(x)));
+            assert.ok(![key, secondKey, auth].some((x) => (out + stderr).includes(x)));
             if ((err?.code ?? 0) !== expected)
               console.error(args[0], stderr.slice(0, 170));
             assert.equal(err?.code ?? 0, expected);
@@ -346,7 +356,11 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         "TEST_KEY",
         "--activate",
       ]);
-      if (local?.catalogue) return;
+      if (local?.catalogue) {
+        await cli(["save-profile","test-18bc019f-968a-43fb-bfa2-445656e13589",
+          "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
+        return;
+      }
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -400,8 +414,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if (failure) throw failure;
       if (local?.catalogue) {
         assert.equal(catalogues, 2);
+        assert.equal(secondReads, 1);
         assert.equal(calls, 0);
-        console.error("MAC CATALOGUE PASS 2 reads 0 inference calls");
+        console.error("MAC CATALOGUE PASS 2 active reads 1 alternate read 0 inference calls");
         return;
       }
       const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", { readOnly: true });
