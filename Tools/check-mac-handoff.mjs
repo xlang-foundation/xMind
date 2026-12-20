@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "crash", "crash-edit", "crash-command"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "switch", "crash", "crash-edit", "crash-command"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -38,8 +38,15 @@ try {
     writeFileSync(path, data, {flag:"wx"});
     disposable.push(path);
   }
+  const switching=conflict==="switch";
+  if(switching){
+    const secondary=join(root,"xlang3");
+    assert.equal(realpathSync(secondary),secondary);
+    writeFileSync(prefix+".json",JSON.stringify([secondary]),{flag:"wx"});
+    disposable.push(prefix+".json");
+  }
   const nodePath = realpathSync(process.execPath);
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files, switching, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -47,6 +54,7 @@ try {
       "--modules", sdk + "/modules", "--stdlib", sdk + "/lib/python3.14",
       "--web-assets", dir + "/ui", "--web-module-dir", web,
       "--web-packages", sdk + "/lib/worldsense-site-packages",
+      ...(switching?["--web-workspaces",prefix+".json"]:[]),
       "--workspace-edits", "approved", "--web-commands", "approved",
       "--port", "0", "--web-port", String(webPort), "--web-provider-base", fixture.base],
       { cwd: dirname(program), env: {...process.env, XMIND_AUTH_TOKEN:fixture.auth,
@@ -61,7 +69,10 @@ try {
   await fixture.configure(child);
   const port = Number(output.match(/http:\/\/127\.0\.0\.1:(\d+)\/ui\//)?.[1]);
   assert.ok(port, "No local web address");
-  if (conflict === "catalogue") {
+  if(switching){
+    const {switchEdge}=await import("./workspace-switch-edge.mjs");
+    await switchEdge(chromium,port);
+  } else if (conflict === "catalogue") {
     const {checkDiscovery} = await import("./check-discovery-edge.mjs");
     await checkDiscovery(port, true);
   } else await handoffEdge(chromium, {nodePath, port, conflict, changeDuringReview:async mode=>{

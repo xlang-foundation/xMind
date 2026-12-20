@@ -50,7 +50,7 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools/check-linux-web.zsh" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,workspace-switch-edge}.mjs "$tools/check-linux-web.zsh" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
 ! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -90,17 +90,23 @@ if [[ ${7:-} == --contracts ]]; then
       else
         peer=linux-handoff-guest.mjs
         marker=()
+        if [[ $mode == handoff-switch ]];then
+          print -r -- "$mode" > "$tag.switch"
+          marker=("$tag.switch")
+        fi
         if [[ $mode == handoff-crash || $mode == handoff-crash-edit || $mode == handoff-crash-command ]];then
           print -r -- "$mode" > "$tag.crash"
           marker=("$tag.crash")
         fi
       fi
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
-        -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
+        -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
+    grep -F "EDGE WORKSPACE PASS" "$tag.handoff-switch.result"
+    grep -F "WORKSPACE JOURNAL PASS" "$tag.handoff-switch.console"
     grep -F "EDGE RETRY TIME PASS" "$tag.retry-time.result"
     grep -F "LINUX RETRY TIME PASS 1 inference call" "$tag.retry-time.console"
     node "$tools/handoff-edge.mjs" --verify-restart "$tag.handoff-crash.console" "$tag.handoff-crash.result"

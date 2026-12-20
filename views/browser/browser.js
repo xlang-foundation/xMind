@@ -1277,6 +1277,9 @@ else {
     // Preserve the dispatched ID in the old draft before losing that owner.
     post({type:'submission-disconnected'});
     const generation=++connectionGeneration,signal=()=>browserTimeoutSignal(30000);
+    // Retire the old owner before awaiting terminal shutdown or the switch.
+    // In-flight proposal reads must not dispatch a decision after selection changes.
+    controller.dispose();controller=undefined;showRefreshNotice();
     const activationSignal=()=>generation===connectionGeneration?browserTimeoutSignal(15000):browserAbortedSignal();
     try{
       await closeBrowserTerminal('Workspace changed · terminal closed');
@@ -1293,7 +1296,7 @@ else {
       if(generation!==connectionGeneration)return;
       if(!selected.connected||selected.workspace?.workspace_id!==requested)
         throw new Error('The native host selected a different workspace.');
-      controller.dispose();controller=undefined;showRefreshNotice();resetObservedWorkspace();
+      resetObservedWorkspace();
       await activateWorkspace(generation,activationSignal);
       if(generation===connectionGeneration)workspaceConfigError.textContent='Workspace switched. The file explorer and agent now use this workspace.';
     }catch(error){

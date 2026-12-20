@@ -10,7 +10,7 @@ backend or a Linux desktop.
 
 | Gate | Mac evidence | Linux evidence | Remaining proof |
 | --- | --- | --- | --- |
-| R1 repository isolation | [Queued edit and reopen](20261218-queue-workspace-reopen.md) | [Session persistence](20261219-linux-arm64-journal.md) | Switch two live workspaces with queued edits and verify Git identity, instructions and dirty state before and after. |
+| R1 repository isolation | [Queued edit and reopen](20261218-queue-workspace-reopen.md) | [Queued prompt and pending approval](20261220-workspace-switch.md) | Verify concurrent live projects, instruction selection and Git state on both platforms. The [switch test](20261220-workspace-switch.md) covered both ARM64 backends with a controlled provider. |
 | R2 submission and recovery | [Local Send p95 454 ms](20261219-mac-linux-send.md) | [Local Send p95 309 ms](20261219-mac-linux-send.md) | Both latency samples used local commands. Repeat with live generation, lost acknowledgements and cross-workspace cancellation on the release builds. |
 | R3 repository editing | [Concurrent changes](20261220-review-conflicts.md) | [Concurrent changes](20261220-review-conflicts.md) | Combine symbol navigation, large-tree search, path edge cases, paging and reviewed multi-file changes. |
 | R4 execution | [Controlled repair](20261220-repair-handoff.md) | [C++ repair](20261219-linux-cpp-build.md) | Generate the complete C++ project in one request, compile, test, then change it. Verify service ownership and shutdown independently. |

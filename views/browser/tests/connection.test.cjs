@@ -49,10 +49,22 @@ test('workspace switch locks the composer and a rejected switch restores live hi
  }});
  try{
   const w=f.window,prompt=f.element('prompt'),picker=f.element('workspace-picker');
+  const publish=data=>w.dispatchEvent(new w.MessageEvent('message',{data,origin:w.location.origin,source:w}));
+  publish({type:'operations',operations:[{id:'pending',run_id:'old',tool:'create_file',state:'awaiting_approval',
+    expires_unix_ms:Date.now()+60000,arguments_json:JSON.stringify({path:'hello.js',before_content:'',after_content:'hello'}),result_json:'{}'}]});
+  publish({type:'inbox',items:[{id:'q',session_id:f.element('sessions').value,state:'queued',content:'Only in the original project'}]});
+  const allow=[...f.element('operations').querySelectorAll('button')].find(b=>b.textContent==='Allow creation');
+  const cancel=f.element('inbox-status').querySelector('.inbox-cancel');
+  assert.ok(allow&&!allow.disabled&&cancel&&!cancel.disabled);
+  const attempts=[],post=w.xMindView.postMessage;
+  w.xMindView.postMessage=message=>{attempts.push(message.type);return post(message);};
   const draft='Keep this in the original project';
   prompt.value=draft;prompt.dispatchEvent(new w.Event('input'));
   picker.value='windows-local-file-v1:other';picker.dispatchEvent(new w.Event('change'));
+  allow.click();cancel.click();
   await until(()=>rejectSwitch);
+  assert.deepEqual(attempts.filter(type=>['decide','cancel-inbox'].includes(type)),[]);
+  for(const id of ['operations','inbox-status'])assert.equal(f.element(id).inert,true);
   assert.equal(prompt.readOnly,true);
   assert.equal(f.element('send').disabled,true);
   prompt.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
@@ -62,6 +74,7 @@ test('workspace switch locks the composer and a rejected switch restores live hi
   await until(()=>f.element('workspace-control').dataset.switching==='false');
   assert.equal(prompt.readOnly,false);
   assert.equal(prompt.value,draft);
+  for(const id of ['operations','inbox-status'])assert.equal(f.element(id).inert,false);
   assert.equal(picker.value,'windows-local-file-v1:synthetic');
   const prior=f.posted.filter(m=>m.type==='history').length;
   w.xMindView.postMessage({type:'refresh'});

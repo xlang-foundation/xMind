@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:https";
 import {
   copyFileSync, appendFileSync, constants,
-  readFileSync,
+  readFileSync, statSync,
   writeFileSync,
   mkdirSync,
   linkSync,
@@ -39,6 +39,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
   const fixed = source.replace(original, replacement);
   const file = root + "/clamp.cjs";
+  const switching=local?local.switching:existsSync("/workspace-check");
   const crash = local ? local.crash : !!crashMode;
   const offlineEdit=local ? local.offlineEdit : crashMode==="handoff-crash-edit";
   const addition='module.exports.unit = "degrees";\n';
@@ -62,7 +63,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     session,
     first,
     cursor,
-    creation;
+    creation, primaryId;
   let failure;
   const peer = createServer(
     local?.tls ?? { key: readFileSync("/outage.key"), cert: readFileSync("/outage.crt") },
@@ -498,6 +499,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         "--json",
       ]);
       creation = proposal.operation_id;
+      primaryId = proposal.workspace_id;
       assert.equal(proposal.session_id, session);
       assert.equal(proposal.tool, "create_file");
       const args = JSON.parse(proposal.arguments_json);
@@ -539,6 +541,37 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       const ops = db
         .prepare("select id,run_id,tool,state from operations order by rowid")
         .all();
+      if(switching){
+        try{
+          assert.equal(calls,2);
+          assert.deepEqual(runs.map(r=>[r.id,r.session_id,r.state]),[[first,session,"completed"]]);
+          assert.deepEqual(ops.map(o=>[o.id,o.run_id,o.tool,o.state]),[[creation,first,"create_file","succeeded"]]);
+          const rows=db.prepare("SELECT * FROM session_inbox").all();
+          assert.equal(rows.length,1);
+          const [item]=rows;
+          assert.deepEqual([item.session_id,item.workspace_id,item.state,item.run_id],[session,primaryId,"cancelled",null]);
+          assert.equal(item.content,"Add a comment to clamp.cjs only in the original project.");
+          assert.equal(readFileSync(file,"utf8"),source);
+          assert.ok(!existsSync(root+"/xlang3/clamp.cjs"));
+          const identity=path=>{
+            const s=statSync(path,{bigint:true});
+            return "posix-local-file-v1:"+s.dev+":"+s.ino;
+          };
+          assert.equal(primaryId,identity(root));
+          const secondary=identity(root+"/xlang3");
+          assert.notEqual(secondary,primaryId);
+          const op=db.prepare("SELECT workspace,arguments FROM operations WHERE id=?").get(creation);
+          assert.equal(op.workspace,primaryId);
+          assert.equal(JSON.parse(op.arguments).workspace_id,primaryId);
+          const other=new DatabaseSync((local?.db??"/tmp/state.sqlite")+"."+secondary+".sqlite",{readOnly:true});
+          try{
+            for(const table of ["sessions","runs","operations","session_inbox"])
+              assert.equal(other.prepare("SELECT count(*) n FROM "+table).get().n,0,table);
+          }finally{other.close();}
+          console.error("WORKSPACE JOURNAL PASS",JSON.stringify({session,run:first,primary:primaryId,secondary,inbox:item.id,creation,calls}));
+          return;
+        }finally{db.close();}
+      }
       if(commandCrash){
         try{
           const {run,operation,pids}=interrupted;

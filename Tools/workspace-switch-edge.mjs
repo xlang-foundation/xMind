@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+
+export async function switchEdge(chromium, port) {
+  const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
+  const release=Promise.withResolvers(), resumeRead=Promise.withResolvers();
+  let routeFailure;
+  const proceed=async route=>{
+    try{await route.continue();}catch(error){routeFailure??=error;}
+  };
+  try {
+    const p=await browser.newPage({viewport:{width:1500,height:940}});
+    p.setDefaultTimeout(10000);
+    await p.goto("http://127.0.0.1:"+port+"/ui/");
+    const q=id=>p.locator("#"+id);
+    const review=()=>p.getByText("Review pending action",{exact:true}).first().click();
+    await review();
+    const allow=p.getByRole("button",{name:"Allow creation",exact:true});
+    await allow.waitFor();
+    const session=await q("sessions").inputValue(), run=await q("runs").inputValue();
+    const primary=await q("workspace-picker").inputValue();
+    const secondary=await p.locator(".workspace-toggle:not(.selected)").getAttribute("data-workspace-id");
+    assert.ok(primary&&secondary&&primary!==secondary&&session&&run);
+    const select=id=>p.locator('.workspace-toggle[data-workspace-id="'+id+'"]').click();
+    const ready=id=>p.waitForFunction(id=>document.querySelector("#workspace-picker").value===id&&
+      document.querySelector("#workspace-control").dataset.switching==="false",id);
+    const queued="Add a comment to clamp.cjs only in the original project.";
+    const draft="Unsaved follow-up for the original workspace";
+    await q("prompt").fill(queued);
+    assert.match(await q("send").innerText(),/Queue/);
+    await q("send").click();
+    const cancel=p.locator(".inbox-cancel");
+    await cancel.waitFor();
+    const inbox=await cancel.getAttribute("data-inbox-id");
+    await q("prompt").fill(draft);
+    const blocked=Promise.withResolvers();
+    await p.route("**/ui/workspaces/select",async route=>{
+      blocked.resolve();
+      await release.promise;
+      await proceed(route);
+    });
+    // Start a real approval, but hold the final proposal recheck until
+    // after the user has selected the other workspace.
+    const op=await allow.locator("xpath=ancestor::section[@data-operation-id]").getAttribute("data-operation-id");
+    const decisionPath="/operations/"+op+"/decision";
+    const writes=[];
+    p.on("request",request=>{
+      if(request.method()==="POST"&&new URL(request.url()).pathname.endsWith(decisionPath))
+        writes.push(request.method());
+    });
+    const recheck=Promise.withResolvers();
+    await p.route("**/operations/"+op,async route=>{
+      recheck.resolve(route.request());
+      await resumeRead.promise;
+      await proceed(route);
+    });
+    const controls=await Promise.all([allow.elementHandle(),cancel.elementHandle()]);
+    await allow.click();
+    await Promise.race([recheck.promise,p.waitForTimeout(5000).then(()=>{throw Error("Missing approval recheck");})]);
+    await select(secondary);
+    await Promise.race([blocked.promise,p.waitForTimeout(5000).then(()=>{throw Error("Missing workspace switch");})]);
+    for(const id of ["operations","inbox-status"])assert.ok(await q(id).evaluate(el=>el.inert));
+    assert.ok(await q("send").isDisabled());
+    const read=await recheck.promise;
+    resumeRead.resolve();
+    const response=await Promise.race([read.response(),p.waitForTimeout(5000).then(()=>{throw Error("Unsettled approval recheck");})]);
+    console.log("EDGE approval recheck",response?.status(),read.failure()?.errorText);
+    assert.equal(response?.status(),200);
+    // Exercise the synchronous action guards as well as the inert browser UI.
+    for(const control of controls)await control.evaluate(el=>el.click());
+    release.resolve();
+    await ready(secondary);
+    assert.notEqual(await q("sessions").inputValue(),session);
+    assert.equal(await q("prompt").inputValue(),"");
+    assert.equal(await cancel.count(),0);
+    assert.equal(await allow.count(),0);
+    assert.equal(await q("operations").locator("[data-operation-id]").count(),0);
+    await q("prompt").fill("Second workspace draft");
+    await select(primary);
+    await ready(primary);
+    await cancel.waitFor();
+    assert.equal(await cancel.getAttribute("data-inbox-id"),inbox);
+    assert.equal(await q("sessions").inputValue(),session);
+    assert.equal(await q("runs").inputValue(),run);
+    assert.equal(await q("prompt").inputValue(),draft);
+    assert.deepEqual(writes,[]);
+    await cancel.click();
+    await cancel.waitFor({state:"detached"});
+    await review();
+    const section=allow.locator("xpath=ancestor::section[@data-operation-id]");
+    assert.equal(await section.locator("pre.after").textContent(),"module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n");
+    await allow.click();
+    await p.getByText("Created clamp.cjs.",{exact:true}).first().waitFor();
+    assert.deepEqual(writes,["POST"]);
+    if(routeFailure)throw routeFailure;
+    console.log("EDGE WORKSPACE PASS",browser.version(),JSON.stringify({primary,secondary,session,run,inbox}));
+  } finally {
+    resumeRead.resolve();
+    release.resolve();
+    await browser.close();
+  }
+}

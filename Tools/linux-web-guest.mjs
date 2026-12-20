@@ -30,6 +30,11 @@ if (handoffCheck) {
 }
 const recovery = !live && existsSync("/mcp-mode")
   ? await (await import("./linux-mcp-guest.mjs")).prepare(workspace) : null;
+const switching=handoffCheck&&existsSync("/workspace-check");
+if(switching){
+  mkdirSync(workspace+"/xlang3");
+  writeFileSync("/tmp/workspaces.json",JSON.stringify([workspace+"/xlang3"]),{flag:"wx"});
+}
 const start = () => spawn(
   "/xmind",
   [
@@ -42,6 +47,7 @@ const start = () => spawn(
     "/stdlib",
     "--workspace",
     workspace,
+    ...(switching?["--web-workspaces","/tmp/workspaces.json"]:[]),
     ...((live || handoffCheck) && !existsSync("/check-vue-readonly.mjs")
       ? ["--workspace-edits", "approved", "--web-commands", "approved"]
       : []),

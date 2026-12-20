@@ -3020,7 +3020,7 @@ function operations(items){
       clock.setAttribute('role','timer');
       (fileReviewActions||section).append(clock);
       const decide=(decision,options={})=>{
-        if(!section.isConnected||operationRows.get(item.id)?.section!==section)return;
+        if(switchingWorkspace()||pendingSelection||!section.isConnected||operationRows.get(item.id)?.section!==section)return;
         if(!(Date.now()<item.expires_unix_ms)){tickApprovals();return;}
         const row=operationRows.get(item.id);
         if(row.deciding)return;
@@ -3836,7 +3836,9 @@ const refreshSendControl=()=>{
 };
 if(workspaceControl){
   const syncWorkspaceLock=()=>{
-    byId('prompt').readOnly=switchingWorkspace();
+    const switching=switchingWorkspace();
+    byId('prompt').readOnly=switching;
+    for(const id of ['operations','inbox-status','approval-notice'])byId(id).inert=switching;
     refreshSendControl();
   };
   new MutationObserver(syncWorkspaceLock).observe(workspaceControl,{attributes:true,attributeFilter:['data-switching']});
@@ -4222,7 +4224,7 @@ function settleInboxCancel(button){
 }
 byId('inbox-status').addEventListener('click',event=>{
   const button=event.target.closest?.('button.inbox-cancel');
-  if(!button||button.disabled||!button.dataset.inboxId)return;
+  if(switchingWorkspace()||pendingSelection||!button||button.disabled||!button.dataset.inboxId)return;
   const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
   pendingInboxCancels.set(button.dataset.inboxId,ticket);
   button.dataset.ticket=ticket;button.disabled=true;button.textContent='Cancelling…';
