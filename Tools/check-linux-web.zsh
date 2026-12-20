@@ -50,7 +50,7 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,source-handoff,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
 ! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
@@ -87,8 +87,9 @@ if [[ ${7:-} == --contracts ]]; then
       print "7261e2bfb42dfa4373631de2a4024fd201e14329dd439a237761c316da6c6c5a  chromium.cpio"|shasum -a256 -c -
       shasum -a256 chromium.cpio "$tools/"{browser-handoff.mjs,linux-browser-guest.mjs,linux-browser-pack.zsh,linux-browser-packages.txt} >>"$tag.inputs"
     fi
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-http-write handoff-stop-command handoff-git-review handoff-server handoff-server-crash handoff-browser-managed handoff-browser-existing handoff-cpp;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-http-write handoff-stop-command handoff-source handoff-git-review handoff-server handoff-server-crash handoff-browser-managed handoff-browser-existing handoff-cpp;do
       if [[ $mode == handoff-browser-* && ${XMIND_TEST_CHROMIUM:-} != 1 ]];then continue;fi
+      if [[ $mode == handoff-source && ${EDGE_TEST_SOURCE:-} != 1 ]];then continue;fi
       if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
@@ -118,6 +119,14 @@ if [[ ${7:-} == --contracts ]]; then
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
         -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," -s ",^$tag.resume$,resume-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
+      if [[ $mode == handoff-source ]];then
+        # Export only tracked package files at the recorded Vue commit.
+        revision=$(git -C vue-benchmark rev-parse --verify HEAD)
+        print "Vue source $revision"
+        git -C vue-benchmark archive --format=tar --prefix=vue-benchmark/ "$revision" packages .gitignore |
+          tar --format=newc -cf - @- >>"$tag.catalogue.cpio"
+        tar --format=newc -cf - -C "$tools" source-handoff.mjs >>"$tag.catalogue.cpio"
+      fi
       if [[ $mode == handoff-browser-* ]];then
         export XMIND_TEST_MARKER=$(node -p 'crypto.randomUUID()')
         node -e 'console.log(JSON.stringify({marker:process.env.XMIND_TEST_MARKER,attached:process.argv[1]==="handoff-browser-existing"}))' "$mode" >"$tag.browser-mode"
@@ -173,6 +182,10 @@ if [[ ${7:-} == --contracts ]]; then
       fi
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
+      if [[ $mode == handoff-source ]];then
+        grep -F "SOURCE EDGE PASS" "$tag.$mode.result"
+        grep -F "SOURCE JOURNAL PASS" "$tag.$mode.console"
+      fi
       if [[ $mode == handoff-git-review ]];then
         grep -F 'GIT REVIEW EDGE PASS' "$tag.$mode.result"
         grep -F 'GIT REVIEW JOURNAL PASS' "$tag.$mode.console"

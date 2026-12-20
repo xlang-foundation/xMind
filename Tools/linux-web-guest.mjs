@@ -2,14 +2,15 @@ import { channel } from "./linux-web-channel.mjs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { randomBytes, createHash } from "node:crypto";
-import { readFileSync, mkdirSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, renameSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
 if(existsSync("/linux-browser-guest.mjs"))(await import("./linux-browser-guest.mjs")).prepare();
 const workspace = "/tmp/vue-benchmark";
 const vue = process.argv[2] === "--live-vue";
-if (!vue) mkdirSync(workspace);
+if (existsSync("/source-handoff.mjs")) renameSync("/vue-benchmark",workspace);
+else if (!vue) mkdirSync(workspace);
 const live =
   vue || process.argv[2] === "--live-build"
     ? await import("./linux-build-guest.mjs")

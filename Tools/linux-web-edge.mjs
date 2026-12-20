@@ -122,6 +122,9 @@ if (driver === "--mac") {
     } else if(mode==="handoff-server"||mode==="handoff-server-crash"){
       const {serverEdge}=await import("./server-handoff.mjs");
       await serverEdge(chromium,56385,undefined,mode==="handoff-server-crash"?restart:null);
+    } else if(mode==="handoff-source"){
+      const {sourceEdge}=await import("./source-handoff.mjs");
+      await sourceEdge(chromium,56385);
     } else if(mode==="handoff-git-review"){
       const {gitReviewEdge}=await import("./git-review-handoff.mjs");
       await gitReviewEdge(chromium,56385,false);

@@ -104,7 +104,8 @@ export async function handoff(root, local) {
     mkdirSync(root+"/packages/shared",{recursive:true});
     guestGit(root,false,true,false);
   }
-  const gitReview=inspectGit?(await import("./git-review-handoff.mjs")).gitReviewPeer(root,!!local):null;
+  const sourceTest=local?local.sourceTest:existsSync("/source-handoff.mjs");
+  const repositoryTest=sourceTest?(await import("./source-handoff.mjs")).sourcePeer(root,local):inspectGit?(await import("./git-review-handoff.mjs")).gitReviewPeer(root,!!local):null;
   const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
   const discovery=(local?local.discovery:existsSync("/discovery-send.mjs"))?(await import("./discovery-send.mjs")).discoveryPeer():null;
   const httpWrite=(local?local.httpWrite:existsSync("/http-write-handoff.mjs"))?(await import("./http-write-handoff.mjs")).httpWritePeer:null;
@@ -165,9 +166,9 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const addition='module.exports.unit = "degrees";\n';
   const expectedFile=offlineEdit ? source+addition : source;
   const waiting = Promise.withResolvers();
-  if(!browserTest&&!server&&!gitReview&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
-  if(!browserTest&&!server&&!gitReview&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
-  if (local && !browserTest && !server && !gitReview && !cpp && !httpWrite && !discovery) {
+  if(!browserTest&&!server&&!repositoryTest&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/reversed.test.cjs", reversed, { flag: "wx" });
+  if(!browserTest&&!server&&!repositoryTest&&!cpp&&!httpWrite&&!discovery)writeFileSync(root + "/clamp.test.cjs", test, { flag: "wx" });
+  if (local && !browserTest && !server && !repositoryTest && !cpp && !httpWrite && !discovery) {
     local.files.set("clamp.test.cjs", [test]);
     local.files.set("reversed.test.cjs", [reversed]);
     local.files.set(relative, [source, fixed]);
@@ -238,7 +239,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     assert.ok(body.stream);
     const step = ++calls;
     console.error("HANDOFF model", step);
-    assert.ok(step <= (discovery?32:browserTest?25:cpp?13:10));
+    assert.ok(step <= (sourceTest?12:discovery?32:browserTest?25:cpp?13:10));
     const previousResult = () => {
       const results = body.messages.filter(m => m.role === "tool");
       const result = results.find(m => m.tool_call_id === "handoff-" + (step - 1));
@@ -267,7 +268,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if(remote)return sendDelta(res,step,remote.reply(step,body,call));
     if(browserTest)return sendDelta(res,step,await browserTest.reply(step,body,call,previousResult));
     if(server)return sendDelta(res,step,await server.reply(step,body,call,previousResult));
-    if(gitReview)return sendDelta(res,step,gitReview.reply(step,body,call,previousResult));
+    if(repositoryTest)return sendDelta(res,step,repositoryTest.reply(step,body,call,previousResult));
     if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
     if(stopCommand&&step>=4){
       assert.ok(step<=6);
@@ -733,7 +734,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
           "openai.compatible","handoff-test","1","TEST_KEY"], "", 0, secondKey);
         return;
       }
-      if(browserTest||server||gitReview||cpp||remote||discovery||context)return;
+      if(browserTest||server||repositoryTest||cpp||remote||discovery||context)return;
       const [caps] = await cli([...scoped, "capabilities", "--json"]);
       assert.ok(caps.jsonl_commands.includes("exec"));
       const events = await cli(
@@ -800,7 +801,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(remote){try{return remote.audit(db,calls);}finally{db.close();}}
       if(browserTest){try{return await browserTest.audit(db,calls,cli,scoped);}finally{db.close();if(linuxBrowser)await browserTest.dispose();}}
       if(server){try{return await server.audit(db,calls,cli,scoped);}finally{db.close();}}
-      if(gitReview){try{return await gitReview.audit(db,calls,cli,scoped);}finally{db.close();}}
+      if(repositoryTest){try{return await repositoryTest.audit(db,calls,cli,scoped);}finally{db.close();}}
       if(cpp){try{return await cpp.audit(db,calls,cli,scoped);}finally{db.close();}}
       if (conflict) {
         try { return await auditConflict(db); } finally { db.close(); }
