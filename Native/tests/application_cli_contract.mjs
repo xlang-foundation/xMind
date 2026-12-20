@@ -459,7 +459,7 @@ const observer=createServer((req,res)=>{
  assert.equal(req.method,'GET');
  assert.equal(req.headers.authorization,'Bearer '+token);
  const url=new URL(req.url,'http://localhost');
- if(url.pathname==='/v1/health')return res.end(JSON.stringify({api_version:'v1',status:'ok',watch_jsonl:true,watch_tool_receipts:mode!=='receiptUnsupported'}));
+ if(url.pathname==='/v1/health')return res.end(JSON.stringify({api_version:'v1',status:'ok',watch_jsonl:true,watch_tool_receipts:mode!=='receiptUnsupported',watch_search_coverage:mode==='coverage'}));
  if(url.pathname==='/v1/info')return res.end(JSON.stringify({version:'test'}));
  if(url.pathname==='/v1/operations/op'||url.pathname==='/v1/runs/selected/operations'){
   const op={run_id:mode==='approvalWrong'?'foreign':'selected',id:'op',arguments_json:token,
@@ -631,6 +631,18 @@ const observer=createServer((req,res)=>{
     .map((override,i)=>row(i+1,'agent.incomplete_action_retry',{...retry,...override}));
   page.events.push(row(6,'agent.incomplete_action_retry',{rejected_attempt:retry.rejected_attempt,action_error:'empty'}),
     row(7,'agent.incomplete_action_retry',{...retry,action_error:'invalid_edit'}),row(19,'run.completed'));
+ }
+ if(mode==='coverage'){
+  assert.equal(req.headers['x-xmind-watch-tool-receipts'],'1');
+  assert.equal(req.headers['x-xmind-watch-search-coverage'],'1');
+  const data={matches:0,scanned_files:8,truncated:true,limits:['time',token,'time'],query:token};
+  page.events=[
+   row(12,'tool.completed',{name:'search_files',data}),
+   row(13,'tool.completed',{name:'search_files',data:{...data,matches:41}}),
+   row(14,'tool.failed',{name:'search_files',data}),
+   row(15,'tool.completed',{name:'read_file',data}),
+   row(19,'run.completed')
+  ];
  }
  if(mode==='receipt'||mode==='receiptDefault'){
   assert.equal(req.headers['x-xmind-watch-tool-receipts'],mode==='receipt'?'1':undefined);
@@ -882,6 +894,18 @@ try{
  }
  assert.equal((await observe('failed',0,1)).records[0].kind,'run.failed');
  await observe('receiptUnsupported',11,5,['--tool-receipts']);assert.deepEqual(seen,[]);
+ const flags=['--tool-receipts','--search-coverage'];
+ await observe('coverageUnsupported',11,5,flags);assert.deepEqual(seen,[]);
+ const covered=await observe('coverage',11,0,flags);
+ const summary={matches:0,scanned_files:8,truncated:true,limits:['time']};
+ assert.deepEqual(covered.records.map(r=>r.payload.data),[summary,undefined,undefined,undefined,undefined]);
+ if(validate){
+  const r=covered.records[0];
+  assert.equal(validate({...r,kind:'tool.failed'}),false);
+  assert.equal(validate({...r,payload:{...r.payload,name:'read_file'}}),false);
+  for(const data of [{matches:1},{...summary,truncated:false},{...summary,limits:['private']},{...summary,matches:41}])
+   assert.equal(validate({...r,payload:{...r.payload,data}}),false);
+ }
  const plain=await observe('receiptDefault',11,0,['--diagnostics']);
  assert.ok(plain.records.every(r=>!r.payload.data));
  const observed=await observe('receipt',11,0,['--stop-on-input','--diagnostics','--tool-receipts']);

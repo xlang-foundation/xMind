@@ -900,7 +900,7 @@ std::string queued_input_id(){
 // blocks this observer, never the executing agent or another subscriber.
 int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
                 const std::string& run,std::int64_t cursor,std::string session={},std::string request_id={},
-                bool stop_on_input=false,bool diagnostics=false,bool tool_receipts=false){
+                bool stop_on_input=false,bool diagnostics=false,bool tool_receipts=false,bool search_coverage=false){
     namespace protocol=agentflow::watch_protocol;
     using Json=nlohmann::json;
     const bool submission=!request_id.empty();
@@ -915,6 +915,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
         page_headers.emplace("X-XMind-Watch-Action-Failures","1");
         page_headers.emplace("X-XMind-Watch-Legacy-Receipts","1");
     }
+    if(search_coverage)page_headers.emplace("X-XMind-Watch-Search-Coverage","1");
     if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
     bool check_saved=stop_on_input&&cursor>0;
     const auto fail=[&](int code,const char* reason){
@@ -957,7 +958,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
                 if(terminal&&!finished){raced=true;break;}
                 if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
-                auto record=protocol::project_page(kind,event.at("payload"),diagnostics,tool_receipts);
+                auto record=protocol::project_page(kind,event.at("payload"),diagnostics,tool_receipts,search_coverage);
                 record["schema_version"]=1;
                 record["request_id"]=request_id;
                 record["session_id"]=session;
@@ -1320,7 +1321,7 @@ nlohmann::json application_input(){
     return value;
 }
 
-int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers& headers,nlohmann::json value,bool diagnostics,bool tool_receipts){
+int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers& headers,nlohmann::json value,bool diagnostics,bool tool_receipts,bool search_coverage){
     using Json=nlohmann::json;
     const auto request_id=value.at("request_id").get<std::string>();
     bool attempted=false;
@@ -1379,7 +1380,7 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
            !agentflow::watch_protocol::identity(id)||!agentflow::watch_protocol::identity(session)||
            (value.contains("session_id")&&value.at("session_id")!=session))
             return fail(7,"invalid_admission_receipt");
-        return watch_jsonl(client,headers,id,0,session,request_id,false,diagnostics,tool_receipts);
+        return watch_jsonl(client,headers,id,0,session,request_id,false,diagnostics,tool_receipts,search_coverage);
     }catch(const agentflow::ConsoleScopeDenied&){return fail(3,"workspace_denied");}
     catch(const std::exception&){
         return attempted?fail(7,"admission_unconfirmed_retry_same_request"):fail(5,"workspace_unavailable");
@@ -2674,16 +2675,19 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         auto terminal_dimension=[](const std::string& value){const auto parsed=event_cursor(value);if(parsed<1||parsed>500)throw std::invalid_argument("Terminal dimension is outside its supported range");return parsed;};
         using Json=nlohmann::json;std::string path,chat_model,mcp_id,terminal_session,terminal_title="xMind CLI",connection_id,connection_name,connection_origin,transfer_file,deleted_session_id;Json body;bool post=false,watch=false,graph_watch=false,chat=false,terminal_attach_command=false,terminal_force_console=false,saved_provider_key=false,profile_operation=false,mcp_operation=false,a2a_operation=false,vcs_status=false,vcs_info=false,vcs_branches=false,vcs_base=false,vcs_diff=false,connection_operation=false,connection_save=false,connection_remove=false,session_export=false,session_delete=false;std::int64_t watch_cursor=0,connection_expected_revision=0;
         const bool application=command=="exec";
-        const bool tool_receipts=(application||command=="watch")&&argc>3&&
-            std::string_view(argv[argc-1])=="--tool-receipts";
-        const int option_end=argc-(tool_receipts?1:0);
+        const bool search_coverage=(application||command=="watch")&&argc>4&&
+            std::string_view(argv[argc-1])=="--search-coverage"&&std::string_view(argv[argc-2])=="--tool-receipts";
+        const int receipt_end=argc-(search_coverage?1:0);
+        const bool tool_receipts=(application||command=="watch")&&receipt_end>3&&
+            std::string_view(argv[receipt_end-1])=="--tool-receipts";
+        const int option_end=receipt_end-(tool_receipts?1:0);
         const bool diagnostics=(application||command=="watch")&&option_end>3&&
             std::string_view(argv[option_end-1])=="--diagnostics";
         const int stream_argc=option_end-(diagnostics?1:0);
         if(application){
             if(stream_argc!=9||std::string_view(argv[3])!="--workspace"||!*argv[4]||std::string_view(argv[5])!="--stdin"||
                std::string_view(argv[6])!="--jsonl"||std::string_view(argv[7])!="--protocol"||std::string_view(argv[8])!="1"){
-                std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics] [--tool-receipts]\n";return 2;
+                std::cerr<<"Usage: exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics] [--tool-receipts [--search-coverage]]\n";return 2;
             }
             try{body=application_input();}
             catch(const std::exception&){std::cerr<<"Invalid application input\n";return 2;}
@@ -2696,7 +2700,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if((stream_argc!=7&&!stop_on_input)||std::string_view(argv[4])!="--after"||std::string_view(argv[6])!="--jsonl"||
                !agentflow::watch_protocol::identity(argv[3])||argv[3][0]=='-'||
                std::string_view(argv[5]).find_first_not_of("0123456789")!=std::string_view::npos){
-                std::cerr<<"Usage: watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics] [--tool-receipts]\n";return 2;
+                std::cerr<<"Usage: watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics] [--tool-receipts [--search-coverage]]\n";return 2;
             }
             try{watch_cursor=event_cursor(argv[5]);}
             catch(const std::invalid_argument&){std::cerr<<"Invalid event cursor\n";return 2;}
@@ -2990,12 +2994,13 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(!response||response->status!=200)return 5;
             auto health=Json::parse(response->body,nullptr,false);
             if(!health.is_object()||health["watch_tool_receipts"]!=true||health["watch_jsonl"]!=true||
+               (search_coverage&&health["watch_search_coverage"]!=true)||
                (application&&health["exec_jsonl"]!=true)){
                 std::cerr<<"tool_receipts_unavailable\n";return 5;
             }
         }
-        if(application)return application_exec(client,headers,std::move(body),diagnostics,tool_receipts);
-        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input,diagnostics,tool_receipts);
+        if(application)return application_exec(client,headers,std::move(body),diagnostics,tool_receipts,search_coverage);
+        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input,diagnostics,tool_receipts,search_coverage);
         if(command=="cancel" && json_flag){
             // Pin all reads and the single mutation to the caller's literal ID.
             // HTTP 202 only acknowledges dispatch. A status read is authoritative.
@@ -3072,7 +3077,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             Json streams=Json::array();
             if(health.value("watch_jsonl",false)){
                 features["watch_stop_on_input"]=true;
-                if(health.value("watch_tool_receipts",false))features["watch_tool_receipts"]=true;
+                if(health.value("watch_tool_receipts",false)){
+                    features["watch_tool_receipts"]=true;
+                    if(health.value("watch_search_coverage",false))features["watch_search_coverage"]=true;
+                }
                 if(health.value("watch_diagnostics",false)){
                     features["watch_diagnostics"]=true;
                     if(health.value("watch_attempt_times",false))features["watch_attempt_times"]=true;

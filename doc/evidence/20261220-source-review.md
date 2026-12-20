@@ -92,3 +92,35 @@ benchmark with Send enabled.
 | Mac test runtime | `bcc4307391c68c141bc1b5b6ec57caae3d91ebc27f88b9ea6ebe2ad608d03bd3` |
 | Linux ARM64 | `558b41567ed81e0d7c0e222b727033310f1277369b7e7cc7bc9ace766c3ef99c` |
 | Browser layout | `5748c753533a18e17573f45768c259cc4adec5dd699ebc6a45c7a3ca90a3ce12` |
+
+## CLI search coverage and replay
+
+Edge 159.0.4402.72 on macOS repeated the controlled three-turn workflow
+against both ARM64 runtimes. Each run completed the initial search, rejected
+the stale edit with `file_version_conflict` and completed recovery after a
+new approval. The test verified 6, 4 and 3 requests respectively. The Mac
+workspace and nested checkout retained their original Git state.
+
+| Runtime | Session | Scanned | Ignored | Skipped |
+| --- | --- | ---: | ---: | ---: |
+| macOS | `a91340e52443eb20872069c59aad17ab` | 575 | 12 | 0 |
+| Linux VM | `8480687d0100b188f81e91d59978b355` | 573 | 1 | 0 |
+
+The [source workflow](../../Tools/source-handoff.mjs) watches the first
+turn with ordinary tool receipts and repeats with `--search-coverage`.
+Both searches retained their sequence numbers. Only the opt-in records
+reported counts. The first reported the match limit. Replaying after its
+sequence returned only the second search, with the same coverage as the
+journal. Activity retained the partial result warning after reload.
+
+The Mac receipt subset of [the CLI contract](../../Native/tests/application_cli_contract.mjs)
+also checked missing server support, invalid counts, duplicate and unknown
+limit reasons, unrelated tools and schema rejection. The Mac service
+reconnected in Edge with the benchmark selected and Send enabled.
+These checks used controlled responses and do not establish live model availability.
+
+| Build | SHA-256 |
+| --- | --- |
+| Mac deployed | `70bfaa80f76ecb13c3098dd47a2ee6aea2013e69212ac69b091dde73cb430343` |
+| Mac test runtime | `40fc659e8d9905cce74614978697a23ecd92240ae987ce6423e357e4e6074a71` |
+| Linux ARM64 | `0c741ac355966379406e0f6c16cfb7ad3b55e21eb1093aeeac8551ce289b3b40` |

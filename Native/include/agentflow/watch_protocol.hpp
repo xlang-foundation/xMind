@@ -80,7 +80,7 @@ inline Json public_call_limits(const Json& data){
         return Json::object();
     return limits;
 }
-inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false,bool legacy_receipts=false,bool action_failures=false){
+inline Json project(std::string kind,const Json& data,bool diagnostics=false,bool tool_receipts=false,bool edit_skips=true,bool traffic=true,bool plans=false,bool response_times=false,bool rejected_times=false,bool legacy_receipts=false,bool action_failures=false,bool search_coverage=false){
     Json payload=Json::object();
     // Reuse the existing completion cursor. A skipped activity has no new
     // operation. Return only its identity and the original write reference.
@@ -185,6 +185,26 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
         };
         number("elapsed_ms",0,max_cursor);
         if(matches("name",{"run_command","run_validation"}))number("exit_code",-2147483648LL,4294967295LL);
+        if(search_coverage && kind=="tool.completed" && matches("name",{"search_files"}) &&
+           receipt.contains("truncated") && receipt.at("truncated").is_boolean()){
+            number("matches",0,40);
+            number("scanned_files",0,4096);
+            if(summary.contains("matches") && summary.contains("scanned_files")){
+                summary["truncated"]=receipt.at("truncated");
+                number("skipped_entries",0,12000);
+                number("ignored_entries",0,12000);
+                const auto limits=receipt.find("limits");
+                if(summary.at("truncated")==true && limits!=receipt.end() && limits->is_array() && limits->size()<=10){
+                    Json safe=Json::array();
+                    for(auto code:{"matches","output","time","bytes","files","entries","directories","listing","ignore_metadata","ignore_matching"})
+                        if(std::find(limits->begin(),limits->end(),code)!=limits->end())safe.push_back(code);
+                    if(!safe.empty())summary["limits"]=std::move(safe);
+                }
+            }else{
+                summary.erase("matches");
+                summary.erase("scanned_files");
+            }
+        }
         if(!summary.empty())payload["data"]=std::move(summary);
     }
     if(kind=="agent.model_call_limits"){
@@ -314,7 +334,7 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
 
 // The server already checked phase and received_output before stripping
 // them. Only the CLI's event-page reader may accept the compact receipt.
-inline Json project_page(const std::string& kind,const Json& data,bool diagnostics,bool tool_receipts){
+inline Json project_page(const std::string& kind,const Json& data,bool diagnostics,bool tool_receipts,bool search_coverage=false){
     if(diagnostics && kind=="agent.read_answer_retry" && data.size()==2 &&
        data.contains("rejected_attempt") && data.at("rejected_attempt").is_string() && data.contains("timeout_kind")){
         const auto& id=data.at("rejected_attempt").get_ref<const std::string&>();
@@ -323,6 +343,6 @@ inline Json project_page(const std::string& kind,const Json& data,bool diagnosti
            (timer=="idle" || timer=="deadline"))
             return {{"kind",kind},{"payload",data}};
     }
-    return project(kind,data,diagnostics,tool_receipts,true,true,diagnostics,diagnostics,diagnostics,diagnostics,diagnostics);
+    return project(kind,data,diagnostics,tool_receipts,true,true,diagnostics,diagnostics,diagnostics,diagnostics,diagnostics,search_coverage);
 }
 }

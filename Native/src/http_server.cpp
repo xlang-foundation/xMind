@@ -660,6 +660,7 @@ struct HttpServer::Impl {
             health["application_inbox"]=executor&&executor->execution_workspace().configured;
             health["watch_diagnostics"]=true;
             health["watch_tool_receipts"]=true;
+            health["watch_search_coverage"]=true;
             health["session_usage"]=true;
             health["watch_action_retries"]=true;
             health["watch_skipped_commands"]=true;
@@ -1825,6 +1826,8 @@ struct HttpServer::Impl {
                 request.get_header_value("X-XMind-Watch-Edit-Skips")=="1";
             const bool tool_receipts=request.get_header_value_count("X-XMind-Watch-Tool-Receipts")==1&&
                 request.get_header_value("X-XMind-Watch-Tool-Receipts")=="1";
+            const bool search_coverage=tool_receipts && request.get_header_value_count("X-XMind-Watch-Search-Coverage")==1 &&
+                request.get_header_value("X-XMind-Watch-Search-Coverage")=="1";
             const auto rows=persistence.event_batch(id,after?after-1:0,watch_protocol::page_size+(after?1:0),legacy_receipts && response_times,diagnostics).get();
             if(after&&(rows.empty()||rows.front().sequence!=after)){
                 reply(response,{{"code","cursor_unavailable"}},409);return;
@@ -1832,7 +1835,7 @@ struct HttpServer::Impl {
             auto events=Json::array();
             for(const auto& row:rows){
                 if(row.sequence==after)continue;
-                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips,traffic,plans,response_times,rejected_times,legacy_receipts,action_failures);
+                auto event=watch_protocol::project(row.kind,Json::parse(row.json),diagnostics,tool_receipts,edit_skips,traffic,plans,response_times,rejected_times,legacy_receipts,action_failures,search_coverage);
                 event["seq"]=row.sequence;
                 event["run_id"]=row.run_id;
                 events.push_back(std::move(event));

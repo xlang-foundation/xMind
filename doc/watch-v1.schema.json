@@ -561,6 +561,30 @@
       }
     },
     {
+      "allOf": [{
+        "if": {
+          "properties": { "payload": {
+            "required": ["data"],
+            "properties": { "data": { "anyOf": [{"required":["matches"]}, {"required":["scanned_files"]}, {"required":["truncated"]}, {"required":["skipped_entries"]}, {"required":["ignored_entries"]}, {"required":["limits"]}] } }
+          } }
+        },
+        "then": {
+          "properties": {
+            "kind": { "const": "tool.completed" },
+            "payload": {
+              "required": ["name"],
+              "properties": {
+                "name": { "const": "search_files" },
+                "data": {
+                  "required": ["matches", "scanned_files", "truncated"],
+                  "if": { "required": ["limits"] },
+                  "then": { "properties": { "truncated": { "const": true } } }
+                }
+              }
+            }
+          }
+        }
+      }],
       "if": { "properties": { "payload": { "required": ["data"] } } },
       "then": {
         "properties": {
@@ -611,6 +635,15 @@
               "type": "object",
               "properties": {
                 "elapsed_ms": { "$ref": "#/definitions/number" },
+                "matches": { "type": "integer", "minimum": 0, "maximum": 40 },
+                "scanned_files": { "type": "integer", "minimum": 0, "maximum": 4096 },
+                "truncated": { "type": "boolean" },
+                "ignored_entries": { "type": "integer", "minimum": 0, "maximum": 12000 },
+                "skipped_entries": { "type": "integer", "minimum": 0, "maximum": 12000 },
+                "limits": {
+                  "type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true,
+                  "items": { "enum": ["matches", "output", "time", "bytes", "files", "entries", "directories", "listing", "ignore_metadata", "ignore_matching"] }
+                },
                 "exit_code": { "type": "integer", "minimum": -2147483648, "maximum": 4294967295 }
               },
               "minProperties": 1,

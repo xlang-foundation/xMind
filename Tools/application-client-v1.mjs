@@ -96,9 +96,10 @@ export async function readWatchIdentity({program,port,token,workspace,signal,val
   return identity;
 }
 
-export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false,toolReceipts=false,beforeExec}){
+export async function followTurn({program,port,token,validate,commit,workspace,input,checkpoint,recover,signal,stopOnInput=false,diagnostics=false,toolReceipts=false,searchCoverage=false,beforeExec}){
   if(!isAbsolute(program)||!Number.isInteger(port)||port<1||port>65535||
-     !token||typeof validate!=='function'||typeof commit!=='function'||typeof stopOnInput!=='boolean'||typeof diagnostics!=='boolean'||typeof toolReceipts!=='boolean')
+     !token||typeof validate!=='function'||typeof commit!=='function'||typeof stopOnInput!=='boolean'||typeof diagnostics!=='boolean'||typeof toolReceipts!=='boolean'||
+     typeof searchCoverage!=='boolean'||(searchCoverage&&!toolReceipts))
     throw Error('Invalid application connection');
   const resume=input===undefined;
   const source=checkpoint??recover??input;
@@ -126,6 +127,7 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
   if(discovery!==0||caps?.schema_version!==1||caps.backend_api!=='v1'||
      !Array.isArray(caps.jsonl_commands)||!caps.jsonl_commands.includes('watch')||
      (toolReceipts&&caps.features?.watch_tool_receipts!==true)||
+     (searchCoverage&&caps.features?.watch_search_coverage!==true)||
      (diagnostics&&caps.features?.watch_diagnostics!==true)||
      (resume&&stopOnInput&&caps.features?.watch_stop_on_input!==true)||
      (!resume&&!setupRequired&&!caps.jsonl_commands.includes('exec')))throw Error('Required CLI protocol unavailable');
@@ -134,6 +136,7 @@ export async function followTurn({program,port,token,validate,commit,workspace,i
     ['exec','--workspace',workspace,'--stdin','--jsonl','--protocol','1'];
   if(diagnostics)args.push('--diagnostics');
   if(toolReceipts)args.push('--tool-receipts');
+  if(searchCoverage)args.push('--search-coverage');
   let cursor={request_id,session_id,run_id,seq},terminal;
   // Fresh profiles deliberately omit exec. During a retry, leave the
   // existing rejection intact until execution really becomes possible.

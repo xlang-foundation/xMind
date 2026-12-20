@@ -1644,7 +1644,7 @@ run. Graph children require separate observation.
 ### Observe tool outcomes in a parent application
 
 Check for `features.watch_tool_receipts` and the relevant command in
-`jsonl_commands`. Append `--tool-receipts` last, after any diagnostics flag.
+`jsonl_commands`. Append `--tool-receipts` after any diagnostics flag.
 Use the updated [watch schema](watch-v1.schema.json) with this option.
 
 ```sh
@@ -1656,6 +1656,19 @@ A CLI that supports this option checks backend support before submission.
 An unavailable feature returns 5 before admission. The Node client accepts
 `toolReceipts: true`. The example SQLite host saves the option with the
 request and restores it on resume. Omit the flag for the original v1 shape.
+
+To inspect search coverage, check `features.watch_search_coverage` and
+append `--tool-receipts --search-coverage` to both exec and watch. In
+`followTurn`, set both `toolReceipts` and `searchCoverage` to true, including
+on resume. The SQLite example stores only the tool receipt preference.
+Older clients can omit the coverage flag to retain their original fields.
+
+For a completed `search_files` call, check `payload.data.truncated` before
+interpreting zero matches. A partial search may include `limits` with
+reasons such as `time` or `matches`. The receipt gives `matches` and
+`scanned_files` and may include `ignored_entries` and `skipped_entries`.
+Even a complete search respects ignore rules. Missing coverage means
+unknown. Search receipts exclude the query, file paths and source text.
 
 On `tool.completed` and `tool.failed`, read optional `payload.data.elapsed_ms`
 and, for run_command or run_validation, optional `payload.data.exit_code`.

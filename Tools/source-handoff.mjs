@@ -132,6 +132,25 @@ export function sourcePeer(root,local){
       assert.deepEqual([0,2,9].map(n=>price(n)),[2,8,29]);
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
       assert.deepEqual(usage.turns.map(t=>t.requests.length),[6,4,3]);
+      const [caps]=await cli([...scoped,"capabilities","--json"]);
+      assert.equal(caps.features.watch_search_coverage,true);
+      const watch=(seq,extra=[])=>cli([...scoped,"watch",turns[0].id,"--after",String(seq),"--jsonl","--tool-receipts",...extra]);
+      const searches=records=>records.filter(r=>r.kind==="tool.completed"&&r.payload.name==="search_files");
+      const basic=searches(await watch(0));
+      assert.equal(basic.length,2);
+      for(const row of basic)assert.ok(Object.keys(row.payload.data??{}).every(k=>k==="elapsed_ms"));
+      const detail=searches(await watch(0,["--search-coverage"]));
+      assert.deepEqual(detail.map(r=>r.seq),basic.map(r=>r.seq));
+      for(const [i,row] of detail.entries()){
+        const expected={...basic[i].payload.data};
+        for(const key of ["matches","scanned_files","truncated","ignored_entries","skipped_entries"])
+          expected[key]=coverage[i].data[key];
+        if(i===0)expected.limits=["matches"];
+        assert.deepEqual(row.payload.data,expected);
+      }
+      const resumed=searches(await watch(detail[0].seq,["--search-coverage"]));
+      assert.deepEqual(resumed.map(r=>r.payload),[detail[1].payload]);
+      console.error("SOURCE SEARCH REPLAY PASS");
       console.error("SOURCE JOURNAL PASS",turns[0].session_id);
     }
   };
