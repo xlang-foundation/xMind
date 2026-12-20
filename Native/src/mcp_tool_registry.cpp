@@ -261,6 +261,9 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
         throw McpEffectNotDispatched("MCP operation stopped during verification");
     }
     McpToolReply reply;McpReadOnlyReply readonly;
+    // Only record completed local form interactions. A submitted form can
+    // contain false, so neither submission nor this count implies consent.
+    std::size_t answered_forms=0;
     const McpInputFulfillment fulfill_input=[&](std::string_view request_key,std::string_view raw)->std::optional<std::string>{
         const auto request=Json::parse(raw);if(!request.is_object()||!request.contains("method")||!request["method"].is_string())throw McpProtocolError("Invalid embedded MCP input request");
         if(request["method"]=="elicitation/create"){
@@ -273,7 +276,11 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
                 if(cancel.stop_requested()){state.store.retire_mcp_input_request(pending_id,"cancelled").get();return Json{{"action","cancel"}}.dump();}
                 if(std::chrono::steady_clock::now()>=deadline){state.store.retire_mcp_input_request(pending_id,"expired").get();return Json{{"action","cancel"}}.dump();}
                 const auto current=state.store.mcp_input_request(pending_id).get();
-                if(current.state=="answered")return validate_elicitation_response(request,current.response_json,deadline,cancel);
+                if(current.state=="answered"){
+                    auto answer=validate_elicitation_response(request,current.response_json,deadline,cancel);
+                    ++answered_forms;
+                    return answer;
+                }
                 if(current.state!="waiting")return Json{{"action","cancel"}}.dump();
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
@@ -333,7 +340,11 @@ std::string McpToolRegistry::invoke(const std::string& id,const std::string& run
     }
     catch(...) {finish(OperationState::uncertain,Json{{"reason","mcp_output_validation_unavailable"},{"request_id",reply.request_id}}.dump());throw McpEffectUncertain("MCP output validation did not complete; quarantine remains in force");}
     try {
-        const auto result=Json{{"operation_id",id},{"request_id",reply.request_id},{"server_config_id",state.config_id},{"config_revision",state.revision},{"acknowledged_by_peer",true},{"independently_verified",false},{"response_json",reply.response_json}}.dump();
+        Json receipt={{"operation_id",id},{"request_id",reply.request_id},{"server_config_id",state.config_id},
+            {"config_revision",state.revision},{"acknowledged_by_peer",true},{"independently_verified",false},
+            {"response_json",reply.response_json}};
+        if(answered_forms)receipt["answered_forms"]=answered_forms;
+        const auto result=receipt.dump();
         finish(OperationState::succeeded,result);return result;
     }catch(const McpOutcomeUnrecorded&){throw;}
     catch(...){throw McpOutcomeUnrecorded("Acknowledged MCP outcome could not be encoded; recovery is required");}

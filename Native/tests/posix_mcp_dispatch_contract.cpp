@@ -245,6 +245,10 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         require(!answered.empty()&&store.mcp_input_request(answered).get().state=="answered"&&
             store.mcp_input_requests("run").get().empty()&&saved.state==OperationState::succeeded&&
             saved.result_json.find("PRIVATE")==std::string::npos,"missing or unsafe continuation receipt");
+        require(receipt.value("answered_forms",0)==1,"missing answered form count or counted roots as a form");
+        require(!receipt.contains("content")&&!receipt.contains("inputResponses")&&
+            !receipt.contains("response_content")&&receipt.dump().find("approved")==std::string::npos,
+            "local form fields leaked into receipt");
         const auto reply=Json::parse(receipt.at("response_json").get<std::string>());
         require(reply.at("result").at("structuredContent").at("written")==accepted&&
             reply.at("id")==receipt.at("request_id"),"wrong continuation result");
@@ -265,6 +269,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         catch(const PermissionDenied&){}
         require(store.operation("denied").get().state==OperationState::denied&&marker.lines().size()==1,"denied write");
         auto receipt=Json::parse(invoke(mode,OperationDecision::allow,registry));
+        require(!receipt.contains("answered_forms"),"ordinary peer call reported form input");
         auto lines=marker.lines();
         require(lines.size()==2&&(mode=="stable"?"record ":"")+receipt.at("request_id").get<std::string>()==lines.back(),"expected exactly one approved write");
         require(Json::parse(receipt.at("response_json").get<std::string>()).at("result").at("structuredContent").at("written")==true,"lost structured result");

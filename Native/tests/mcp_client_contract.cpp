@@ -64,6 +64,33 @@ void idle_exit(char** argv,const std::string& mode,std::optional<unsigned> expec
     const auto final=client.status();
     require(final.closed&&final.exit_code==expected&&final.faulted==!expected.has_value(),"Retirement lost peer exit status");
 }
+void interrupted_read(char** argv){
+    const std::string uri="file:///fixture/readme.md";
+    const auto deadline=[]{return std::chrono::steady_clock::now()+5s;};
+    McpStdioClient first(configuration(argv,"read-interrupted"));
+    first.connect(deadline());
+    require(first.list_resources({},deadline()).entries_json.size()==1,"Missing original resource");
+    bool interrupted=false;
+    try{(void)first.read_resource(uri,deadline());}
+    catch(const McpProtocolError&){interrupted=true;}
+    catch(const McpTransportError&){interrupted=true;}
+    require(interrupted&&!first.ready()&&first.status().exit_code==23,"Partial resource frame was accepted or exit lost");
+    rejected([&]{first.read_resource(uri,deadline());});
+    rejected([&]{first.connect(deadline());});
+
+    // A replacement is a new owner. Negotiate again and explicitly select
+    // its advertised resource before reading. Never replay the old read.
+    McpStdioClient next(configuration(argv,"read-restarted"));
+    next.connect(deadline());
+    const auto resources=next.list_resources({},deadline());
+    require(resources.entries_json.size()==1&&nlohmann::json::parse(resources.entries_json.front()).at("uri")==uri,
+            "Restart did not rediscover the resource");
+    const auto reply=next.read_resource(uri,deadline());
+    require(nlohmann::json::parse(reply.result_json).at("contents").at(0).at("text")=="replacement body"&&
+        !reply.request_id.empty()&&!first.ready(),"Stale resource escaped across owner change");
+    next.shutdown();
+    require(next.status().exit_code==0,"Replacement detected replay or wrong ordering");
+}
 void cancellation(char** argv) {
     McpStdioClient client(configuration(argv,"cancel"));client.connect(std::chrono::steady_clock::now()+5s);
     std::stop_source cancel;std::jthread request([&]{std::this_thread::sleep_for(100ms);cancel.request_stop();});
@@ -126,6 +153,7 @@ int main(int argc,char** argv){
         idle_exit(argv,"idle-exit",0);idle_exit(argv,"idle-error",17);
 #ifndef _WIN32
         idle_exit(argv,"idle-signal",std::nullopt);
+        interrupted_read(argv);
 #endif
         for(const auto* mode:{"duplicate","bad-schema","unknown-id","modern-request","modern-input-required","flood","closed","timeout"})failure(argv,mode);
         cancellation(argv);subscription(argv);subscription_cancellation(argv);

@@ -5,8 +5,12 @@
 [The live form check](evidence/20261219-edge-mcp-form.md) reproduced
 HTTP 503 on accepted input. After the fix, No and Yes both persisted
 through the Mac web endpoint and the peer wrote only for Yes. One
-final answer still repeated the question. Linux ARM64 passed seven
-checks including the shared validator. Linux end-to-end HTTP remains open.
+final answer repeated the question. After adding the local answered-form
+count, [the same follow-up](evidence/20261219-edge-mcp-form.md#follow-up-on-the-repeated-question)
+reported no write correctly. All 60 Mac native tests passed on that build.
+An interrupted MCP resource read and explicit reconnect passed on the Mac
+and across three Linux ARM64 boots with all seven guest contracts.
+Linux end-to-end HTTP remains open.
 
 ## MCP subprocess health on Linux and macOS — 2026-12-19
 

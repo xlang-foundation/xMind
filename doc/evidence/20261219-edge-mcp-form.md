@@ -84,3 +84,48 @@ excluded unrelated workspace edits.
 | Vue package.json before and after | `00627823a4c679803a367d83171820b061492dd380c604a5e7a40a2cb9faed42` |
 | mcp-version-review.json | `4772f5713534b71de28b94b365afb69315bc17fc9ff7dd45a23c9772f7d079b2` |
 | Fresh Linux guest archive | `3625e0609b997bf3dfe6fd97dc26dea28882ad31643baa8919ba88e3b011c88e` |
+
+## Follow-up on the repeated question
+
+The previous receipt conveyed the server's completed result but gave
+the model no local signal that the user had already answered. The
+registry now counts validated form responses. It excludes roots and
+does not copy form names, values or continuation state into that count.
+The POSIX agent passes the count outside the untrusted peer result and
+asks the model to report the outcome without repeating the question.
+Submission alone gives no evidence that a write was authorized.
+
+The Mac dispatch regression initially failed on the missing count.
+With the change it verified one answered form for each accept and
+decline despite a separate roots request. Ordinary tool receipts had
+no count. The form contents remain in the local input journal.
+
+Using the same first prompt above and the same session, Edge run
+`961eb5093018421e80ce067f2e965c06` selected No after reload. The endpoint
+returned 200. One successful operation recorded one answered form, Vue
+3.5.46 and written=false. The model reported that version and no write.
+The file created in the previous turn retained its inode, modification
+and change times and digest. The package digest also matched. This is
+one successful live repeat. The guidance cannot guarantee model wording.
+
+After removing the temporary server and restarting the Mac service,
+Edge and SQLite agreed on five turns, ten requests, 10,590 input tokens,
+546 output tokens, zero cached tokens and 248,292 ms of model time.
+The Mac executable SHA-256 was
+`5c5f8a6d20666ca3e9cb66f6d6c8f652c98b082ebbfc28ad004ff75c62e73f97`.
+
+## Interrupted resource read
+
+Run the Linux procedure above with `--mcp`. On the Mac use
+`ctest --test-dir "$build" -R '^native_posix_mcp_contract$' --repeat until-fail:3 --output-on-failure`.
+A subprocess sends a valid JSON resource result without its terminating
+newline, then exits with code 23. The original owner must reject that
+read, further reads and reconnection. A replacement owner must negotiate
+and rediscover the resource before reading it once. The replacement
+peer checks ordering and returns a distinct body.
+
+The Mac test passed three consecutive times. All seven Linux ARM64
+contracts passed on three boots using archive SHA-256
+`87bdf04679308e2b089401ab4d1af2a0dfea421c11d1d178766e54ab09f6d06b`.
+This is a read interruption. Recovery of a write with unknown outcome
+requires separate evidence.
