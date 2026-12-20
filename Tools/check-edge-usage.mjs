@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 
-function ledger(file,session){
+export function ledger(file,session){
   const db=new DatabaseSync(file,{readOnly:true});
   try{
     db.exec('BEGIN');

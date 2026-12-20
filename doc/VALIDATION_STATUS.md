@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Mac Edge interruption and recovery — 2026-12-19
+
+[A live Vue session](evidence/20261219-mac-vue-recovery.md) retained the
+draft and active run across reload, cancelled once and processed a
+changed requirement from the queue after a second reload. Metrics matched
+the journal, including missing usage on the cancelled request. This used
+the existing Mac server. Recheck on packaged builds.
+
 ## Vue on Linux and macOS — 2026-12-19
 
 [The paired Vue check](evidence/20261219-linux-vue.md) built all 11 public
