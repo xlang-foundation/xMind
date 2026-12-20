@@ -1271,6 +1271,15 @@ int main() {
             return true;
         };
         assert(project("Build a small C++17 command-line project called shift here. Compile it and run tests."));
+        assert(project("Build a small C++17 greatest common divisor project here with gcd.hpp, gcd.cpp for the CLI and gcd_test.cpp for tests. Support two nonnegative integers including zero, with gcd(0,0) = 0. Compile both programs as gcd and gcd_test, run the tests and show me the result of ./gcd 48 18. Leave other files alone."));
+        assert(project("Please create a C++ project with calc.hpp, main.cpp and checks.cpp for unit tests."));
+        assert(!project("Build a C++ project with existing main.cpp and checks.cpp for tests."));
+        assert(!project("Build a C++ project with src/main.cpp and ../checks.cpp for tests."));
+        assert(!project("Build a C++ project with app.cpp and app.cpp for tests."));
+        assert(!project("Build a C++ project with logging and support for tests."));
+        assert(!project("Build a C++ project with main.cpp and checks.cpp for tests. Do not create files."));
+        assert(!project("Build a C++ project with main.cpp and checks.cpp for tests. No edits."));
+        assert(!project("Build a C++ project with main.cpp and checks.cpp for tests. Use the current files."));
         auto native=task;
         native.messages.back().content="Build a small C++17 command-line tool called shift. Include automated tests, compile it and run the tests.";
         auto guidance=cantorserve::text_actions(native,false,retry).messages.back().content;
@@ -3818,6 +3827,26 @@ int main() {
         assert(saved.find("edit_file")==std::string::npos);
         assert(saved.find("Do not recreate")!=std::string::npos);
         auto ran=build;
+        {
+            auto split=build;
+            split.messages[2].content="Build a C++ project with calc.hpp, app.cpp and check.cpp for tests. Compile both and run the tests.";
+            split.messages.push_back({MessageRole::assistant,"",{{"cc","run_command",R"({"executable":"g++","arguments":["app.cpp","-o","app"]})"}}});
+            split.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"cc"});
+            for(bool retry:{false,true}){
+                const auto prompt=cantorserve::text_actions(split,false,retry).messages.back().content;
+                assert(prompt.find("separate test executable")!=std::string::npos);
+                assert(prompt.find("Do not rebuild")==std::string::npos);
+            }
+            split.messages.push_back({MessageRole::assistant,"",{{"check","run_command",R"({"executable":"./check","arguments":[]})"}}});
+            split.messages.push_back({MessageRole::tool,R"({"error":{"code":"validation_unavailable"}})",{},"check"});
+            for(bool retry:{false,true}){
+                const auto prompt=cantorserve::text_actions(split,false,retry).messages.back().content;
+                assert(prompt.find("did not start")!=std::string::npos);
+                assert(prompt.find("Do not repeat the launch")!=std::string::npos);
+            }
+            split.messages.back().tool_call_id="other";
+            assert(cantorserve::text_actions(split).messages.back().content.find("Do not repeat the launch")==std::string::npos);
+        }
         ran.messages.push_back({MessageRole::assistant,"",{{"build","run_command",R"({"executable":"make","arguments":[]})"}}});
         ran.messages.push_back({MessageRole::tool,R"({"termination":"exited","exit_code":0,"stdout":"untrusted"})",{},"build"});
         const auto after=cantorserve::text_actions(ran).messages.back().content;

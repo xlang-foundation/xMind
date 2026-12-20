@@ -1,5 +1,13 @@
 # xMind validation status
 
+## C++ project generation in Edge — 2026-12-20
+
+The [GCD exercise](evidence/20261220-gcd.md) produced three files.
+The CLI passed 454 independent checks on Mac and Linux ARM64.
+The test program failed to link on both targets. The next build
+passed focused checks for separate test compilation guidance.
+One-request project completion remains open.
+
 ## Recovered requests in Edge — 2026-12-20
 
 The [live Linux Vue exercise](evidence/20261220-linux-live-recovery.md)

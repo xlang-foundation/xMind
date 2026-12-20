@@ -488,6 +488,50 @@ inline bool explicit_project_build(std::string_view task){
     return false;
 }
 
+// A file list can specify the project instead of a project name. Only
+// select the builder format for distinct implementation and test sources.
+// Treat paths as cues, never as tool arguments or authorization.
+inline bool listed_cpp_project(std::string_view intent){
+    constexpr std::string_view marker=" project ";
+    const auto pos=intent.find(marker);
+    if(pos==intent.npos||intent.substr(0,pos).find("c++")==intent.npos)return false;
+    auto files=intent.substr(pos+marker.size());
+    const auto consume=[&](std::string_view part){
+        if(!files.starts_with(part))return false;
+        files.remove_prefix(part.size());
+        return true;
+    };
+    consume("here ");
+    if(!consume("with "))return false;
+    for(auto restriction:{"existing","current files","previous","already","from source","no edits",
+                          "do not edit","don't edit","without creating","no new","do not add","don't add",
+                          "use the files","do not modify","don't modify","?"})
+        if(intent.find(restriction)!=intent.npos)return false;
+    files=files.substr(0,files.find(". "));
+    if(files.ends_with('.'))files.remove_suffix(1);
+    for(std::string_view suffix:{" for tests"," for unit tests"," for automated tests"}){
+        if(!files.ends_with(suffix))continue;
+        files.remove_suffix(suffix.size());
+        std::set<std::string_view> names;
+        unsigned sources=0;
+        while(!files.empty()){
+            const auto end=files.find_first_of(", ");
+            const auto name=files.substr(0,end);
+            if(name.empty()||name.starts_with('.')||name.starts_with('-')||name.find("..")!=name.npos||
+               name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789._-")!=name.npos||
+               !names.insert(name).second||names.size()>8)return false;
+            if(name.ends_with(".cpp")||name.ends_with(".cc")||name.ends_with(".cxx"))++sources;
+            else if(end==files.npos||(!name.ends_with(".hpp")&&!name.ends_with(".h")))return false;
+            if(end==files.npos)return sources>=2;
+            files.remove_prefix(end);
+            consume(" for the cli");
+            if(consume(", "))consume("and ");
+            else if(!consume(" and "))return false;
+        }
+    }
+    return false;
+}
+
 inline bool project_creation(std::string_view intent){
     const auto first=intent.find_first_not_of(" \t\r\n");
     if(first==intent.npos)return false;
@@ -512,6 +556,7 @@ inline bool project_creation(std::string_view intent){
         for(auto other:{" for "," of "," the "," existing "," in "," from "," using "," and "})
             if(description.find(other)!=intent.npos)return false;
         auto tail=intent.substr(pos+noun.size());
+        if(noun=="project "&&listed_cpp_project(intent))return true;
         if(tail.starts_with("called ")||tail.starts_with("named ")){
             if(noun=="project ")return true;
             tail.remove_prefix(tail.find(' ')+1);
@@ -3834,6 +3879,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     bool counted_edit=false;
     bool test_receipt=false;
     bool project_command_ok=false,project_command_failed=false,readback=false,compiled_for_tests=false;
+    bool separate_build=false,unavailable_launch=false;
     bool package_test_before_check=false;
     // A command-line self-test can be specified by literal invocation
     // without the words "run tests". Keep the argument text with the task.
@@ -4051,6 +4097,16 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                             receipt.contains("termination") && receipt["termination"]=="exited" &&
                             receipt.contains("exit_code") && receipt["exit_code"].is_number_integer();
                         after_command=document_retry && exited;
+                        if(project_request && tests_requested && !source.answer_only && listed_cpp_project(intent) &&
+                           it+1==wire.messages.end()-1 && it->tool_calls.size()==1 && call.name=="run_command"){
+                            separate_build=exited && receipt["exit_code"]==0 && compiled_other_source(call);
+                            if(!exited && receipt.contains("error") && receipt["error"].is_object() &&
+                               receipt["error"].contains("code") && receipt["error"]["code"]=="validation_unavailable"){
+                                const auto args=Json::parse(call.arguments_json,nullptr,false);
+                                unavailable_launch=!args.contains("folder_id") && args.contains("executable") &&
+                                    args["executable"].is_string() && args["executable"].get_ref<const std::string&>().starts_with("./");
+                            }
+                        }
                         // POSIX also uses 128 + signal as an ordinary exit code.
                         // Only the matching structured receipt distinguishes the two.
                         if(exited && it+1==wire.messages.end()-1 && it->tool_calls.size()==1 &&
@@ -4866,7 +4922,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         if(can_read)wire.messages.back().content+=
             " If the option is unknown and reading is permitted, inspect the named source using read_file first.";
         else wire.messages.back().content+=" Ask if the required arguments are unclear.";
-    }else if(compiled_for_tests){
+    }else if(compiled_for_tests && !separate_build){
         if(document_retry)wire.messages.back().content+="\nThe previous reply was empty. It ran no tests.";
         wire.messages.back().content+=
             "\nThe compiler exited successfully. That does not establish a test result. "
@@ -5086,7 +5142,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         intent.find("do not add")==intent.npos && intent.find("don't add")==intent.npos &&
         intent.find("no separate")==intent.npos && intent.find("no extra")==intent.npos &&
         intent.find("without ")==intent.npos;
-    if (propose_tests) {
+    if(starting_project && !source.answer_only && listed_cpp_project(intent)){
+        wire.messages.back().content+=
+            "\nPropose the requested files together for review. Use exactly the requested filenames, "
+            "one complete plain text block per file. If a header is requested, put shared inline "
+            "definitions there. Ensure each executable links with exactly one main. Include the required standard headers. "
+            "Use this format for each file:\nCREATE filename\nraw content\nEND_CREATE\n"
+            "No markdown or commands. Wait for each approval and save result before compiling.";
+    }else if (propose_tests) {
         if(intent.find("c++")!=intent.npos)
             wire.messages.back().content+=
                 "\nBefore proposing C++ files, check how to link both the CLI and the tests. "
@@ -5190,6 +5253,15 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     }
     if(can_edit && !literal_page.empty() && !readback && !counted_edit && !project_mode)
         wire.messages.back().content+=match_context_hint(source);
+    if(separate_build)
+        wire.messages.back().content+=
+            "\nA successful compiler command only confirms its own output. Check each requested binary against "
+            "the build receipts. Compile the separate test executable before running it if it has not been built. "
+            "Keep one main per executable and verify the shared functions are defined, not just declared.";
+    if(unavailable_launch)
+        wire.messages.back().content+=
+            "\nThe local program did not start. Do not repeat the launch. Check the requested filename and "
+            "compiler output paths. If the separate test executable has no successful build, propose its build first.";
     return wire;
 }
 

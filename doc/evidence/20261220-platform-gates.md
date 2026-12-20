@@ -8,6 +8,10 @@ Linux refers to an ARM64 guest unless a record explicitly says otherwise.
 Edge ran on the Mac. An emulated x64 editor test cannot qualify an x64
 backend or a Linux desktop.
 
+The [C++ project trial](20261220-gcd.md) records the failed test
+build on both targets, independent CLI results and the subsequent
+prompt and application CLI checks. Full project qualification remains open.
+
 | Gate | Mac evidence | Linux evidence | Remaining proof |
 | --- | --- | --- | --- |
 | R1 repository isolation | [Queued edit and reopen](20261218-queue-workspace-reopen.md) | [Queued prompt and pending approval](20261220-workspace-switch.md) | [Concurrent root guidance](20261220-root-guidance.md) passed with a controlled provider. [Nested edit, undo and redo](20261220-nested-guidance.md) preserved Git state on both. [Checkout verification](20261220-checkout-approval.md) passed. [Linked worktree](20261220-worktree-approval.md) passed in Linux Edge with Mac native coverage. [Local origin change](20261220-origin-approval.md) invalidated a pending approval. [Agent Git inspection](20261220-worktree-approval.md#agent-inspection-of-dirty-files) passed on both. Verify expected remote identity, Mac linked-worktree UI and live execution. |
