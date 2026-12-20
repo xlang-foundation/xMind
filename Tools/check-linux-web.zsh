@@ -75,8 +75,8 @@ if [[ ${7:-} == --contracts ]]; then
   shasum -a256 "$tag.tests.cpio" linux-commands linux-mcp_dispatch >>"$tag.inputs"
   # Private loopback TLS peers for discovery and CLI handoff. The guest has no upstream relay.
   (
-    for part in key crt catalogue.cpio catalogue-add git-bin;do [[ ! -e "$tag.$part" ]] || exit 1;done
-    trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
+    for part in key crt catalogue.cpio catalogue-add git-bin empty-mode;do [[ ! -e "$tag.$part" ]] || exit 1;done
+    trap 'for part in key crt catalogue.cpio catalogue-add git-bin empty-mode;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1,DNS:serve.cantorai.com -keyout "$tag.key" -out "$tag.crt"
     if [[ ${XMIND_TEST_CHROMIUM:-} == 1 ]];then
@@ -84,7 +84,7 @@ if [[ ${7:-} == --contracts ]]; then
       print "7261e2bfb42dfa4373631de2a4024fd201e14329dd439a237761c316da6c6c5a  chromium.cpio"|shasum -a256 -c -
       shasum -a256 chromium.cpio "$tools/"{browser-handoff.mjs,linux-browser-guest.mjs,linux-browser-pack.zsh,linux-browser-packages.txt} >>"$tag.inputs"
     fi
-    for mode in catalogue retry-time handoff-empty handoff-empty-short handoff handoff-bundle handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-queue-stop handoff-http-write handoff-stop-command handoff-source handoff-git-review handoff-server handoff-server-crash handoff-browser-managed handoff-browser-existing handoff-cpp;do
+    for mode in catalogue retry-time handoff-empty handoff-empty-short handoff-empty-edit handoff-empty-edit-short handoff-empty-edit-failed handoff handoff-bundle handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-queue-stop handoff-http-write handoff-stop-command handoff-source handoff-git-review handoff-server handoff-server-crash handoff-browser-managed handoff-browser-existing handoff-cpp;do
       if [[ $mode == handoff-browser-* && ${XMIND_TEST_CHROMIUM:-} != 1 ]];then continue;fi
       if [[ $mode == handoff-source && ${EDGE_TEST_SOURCE:-} != 1 ]];then continue;fi
       if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
@@ -118,9 +118,9 @@ if [[ ${7:-} == --contracts ]]; then
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
       if [[ $mode == handoff-empty* ]];then
         tar --format=newc -cf - -C "$tools" empty-reply-handoff.mjs >>"$tag.catalogue.cpio"
-        if [[ $mode == handoff-empty-short ]];then
-          tar --format=newc -cf - -s ',^empty-reply-handoff.mjs$,empty-short,' -C "$tools" empty-reply-handoff.mjs >>"$tag.catalogue.cpio"
-        fi
+        print -r -- "${mode#handoff-}" >"$tag.empty-mode"
+        tar --format=newc -cf - -s ',^.*[.]empty-mode$,empty-mode,' "$tag.empty-mode" >>"$tag.catalogue.cpio"
+        unlink "$tag.empty-mode"
       fi
       if [[ $mode == handoff-bundle ]];then
         tar --format=newc -cf - --no-recursion -C "$root" Tools Tools/linux-bundle-guest.mjs >>"$tag.catalogue.cpio"

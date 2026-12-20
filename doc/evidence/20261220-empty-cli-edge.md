@@ -79,7 +79,7 @@ route and connects to loopback port 56387 with an ephemeral test CA.
 Run from the harness directory containing ui and vue-benchmark.
 
 ```sh
-for case_name in empty empty-short
+for case_name in empty empty-short empty-edit empty-edit-short empty-edit-failed
 do
   node "$root/Tools/check-mac-handoff.mjs" "$build/Native/xmind-empty-only" "$sdk" "$root/views/browser" "$case_name" || exit 1
 done
@@ -98,3 +98,46 @@ to its local peer. Its external Edge client runs on the Mac. Both
 guests exited with status 0, and the host verified matching journal
 and browser session and run identities. These focused runs cover
 only these two modes.
+
+## Recovery after an approved edit
+
+The expanded suite passed five scenarios on each platform with the
+binaries above. The Mac used the existing Vue benchmark and removed only
+its own exclusively created fixture after checking its contents. Linux
+used separate diskless boots. External Edge ran on macOS for both.
+
+| Scenario | Mac tag and session | Linux empty1873 session |
+| --- | --- | --- |
+| empty | empty1876 bf35297e3332fc60e711c6f287062ccb | 85a52878422fdf603f6573d9cddc89e2 |
+| empty-short | empty1877 542db733226e108defd6429e04f13a9e | 841ded68594c1c02b5402331ee3c6948 |
+| empty-edit | empty1875 290fa255219c57815862e7666d78c1a8 | 376d425237f574b6028f11915076a518 |
+| empty-edit-short | empty1874 ec513a7e342efa38cbd19c536ab0dd4a | d6ad51518012cf35464ac5abca25a026 |
+| empty-edit-failed | empty1872 919987617a375eab6c423c6e5a3d4f29 | 2a6e317ede90b818378969cd8f5a2a43 |
+
+For the three edit cases CLI exec stopped for approval with exit 4.
+Watch resumed from cursor 16. Edge reloaded the pending action, checked
+both sides of the diff and allowed the change from 1 to 2 in
+`empty-value.cpp`. The peer verified the saved bytes and the instruction
+against repeating the save or running commands. It returned an empty
+stream and checked that the JSON retry acknowledged the earlier save.
+Edge had to display recovery before the peer released the answer.
+
+* A final answer completed the run. A length-limited edit from 2 to 3
+  failed with output_limit. Another empty response failed with empty.
+  In the last case Edge showed “Empty final reply · 1 file change recorded”
+  before and after reload.
+* All three branches recorded one read, one edit, one successful replacement
+  approved by local-owner and no command. The original approved bytes
+  survived. CLI replay and expanded Edge usage agreed on three requests,
+  36 input, 12 output, 18 cached and 48 total tokens per turn.
+* Mac empty1870 exercised the initial success case. Empty1871 failed a
+  driver assertion that expected tool arguments in CLI output. Path
+  checks now use the native journal. The Linux verifier initially failed
+  its optional-mode unit test in empty1878. After the fix, all four tests
+  passed and all five saved guest and Edge pairs passed revalidation
+  in empty1879. The frozen inputs matched around the final runs.
+
+Run the Mac loop above or select the corresponding handoff-prefixed
+modes in Tools/check-linux-web.zsh. These results cover controlled
+responses only. The [live edit](20261220-cpp-replay.md) succeeded on its
+first final response and did not exercise this retry.

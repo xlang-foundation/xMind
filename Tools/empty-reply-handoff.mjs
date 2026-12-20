@@ -11,10 +11,18 @@ import {readFileSync,copyFileSync,writeFileSync,existsSync} from 'node:fs';
 import {join,basename} from 'node:path';
 
 const model='gpt-oss-120b-4080x2';
-const answer='Recovered from the empty response.';
+const path='empty-value.cpp',before='int value = 1;\n',after='int value = 2;\n';
+function scenario(mode){
+  assert.match(mode,/^empty(?:-short|-edit(?:-short|-failed)?)?$/);
+  const edit=mode.startsWith('empty-edit'),short=mode.endsWith('-short'),again=mode.endsWith('-failed');
+  const count=edit?3:2;
+  return {edit,short,again,failed:short||again,count,expected:Array.from({length:count},()=>[12,4,6]),
+    answer:edit?'Updated the value. Verification was not run.':'Recovered from the empty response.'};
+}
 const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,prompt_tokens_details:{cached_tokens:6}};
 const target='empty-reply-must-not-exist.txt';
-export async function emptyFixture(root,local,program,short){
+export async function emptyFixture(root,local,program,mode){
+  const {edit,short,again,failed,count,expected,answer}=scenario(mode);
   if(local){
     assert.equal(process.platform,'darwin');
     assert.equal(basename(program),'xmind-empty-only');
@@ -24,6 +32,10 @@ export async function emptyFixture(root,local,program,short){
     writeFileSync('/etc/hosts','127.0.0.1 localhost serve.cantorai.com\n');
   }
   assert.ok(!existsSync(join(root,target)));
+  if(edit){
+    writeFileSync(join(root,path),before,{flag:'wx'});
+    local?.files.set(path,[before,after]);
+  }
   const auth=randomBytes(32).toString('hex'),key=randomBytes(32).toString('hex');
   const release=Promise.withResolvers(),pending=Promise.withResolvers();
   let port,calls=0,failure,session,run,resume,cut;
@@ -41,12 +53,19 @@ export async function emptyFixture(root,local,program,short){
     let text='';for await(const chunk of req)text+=chunk;
     const body=JSON.parse(text);
     assert.equal(body.model,model);assert.ok(!body.tools);
-    assert.ok(++calls<=2);
+    assert.ok(++calls<=count);
     console.error('EMPTY ATTEMPT',calls,body.stream?'stream':'document');
-    if(calls===1){
+    if(edit&&calls>1){
+      assert.equal(readFileSync(join(root,path),'utf8'),after);
+      const message=body.messages.at(-1).content;
+      assert.ok(message.includes('The file change was saved. Do not repeat it or run commands.'));
+      assert.equal(message.includes('The earlier save still stands.'),calls===count);
+    }
+    if(calls<count){
+      const content=edit&&calls===1?'EDIT '+path+'\nOLD\n'+before+'NEW\n'+after+'END_EDIT':'';
       assert.equal(body.stream,true);
-      res.writeHead(200,{'Content-Type':'text/event-stream','X-Request-ID':'empty-one'});
-      for(const frame of [{choices:[{index:0,delta:{role:'assistant',content:''},finish_reason:null}]},
+      res.writeHead(200,{'Content-Type':'text/event-stream','X-Request-ID':'empty-'+calls});
+      for(const frame of [{choices:[{index:0,delta:{role:'assistant',content},finish_reason:null}]},
         {choices:[{index:0,delta:{},finish_reason:'stop'}]},{choices:[],usage}])
         res.write('data: '+JSON.stringify(frame)+'\n\n');
       res.end('data: [DONE]\n\n');return;
@@ -54,8 +73,9 @@ export async function emptyFixture(root,local,program,short){
     assert.ok(!body.stream&&!body.stream_options);
     pending.resolve();
     await release.promise;
-    res.writeHead(200,{'Content-Type':'application/json','X-Request-ID':'empty-two'});
-    const content=short?'CREATE '+target+'\nnever execute\nEND_CREATE':answer;
+    res.writeHead(200,{'Content-Type':'application/json','X-Request-ID':'empty-'+calls});
+    const content=again?'':!short?answer:edit?'EDIT '+path+'\nOLD\n'+after+'NEW\nint value = 3;\nEND_EDIT':
+      'CREATE '+target+'\nnever execute\nEND_CREATE';
     res.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content},finish_reason:short?'length':'stop'}],usage}));
   }
   peer.listen(local?56387:443,'127.0.0.1');
@@ -74,7 +94,7 @@ export async function emptyFixture(root,local,program,short){
     if(!args.includes('--jsonl'))return [JSON.parse(out)];
     return out.trim()?out.trim().split(/\r?\n/).map(line=>JSON.parse(line)):[];
   }
-  const watch=seq=>collect([...scoped,'watch',run,'--after',String(seq),'--jsonl','--diagnostics'],short?1:0);
+  const watch=seq=>collect([...scoped,'watch',run,'--after',String(seq),'--jsonl','--diagnostics'],failed?1:0);
   return {
     auth,base:'https://serve.cantorai.com/v1',
     get failure(){return failure;},
@@ -89,71 +109,93 @@ export async function emptyFixture(root,local,program,short){
       await collect(['save-profile','handoff','openai.compatible',model,'0','TEST_KEY','--activate'],0,{TEST_KEY:key});
       const child=cli(['exec',...scoped,'--stdin','--jsonl','--protocol','1','--diagnostics']);
       const done=once(child,'close');
-      child.stdin.end(JSON.stringify({request_id:'empty-reply-check',prompt:'Reply with a short status update. No changes needed.'}));
+      child.stdin.end(JSON.stringify({request_id:'empty-reply-check',prompt:edit?'Edit only empty-value.cpp. Change the value from 1 to 2. Do not run commands.':'Reply with a short status update. No changes needed.'}));
       child.stderr.on('data',()=>{});
       for await(const line of createInterface({input:child.stdout})){
         const row=JSON.parse(line);
         initial.push(row);
-        if(row.kind==='agent.incomplete_action_retry'){
+        if(!edit&&row.kind==='agent.incomplete_action_retry'){
           cut=row.seq;run=row.run_id;session=row.session_id;
           assert.ok(child.kill('SIGTERM'));break;
         }
       }
-      const [,signal]=await done;
-      assert.equal(signal,'SIGTERM','Only the disconnected exec observer should terminate');
-      assert.ok(cut&&run&&session,'Missing retry before CLI disconnected');
-      await Promise.race([pending.promise,new Promise((_,reject)=>
-        setTimeout(()=>reject(Error('No fallback request')),10000).unref())]);
+      const [code,signal]=await done;
+      if(edit){
+        assert.equal(code,4);
+        const approval=initial.find(r=>r.kind==='operation.awaiting_approval');
+        assert.ok(approval);
+        cut=initial.at(-1).seq;run=approval.run_id;session=approval.session_id;
+        assert.equal(readFileSync(join(root,path),'utf8'),before);
+      }else{
+        assert.equal(signal,'SIGTERM','Only the disconnected exec observer should terminate');
+        assert.ok(cut&&run&&session,'Missing retry before CLI disconnected');
+      }
       resume=watch(cut);resume.catch(e=>{failure??=e;});
       console.error('EMPTY RESUME',session,run,cut);
     },
-    changeDuringReview(mode){assert.equal(mode,'empty');assert.equal(calls,2);release.resolve();},
+    async changeDuringReview(action){
+      assert.equal(action,'empty');
+      await Promise.race([pending.promise,new Promise((_,reject)=>
+        setTimeout(()=>reject(Error('No fallback request')),10000).unref())]);
+      assert.equal(calls,count);release.resolve();
+    },
     dispose(){release.resolve();peer.close();peer.closeAllConnections();},
     async close(){
       try{
         if(failure)throw failure;
         const suffix=await resume,rows=[...initial,...suffix];
-        assert.equal(calls,2);
+        assert.equal(calls,count);
         const of=kind=>rows.filter(row=>row.kind===kind);
         assert.ok(rows.every((r,i)=>r.run_id===run&&r.session_id===session&&r.seq>(rows[i-1]?.seq??0)));
         assert.equal(rows.filter(r=>['run.completed','run.failed','run.cancelled'].includes(r.kind)).length,1);
-        assert.equal(rows.at(-1).kind,short?'run.failed':'run.completed');
+        assert.equal(rows.at(-1).kind,failed?'run.failed':'run.completed');
         const attempts=of('budget.model_call.started').map(r=>r.payload.attempt_id);
-        assert.equal(attempts.length,2);assert.equal(new Set(attempts).size,2);
+        assert.equal(attempts.length,count);assert.equal(new Set(attempts).size,count);
         for(const id of attempts)assert.match(id,/^[0-9a-f]{32}$/);
         assert.deepEqual(of('budget.model_call.finished').map(r=>r.payload.attempt_id),attempts);
         const retry=of('agent.incomplete_action_retry');
-        assert.equal(retry.length,1);assert.equal(retry[0].payload.rejected_attempt,attempts[0]);
+        assert.equal(retry.length,1);assert.equal(retry[0].payload.rejected_attempt,attempts.at(-2));
         assert.equal(retry[0].payload.retry_format,'json');assert.equal(retry[0].payload.action_error,'empty');
         const charges=of('model.usage').map(r=>r.payload);
-        assert.deepEqual(charges.map(v=>[v.prompt_tokens,v.completion_tokens,v.prompt_tokens_details.cached_tokens]),[[12,4,6],[12,4,6]]);
+        assert.deepEqual(charges.map(v=>[v.prompt_tokens,v.completion_tokens,v.prompt_tokens_details.cached_tokens]),expected);
         const stable=list=>list.map(r=>[r.seq,r.kind,r.payload]);
         assert.deepEqual(stable(await watch(0)),stable(rows));
         assert.deepEqual(await watch(rows.at(-1).seq),[]);
         const [report]=await collect([...scoped,'usage',session,'--limits','--timing','--diagnostics','--json']);
-        assert.deepEqual(report.turns.map(t=>t.requests.map(r=>[r.input,r.output,r.cache])),[[[12,4,6],[12,4,6]]]);
-        assert.deepEqual(['input','output','cache','total'].map(k=>report.summary[k].value),[24,8,12,32]);
+        assert.deepEqual(report.turns.map(t=>t.requests.map(r=>[r.input,r.output,r.cache])),[expected]);
+        assert.deepEqual(['input','output','cache','total'].map(k=>report.summary[k].value),[12,4,6,16].map(n=>n*count));
         const db=new DatabaseSync(local?.db??'/tmp/state.sqlite',{readOnly:true});
         try{
-          for(const [table,n] of [['runs',1],['sessions',1],['operations',0],["messages where role='user'",1]])
+          for(const [table,n] of [['runs',1],['sessions',1],['operations',Number(edit)],["messages where role='user'",1]])
             assert.equal(db.prepare('select count(*) n from '+table).get().n,n,table);
-          assert.equal(db.prepare("select count(*) n from events where kind='tool.started'").get().n,0);
+          if(edit){
+            assert.equal(readFileSync(join(root,path),'utf8'),after);
+            assert.equal(of('operation.awaiting_approval').length,1);
+            assert.deepEqual(db.prepare("select payload from events where run_id=? and kind='tool.started' order by seq")
+              .all(run).map(row=>JSON.parse(row.payload)).map(tool=>[tool.name,tool.arguments.path]),
+              [['read_file',path],['edit_file',path]]);
+            const op=db.prepare('select state,tool,decision_actor,arguments from operations where run_id=?').get(run);
+            assert.deepEqual([op.state,op.tool,op.decision_actor],['succeeded','replace_file','local-owner']);
+            const args=JSON.parse(op.arguments);
+            assert.deepEqual([args.before_content,args.after_content],[before,after]);
+          }else assert.equal(of('tool.started').length,0);
           const last=db.prepare("select kind,payload from events where run_id=? order by seq desc limit 1").get(run);
           assert.equal(last.kind,rows.at(-1).kind);
-          if(short){
+          if(failed){
             const failure=JSON.parse(last.payload);
             assert.equal(failure.reason,'provider_incomplete_action');
-            assert.equal(failure.action_error,'output_limit');
+            assert.equal(failure.action_error,again?'empty':'output_limit');
           }
         }finally{db.close();}
         assert.ok(!existsSync(join(root,target)));
-        console.error('EMPTY JOURNAL PASS',short?'short':'success',session,run);
+        console.error('EMPTY JOURNAL PASS',mode,session,run);
       }finally{this.dispose();}
     }
   };
 }
 
-export async function emptyEdge(chromium,port,short,release){
+export async function emptyEdge(chromium,port,mode,release){
+  const {edit,failed,again,expected,answer}=scenario(mode);
   const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-mock-keychain']});
   try{
     const p=await browser.newPage({viewport:{width:1520,height:920}});
@@ -162,6 +204,18 @@ export async function emptyEdge(chromium,port,short,release){
     p.setDefaultTimeout(13000);
     await p.goto('http://127.0.0.1:'+port+'/ui/');
     const q=id=>p.locator('#'+id);
+    if(edit){
+      const review=p.getByRole('button',{name:'Review pending action',exact:true}).first();
+      await review.waitFor();
+      await p.reload();
+      await review.click();
+      const allow=p.getByRole('button',{name:'Allow edit',exact:true});
+      const card=allow.locator('xpath=ancestor::section[@data-operation-id]');
+      assert.ok((await card.innerText()).includes(path));
+      assert.equal(await card.locator('pre.before').textContent(),before);
+      assert.equal(await card.locator('pre.after').textContent(),after);
+      await allow.click();
+    }
     await q('details-activity').click();
     await p.locator('.activity-recovery').filter({hasText:'requested a complete reply'}).waitFor();
     const session=await q('sessions').inputValue(),run=await q('runs').inputValue();
@@ -170,22 +224,24 @@ export async function emptyEdge(chromium,port,short,release){
     await release();
     for(const reload of [false,true]){
       if(reload)await p.reload();
-      if(short)await q('run-failure').filter({hasText:/output limit/i}).waitFor();
+      if(failed)await q('run-failure').filter({hasText:again?/empty/i:/output limit/i}).waitFor();
       else await q('history').getByText(answer).first().waitFor();
-      await q('status').filter({hasText:short?/^failed$/:/^completed$/}).waitFor({state:'attached'});
+      await q('status').filter({hasText:failed?/^failed$/:/^completed$/}).waitFor({state:'attached'});
       assert.equal(await q('sessions').inputValue(),session);
       assert.equal(await q('runs').inputValue(),run);
+      if(again)await p.getByText('Empty final reply · 1 file change recorded',{exact:true}).first().waitFor();
       await q('details-metrics').click();
       const panel=q('inspector-metrics');
       await panel.locator('.session-stat-grid').first().waitFor();
       const {checkTokenRows}=await import('./source-handoff.mjs');
-      await checkTokenRows(p,[[[12,4,6],[12,4,6]]]);
+      await checkTokenRows(p,[expected]);
       const table=panel.locator('details.turn-usage');
       const statuses=await table.locator('.request-meta').allInnerTexts();
-      assert.match(statuses[0],/Retried/);
-      assert.match(statuses[1],short?/Failed/:/Completed/);
+      if(edit)assert.match(statuses[0],/Completed/);
+      assert.match(statuses.at(-2),/Retried/);
+      assert.match(statuses.at(-1),failed?/Failed/:/Completed/);
     }
     assert.deepEqual(errors,[]);
-    console.log('EMPTY EDGE PASS',short?'short':'success',session,run);
+    console.log('EMPTY EDGE PASS',mode,session,run);
   }finally{await browser.close();}
 }

@@ -41,3 +41,14 @@ test("a lost write must match the original request and both reviewed runs", () =
   assert.throws(() => check(ui.replace("original blocked", "blocked original")), assert.AssertionError);
   assert.throws(() => check(ui, ["tools/call", "tools/call"]), assert.AssertionError);
 });
+
+test("empty reply evidence must match the selected scenario and the same Edge run", () => {
+  const id = "empty-edit-failed " + "a".repeat(32) + " app_" + "b".repeat(64);
+  const guest = boot + "\nEMPTY JOURNAL PASS " + id;
+  const edge = "EMPTY EDGE PASS " + id;
+  const verify = (mode, ui) => receipt(guest, "web_ui", mode, ui);
+  assert.equal(verify("handoff-empty-edit-failed", edge), boot);
+  assert.throws(() => verify("handoff-empty-edit", edge));
+  assert.throws(() => verify("handoff-empty-edit-failed", edge.slice(0,-1) + "c"));
+  assert.throws(() => verify("handoff-empty-edit-failed", edge + "\n" + edge));
+});

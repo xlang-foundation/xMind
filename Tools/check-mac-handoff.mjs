@@ -10,8 +10,8 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-const empty=conflict==="empty"||conflict==="empty-short";
-assert.ok([undefined,"empty","empty-short", "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
+const empty=conflict?.startsWith("empty");
+assert.ok([undefined,"empty","empty-short","empty-edit","empty-edit-short","empty-edit-failed", "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","queue-stop","git-review","source","server","server-crash","browser-existing","browser-managed","http-write","discovery","context","context-restart"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), empty?"xmind-empty-only":"xmind-handoff-only");
 process.umask(0o077);
@@ -98,7 +98,7 @@ try {
   };
   if(empty){
     const {emptyEdge}=await import("./empty-reply-handoff.mjs");
-    await emptyEdge(chromium,port,conflict==="empty-short",()=>fixture.changeDuringReview("empty"));
+    await emptyEdge(chromium,port,conflict,()=>fixture.changeDuringReview("empty"));
   } else if(browserTest){
     await browserTest.drive(port);
   } else if(switching){

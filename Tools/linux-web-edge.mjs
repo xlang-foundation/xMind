@@ -92,7 +92,7 @@ if (driver === "--mac") {
   try {
     const { promise, resolve } = Promise.withResolvers();
     const conflict = ["handoff-delete", "handoff-recreate", "handoff-restore", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit", "handoff-crash-command", "handoff-stop-command"].includes(mode) ? mode.slice(8) : undefined;
-    const empty=mode==="handoff-empty"||mode==="handoff-empty-short";
+    const empty=mode.startsWith("handoff-empty");
     const changed = Promise.withResolvers();
     const reader = bridge.read(resolve, undefined, empty || conflict || mode==="handoff-http-write" || mode==="handoff-server-crash" || mode==="handoff-context-restart" ? changed.resolve : undefined);
     await Promise.race([
@@ -116,7 +116,7 @@ if (driver === "--mac") {
     const changeOrigin=mode==="handoff-origin";
     if(empty){
       const {emptyEdge}=await import("./empty-reply-handoff.mjs");
-      await emptyEdge(chromium,56385,mode==="handoff-empty-short",async()=>{
+      await emptyEdge(chromium,56385,mode.slice(8),async()=>{
         vm.stdin.write("review-empty\n");
         await changed.promise;
       });
