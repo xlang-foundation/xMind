@@ -230,7 +230,7 @@ export function sourcePeer(root,local){
   };
 }
 
-export async function sourceEdge(chromium,port){
+export async function sourceEdge(chromium,port,db){
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   try{
     const p=await browser.newPage({viewport:{width:1520,height:920}});
@@ -246,8 +246,43 @@ export async function sourceEdge(chromium,port){
       assert.equal(await card.locator("pre.after").textContent(),next);
       await allow.click();
     };
+    const {sampleActivityClock,verifyActivityClock}=await import("./check-edge-usage.mjs");
     await send(0);
+    await p.locator("#details-activity").click();
+    const clock=p.locator(".activity-now + .activity-time");
+    await clock.filter({hasText:/Request 2 .*Awaiting first output for [2-9]s/}).waitFor();
+    const run=await p.locator("#runs").inputValue();
+    const session=await p.locator("#sessions").inputValue();
+    assert.ok(run&&session);
+    const limits=async()=> (await p.locator("#model-call-clock").innerText()).split(" · ").filter(t=>t.includes("limit "));
+    const initial=await limits();
+    assert.ok(initial.some(t=>t.startsWith("Call limit ")));
+    assert.ok(initial.some(t=>t.startsWith("Network idle limit ")));
+    await p.reload();
+    await p.waitForFunction(id=>document.querySelector("#runs")?.value===id,run);
+    await clock.filter({hasText:/Request 2 .*Awaiting first output/}).waitFor({state:"attached"});
+    const ticks=await sampleActivityClock(p);
+    assert.equal(await p.locator("#runs").inputValue(),run);
+    assert.equal(await p.locator("#sessions").inputValue(),session);
+    assert.deepEqual(await limits(),initial);
+    if(db)assert.equal(verifyActivityClock(db,run,ticks).modelSamples,ticks.length);
+    assert.ok(ticks[0].model>=2,"Model clock restarted on reload");
+    let maxGap=0;
+    for(const key of ["model","elapsed"]){
+      let previous=ticks[0][key],lastTick=0;
+      for(const tick of ticks){
+        assert.equal(tick.request,2);
+        assert.ok(Number.isInteger(tick[key])&&tick[key]>=previous,"Clock moved backwards or disappeared");
+        assert.ok(Math.abs((tick[key]-ticks[0][key])*1000-tick.ms)<2000,"Clock drift");
+        maxGap=Math.max(maxGap,tick.ms-lastTick);
+        if(tick[key]!==previous){previous=tick[key];lastTick=tick.ms;}
+      }
+    }
+    assert.ok(maxGap<=2000,"Visible clock update exceeded two seconds");
+    assert.equal(await p.locator(".activity-now").getAttribute("data-stalled"),"true");
+    console.log("SOURCE CLOCK PASS",ticks[0].model,ticks.at(-1).model,Math.ceil(maxGap));
     await p.getByText(answers[0],{exact:true}).first().waitFor();
+    await p.locator("#model-call-clock").waitFor({state:"hidden"});
     const checkCoverage=async()=>{
       await p.locator("#details-activity").click();
       const finished=p.locator("#activity-finished");

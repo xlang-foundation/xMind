@@ -284,27 +284,13 @@ async function checkUsage(page,file,session,opener){
 export async function checkEdgeActivityClock(page,file,session,run){
   assert.equal(await page.locator('#sessions').inputValue(),session);
   assert.equal(await page.locator('#runs').inputValue(),run);
-  await page.locator('#details-activity').click();
-  const clock=page.locator('.activity-time');
-  await clock.waitFor({state:'visible'});
-  const samples=await clock.evaluate(async node=>{
-    const start=performance.now(),ticks=[];
-    for(;;){
-      const ms=performance.now()-start;
-      if(!node.isConnected||!node.getClientRects().length)throw Error('Activity timer disappeared');
-      const turn=node.innerText.match(/^Elapsed (\d+)s/);
-      const call=document.querySelector('#model-call-clock');
-      const model=call?.getClientRects().length&&call.innerText.match(/^Model call (\d+)s/);
-      const request=node.innerText.match(/Request (\d+)/);
-      if(!turn)throw Error('Missing elapsed time');
-      ticks.push({ms,at:Date.now(),elapsed:Number(turn[1]),model:model?Number(model[1]):null,
-                  request:request?Number(request[1]):null});
-      if(ms>=15000)return ticks;
-      await new Promise(resolve=>setTimeout(resolve,80));
-    }
-  });
+  const samples=await sampleActivityClock(page);
   assert.equal(await page.locator('#sessions').inputValue(),session);
   assert.equal(await page.locator('#runs').inputValue(),run);
+  return verifyActivityClock(file,run,samples);
+}
+
+export function verifyActivityClock(file,run,samples){
   const db=new DatabaseSync(file,{readOnly:true});
   try{
     const rows=db.prepare(`SELECT kind,json_extract(payload,'$.started_ms') started,
@@ -330,4 +316,26 @@ export async function checkEdgeActivityClock(page,file,session,run){
     assert.ok(maxGap<=2000,'Elapsed time refresh exceeded two seconds');
     return {maxGapMs:Math.ceil(maxGap),modelSamples,first:samples[0].elapsed,last:samples.at(-1).elapsed};
   }finally{db.close()}
+}
+
+export async function sampleActivityClock(page){
+  await page.locator('#details-activity').click();
+  const clock=page.locator('.activity-now + .activity-time');
+  await clock.waitFor({state:'visible'});
+  return clock.evaluate(async node=>{
+    const start=performance.now(),ticks=[];
+    for(;;){
+      const ms=performance.now()-start;
+      if(!node.isConnected||!node.getClientRects().length)throw Error('Activity timer disappeared');
+      const turn=node.innerText.match(/^Elapsed (\d+)s/);
+      const call=document.querySelector('#model-call-clock');
+      const model=call?.getClientRects().length&&call.innerText.match(/^Model call (\d+)s/);
+      const request=node.innerText.match(/Request (\d+)/);
+      if(!turn)throw Error('Missing elapsed time');
+      ticks.push({ms,at:Date.now(),elapsed:Number(turn[1]),model:model?Number(model[1]):null,
+                  request:request?Number(request[1]):null});
+      if(ms>=15000)return ticks;
+      await new Promise(resolve=>setTimeout(resolve,80));
+    }
+  });
 }

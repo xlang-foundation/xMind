@@ -50,7 +50,7 @@ tar --format=newc -cf "$tag.extra" -s ",^$tag\\.,stdlib/," "$tag.$config"
 cat "$base.cpio" "$tag.add" "$tag.std" "$tag.extra" > "$tag.cpio"
 tar -tf "$tag.extra" | grep -qx "stdlib/$config"
 shasum -a256 "$tag.cpio" "$base.vm" "$image" linux-xmind libxlang3_runtime.so \
-  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,source-handoff,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
+  "$tools"/linux-web-*.mjs "$tools"/{linux-handoff-guest,source-handoff,check-edge-usage,workspace-switch-edge,http-write-handoff,discovery-send,context-handoff}.mjs "$tools/check-linux-web.zsh" "$tools/linux-vue-packages.txt" >"$tag.inputs"
 node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.cpio" \
   2>"$tag.console" | tee "$tag.result"
 ! grep -q 'Initramfs unpacking failed' "$tag.console" || exit 1
@@ -183,6 +183,7 @@ if [[ ${7:-} == --contracts ]]; then
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
       if [[ $mode == handoff-source ]];then
+        grep -F "SOURCE CLOCK PASS" "$tag.$mode.result"
         grep -F "SOURCE EDGE PASS" "$tag.$mode.result"
         grep -F "SOURCE JOURNAL PASS" "$tag.$mode.console"
       fi

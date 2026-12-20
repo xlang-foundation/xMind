@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Activity after reload — 2026-12-20
+
+[Edge checks on Mac and Linux](evidence/20261220-activity-reload.md)
+kept the turn and model clocks within the two-second refresh target
+during a controlled delay. A separate real CantorServe request returned
+HTTP 503. The saved metrics matched the journal and Edit prompt restored
+the draft without repeating the request.
+
 ## Request metrics across clients — 2026-12-20
 
 [Saved receipts and cache coverage](evidence/20261220-token-rows.md)

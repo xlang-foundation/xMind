@@ -268,6 +268,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if(remote)return sendDelta(res,step,remote.reply(step,body,call));
     if(browserTest)return sendDelta(res,step,await browserTest.reply(step,body,call,previousResult));
     if(server)return sendDelta(res,step,await server.reply(step,body,call,previousResult));
+    // Keep request two open while Edge reloads and measures both live clocks.
+    if(sourceTest&&step===2)await new Promise(resolve=>setTimeout(resolve,23000));
     if(repositoryTest)return sendDelta(res,step,repositoryTest.reply(step,body,call,previousResult));
     if(cpp)return sendDelta(res,step,cpp.reply(step,body,call,previousResult));
     if(stopCommand&&step>=4){

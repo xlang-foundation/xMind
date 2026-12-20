@@ -107,7 +107,7 @@ try {
     await serverEdge(chromium,port,nodePath,conflict==="server-crash"?restart:null);
   } else if(conflict==="source"){
     const {sourceEdge}=await import("./source-handoff.mjs");
-    await sourceEdge(chromium,port);
+    await sourceEdge(chromium,port,db);
   } else if(conflict==="git-review"){
     const {gitReviewEdge}=await import("./git-review-handoff.mjs");
     await gitReviewEdge(chromium,port,true);
