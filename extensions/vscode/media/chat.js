@@ -2938,7 +2938,9 @@ function operations(items){
       }
     }else{
       if(outcome)renderProcessOutcome(section,outcome,completeTestOutput(item,outcome)?item.reported_tests:undefined);
-      const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
+      if(item.tool!=='mcp_tool'||item.state!=='uncertain'){
+        const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
+      }
       if(verifiedFile&&reviewable){
         const saved=patch||JSON.parse(item.arguments_json);
         const action=patch?patch.action:item.tool==='create_file'?'add':'update';
@@ -3021,13 +3023,25 @@ function operations(items){
     }
     if(item.tool==='mcp_tool'&&item.state==='uncertain'){
       let receipt,reply;try{receipt=JSON.parse(item.result_json);reply=JSON.parse(receipt.response_json);}catch{}
-      if(receipt?.reason==='mcp_peer_reported_tool_error'&&typeof receipt.request_id==='string'&&receipt.request_id&&reply?.jsonrpc==='2.0'&&reply.id===receipt.request_id&&!reply.error&&reply.result?.isError===true&&Array.isArray(reply.result.content)){
+      if(receipt?.reason==='mcp_peer_reported_tool_error'&&typeof receipt.request_id==='string'&&receipt.request_id&&typeof receipt.response_json==='string'&&reply?.jsonrpc==='2.0'&&reply.id===receipt.request_id&&!Object.hasOwn(reply,'error')&&reply.result?.isError===true&&Array.isArray(reply.result.content)){
+        if(receipt.response_redacted===true)section.append(node('p','The tool reported an error. Its reply content was withheld.','inspection-note'));
+        else{const detail=node('details');detail.append(node('summary','Tool error'),node('pre',JSON.stringify(reply.result.content,null,2)));section.append(detail);}
         section.append(node('p','Review the recorded tool error and any external side effects. Resolving this error keeps the failed call in history and does not repeat it.','inspection-note'));
         const note=node('textarea');note.rows=2;note.maxLength=1024;note.placeholder='What did you inspect?';note.setAttribute('aria-label','MCP error review note');section.append(note);
         const acknowledge=node('input');acknowledge.type='checkbox';const label=node('label','I reviewed this tool error and accept possible external side effects.');label.prepend(acknowledge);section.append(label);
         const reconcile=node('button','Resolve recorded MCP error');reconcile.disabled=true;
         const update=()=>{const value=note.value.trim(),bytes=new TextEncoder().encode(value).length;reconcile.disabled=!acknowledge.checked||bytes<16||bytes>1024||/[\r\n\0]/.test(value);};acknowledge.onchange=update;note.oninput=update;
-        reconcile.onclick=()=>{reconcile.disabled=true;api.postMessage({type:'reconcile-mcp-error',id:item.id,note:note.value.trim()});};section.append(reconcile);
+        reconcile.onclick=()=>{
+          if(!reconcile.isConnected||operationRows.get(item.id)?.section!==section||reconcile.disabled||pendingSelection||switchingWorkspace())return;
+          update();
+          if(reconcile.disabled)return;
+          acknowledge.checked=false;
+          update();
+          api.postMessage({type:'reconcile-mcp-error',id:item.id,note:note.value.trim()});
+        };
+        section.append(reconcile);
+      }else{
+        section.append(node('p','No verified tool error was recorded. The tool may have changed external data. Check the target before retrying.','inspection-note'));
       }
     }
     if(fileReviewActions&&reviewable&&item.state==='denied'&&item.run_id){

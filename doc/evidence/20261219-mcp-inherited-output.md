@@ -104,3 +104,37 @@ the mcp_dispatch and mcp_recovery scenarios. Both guest exits were zero.
 The remaining web scenarios were not repeated in this run. Compare
 mcp959.test and mcprec961.mcp_recovery.serial. The SHA-256 of
 mcprec961.tests.cpio was 47afe5e1a8d390f341503d13fabc9c381f6ffc2d0c51ff769d557ff3a9dbdd53.
+
+## Browser review on macOS and Linux ARM64
+
+The renderer now rejects replies that include both a result and an error
+field, including null. It checks the active row and review inputs at click
+time. A disconnected peer leaves a warning and no resolution control.
+The renderer test also checks a detached button and a second click.
+
+The Mac browser and editor suite passed 1,234 tests (browser962.log).
+The Linux VM ran 537 editor tests against the packaged 0.1.150 VSIX
+(editor-linux-20261220T070243Z-11066.serial). These use a simulated
+editor host. Mac Edge 159.0.4402.72 exercised session, workspace,
+composer, Activity and Metrics against both servers (Linux ui962.result).
+The Mac server restart preserved the compared tables in both journals
+(state962.before and state962.after).
+
+For the separate Mac recovery test run from the existing benchmark
+harness directory containing ui/ and playwright-core. Supply the native
+build directory with both xmind and xmind_posix_mcp_dispatch_contract,
+the SDK bin directory and the existing Vue workspace.
+
+```sh
+node "$root/Tools/mcp-recovery-edge.mjs" "$build/Native" "$sdk" "$w"
+```
+
+The first probe opened Rename on the selected session. A subsequent
+probe inspected the newer retry run and missed the warning. The test
+now selects the original session if needed and waits for its run.
+The first database assertion used the API field result_json, corrected
+to the SQLite column result. The final run (edge964.log) used isolated
+native journals and headless Edge. Acknowledgment saved the note and
+marked the recorded peer error failed. Disconnect and inherited-write
+remained uncertain with unchanged result text. This three-case browser
+test ran only on Mac and did not involve a model request.

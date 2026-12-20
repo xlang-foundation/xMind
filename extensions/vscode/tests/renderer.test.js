@@ -5731,3 +5731,33 @@ test('model discovery dialog releases discarded requests and ignores background 
   input.value='fixture-only';submit();done();assert.equal(dialog.open,false);
  }finally{win.close();}
 });
+
+test('MCP review rejects stale controls and ambiguous replies without displaying private receipt fields',()=>{
+  const r=renderer(),doc=r.dom.window.document;
+  const reply={jsonrpc:'2.0',id:'private-request',result:{isError:true,content:[]}};
+  const receipt={reason:'mcp_peer_reported_tool_error',request_id:reply.id,response_redacted:true,response_json:JSON.stringify(reply)};
+  const show=data=>r.send({type:'operations',operations:[{id:'review',run_id:'run',workspace_id:'fixture-root',tool:'mcp_tool',state:'uncertain',expires_unix_ms:0,arguments_json:'{}',result_json:JSON.stringify(data)}]});
+  const count=()=>r.posted.filter(x=>x.type==='reconcile-mcp-error').length;
+  try{
+    show(receipt);
+    const row=doc.querySelector('#operations'),note=row.querySelector('textarea'),ack=row.querySelector('input[type=checkbox]');
+    const button=[...row.querySelectorAll('button')].find(x=>x.textContent==='Resolve recorded MCP error');
+    assert.match(row.textContent,/reply content was withheld/);
+    assert.doesNotMatch(row.textContent,/private-request/);
+    const confirm=()=>{ack.checked=true;ack.dispatchEvent(new r.dom.window.Event('change'));};
+    note.value='Checked the remote record.';confirm();show(receipt);
+    assert.equal(row.querySelector('textarea'),note);
+    ack.checked=false;button.click();assert.equal(count(),0);
+    confirm();note.value='short';button.click();assert.equal(count(),0);
+    note.value='Checked the remote record.';confirm();button.click();button.click();
+    assert.equal(count(),1);assert.equal(ack.checked,false);
+    confirm();
+    for(const data of [{reason:'mcp_dispatch_outcome_unknown'},...([false,0,null].map(error=>({...receipt,response_json:JSON.stringify({...reply,error})}))),{...receipt,response_json:'private-request'}]){
+      show(data);
+      assert.equal(row.querySelector('textarea'),null);
+      assert.match(row.textContent,/Check the target/);
+      assert.doesNotMatch(row.textContent,/private-request/);
+      button.click();assert.equal(count(),1);
+    }
+  }finally{r.dom.window.close();}
+});
