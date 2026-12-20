@@ -40,7 +40,8 @@ try {
   }
   const nested=conflict==="nested", guidance=nested||conflict==="guidance", switching=guidance||conflict==="switch";
   if(guidance||conflict?.startsWith("context"))assert.equal(lstatSync(join(root,"AGENTS.md"),{throwIfNoEntry:false}),undefined);
-  if(switching){
+  const multiple=switching||conflict==="stop-command";
+  if(multiple){
     const secondary=join(root,"xlang3");
     assert.equal(realpathSync(secondary),secondary);
     writeFileSync(prefix+".json",JSON.stringify([secondary]),{flag:"wx"});
@@ -65,7 +66,7 @@ try {
       "--modules", sdk + "/modules", "--stdlib", sdk + "/lib/python3.14",
       "--web-assets", dir + "/ui", "--web-module-dir", web,
       "--web-packages", sdk + "/lib/worldsense-site-packages",
-      ...(switching?["--web-workspaces",prefix+".json"]:[]),
+      ...(multiple?["--web-workspaces",prefix+".json"]:[]),
       "--workspace-edits", "approved", "--web-commands", "approved",
       "--port", "0", "--web-port", String(webPort), "--web-provider-base", fixture.base],
       { cwd: dirname(program), env: {...process.env, ...fixture.mcpEnv, XMIND_AUTH_TOKEN:fixture.auth,

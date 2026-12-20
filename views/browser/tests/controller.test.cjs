@@ -955,6 +955,27 @@ test('Stop bypasses the view queue and cannot follow a selection change or race 
   assert.ok(posted.some(m=>m.type==='cancel-error'&&m.run_id==='target'));
  }finally{release();view.dispose();}
 });
+test('retiring a workspace drains each Stop once before releasing its binding even on transport failure',async()=>{
+ const calls=[],gates=new Map(),posted=[];
+ const view=new BrowserController({
+   cancel:id=>{calls.push(id);return new Promise((resolve,reject)=>gates.set(id,{resolve,reject}));},
+   closeConnection:()=>calls.push('close')
+ },m=>posted.push(m.type));
+ view.poll=async()=>calls.push('poll');
+ for(const id of ['first','second','first']){
+   view.runId=id;
+   void view.handle({type:'cancel',run_id:id});
+ }
+ const drained=view.dispose();
+ assert.equal(view.disposed,true);
+ gates.get('second').reject(Error('lost response'));
+ await Promise.resolve();
+ assert.deepEqual(calls,['first','second']);
+ gates.get('first').resolve();
+ await drained;
+ assert.deepEqual(calls,['first','second','close']);
+ assert.deepEqual(posted,['cancelling','cancelling']);
+});
 test('a dropped stop response triggers a read and no automatic replay',async()=>{
  const posted=[],calls=[];
  const view=new BrowserController({cancel:async id=>{calls.push(id);throw Error('offline');}},m=>posted.push(m));

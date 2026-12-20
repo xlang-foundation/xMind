@@ -264,8 +264,57 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         p.on("request",r=>{
           if(r.method()==="POST"&&r.url().endsWith("/cancel"))posts.push(new URL(r.url()).pathname);
         });
+        const primary=await p.locator("#workspace-picker").inputValue();
+        const other=await p.locator(".workspace-toggle:not(.selected)").getAttribute("data-workspace-id");
+        assert.ok(primary&&other&&primary!==other);
+        const select=async id=>{
+          await p.locator('.workspace-toggle[data-workspace-id="'+id+'"]').click();
+          await p.waitForFunction(id=>document.querySelector("#workspace-picker").value===id&&
+            document.querySelector("#workspace-control").dataset.switching==="false",id);
+        };
+        await select(other);
+        assert.match(await p.locator("#workspace-label").innerText(),/xlang3/i);
+        assert.ok(await stop.isHidden());
+        assert.notEqual(await p.locator("#sessions").inputValue(),session);
+        assert.doesNotMatch(await p.locator("#history").innerText(),/reversed\.test\.cjs/);
+        await select(primary);
+        await stop.waitFor();
+        assert.equal(await stop.getAttribute("data-run-id"),run);
+        assert.equal(await p.locator("#sessions").inputValue(),session);
+        assert.equal(posts.length,0);
+        console.log("EDGE COMMAND SWITCH PASS",run);
         const start=Date.now();
-        await stop.click();
+        if(process.env.EDGE_TEST_SWITCH_STOP==="command"){
+          const path="**/runs/"+run+"/cancel";
+          const held=Promise.withResolvers(),release=Promise.withResolvers();
+          await p.route(path,async route=>{
+            held.resolve();
+            await release.promise;
+            await route.continue();
+          },{times:1});
+          const order=[];
+          p.on("request",r=>{if(r.url().endsWith("/ui/workspaces/select"))order.push("select");});
+          p.on("response",r=>{if(r.url().endsWith("/runs/"+run+"/cancel"))order.push("cancel");});
+          let reply;
+          try{
+            await stop.click();
+            await Promise.race([held.promise,p.waitForTimeout(3000).then(()=>{throw Error("Stop was not dispatched");})]);
+            await p.locator('.workspace-toggle[data-workspace-id="'+other+'"]').click();
+            await p.locator('#workspace-control[data-switching="true"]').waitFor({state:"attached"});
+            assert.ok(await p.locator("#workspace-picker").isDisabled());
+            reply=p.waitForResponse(path);
+          }finally{release.resolve();}
+          const response=await reply;
+          assert.ok(response.ok(),String(response.status()));
+          await response.finished();
+          await p.locator('#workspace-control[data-switching="false"]').waitFor({state:"attached"});
+          assert.deepEqual(order,["cancel","select"]);
+          assert.equal(await p.locator("#workspace-picker").inputValue(),other);
+          assert.ok(await stop.isHidden());
+          assert.doesNotMatch(await p.locator("#history").innerText(),/reversed\.test\.cjs|Cancelled/);
+          await select(primary);
+          console.log("EDGE COMMAND DELAY PASS",run,response.status());
+        }else await stop.click();
         await stop.waitFor({state:"hidden",timeout:5000});
         const elapsed=Date.now()-start;
         for(const phase of ["live","reload"]){

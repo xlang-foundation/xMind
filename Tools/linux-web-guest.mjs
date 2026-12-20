@@ -34,10 +34,11 @@ if (handoffCheck) {
 }
 const recovery = !live && existsSync("/mcp-mode")
   ? await (await import("./linux-mcp-guest.mjs")).prepare(workspace) : null;
-const switching=handoffCheck&&existsSync("/workspace-check");
+const switching=handoffCheck&&(existsSync("/workspace-check")||
+  (existsSync("/crash-after-write")&&readFileSync("/crash-after-write","utf8").trim()==="handoff-stop-command"));
 if(switching){
   mkdirSync(workspace+"/xlang3");
-  if(["handoff-stream","handoff-stop","handoff-guidance","handoff-nested","handoff-checkout","handoff-worktree","handoff-origin"].includes(readFileSync("/workspace-check","utf8").trim()))
+  if(existsSync("/workspace-check")&&["handoff-stream","handoff-stop","handoff-guidance","handoff-nested","handoff-checkout","handoff-worktree","handoff-origin"].includes(readFileSync("/workspace-check","utf8").trim()))
     writeFileSync(workspace+"/xlang3/AGENTS.md","Keep guest policy 723 isolated.\n",{flag:"wx"});
   writeFileSync("/tmp/workspaces.json",JSON.stringify([workspace+"/xlang3"]),{flag:"wx"});
 }

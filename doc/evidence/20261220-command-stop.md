@@ -41,3 +41,49 @@ chat.js SHA-256 was
 ce9a3fc7ba2327762f820f4eecab37e8454c355c7ac1a54364ab3435f72ee86a.
 Live generation, persistent servers and switching projects during a
 running command need separate evidence.
+
+## Stop while switching workspaces
+
+Use the same two launchers above. Each stop-command scenario now opens
+the xlang3 workspace while Node is running in Vue. Edge checks that
+the second workspace has no Stop button or command transcript for the
+original session. Returning to Vue restores the original session and
+run ID with no cancellation sent.
+
+Set `EDGE_TEST_SWITCH_STOP=command` in the Edge launcher's environment
+to also hold the real cancellation POST until the user starts another
+switch to xlang3. In the original Mac failure (switch1537, run
+8436fa08b50b424b80dc783875a3bfd3), the switch completed first and the
+native server rejected the delayed request with HTTP 409. The fixture
+shut down the runtime. That run provides no evidence of a successful Stop.
+
+The browser now retires the old controller immediately and waits for
+its dispatched cancellation requests to settle before changing native
+workspace selection. Requests retain the client's existing deadline.
+There is no automatic replay on rejection or timeout. A failed request
+can leave the command running. The controller regression covers two
+different runs, a duplicate Stop and a lost response during disposal.
+
+| Backend | Log | Scenario | Cancelled run | Parent and child PIDs |
+| --- | --- | --- | --- | --- |
+| Mac | switch1535 | round trip | 5d67a12c386042b4836786454c1d0ac2 | 19501, 19502 |
+| Linux ARM64 | switch1536 | round trip | 04d7a71cc0e541a58b389916a2c5fbcb | 495, 502 |
+| Mac | switch1538 | delayed Stop | 0a0bee0b39fb412bb6973ddac154f40c | 19852, 19853 |
+| Linux ARM64 | switch1539 | delayed Stop | f55827568ad14411bd1cbed010e06914 | 492, 498 |
+
+The round trips preceded the fix. Both delayed cases observed HTTP 202
+before the workspace selection POST. Check EDGE COMMAND DELAY PASS,
+EDGE COMMAND STOP PASS and COMMAND STOP JOURNAL PASS. Each run sent
+one cancellation for the original ID. Both PIDs were gone by the
+independent check, the command stayed cancelled across reload, and
+quarantine required review before a new approved command passed five
+tests. Git snapshots matched on Mac. The binaries were the same as in
+[the context tests](20261220-context-retry.md#larger-context-windows).
+This uses a controlled model and real local command processes.
+
+The first broad suite launch omitted the xlang3 fixture settings
+(suites1540, 21 setup failures). Using the documented [embedded
+runtime](20261217-editor-auth.md) and serial execution, suites1542
+passed all 1,275 tests without skips. The idle Mac service restarted
+and Edge connected with Send enabled. Served browser.js SHA-256 was
+`de0f1db76bda2031ca5621302f2021c7b1eb2e0496ff5ddfd5fcea3dc5e18f7f`.

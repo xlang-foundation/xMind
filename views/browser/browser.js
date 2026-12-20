@@ -115,7 +115,17 @@ class BrowserController {
   }
   constructor(client,post,{save=()=>{},review=()=>{},clearReview=()=>{},copy,link=()=>{},confirm=()=>false,workspaceId,workspaceChanged=()=>{},subscriptionFactory=options=>new EventStreamSubscription(options)}={}){this.client=client;this.post=post;this.workspaceId=workspaceId;this.workspaceChanged=workspaceChanged;this.completedWorkspaceEffects=new Set();this.save=save;this.review=review;this.clearReview=clearReview;this.copy=copy;this.link=link;this.confirm=confirm;this.subscriptionFactory=subscriptionFactory;this.historyPager=new SessionHistoryPager(client);this.generation=0;this.cursor=0;this.runs=[];this.inbox=[];this.inboxDispatching=false;this.graphs=[];this.children=new Map();this.graphPaths=new Map();this.graphOwners=new Map();this.operations=new Map();this.runOperations=new Map();this.approvalHistory=new ApprovalHistory();this.sessionPermissionRequests=new Map();this.sessionPermissionsLoaded=false;this.models={models:[]};this.queue=Promise.resolve();this.sessionRefreshTimer=undefined;this.sessionCatalogueSignature=undefined;this.inboxSelection=new QueuedRunSelection();}
   stop(){this.setRefreshFailure('permissions',false);clearTimeout(this.snapshotTimer);this.snapshotTimer=undefined;clearTimeout(this.permissionTimer);this.permissionTimer=undefined;clearTimeout(this.inboxObservationTimer);this.inboxObservationTimer=undefined;this.subscription?.stop();this.contextController?.invalidate();this.skillController?.invalidate();this.agentController?.invalidate();this.pendingTreeEvents=false;const hadPlan=!!this.planObservation||this.pendingPlanObservation;this.pendingPlanObservation=false;this.planReadConflicts=0;this.planObservation=undefined;if(hadPlan)this.post({type:'plan-clear'});this.clearReview();this.generation++;this.profileController?.invalidate();}
-  dispose(){this.disposed=true;Promise.resolve(this.client.closeConnection?.()).catch(()=>{});this.mcpController?.dispose();this.profileController?.dispose();this.stop();this.contextController?.dispose();clearTimeout(this.keyTimer);clearTimeout(this.sessionRefreshTimer);this.sessionRefreshTimer=undefined;this.selection=undefined;}
+  pendingStops=new Map();
+  dispose(){
+    this.disposed=true;
+    const close=()=>Promise.resolve(this.client.closeConnection?.()).catch(()=>{});
+    // Keep the old binding alive only for Stop requests already dispatched.
+    const pending=this.pendingStops.size?Promise.allSettled(this.pendingStops.values()):undefined;
+    if(pending)pending.then(close);else close();
+    this.mcpController?.dispose();this.profileController?.dispose();this.stop();this.contextController?.dispose();
+    clearTimeout(this.keyTimer);clearTimeout(this.sessionRefreshTimer);this.sessionRefreshTimer=undefined;this.selection=undefined;
+    return pending;
+  }
   async readContext(background=false){
     if(this.disposed)return;
     if(!this.session){this.contextController?.invalidate();return;}
@@ -514,16 +524,17 @@ class BrowserController {
     if(!id||id!==this.runId||!this.current(version)){
       this.post({type:'cancel-error',run_id:id});return;
     }
-    if(this.stopping===id)return;
-    this.stopping=id;
+    if(this.pendingStops.has(id))return;
     this.post({type:'cancelling',run_id:id});
     const current=()=>this.current(version)&&this.client===owner&&this.runId===id;
     try{
-      await owner.cancel(id);
+      const request=owner.cancel(id);
+      this.pendingStops.set(id,request);
+      await request;
     }catch{
       if(current())this.post({type:'cancel-error',run_id:id});
     }finally{
-      if(this.stopping===id)this.stopping=undefined;
+      this.pendingStops.delete(id);
     }
     if(current())await this.poll();
   }
@@ -1286,10 +1297,13 @@ else {
     const generation=++connectionGeneration,signal=()=>browserTimeoutSignal(30000);
     // Retire the old owner before awaiting terminal shutdown or the switch.
     // In-flight proposal reads must not dispatch a decision after selection changes.
-    controller.dispose();controller=undefined;showRefreshNotice();
+    const pendingStops=controller.dispose();controller=undefined;showRefreshNotice();
     const activationSignal=()=>generation===connectionGeneration?browserTimeoutSignal(15000):browserAbortedSignal();
     try{
       await closeBrowserTerminal('Workspace changed · terminal closed');
+      // Native selection changes the session cookie's workspace. A delayed
+      // cancellation sent under the previous scope would otherwise get 409.
+      if(pendingStops)await pendingStops;
       if(generation!==connectionGeneration)return;
       const response=await browserFetch('/ui/workspaces/select',{
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace_id:requested}),
