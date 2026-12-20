@@ -31,7 +31,10 @@ let commands = names.contains { commandTests.contains($0) || $0.hasPrefix("remov
 let vueBuild = names.elementsEqual(["vue_build"]) || names.elementsEqual(["vue_live"])
 let editor = names.elementsEqual(["editor_contract"])
 let chromiumGuest = names.elementsEqual(["web_ui"]) && ProcessInfo.processInfo.environment["XMIND_TEST_CHROMIUM"] == "1"
-config.memorySize = (vueBuild || editor || chromiumGuest ? 4096 : liveBuild ? 2560 : web ? 1792 : commands ? 1280 : 768) * 1024 * 1024
+// The graphical editor image also unpacks VS Code, GTK and the X server
+// into the guest's memory-backed root filesystem.
+let graphicalEditor = names.elementsEqual(["web_ui"]) && ProcessInfo.processInfo.environment["XMIND_TEST_EDITOR_X11"] == "1"
+config.memorySize = (graphicalEditor ? 6144 : vueBuild || editor || chromiumGuest ? 4096 : liveBuild ? 2560 : web ? 1792 : commands ? 1280 : 768) * 1024 * 1024
 config.bootLoader = loader
 config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 let port = VZVirtioConsoleDeviceSerialPortConfiguration()

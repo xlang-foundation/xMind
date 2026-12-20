@@ -91,7 +91,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
   };
 }
 
-export async function handoff(root, local, program = local?.program ?? "/xmind") {
+export async function handoff(root, local, program = local?.program ?? "/xmind", editor=local?.editor) {
   const linuxBrowser=!local&&existsSync("/browser-mode")?JSON.parse(readFileSync("/browser-mode","utf8")):null;
   const browserTest=linuxBrowser?await (await import("./browser-handoff.mjs")).browserFixture(null,linuxBrowser.attached,linuxBrowser,{root}):local?.browserTest;
   const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
@@ -108,7 +108,7 @@ export async function handoff(root, local, program = local?.program ?? "/xmind")
   const queueStop=local?local.queueStop:existsSync("/queue-stop.mjs");
   const repositoryTest=queueStop?(await import("./queue-stop.mjs")).queuePeer(root):sourceTest?(await import("./source-handoff.mjs")).sourcePeer(root,local):inspectGit?(await import("./git-review-handoff.mjs")).gitReviewPeer(root,!!local):null;
   const cpp=(local?local.cpp:existsSync("/cpp-handoff.mjs"))?(await import("./cpp-handoff.mjs")).cppPeer(root,local):null;
-  const discovery=(local?local.discovery:existsSync("/discovery-send.mjs"))?(await import("./discovery-send.mjs")).discoveryPeer(local?.editor):null;
+  const discovery=(local?local.discovery:existsSync("/discovery-send.mjs"))?(await import("./discovery-send.mjs")).discoveryPeer(editor):null;
   const httpWrite=(local?local.httpWrite:existsSync("/http-write-handoff.mjs"))?(await import("./http-write-handoff.mjs")).httpWritePeer:null;
   const node = local?.node ?? "/node";
   const key = randomBytes(32).toString("hex"),

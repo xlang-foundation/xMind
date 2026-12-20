@@ -1,12 +1,20 @@
 # xMind validation status
 
+## Graphical Linux editor — 2026-12-20
+
+[Linux ARM64 VS Code under X11](evidence/20261220-linux-graphical-editor.md)
+passed a clean extension install and a two-turn test after offline
+upgrade. Rollback verified the previous version and files. Uninstall
+preserved the test conversation and benchmark package.json. The
+provider was scripted. Live inference remains open.
+
 ## Installed editor retry — 2026-12-20
 
 [VS Code on Mac](evidence/20261220-editor-retry.md) completed two
 turns in the installed 0.1.169 sidebar while model discovery and its
 retry were pending. The model responses were scripted. Each package
 suite passed 578 tests on Mac ARM64, Linux ARM64 and emulated Linux
-x64. A graphical Linux editor and live inference remain open.
+x64. The subsequent X11 run is documented above.
 
 ## Model list retry during chat — 2026-12-20
 

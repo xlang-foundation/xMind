@@ -3,8 +3,9 @@
 set -euo pipefail
 export COPYFILE_DISABLE=1
 umask 077
-[[ $# == 1 && ! -e $1 && ! -L $1 ]] || exit 2
+[[ ( $# == 1 || ( $# == 2 && $2 == --editor-x11 ) ) && ! -e $1 && ! -L $1 ]] || exit 2
 packages=${0:A:h}/linux-browser-packages.txt
+if [[ $# == 2 ]];then packages=${0:A:h}/linux-editor-x11-packages.txt;fi
 setopt noclobber
 : >"$1"
 while read -r name hash relative;do

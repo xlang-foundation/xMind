@@ -54,35 +54,7 @@ export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
     assert.ok(lstatSync(portFile).mtimeMs>=started-100);
     const port=Number(readFileSync(portFile,"utf8").split("\n")[0]);
     assert.ok(port>0&&port<65536);
-    const code=await chromium.connectOverCDP("http://127.0.0.1:"+port,{timeout:5000});
-    let frame;
-    for(let i=0;i<80&&!frame;i++){
-      for(const page of code.contexts()[0].pages())for(const f of page.frames())
-        if(await f.locator("#catalogue-timeout").count().catch(()=>0))frame=f;
-      if(!frame)await delay(100);
-    }
-    assert.ok(frame,"No xMind composer");
-    const q=id=>frame.locator("#"+id);
-    const send=async i=>{
-      await q("send").click({timeout:5000});
-      await frame.getByText(editor.replies[i],{exact:true}).first().waitFor({timeout:9000});
-      assert.equal(await q("model").inputValue(),"handoff-test");
-    };
-    await q("prompt").fill(editor.prompts[0],{timeout:5000});
-    await send(0);
-    console.log("EDITOR FIRST TURN PASS",version);
-    await q("catalogue-timeout").waitFor({timeout:35000});
-    await q("prompt").fill(editor.prompts[1]);
-    await q("catalogue-timeout").getByRole("button",{name:"Retry model list"}).click({timeout:4000});
-    await Promise.race([editor.retry.promise,delay(5000,null,{ref:false}).then(()=>{throw Error("Retry missing");})]);
-    assert.equal(await q("prompt").inputValue(),editor.prompts[1]);
-    assert.ok(await q("send").isEnabled());
-    await send(1);
-    editor.release.resolve();
-    await q("catalogue-timeout").waitFor({state:"hidden",timeout:6000});
-    assert.ok((await q("model").locator("option").allTextContents()).includes("alternate-test"));
-    assert.equal(await q("model").inputValue(),"handoff-test");
-    console.log("EDITOR MODEL RETRY PASS",version);
+    await driveSidebar(chromium,port,editor,version);
   }finally{
     editor.release.resolve();
     if(child&&!exited){
@@ -95,4 +67,36 @@ export async function editorDiscovery({chromium,api,auth,root,prefix,editor}){
     for(const path of [driver,pipe,finish])if(existsSync(path))unlinkSync(path);
   }
   assert.equal(await done,0);
+}
+
+export async function driveSidebar(chromium,port,editor,version){
+  const code=await chromium.connectOverCDP("http://127.0.0.1:"+port,{timeout:5000});
+  let frame;
+  for(let i=0;i<80&&!frame;i++){
+    for(const page of code.contexts()[0].pages())for(const f of page.frames())
+      if(await f.locator("#catalogue-timeout").count().catch(()=>0))frame=f;
+    if(!frame)await delay(100);
+  }
+  assert.ok(frame,"No xMind composer");
+  const q=id=>frame.locator("#"+id);
+  const send=async i=>{
+    await q("send").click({timeout:5000});
+    await frame.getByText(editor.replies[i],{exact:true}).first().waitFor({timeout:9000});
+    assert.equal(await q("model").inputValue(),"handoff-test");
+  };
+  await q("prompt").fill(editor.prompts[0],{timeout:5000});
+  await send(0);
+  console.log("EDITOR FIRST TURN PASS",version);
+  await q("catalogue-timeout").waitFor({timeout:35000});
+  await q("prompt").fill(editor.prompts[1]);
+  await q("catalogue-timeout").getByRole("button",{name:"Retry model list"}).click({timeout:4000});
+  await Promise.race([editor.retry.promise,delay(5000,null,{ref:false}).then(()=>{throw Error("Retry missing");})]);
+  assert.equal(await q("prompt").inputValue(),editor.prompts[1]);
+  assert.ok(await q("send").isEnabled());
+  await send(1);
+  editor.release.resolve();
+  await q("catalogue-timeout").waitFor({state:"hidden",timeout:6000});
+  assert.ok((await q("model").locator("option").allTextContents()).includes("alternate-test"));
+  assert.equal(await q("model").inputValue(),"handoff-test");
+  console.log("EDITOR MODEL RETRY PASS",version);
 }
