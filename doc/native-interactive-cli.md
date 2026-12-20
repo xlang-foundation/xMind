@@ -22,9 +22,14 @@ For model-driven coding turns, the native agent reads `AGENTS.md` from
 the selected workspace root. Its text is included in the model request.
 Keep credentials out of this file. Use UTF-8 text without NUL bytes, at
 most 16 KiB. Symlinks, multiple hard links and non-regular files are
-refused. Nested directories do not yet add separate instruction scopes
-on these platforms. Local slash commands such as `/server` follow their
-own execution path.
+refused. File creation and editing also check AGENTS.md in each
+parent directory. More specific rules take precedence in that subtree.
+If a proposal discovers new rules, xMind withholds the write and sends
+the rules to the model on the next request. A fresh proposal is required.
+The run can track 32 directories including the root and 32 KiB of
+instruction text in total. Restore operations bind the current target
+scope. Shell commands and read-only browsing do not discover nested
+rules. Local slash commands such as `/server` follow their own path.
 
 The approval includes source metadata and a content digest. If the
 file appears, disappears, changes identity or changes content during

@@ -108,6 +108,7 @@ public:
     ~PosixWorkspaceFiles();
     const std::string& identity() const;
     const std::string& root_path() const;
+    std::optional<WorkspaceSnapshot> directory_instructions(const std::string& directory, std::stop_token cancel = {}) const;
     std::optional<WorkspaceSnapshot> root_instructions(std::stop_token cancel = {}) const;
     WorkspaceListing browse_files(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSearch search_files(const std::string& query, const std::string& path = ".",

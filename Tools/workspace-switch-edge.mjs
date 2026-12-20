@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function switchEdge(chromium, port, guidance=false) {
+export async function switchEdge(chromium, port, guidance=false, nested=false) {
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   const release=Promise.withResolvers(), resumeRead=Promise.withResolvers();
   let routeFailure;
@@ -101,12 +101,19 @@ export async function switchEdge(chromium, port, guidance=false) {
     await allow.click();
     if(guidance){
       await q("run-failure").getByText(/AGENTS.md changed/).waitFor();
-      await q("prompt").fill("Read the current project instructions and create clamp.cjs as originally requested.");
+      await q("prompt").fill("Read the current project instructions and create "+(nested?"packages/shared/":"")+"clamp.cjs as originally requested.");
       await q("send").click();
+      await p.waitForFunction(previous=>{
+        const current=document.querySelector("#runs").value;
+        return current && current!==previous;
+      },run);
       await review();
-      await allow.waitFor();
-      assert.match(await section.locator(".guidance-binding").textContent(),/AGENTS\.md/);
-      await allow.click();
+      const fresh=p.locator('section[data-operation-id]:not([data-operation-id="'+op+'"])').filter({has:allow});
+      await fresh.waitFor();
+      const details=await fresh.locator(".guidance-binding").textContent();
+      assert.doesNotMatch(details,/No AGENTS/);
+      assert.match(details,nested?/packages\/AGENTS\.md/:/AGENTS\.md/);
+      await fresh.getByRole("button",{name:"Allow creation",exact:true}).click();
     }
     await p.getByText("Created clamp.cjs.",{exact:true}).first().waitFor();
     assert.deepEqual(writes,["POST"]);

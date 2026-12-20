@@ -33,7 +33,7 @@ const recovery = !live && existsSync("/mcp-mode")
 const switching=handoffCheck&&existsSync("/workspace-check");
 if(switching){
   mkdirSync(workspace+"/xlang3");
-  if(readFileSync("/workspace-check","utf8").trim()==="handoff-guidance")
+  if(["handoff-guidance","handoff-nested"].includes(readFileSync("/workspace-check","utf8").trim()))
     writeFileSync(workspace+"/xlang3/AGENTS.md","Keep guest policy 723 isolated.\n",{flag:"wx"});
   writeFileSync("/tmp/workspaces.json",JSON.stringify([workspace+"/xlang3"]),{flag:"wx"});
 }

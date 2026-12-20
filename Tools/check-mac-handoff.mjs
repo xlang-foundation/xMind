@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "switch", "guidance", "crash", "crash-edit", "crash-command"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -38,7 +38,7 @@ try {
     writeFileSync(path, data, {flag:"wx"});
     disposable.push(path);
   }
-  const guidance=conflict==="guidance", switching=guidance||conflict==="switch";
+  const nested=conflict==="nested", guidance=nested||conflict==="guidance", switching=guidance||conflict==="switch";
   if(guidance)assert.equal(lstatSync(join(root,"AGENTS.md"),{throwIfNoEntry:false}),undefined);
   if(switching){
     const secondary=join(root,"xlang3");
@@ -47,7 +47,13 @@ try {
     disposable.push(prefix+".json");
   }
   const nodePath = realpathSync(process.execPath);
-  fixture = await handoff(root, {program, node:nodePath, db, tls, files, switching, guidance, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  if(nested){
+    const parent=join(root,"packages/shared");
+    assert.equal(realpathSync(parent),parent);
+    for(const name of ["packages/AGENTS.md","packages/shared/AGENTS.md","packages/shared/clamp.cjs"])
+      assert.equal(lstatSync(join(root,name),{throwIfNoEntry:false}),undefined);
+  }
+  fixture = await handoff(root, {program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -72,7 +78,7 @@ try {
   assert.ok(port, "No local web address");
   if(switching){
     const {switchEdge}=await import("./workspace-switch-edge.mjs");
-    await switchEdge(chromium,port,guidance);
+    await switchEdge(chromium,port,guidance,nested);
   } else if (conflict === "catalogue") {
     const {checkDiscovery} = await import("./check-discovery-edge.mjs");
     await checkDiscovery(port, true);

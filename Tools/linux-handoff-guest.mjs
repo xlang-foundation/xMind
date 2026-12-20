@@ -38,9 +38,14 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   const original = "Math.max(min, Math.min(max, value))";
   const replacement = "Math.max(Math.min(min, max), Math.min(Math.max(min, max), value))";
   const fixed = source.replace(original, replacement);
-  const file = root + "/clamp.cjs";
   const switching=local?local.switching:existsSync("/workspace-check");
-  const guidance=local?local.guidance:switching&&readFileSync("/workspace-check","utf8").trim()==="handoff-guidance";
+  const mode=!local&&switching&&readFileSync("/workspace-check","utf8").trim();
+  const nested=local?local.nested:mode==="handoff-nested";
+  const guidance=local?local.guidance:nested||mode==="handoff-guidance";
+  const relative=nested?"packages/shared/clamp.cjs":"clamp.cjs";
+  const instructions=nested?"packages/AGENTS.md":"AGENTS.md";
+  const file=root+"/"+relative;
+  if(nested&&!local)mkdirSync(root+"/packages/shared",{recursive:true});
   const added="Preserve the Vue workspace convention QX-772.\n";
   const crash = local ? local.crash : !!crashMode;
   const offlineEdit=local ? local.offlineEdit : crashMode==="handoff-crash-edit";
@@ -52,7 +57,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   if (local) {
     local.files.set("clamp.test.cjs", [test]);
     local.files.set("reversed.test.cjs", [reversed]);
-    local.files.set("clamp.cjs", [source, fixed]);
+    local.files.set(relative, [source, fixed]);
   } else {
     assert.equal(process.platform, "linux");
     mkdirSync("/usr/bin", { recursive: true });
@@ -142,18 +147,19 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (step === 9) testsReported(1, 0);
     if (step === 10) testsReported(6, 0);
     if(guidance){
-      assert.ok(step<=4);
+      assert.ok(step<=(nested?5:4));
       const guide=readFileSync(root+"/xlang3/AGENTS.md","utf8");
       const messages=body.messages.map(m=>m.content??"").join("\n");
       const hasGuide=text=>messages.includes(JSON.stringify(text).slice(1,-1));
       assert.equal(hasGuide(guide),step===2,"Secondary instructions crossed workspace boundary");
-      assert.equal(hasGuide(added),step>=3,"Incorrect primary instruction snapshot");
+      if(nested&&step===4)observed("repository_instructions_required");
+      assert.equal(hasGuide(added),step>=(nested?4:3),"Incorrect primary instruction snapshot");
       if(step===2){
         assert.ok(messages.includes("secondary policy example"));
-        writeFileSync(root+"/AGENTS.md",added,{flag:"wx"});
-        local?.files.set("AGENTS.md",[added]);
+        writeFileSync(root+"/"+instructions,added,{flag:"wx"});
+        local?.files.set(instructions,[added]);
       }
-      if(step<=3)assert.ok(!existsSync(file));
+      if(step<=(nested?4:3))assert.ok(!existsSync(file));
       else assert.equal(readFileSync(file,"utf8"),source);
     } else if (step === 2) {
       assert.equal(readFileSync(file, "utf8"), source);
@@ -185,8 +191,8 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const tests = (...paths) => call("run_command", {
       executable: "node", arguments: ["--test", ...paths],
     });
-    const delta = guidance ? (step===4?{content:"Created clamp.cjs."}:
-      call("create_file",{path:"clamp.cjs",content:source})) : commandCrash && step>=5 ? [
+    const delta = guidance ? (step===(nested?5:4)?{content:"Created clamp.cjs."}:
+      call("create_file",{path:step===2?"clamp.cjs":relative,content:source})) : commandCrash && step>=5 ? [
       call("read_file",{path:"clamp.cjs"}),
       call("edit_file",{path:"clamp.cjs",old_text:original,new_text:replacement}),
       call("read_file",{path:"clamp.cjs"}),
@@ -496,7 +502,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
         JSON.stringify({
           request_id: "clamp-create",
           prompt:
-            "Create clamp.cjs exporting a function that clamps a number to a minimum and maximum. Leave the tests alone.",
+            "Create "+relative+" exporting a function that clamps a number to a minimum and maximum. Leave the tests alone.",
         }),
         4,
       );
@@ -520,7 +526,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       assert.equal(proposal.session_id, session);
       assert.equal(proposal.tool, "create_file");
       const args = JSON.parse(proposal.arguments_json);
-      assert.equal(args.path, "clamp.cjs");
+      assert.equal(args.path, relative);
       assert.equal(args.after_content, source);
       const [commands] = await cli([...scoped, "commands", session, "--json"]);
       console.error("HANDOFF permission", commands.access_mode);
@@ -561,7 +567,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       if(switching){
         try{
           if(guidance){
-            assert.equal(calls,4);
+            assert.equal(calls,nested?5:4);
             const watch=await cli([...scoped,"watch",first,"--after","0","--jsonl","--diagnostics"],"",1);
             assert.equal(watch.at(-1).payload.reason,"repository_guidance_changed");
             const [usage]=await cli([...scoped,"usage",session,"--diagnostics","--json"]);
@@ -602,12 +608,13 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
                 for(const [i,row] of rows.entries()){
                   const bound=JSON.parse(row.arguments).repository_guidance;
                   assert.equal(row.workspace,workspace);
-                  assert.equal(bound.directory,".");
+                  const primaryNested=nested&&workspace===primaryId;
+                  assert.equal(bound.directory,primaryNested?"packages/shared":".");
                   assert.equal(bound.sources.length,expected[i]?1:0);
                   if(!expected[i])continue;
                   const [source]=bound.sources;
                   assert.equal(source.workspace_id,workspace);
-                  assert.equal(source.path,"AGENTS.md");
+                  assert.equal(source.path,primaryNested?instructions:"AGENTS.md");
                   assert.equal(source.content_sha256,createHash("sha256").update(expected[i]).digest("hex"));
                   assert.equal(source.byte_count,Buffer.byteLength(expected[i]));
                   assert.equal(source.content,undefined);

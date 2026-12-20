@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command;do
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
         print -r -- "$mode" > "$tag.catalogue-check"
@@ -90,7 +90,7 @@ if [[ ${7:-} == --contracts ]]; then
       else
         peer=linux-handoff-guest.mjs
         marker=()
-        if [[ $mode == handoff-switch || $mode == handoff-guidance ]];then
+        if [[ $mode == handoff-switch || $mode == handoff-guidance || $mode == handoff-nested ]];then
           print -r -- "$mode" > "$tag.switch"
           marker=("$tag.switch")
         fi
@@ -105,6 +105,8 @@ if [[ ${7:-} == --contracts ]]; then
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
     done
+    grep -F "EDGE GUIDANCE PASS" "$tag.handoff-nested.result"
+    grep -F "GUIDANCE JOURNAL PASS" "$tag.handoff-nested.console"
     grep -F "EDGE GUIDANCE PASS" "$tag.handoff-guidance.result"
     grep -F "GUIDANCE JOURNAL PASS" "$tag.handoff-guidance.console"
     grep -F "EDGE WORKSPACE PASS" "$tag.handoff-switch.result"
