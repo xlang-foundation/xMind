@@ -34,6 +34,9 @@
 #include "agentflow/command_context.hpp"
 #include "agentflow/agent_permission_grants.hpp"
 #include "agentflow/schema_worker.hpp"
+#ifndef _WIN32
+#include "posix_mcp_schema.hpp"
+#endif
 #if defined(_WIN32)
 #include "agentflow/a2a_client.hpp"
 #include "agentflow/a2a_agent_registry.hpp"
@@ -179,7 +182,7 @@ void validate_mcp_input_response(const McpInputRequest& pending,const std::strin
 #if defined(_WIN32)
         SchemaWorker().evaluate(request["params"]["requestedSchema"].dump(),response["content"].dump(),std::chrono::steady_clock::now()+std::chrono::seconds(2));
 #else
-        throw RunUnavailable("MCP schema validation is unavailable on this platform");
+        validate_posix_mcp_form(request["params"]["requestedSchema"],response["content"]);
 #endif
     }else if(response.size()!=1)throw std::invalid_argument("Declined MCP response cannot contain content");
 }

@@ -519,13 +519,23 @@ function tickApprovals(){
 }
 function refreshPendingApprovals(){
   const pending=pendingApprovals(),notice=byId('approval-notice'),label=byId('approval-count');
-  notice.hidden=!pending.length;
+  const inputPending=!byId('mcp-input-view').hidden;
+  notice.hidden=!pending.length&&!inputPending;
+  byId('approval-review').textContent=pending.length||!inputPending?'Review approvals':'Review input';
   turnReview.hidden=!selectedApproval(pending);
-  const text=pending.length?(pending.length===1?'1 approval awaiting review':pending.length+' approvals awaiting review'):'';
+  const text=pending.length?(pending.length===1?'1 approval awaiting review':pending.length+' approvals awaiting review'):inputPending?'MCP server needs your input':'';
   if(label.textContent!==text)label.textContent=text;
   return pending.length>0;
 }
-byId('approval-review').onclick=()=>revealApproval(pendingApprovals()[0]);
+byId('approval-review').onclick=()=>{
+  const item=pendingApprovals()[0],area=byId('mcp-input-view');
+  if(item||area.hidden)return revealApproval(item);
+  byId('details-activity')?.click();
+  byId('run-activity').open=true;
+  area.tabIndex=-1;
+  area.focus({preventScroll:true});
+  area.scrollIntoView?.({block:'start',behavior:'auto'});
+};
 byId('failure-review').onclick=()=>{const card=byId('run-failure');if(!card.hidden)card.scrollIntoView({block:'start',behavior:'auto'});};
 const processStreams=new Map();
 const processArtifactWidgets=new Map();
@@ -3058,15 +3068,57 @@ function ownedEvent(message){
 }
 let displayedPlan;const planRows=new Map(),nestedPlanRows=new Map();
 function clearPlan(){displayedPlan=undefined;planRows.clear();nestedPlanRows.clear();byId('plan-view').replaceChildren();byId('plan-view').hidden=true;}
-function clearMcpInputs(){byId('mcp-input-view').replaceChildren();byId('mcp-input-view').hidden=true;}
+let displayedMcpInputs;
+function clearMcpInputs(){
+  displayedMcpInputs=undefined;
+  byId('mcp-input-view').replaceChildren();
+  byId('mcp-input-view').hidden=true;
+  refreshPendingApprovals();
+}
 function renderMcpInputs(items){
-  clearMcpInputs();if(!Array.isArray(items)||!items.length)return;const area=byId('mcp-input-view');area.hidden=false;area.append(node('h3','MCP server needs your input'));
+  if(!Array.isArray(items)||!items.length)return clearMcpInputs();
+  const area=byId('mcp-input-view'),snapshot=JSON.stringify(items);
+  // Keep drafts and focus when polling repeats an unchanged request.
+  if(displayedMcpInputs===snapshot)return;
+  displayedMcpInputs=snapshot;
+  area.replaceChildren();
+  area.hidden=false;
+  refreshPendingApprovals();
+  area.append(node('h3','MCP server needs your input'));
   for(const pending of items){let request;try{request=JSON.parse(pending.request_json);}catch{continue;}const params=request?.params,schema=params?.requestedSchema;if(request?.method!=='elicitation/create'||!params||!schema||typeof params.message!=='string')continue;
     const card=node('section',undefined,'mcp-input-card'),title=node('strong',pending.peer_tool+' · '+params.message),form=node('form',undefined,'mcp-input-form'),error=node('p','','plan-input-error'),fields=schema.properties&&typeof schema.properties==='object'&&!Array.isArray(schema.properties)?Object.entries(schema.properties):[],required=new Set(Array.isArray(schema.required)?schema.required:[]),controls=[];card.append(title);
     let supported=fields.length<=32;
-    for(const [name,definition] of fields){if(!definition||typeof definition!=='object'||Array.isArray(definition)||!['string','number','integer','boolean'].includes(definition.type)||definition.enum!==undefined&&(!Array.isArray(definition.enum)||definition.enum.some(value=>typeof value!=='string'))) {supported=false;continue;}const label=node('label',String(definition.title||name)),input=definition.enum?node('select'):node('input');input.setAttribute('aria-label',String(name));if(definition.type==='boolean'){input.type='checkbox';}else if(input.tagName==='INPUT')input.type=definition.type==='string'?'text':'number';if(definition.type==='integer')input.step='1';if(definition.default!==undefined&&definition.type==='string')input.value=String(definition.default);if(required.has(name))input.required=true;if(definition.enum){const placeholder=node('option','Choose '+name);placeholder.value='';input.append(placeholder);for(const optionValue of definition.enum){const option=node('option',String(optionValue));option.value=optionValue;input.append(option);}}label.append(input);form.append(label);controls.push({name,definition,input});}
+    for(const [name,definition] of fields){
+      if(!definition||typeof definition!=='object'||Array.isArray(definition)||
+         !['string','number','integer','boolean'].includes(definition.type)||
+         definition.enum!==undefined&&(definition.type!=='string'||!Array.isArray(definition.enum)||definition.enum.some(value=>typeof value!=='string'))){
+        supported=false;continue;
+      }
+      const label=node('label',String(definition.title||name));
+      const explicitBoolean=definition.type==='boolean'&&required.has(name);
+      const input=node(definition.enum||explicitBoolean?'select':'input');
+      input.setAttribute('aria-label',String(name));
+      input.required=required.has(name);
+      if(input.tagName==='SELECT'){
+        const placeholder=node('option','Choose '+name);placeholder.value='';input.append(placeholder);
+        for(const value of explicitBoolean?[true,false]:definition.enum){
+          const option=node('option',explicitBoolean?(value?'Yes':'No'):value);
+          option.value=String(value);input.append(option);
+        }
+      }else if(definition.type==='boolean')input.type='checkbox';
+      else if(definition.type==='string'){
+        input.type='text';
+        if(definition.default!==undefined)input.value=String(definition.default);
+      }else{
+        input.type='number';input.step=definition.type==='integer'?'1':'any';
+      }
+      label.append(input);form.append(label);controls.push({name,definition,input,explicitBoolean});
+    }
     if(!supported||!fields.length){form.append(node('p','This form uses fields the current xMind view cannot render.','inspection-note'));}
-    const accept=node('button','Submit','primary'),decline=node('button','Decline'),cancel=node('button','Cancel request');accept.type=decline.type=cancel.type='button';accept.type='submit';accept.disabled=!supported||!fields.length;const send=async(response,button)=>{if(button.disabled)return;for(const action of form.querySelectorAll('button'))action.disabled=true;api.postMessage({type:'mcp-input-answer',run_id:pending.run_id,id:pending.id,response_json:JSON.stringify(response)});};decline.onclick=()=>send({action:'decline'},decline);cancel.onclick=()=>send({action:'cancel'},cancel);form.append(error,accept,decline,cancel);form.onsubmit=event=>{event.preventDefault();try{const content={};for(const {name,definition,input}of controls){if(definition.type==='boolean'){if(input.checked)content[name]=true;}else if(input.value!==''){content[name]=definition.type==='number'?Number(input.value):definition.type==='integer'?Number.parseInt(input.value,10):input.value;}else if(required.has(name))throw new Error('Complete the required field '+name+'.');}if(Object.values(content).some(value=>typeof value==='number'&&!Number.isFinite(value)))throw new Error('Enter a valid number.');void send({action:'accept',content},accept);}catch(problem){error.textContent=problem.message;}};card.append(form);area.append(card);
+    const accept=node('button','Submit','primary'),decline=node('button','Decline'),cancel=node('button','Cancel request');accept.type=decline.type=cancel.type='button';accept.type='submit';accept.disabled=!supported||!fields.length;const send=async(response,button)=>{if(button.disabled)return;displayedMcpInputs=undefined;for(const action of form.querySelectorAll('button'))action.disabled=true;api.postMessage({type:'mcp-input-answer',run_id:pending.run_id,id:pending.id,response_json:JSON.stringify(response)});};decline.onclick=()=>send({action:'decline'},decline);cancel.onclick=()=>send({action:'cancel'},cancel);form.append(error,accept,decline,cancel);form.onsubmit=event=>{event.preventDefault();try{const content=Object.create(null);for(const {name,definition,input,explicitBoolean}of controls){if(explicitBoolean){
+        if(input.value!=='true'&&input.value!=='false')throw new Error('Choose Yes or No for '+name+'.');
+        content[name]=input.value==='true';
+      }else if(definition.type==='boolean'){if(input.checked)content[name]=true;}else if(input.value!==''){content[name]=definition.type==='number'?Number(input.value):definition.type==='integer'?Number.parseInt(input.value,10):input.value;}else if(required.has(name))throw new Error('Complete the required field '+name+'.');}if(Object.values(content).some(value=>typeof value==='number'&&!Number.isFinite(value)))throw new Error('Enter a valid number.');void send({action:'accept',content},accept);}catch(problem){error.textContent=problem.message;}};card.append(form);area.append(card);
   }
   byId('empty').hidden=true;
 }

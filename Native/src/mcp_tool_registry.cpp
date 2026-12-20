@@ -6,6 +6,7 @@
 #include <bcrypt.h>
 #else
 #include "posix_workspace_files.hpp"
+#include "posix_mcp_schema.hpp"
 #include "agentflow/context_records.hpp"
 #include "desktop_agent_contract.hpp"
 #include "browser_check.hpp"
@@ -80,35 +81,6 @@ std::string file_uri(std::string path){
 }
 std::string mcp_input_id(){std::random_device source;std::ostringstream out;out<<std::hex<<std::setfill('0');for(int i=0;i<4;++i)out<<std::setw(8)<<static_cast<std::uint32_t>(source());return out.str();}
 std::int64_t unix_ms(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
-#ifndef _WIN32
-// Permit structural validation only. Each child schema consumes a distinct
-// property or array element. Never compile peer regexes, references, or
-// branching/composition keywords inside the backend process.
-void check_structural_schema(const Json& node,unsigned depth=0){
-    if(depth>12||!node.is_object()||(!depth&&node.value("type",Json(nullptr))!="object"))
-        throw SchemaInvalid("Expected a bounded MCP object schema");
-    for(const auto& [key,value]:node.items()){
-        if(key=="properties"&&value.is_object()){
-            for(const auto& child:value)check_structural_schema(child,depth+1);
-        }else if(key=="items"){
-            check_structural_schema(value,depth+1);
-        }else if(key=="additionalProperties"&&value.is_boolean()){
-            continue;
-        }else if((key=="type"||key=="description"||key=="title"||(!depth&&key=="$schema"))&&value.is_string()){
-            continue;
-        }else if((key=="minLength"||key=="maxLength"||key=="minItems"||key=="maxItems"||
-                  key=="minProperties"||key=="maxProperties")&&value.is_number_unsigned()&&value<=65536){
-            continue;
-        }else if((key=="minimum"||key=="maximum")&&value.is_number()){
-            continue;
-        }else if((key=="required"||key=="enum")&&value.is_array()&&value.size()<=64){
-            for(const auto& item:value)
-                if(key=="required"?!item.is_string():!item.is_primitive())
-                    throw SchemaInvalid("Invalid MCP schema list");
-        }else throw SchemaInvalid("Unsupported MCP schema keyword or value");
-    }
-}
-#endif
 void evaluate_schema(const std::string& schema,std::optional<std::string> instance,McpToolClient::Deadline deadline,std::stop_token cancel={}){
 #ifdef _WIN32
     SchemaWorker().evaluate(schema,std::move(instance),deadline,cancel);

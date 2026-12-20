@@ -22,7 +22,7 @@ inventory(){
 inventory >"$base.inputs"
 flags=(-target aarch64-linux-musl -std=c++20 -static -O1 -s -Werror=multichar -fexperimental-library
        -I Native/include -I Native/third_party -I Native/third_party/cpp-httplib -I Native/third_party/yaml-cpp/include)
-cases=(foreground_guard requested_source cli_plan_review model_stream mcp_wire)
+cases=(json_schema foreground_guard requested_source cli_plan_review model_stream mcp_wire)
 compile_case(){
   local name=$1
   shift
@@ -30,6 +30,7 @@ compile_case(){
   "$zig" c++ "${flags[@]}" "Native/tests/${name}_contract.cpp" "$@" -o "$base.$name"
 }
 "$zig" c++ -target aarch64-linux-musl -static -Os -s Tools/linux-contract-init.cpp -o "$base.init"
+compile_case json_schema -I Native/third_party/jsoncons/include Native/src/{json_schema,mcp_wire}.cpp
 compile_case foreground_guard
 compile_case requested_source
 compile_case cli_plan_review
@@ -53,6 +54,10 @@ fi
 shasum -a256 "$base.vm" "$base.cpio" >"$base.boot"
 inventory | cmp - "$base.inputs"
 "$base.vm" "$image" "$base.cpio" "${cases[@]}" >"$base.serial" 2>"$base.err"
+if grep -q "Initramfs unpacking failed" "$base.serial"; then
+  print -u2 "Linux guest failed to unpack the test image"
+  exit 1
+fi
 tr -d '\r' <"$base.serial" | grep '^XMIND ' | tee "$base.receipts"
 {
   print 'XMIND KERNEL Linux 6.12.115-0-virt aarch64'

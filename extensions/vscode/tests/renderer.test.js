@@ -5444,3 +5444,37 @@ test('a failed turn can draft a read-only review of a confirmed root edit withou
   stale.click();assert.equal(prompt.value,'');
  }finally{r.dom.window.close();}
 });
+
+test('MCP required boolean needs an explicit choice and preserves false alongside other answers',()=>{
+ for(const choice of [false,true]){
+  const r=renderer(),doc=r.dom.window.document;
+  try{
+   const requestedSchema={type:'object',properties:{save:{type:'boolean',default:true},score:{type:'number'}},required:['save','score']};
+   const item={id:'input-2',run_id:'run-2',peer_tool:'review',request_json:JSON.stringify({method:'elicitation/create',params:{message:'Save?',requestedSchema}})};
+   r.send({type:'mcp-inputs',requests:[item]});
+   const form=doc.querySelector('#mcp-input-view form'),submit=form.querySelector('button[type=submit]');
+   form.querySelector('[aria-label=score]').value='1.5';
+   submit.click();
+   const answers=()=>r.posted.filter(m=>m.type==='mcp-input-answer');
+   assert.equal(answers().length,0);
+   const field=form.querySelector('select[aria-label=save]');
+   assert.equal(field.value,'');
+   const review=doc.getElementById('approval-review');
+   assert.equal(doc.getElementById('approval-notice').hidden,false);
+   assert.equal(review.textContent,'Review input');
+   review.click();
+   assert.equal(doc.getElementById('run-activity').open,true);
+   assert.equal(answers().length,0);
+   field.value=String(choice);
+   field.focus();
+   r.send({type:'mcp-inputs',requests:[{...item}]});
+   assert.equal(doc.activeElement,field);
+   assert.equal(field.value,String(choice));
+   submit.click();submit.click();
+   assert.equal(answers().length,1);
+   assert.deepEqual(JSON.parse(answers()[0].response_json),{action:'accept',content:{save:choice,score:1.5}});
+   r.send({type:'mcp-inputs',requests:[]});
+   assert.equal(doc.getElementById('approval-notice').hidden,true);
+  }finally{r.dom.window.close();}
+ }
+});

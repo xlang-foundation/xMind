@@ -1,5 +1,13 @@
 # xMind validation status
 
+## Mac Edge MCP submissions and Linux ARM64 validation — 2026-12-19
+
+[The live form check](evidence/20261219-edge-mcp-form.md) reproduced
+HTTP 503 on accepted input. After the fix, No and Yes both persisted
+through the Mac web endpoint and the peer wrote only for Yes. One
+final answer still repeated the question. Linux ARM64 passed seven
+checks including the shared validator. Linux end-to-end HTTP remains open.
+
 ## MCP subprocess health on Linux and macOS — 2026-12-19
 
 [The independent stdio peer](evidence/20261219-linux-arm64-guest.md#live-mcp-subprocess-on-linux-and-macos)

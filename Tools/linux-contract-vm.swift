@@ -23,7 +23,7 @@ loader.initialRamdiskURL = URL(fileURLWithPath: args[2])
 loader.commandLine = "console=hvc0 panic=-1 rdinit=/init -- " + names.map { "/" + $0 }.joined(separator: " ")
 let config = VZVirtualMachineConfiguration()
 config.cpuCount = 2
-config.memorySize = 512 * 1024 * 1024
+config.memorySize = 768 * 1024 * 1024
 config.bootLoader = loader
 config.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
 let port = VZVirtioConsoleDeviceSerialPortConfiguration()
