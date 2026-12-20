@@ -43,8 +43,9 @@ inline int foreground_guard_main(){
     if(group<=1||group!=::getpgrp()||
        ::getsockname(STDIN_FILENO,reinterpret_cast<sockaddr*>(&address),&size)!=0||
        address.ss_family!=AF_UNIX)return 2;
-    // Keep the group ID pinned throughout a cooperative interrupt.
-    if(::signal(SIGINT,SIG_IGN)==SIG_ERR)return 2;
+    // Orphaning a group with a stopped member can deliver SIGHUP before
+    // socket EOF. Keep the guard alive to finish the bounded shutdown.
+    if(::signal(SIGHUP,SIG_IGN)==SIG_ERR||::signal(SIGINT,SIG_IGN)==SIG_ERR)return 2;
     if(::send(STDIN_FILENO,"R",1,MSG_NOSIGNAL)!=1)return 2;
     char message{};
     ssize_t n;
@@ -61,6 +62,10 @@ inline int foreground_guard_main(){
     // The owner died or lost its control socket. The group ID cannot be
     // reused while this leader is alive. Terminate only our own group.
     ::kill(-group,SIGINT);
+    // On socket loss the OS need not have continued a stopped driver.
+    // Let it forward the pending interrupt before escalation. After parking
+    // the driver is gone and only the original group's workers remain.
+    if(!parked)::kill(-group,SIGCONT);
     timespec delay{0,foreground_interrupt_ms*1000000L};
     while(::nanosleep(&delay,&delay)<0&&errno==EINTR){}
     ::kill(-group,SIGKILL);

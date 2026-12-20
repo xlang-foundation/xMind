@@ -39,7 +39,7 @@ struct Child {
     }
 };
 
-enum class Scenario { release, interrupt, escalate };
+enum class Scenario { release, interrupt, escalate, suspended };
 
 void check(Scenario scenario){
     const bool release=scenario==Scenario::release;
@@ -70,13 +70,19 @@ void check(Scenario scenario){
             // the guard cannot start its shutdown sequence prematurely.
             sigset_t signals;
             if(sigemptyset(&signals)!=0||sigaddset(&signals,SIGINT)!=0||
-               ::signal(SIGINT,scenario==Scenario::interrupt?SIG_DFL:SIG_IGN)==SIG_ERR||
+               ::signal(SIGINT,scenario==Scenario::escalate?SIG_IGN:SIG_DFL)==SIG_ERR||
                ::sigprocmask(SIG_UNBLOCK,&signals,nullptr)!=0)_exit(4);
             ::close(fd[0]);
             ::alarm(8);
+            if(scenario==Scenario::suspended)::raise(SIGSTOP);
             for(;;)::pause();
         }
         require(::setpgid(worker.pid,guard.pid)==0,"join guarded group");
+        if(scenario==Scenario::suspended){
+            int status=0;
+            require(::waitpid(worker.pid,&status,WUNTRACED)==worker.pid&&WIFSTOPPED(status),"worker did not stop");
+            require(::kill(guard.pid,SIGHUP)==0,"guard hangup");
+        }
     }
     ::close(fd[0]);
     const auto status=guard.collect();
@@ -86,7 +92,7 @@ void check(Scenario scenario){
         require(WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL,"guard ignored disconnect");
         const auto child=worker.collect();
         require(WIFSIGNALED(child),"worker did not terminate by signal");
-        if(scenario==Scenario::interrupt)
+        if(scenario!=Scenario::escalate)
             require(WTERMSIG(child)==SIGINT,"worker missed cooperative interrupt");
         else
             require(WTERMSIG(child)==SIGKILL,"unresponsive worker missed escalation");
@@ -99,6 +105,7 @@ int main(){
         check(Scenario::release);
         check(Scenario::interrupt);
         check(Scenario::escalate);
+        check(Scenario::suspended);
         std::cout<<"Guard release, interrupt and escalation passed\n";
     }catch(const std::exception& e){
         std::cerr<<e.what()<<'\n';

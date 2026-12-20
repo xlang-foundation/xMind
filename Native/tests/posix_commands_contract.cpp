@@ -2288,13 +2288,6 @@ int main(int argc,char** argv){
         std::ofstream(argv[2])<<getpid()<<' '<<getpgrp()<<' '<<getppid()<<std::endl;
         for(;;)pause();
     }
-    if(argc==2 && std::string(argv[1])=="owner-loss-tree"){
-        const auto child=fork();
-        if(child<0)return 1;
-        alarm(12);
-        if(child>0)std::cout<<getpid()<<' '<<child<<' '<<getpgrp()<<std::endl;
-        for(;;)pause();
-    }
     if(argc==2 && std::string_view(argv[1])=="quiet-worker"){
         // A driver can exit successfully while a worker closes both pipes.
         const auto child=fork();
@@ -2309,7 +2302,12 @@ int main(int argc,char** argv){
         close(STDERR_FILENO);
         for(;;)pause();
     }
-    if(argc==2 && (std::string_view(argv[1])=="wait-tree"||std::string_view(argv[1])=="paused-tree")){
+    if(argc==2 && (std::string_view(argv[1])=="wait-tree"||std::string_view(argv[1])=="paused-tree"||
+                   std::string_view(argv[1])=="owner-loss-tree")){
+        const bool owner_loss=std::string_view(argv[1])=="owner-loss-tree";
+        // A build launched without a terminal may ignore a hangup. The
+        // supervisor must still interrupt the driver and retire the group.
+        if(owner_loss&&signal(SIGHUP,SIG_IGN)==SIG_ERR)return 1;
         // Ninja runs compilers in separate groups and forwards interrupts.
         // A hard kill of just the outer group leaves the compiler alive.
         alarm(12);
@@ -2333,10 +2331,11 @@ int main(int argc,char** argv){
             alarm(12);
             for(;;)pause();
         }
-        std::cout<<child<<' '<<getpgrp()<<' '<<stubborn<<std::endl;
+        if(owner_loss)std::cout<<getpid()<<' '<<child<<' '<<getpgrp()<<' '<<stubborn<<std::endl;
+        else std::cout<<child<<' '<<getpgrp()<<' '<<stubborn<<std::endl;
         // A suspended driver cannot forward SIGINT to its separate worker
         // group unless it is continued before the escalation deadline.
-        if(std::string_view(argv[1])=="paused-tree")raise(SIGSTOP);
+        if(owner_loss||std::string_view(argv[1])=="paused-tree")raise(SIGSTOP);
         int received=0;
         if(sigwait(&signals,&received)||received!=SIGINT)return 4;
         kill(-child,SIGKILL);
@@ -2727,14 +2726,16 @@ int main(int argc,char** argv){
             if(owner>0){
                 close(report[1]);
                 pollfd source{report[0],POLLIN,0};
-                std::array<pid_t,3> ids{};
+                std::array<pid_t,4> ids{};
                 const bool launched=poll(&source,1,8000)>0&&read(report[0],ids.data(),sizeof(ids))==sizeof(ids);
                 close(report[0]);
                 kill(owner,SIGKILL);
                 int status=0;
                 require(waitpid(owner,&status,0)==owner&&WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL&&launched,"owner did not reach dispatch");
                 require(ids[0]>1&&ids[1]>1&&ids[2]>1,"invalid process identities");
-                for(const auto id:{ids[0],ids[1],-ids[2]}){
+                require(server_crash||ids[3]>1,"missing same-group worker");
+                for(const auto id:{ids[0],ids[1],-ids[2],ids[3]}){
+                    if(id==0)continue;
                     // Only ESRCH confirms retirement. An inconclusive probe must
                     // not terminate observation early or count as a dead process.
                     int first_error=0;
@@ -2798,9 +2799,10 @@ int main(int argc,char** argv){
                     if(server_crash&&job.valid())continue;
                     const auto bytes=store.read_process_output("owner-loss","stdout",0,128).get().bytes;
                     if(!bytes.ends_with('\n'))continue;
-                    std::array<pid_t,3> ids{};
+                    std::array<pid_t,4> ids{};
                     std::istringstream input(bytes);
                     require(bool(input>>ids[0]>>ids[1]>>ids[2]),"missing tree identity");
+                    if(!server_crash)require(bool(input>>ids[3]),"missing resistant worker");
                     require(write(report[1],ids.data(),sizeof(ids))==sizeof(ids),"cannot report tree");
                     for(;;)pause();
                 }catch(const NotFound&){}
