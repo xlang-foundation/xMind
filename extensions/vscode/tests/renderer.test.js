@@ -2530,6 +2530,34 @@ test('worker provider HTTP observations do not cross runs, newer responses or hi
   for(const run_id of [undefined,'',null,'private-fixture-key']){response(run_id,503);assert.ok(!failed(run_id).includes('Last recorded provider response'));}
  }finally{r.dom.window.close();}
 });
+test('late provider diagnostics cannot replace the current attempt or worker generation',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='1'.repeat(32);
+ const event=(seq,kind,data)=>r.send({type:'event',event:{seq,kind,run_id,data}});
+ const previous={attempt_id:'2'.repeat(32),generation:'3'.repeat(32)};
+ const current={attempt_id:'4'.repeat(32),generation:'5'.repeat(32)};
+ const failed=(reason='provider_failure')=>{
+  event(20,'run.failed',{reason});
+  return doc.getElementById('run-failure').textContent;
+ };
+ try{
+  event(1,'worker.model.dispatching',previous);
+  event(2,'worker.model.provider_error',{...previous,status:503});
+  event(3,'budget.model_call.started',{attempt_id:current.attempt_id});
+  assert.doesNotMatch(failed(),/503/);
+  event(4,'worker.model.dispatching',current);
+  event(5,'model.http_response',{status:400});
+  event(6,'worker.model.provider_error',{...current,status:400,code:'context_length_exceeded'});
+  event(7,'worker.model.provider_error',{...current,generation:previous.generation,status:503});
+  event(8,'worker.model.provider_error',{...previous,status:429,code:'insufficient_quota'});
+  event(9,'worker.model.request_timeout',{...previous,source:'deadline',phase:'response_headers'});
+  event(2,'model.http_response',{status:503});
+  assert.match(failed(),/context limit/);
+  assert.doesNotMatch(failed('deadline'),/waiting for response headers/);
+  event(10,'model.http_response',{status:200});
+  assert.doesNotMatch(failed(),/context limit|503|429/);
+ }finally{r.dom.window.close();}
+});
+
 test('a recorded worker context limit identifies the failed model request',()=>{
  const r=renderer(),doc=r.dom.window.document,run='1'.repeat(32),otherRun='2'.repeat(32);
  const response=(run_id,status)=>r.send({type:'event',event:{run_id,kind:'model.http_response',data:{status}}});

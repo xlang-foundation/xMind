@@ -656,8 +656,12 @@ function appendRunActivity(event){
   if(!event||event.kind==='agent.provider_traffic'||RUN_ACTIVITY_STREAM_KINDS.has(event.kind))return;
   if(typeof event.run_id==='string'&&/^(?:[a-f0-9]{32}|app_[a-f0-9]{64})$/.test(event.run_id)){
     const detail=event.data,status=detail?.status;
-    const workerBinding=typeof detail?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)&&
-      typeof detail?.generation==='string'&&/^[a-f0-9]{32}$/.test(detail.generation);
+    const previous=modelRequestFacts.get(event.run_id);
+    const seq=Number.isSafeInteger(event.seq)&&event.seq>0?event.seq:undefined;
+    const attempt=typeof detail?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(detail.attempt_id)?detail.attempt_id:undefined;
+    const workerBinding=attempt&&typeof detail?.generation==='string'&&/^[a-f0-9]{32}$/.test(detail.generation);
+    const started=event.kind==='budget.model_call.started';
+    const dispatch=event.kind==='worker.model.dispatching';
     let fact;
     if(event.kind==='model.http_response'&&Number.isInteger(status)&&status>=100&&status<=599){
       fact={status};
@@ -671,10 +675,16 @@ function appendRunActivity(event){
         ?modelRequestTimeoutPhaseMessages.get(detail.phase):undefined;
       fact={requestTimeoutMessage:phaseMessage??'The model request timed out before it completed.'};
     }
-    // A newer dispatch or response discards any diagnostic from an earlier attempt.
-    if(event.kind==='model.http_response'||(event.kind==='worker.model.dispatching'&&workerBinding)||fact)modelRequestFacts.delete(event.run_id);
-    if(fact){
-      modelRequestFacts.set(event.run_id,fact);
+    // Keep the binding even when a new response clears the failure. A
+    // delayed worker event must not supply another attempt's explanation.
+    const current=!previous?.seq||!seq||seq>previous.seq;
+    const matches=(!previous?.attempt||attempt===previous.attempt)&&
+      (!previous?.generation||detail?.generation===previous.generation);
+    if(current&&(started||dispatch||event.kind==='model.http_response'||(fact&&matches))){
+      const binding=started?{attempt}:dispatch?{attempt,generation:workerBinding?detail.generation:undefined}:
+        {attempt:previous?.attempt,generation:previous?.generation};
+      modelRequestFacts.delete(event.run_id);
+      modelRequestFacts.set(event.run_id,{...binding,seq:seq??previous?.seq,...fact});
       if(modelRequestFacts.size>64)modelRequestFacts.delete(modelRequestFacts.keys().next().value);
     }
   }
