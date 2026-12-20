@@ -4250,7 +4250,34 @@ permissionGrantsDialog.addEventListener('close',()=>{byId('permission-grants-lis
 const settings=byId('provider-settings');
 let profileState;
 let settingsProfileSelection;
+let modelFetchTimer;
+const modelFetchProgress=node('div',undefined,'hint');
+const modelFetchElapsed=node('span');
+const stopModelFetch=node('button','Stop waiting');
+stopModelFetch.type='button';
+stopModelFetch.onclick=()=>{
+  if(!byId('settings-save').disabled)return;
+  finishModelFetch('Stopped waiting for models. Saved settings are unchanged.');
+  api.postMessage({type:'discardProviderKey'});
+  byId('settings-save').focus();
+};
+// Keep clock ticks outside the live status region.
+modelFetchProgress.append(modelFetchElapsed,stopModelFetch);
+modelFetchProgress.hidden=true;
+byId('settings-status').after(modelFetchProgress);
+function startModelFetch(){
+  const start=performance.now();
+  const tick=()=>{modelFetchElapsed.textContent=Math.floor((performance.now()-start)/1000)+'s elapsed · ';};
+  byId('settings-save').disabled=true;
+  byId('settings-status').textContent='Fetching models…';
+  modelFetchProgress.hidden=false;
+  tick();
+  modelFetchTimer=window.setInterval(tick,1000);
+}
 function finishModelFetch(text=''){
+  window.clearInterval(modelFetchTimer);
+  modelFetchTimer=undefined;
+  modelFetchProgress.hidden=true;
   byId('settings-save').disabled=false;
   byId('settings-status').textContent=text;
 }
@@ -4464,8 +4491,7 @@ byId('provider-form').onsubmit=event=>{
   if(byId('settings-save').disabled)return;
   const key=byId('provider-key').value;
   byId('provider-key').value='';
-  byId('settings-save').disabled=true;
-  byId('settings-status').textContent='Fetching models…';
+  startModelFetch();
   api.postMessage({type:'saveProviderKey',key,...(profileState?{profile:byId('provider-profile').value,route:byId('provider-name').value}:{})});
 };
 function renderModels(models,selected){byId('model').replaceChildren();const profiles=profileState?.profiles||[],active=profiles.find(profile=>profile.id===profileState?.active),placeholderText=models.length?'Choose a model':profiles.length?(active?'Retry model discovery':'Choose a saved provider'):'Add a provider in Settings';const help=models.length?'Choose a discovered model':profiles.length?(active?'Model discovery failed; retry with the saved provider in Settings':'Choose a provider below to load models from its saved profile'):'Open Settings to add a provider and load models';const placeholder=node('option',placeholderText);placeholder.value='';placeholder.disabled=true;placeholder.selected=!models.some(model=>model.id===selected);byId('model').append(placeholder);for(const model of models){const option=node('option',model.id);option.value=model.id;option.selected=model.id===selected;byId('model').append(option);}byId('model').disabled=!models.length;byId('model').title=help;refreshSendControl();}

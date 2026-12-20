@@ -5652,6 +5652,36 @@ test('pending HTTP error replaces first-token wait without settling or retrying 
  }finally{win.close();}
 });
 
+test('model discovery clock stops without losing a draft or accepting a late completion',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ const dialog=doc.getElementById('provider-settings'),save=doc.getElementById('settings-save');
+ const status=doc.getElementById('settings-status'),progress=status.nextElementSibling;
+ const stop=progress.querySelector('button'),input=doc.getElementById('provider-key');
+ let now=100,tick;
+ win.performance.now=()=>now;
+ win.setInterval=(fn,ms)=>{assert.equal(ms,1000);tick=fn;return 777;};
+ win.clearInterval=id=>{if(id===777)tick=undefined;};
+ const submit=()=>doc.getElementById('provider-form').dispatchEvent(new win.Event('submit',{cancelable:true}));
+ try{
+  dialog.open=true;
+  doc.getElementById('prompt').value='Keep this draft';
+  assert.ok(progress.hidden);submit();
+  assert.equal(stop.type,'button');assert.equal(stop.textContent,'Stop waiting');
+  assert.ok(!progress.hidden);assert.match(progress.textContent,/^0s elapsed/);
+  now+=12345;tick();assert.match(progress.textContent,/^12s elapsed/);
+  assert.equal(status.textContent,'Fetching models…');
+  input.value='unsent-fixture';stop.click();
+  assert.equal(r.posted.at(-1).type,'discardProviderKey');
+  assert.ok(progress.hidden);assert.equal(tick,undefined);assert.equal(doc.activeElement,save);
+  r.send({type:'settings-state',busy:false,complete:true,text:'Late completion'});
+  assert.ok(dialog.open);assert.match(status.textContent,/Stopped waiting/);
+  assert.equal(input.value,'unsent-fixture');assert.equal(doc.getElementById('prompt').value,'Keep this draft');
+  input.value='';submit();assert.match(progress.textContent,/^0s elapsed/);
+  r.send({type:'settings-state',busy:false,text:'Model discovery timed out'});
+  assert.ok(progress.hidden);assert.equal(tick,undefined);assert.ok(!save.disabled);
+  assert.equal(status.textContent,'Model discovery timed out');
+ }finally{win.close();}
+});
 test('model discovery dialog releases discarded requests and ignores background completion',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document;
  const dialog=doc.getElementById('provider-settings'),save=doc.getElementById('settings-save');

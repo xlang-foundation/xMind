@@ -102,3 +102,32 @@ No model enrollment should occur.
 All 1,230 browser and editor tests passed with the native browser fixture.
 The editor checks used the VS Code host harness on macOS. They do not
 verify a packaged extension or live CantorServe generation.
+
+## Stop waiting without closing Settings
+
+Repeat the --cleared-discovery procedure above. Once the elapsed counter
+advances, click Stop waiting. Confirm that Settings stays open, the clock
+disappears and Fetch models becomes enabled and focused. Close Settings
+and send and queue the two prompts before the peer finishes its lookup.
+
+External Edge on this Mac passed the exercise against the Linux ARM64
+guest in session 8739e8aad0d033b337e5cae2e95fd721. The guest recorded
+a pending lookup at 1797748637661, the dropped run POST and GET replies,
+the dropped queue POST and GET replies and the late catalogue at
+1797748649663, in that order. The selected model remained outage-test.
+The queued read recorded the expected synthetic 503. The loopback server
+stopped, the guest journal passed and Vue source remained unchanged.
+The SHA-256 of vue-live-20261220T063649Z-4739.cpio was
+e3a2490cab872d21ba38f0216e576709e9a44f587de6f2b303dcf600926002be.
+
+The first authenticated CantorServe discovery on macOS timed out.
+After an idle restart with matching database snapshots, a fresh live
+lookup showed 1s elapsed. Stop waiting restored focus to Fetch models.
+Closing Settings left gpt-oss-120b-4080x2 selected and Send enabled.
+Stopping releases the local wait. The provider can still finish its read.
+No live chat completion is claimed.
+
+The macOS browser and editor suite passed 1,232 tests with zero skips.
+The renderer test named “model discovery clock stops without losing a
+draft or accepting a late completion” also checks timeout cleanup and
+preservation of text entered while discovery is in flight.
