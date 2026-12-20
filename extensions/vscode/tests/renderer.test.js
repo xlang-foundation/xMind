@@ -2352,10 +2352,35 @@ test('pending file comparison sends only an operation ID and remains separate fr
   assert.ok(!buttons.find(button=>button.textContent==='Allow edit').disabled);r.dom.window.close();
 });
 
+test('restore controls identify each inverse and ignore detached and duplicate clicks',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  for(const [action,label] of [['add','Delete created file'],['delete','Recreate deleted file'],['move','Move back and restore contents']]){
+   const id='patch-0',plan={workspace_id:'root',folder_id:'folder',workspace_revision:2,target_workspace_id:'folder',
+    patch_id:'patch',patch_index:0,patch_file_count:1,action,path:'src/<old>.cpp',parent_id:'parent',file_id:'file',
+    before_exists:action!=='add',after_exists:action!=='delete',before_content:action==='add'?'':'old',after_content:action==='delete'?'':'new',
+    before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64),create_directories:[]};
+   if(action==='move')Object.assign(plan,{destination_path:'src/new.cpp',destination_parent_id:'parent'});
+   const receipt={operation_id:id,action,state:'succeeded',path:plan.destination_path||plan.path,source_path:plan.path,file_id:plan.file_id,
+    before_sha256:plan.before_sha256,after_sha256:plan.after_sha256,removed_sha256:plan.before_sha256};
+   const op={id,run_id:'run',workspace_id:'root',tool:'patch_file',state:'succeeded',expires_unix_ms:0,arguments_json:JSON.stringify(plan),result_json:JSON.stringify(receipt)};
+   const show=()=>{r.send({type:'operations',operations:[op]});return doc.querySelector('.operation-restore');};
+   const old=show(),count=r.posted.length;
+   r.send({type:'operations',operations:[]});const button=show();old.click();assert.equal(r.posted.length,count);
+   assert.equal(button.textContent,label);
+   const effect=doc.querySelector('.restore-effect');
+   assert.ok(effect.textContent.includes(plan.path));assert.equal(effect.querySelector('old'),null);
+   assert.match(effect.textContent,/Full Access/);
+   if(action==='move')assert.ok(effect.textContent.indexOf(plan.destination_path)>=0&&effect.textContent.indexOf(plan.destination_path)<effect.textContent.indexOf(plan.path));
+   button.click();button.click();assert.equal(r.posted.length,count+1);assert.equal(r.posted.at(-1).type,'restore-operation');
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('completed file operations start a native restore run directly',()=>{
  const r=renderer(),doc=r.dom.window.document,id='completed-edit',plan={workspace_id:'fixture-root',folder_id:'fixture-folder',workspace_revision:2,target_workspace_id:'fixture-folder',path:'src/app.cpp',file_id:'fixture-file',before_content:'old\n',after_content:'new\n',before_sha256:'a'.repeat(64),after_sha256:'b'.repeat(64)},receipt={path:plan.path,file_id:plan.file_id,after_sha256:plan.after_sha256};
  try{const saved={type:'operations',operations:[{id,run_id:'fixture-run',workspace_id:'fixture-root',tool:'replace_file',state:'succeeded',expires_unix_ms:0,arguments_json:JSON.stringify(plan),result_json:JSON.stringify(receipt)}]};
-  r.send(saved);r.send(saved);const button=doc.querySelector('.operation-restore');assert.ok(button);assert.equal(button.disabled,false);assert.equal(button.textContent,'Restore saved change');button.click();assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'restore-operation',id});
+  r.send(saved);r.send(saved);const button=doc.querySelector('.operation-restore');assert.ok(button);assert.equal(button.disabled,false);assert.equal(button.textContent,'Restore previous contents');assert.match(doc.querySelector('.restore-effect').textContent,/src\/app.cpp/);button.click();assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'restore-operation',id});
   r.send({type:'error',text:'Unrelated',action:{type:'restore-operation',id:'other'}});assert.equal(button.disabled,true);
   r.send({type:'error',text:'Restore unavailable',action:{type:'restore-operation',id}});assert.equal(button.disabled,false);
   assert.equal(doc.querySelector('.restore-error').textContent,'Restore unavailable');button.click();assert.equal(doc.querySelector('.restore-error'),null);

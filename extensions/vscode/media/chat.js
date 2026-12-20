@@ -2910,7 +2910,23 @@ function operations(items){
     }else{
       if(outcome)renderProcessOutcome(section,outcome,completeTestOutput(item,outcome)?item.reported_tests:undefined);
       const detail=node('details');detail.append(node('summary','Outcome'),node('pre',item.result_json));section.append(detail);
-      if(verifiedFile){const restore=node('button','Restore saved change','operation-restore');restore.title='Start a native restore run using this conversation’s permissions';restore.onclick=()=>{section.querySelector('.restore-error')?.remove();restore.disabled=true;api.postMessage({type:'restore-operation',id:item.id});};section.append(restore);}
+      if(verifiedFile&&reviewable){
+        const saved=patch||JSON.parse(item.arguments_json);
+        const action=patch?patch.action:item.tool==='create_file'?'add':'update';
+        const label={add:'Delete created file',delete:'Recreate deleted file',move:'Move back and restore contents',update:'Restore previous contents'}[action];
+        const target=action==='move'?reviewJson(saved.destination_path)+' → '+reviewJson(saved.path):reviewJson(saved.path);
+        const effect=node('div',undefined,'restore-effect inspection-note');
+        effect.append(node('code',target),node('div','Full Access can apply this immediately.'));
+        const restore=node('button',label,'operation-restore');
+        restore.setAttribute('aria-label',label+' '+target);
+        restore.onclick=()=>{
+          if(!restore.isConnected||operationRows.get(item.id)?.section!==section||restore.disabled||pendingSelection||switchingWorkspace())return;
+          section.querySelector('.restore-error')?.remove();
+          restore.disabled=true;
+          api.postMessage({type:'restore-operation',id:item.id});
+        };
+        section.append(effect,restore);
+      }
     }
     let lostServer=false;
     if(item.tool==='run_process'&&item.state==='uncertain'){
