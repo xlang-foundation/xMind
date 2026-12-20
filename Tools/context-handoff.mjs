@@ -1,13 +1,15 @@
 // A previous inspection becomes obsolete. Force a real context rejection
 // after the next turn has published its plan but before it edits anything.
 import assert from "node:assert/strict";
-import {readFileSync,writeFileSync} from "node:fs";
+import {existsSync,readFileSync,writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 const code="CX-781",guard="Preserve the release marker "+code+".\n";
 const oldRead="The previous marker is PX-401.",done="All six tests passed with the new marker preserved.";
 const steps=["inspect","edit","test","report"];
 const testFiles=["clamp.test.cjs","reversed.test.cjs"];
 export function contextPeer(root,local,source,original,replacement,node,restartPlan){
+  const large=local?process.env.EDGE_TEST_LARGE_CONTEXT==="1":existsSync("/large-context");
+  const limit=large?8192:3072;
   const path=root+"/clamp.cjs";
   const old=source+"// PX-401\n"+"// Historical documentation for the previous version.\n".repeat(62);
   const current=source+"// "+code+"\n",fixed=current.replace(original,replacement);
@@ -20,9 +22,9 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
   const rejectContext=res=>{
     res.writeHead(400,{"Content-Type":"application/json"});
     res.end(JSON.stringify({error:{type:"context_length_exceeded",code:"context_length_exceeded",
-      message:"The rendered chat input has 4421 tokens; this model profile allows at most 3072 input tokens",param:null}}));
+      message:"The rendered chat input has "+(limit+1349)+" tokens; this model profile allows at most "+limit+" input tokens",param:null}}));
   };
-  let phase=0,priorRead=false,rejected,reduced,planCalls=0;
+  let phase=0,priorRead=false,rejected,reduced,planCalls=0,activeTurn;
   return {
     beforeRestart(db){
       assert.equal(phase,6);
@@ -91,6 +93,8 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
       if(phase===2){
         assert.ok(history.includes("Historical documentation"));
         rejected=Buffer.byteLength(history);
+        activeTurn=messages.slice(messages.findLastIndex(m=>m.role==="user"));
+        console.error("CONTEXT REJECTION",limit);
         phase++;
         return rejectContext(res);
       }
@@ -100,6 +104,7 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
       if(phase===3){
         reduced=Buffer.byteLength(history);
         assert.ok(reduced<rejected);
+        if(large)assert.deepEqual(messages.slice(messages.findLastIndex(m=>m.role==="user")),activeTurn);
         assert.ok(history.includes("reversed bounds"));
         phase++;
         return send(read());
@@ -128,6 +133,8 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
         assert.deepEqual(runs.map(r=>r.state),["completed","failed","completed"]);
         assert.equal(new Set(runs.map(r=>r.session_id)).size,1);
         assert.equal(runs[1].id,interrupted);
+        const retries=db.prepare("select payload from events where run_id=? and kind='agent.provider_context_retry'").all(interrupted);
+        assert.deepEqual(retries.map(row=>JSON.parse(row.payload).max_input_tokens),[limit]);
         const ops=db.prepare("select id,run_id,tool,state,decision_actor from operations order by rowid").all();
         assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[interrupted,"replace_file","succeeded"],
           [interrupted,"run_process","cancelled"],[runs[2].id,"run_process","succeeded"]]);
@@ -167,7 +174,7 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
       assert.deepEqual(ops.map(o=>[o.run_id,o.state]),[[run,"succeeded"],[run,"succeeded"]]);
       assert.deepEqual(ops.map(o=>o.tool),["replace_file","run_process"]);
       const events=kind=>db.prepare("select payload from events where run_id=? and kind=? order by seq").all(run,kind).map(r=>JSON.parse(r.payload));
-      assert.deepEqual(events("agent.provider_context_retry").map(e=>e.max_input_tokens),[3072]);
+      assert.deepEqual(events("agent.provider_context_retry").map(e=>e.max_input_tokens),[limit]);
       const plan=events("agent.work_plan");
       assert.deepEqual(plan.map(p=>p.current),[1,2,3,4]);
       assert.deepEqual(plan.map(p=>p.revision),[1,2,3,4]);

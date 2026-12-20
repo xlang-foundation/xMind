@@ -133,6 +133,10 @@ if [[ ${7:-} == --contracts ]]; then
         cat "$d/chromium.cpio" >>"$tag.catalogue.cpio"
         tar --format=newc -cf - -s ",^$tag.browser-mode$,browser-mode," "$tag.browser-mode" -C "$tools" linux-browser-guest.mjs browser-handoff.mjs >>"$tag.catalogue.cpio"
       fi
+      if [[ $mode == handoff-context* && ${EDGE_TEST_LARGE_CONTEXT:-} == 1 ]];then
+        print -r -- 8192 > "$tag.large-context"
+        tar --format=newc -cf - -s ",^$tag.large-context$,large-context," "$tag.large-context" >>"$tag.catalogue.cpio"
+      fi
       if [[ $mode == handoff-context-restart ]];then
         tar --format=newc -cf - -s ',^context-handoff.mjs$,context-restart.mjs,' -C "$tools" context-handoff.mjs >>"$tag.catalogue.cpio"
       elif [[ $mode == handoff-context ]];then

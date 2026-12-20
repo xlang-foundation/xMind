@@ -43,6 +43,8 @@ struct SmallChatHistoryScope {
     const std::vector<NativeModelTestOutline>* earlier_test_outlines=nullptr;
     std::vector<NativeModelTestOutline>* offered_test_outlines=nullptr;
 };
+// Shorten only closed read-only groups before the latest user message.
+bool compact_prior_inspections(ModelRequest&);
 // Project inspection and process observations for the model without changing
 // stored results. Remap protected provider-message positions when supplied.
 bool bound_historical_file_reads(ModelRequest&,std::vector<std::size_t>* protected_indices=nullptr,

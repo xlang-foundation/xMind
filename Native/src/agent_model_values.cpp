@@ -1246,6 +1246,13 @@ ModelMessage model_message_from_history(const Message& stored) {
     if(data.contains("tool_calls")) for(const auto& call:data["tool_calls"]) result.tool_calls.push_back({call.at("id").get<std::string>(),call.at("name").get<std::string>(),call.at("arguments").get<std::string>()});
     return result;
 }
+bool compact_prior_inspections(ModelRequest& request){
+    if(request.canonical_window)return false;
+    for(auto i=request.messages.size();i>0;--i)
+        if(request.messages[i-1].role==MessageRole::user)
+            return reference_previous_inspections(request,i-1,nullptr,1024);
+    return false;
+}
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
                                   RepeatedFileReadProjection* repeated_reads,bool compact_history,
                                   const SmallChatHistoryScope* small_chat){

@@ -1,5 +1,12 @@
 # xMind validation status
 
+## Mac and Linux context recovery — 2026-12-20
+
+[Eight Edge runs](evidence/20261220-context-retry.md#larger-context-windows)
+passed on macOS and Linux ARM64 with injected 3,072 and 8,192 token
+limits. Both normal edits and restart during approval passed. Live
+CantorServe generation remains unverified.
+
 ## Provider failure details — 2026-12-20
 
 [Edge on Mac and Linux](evidence/20261220-provider-report.md) verified

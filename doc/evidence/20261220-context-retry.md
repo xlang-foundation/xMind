@@ -121,3 +121,46 @@ context reduction and lost HTTP write replies on macOS (`switch1313`,
 served chat and client scripts matched the tested sources byte for byte.
 Edge 159.0.4402.72 verified the session, workspace, composer, Activity
 and Metrics on port 56384 (`mac1315.result`).
+
+## Larger context windows
+
+On the old Mac build, switch1525 stopped at the fourth model request
+when the TLS peer rejected 9,541 tokens against an 8,192 limit. Edge
+timed out waiting for review. The direct POSIX agent now handles a typed
+HTTP 400 before output when the reported input exceeds the limit.
+A zero count does not trigger recovery. Above 4,096 tokens it replaces
+only completed inspection groups before the latest user message with
+a source digest. The existing smaller-window strategy still applies at
+3,072. The retry must shrink history and is allowed once per run.
+
+Repeat the two scenarios above with and without EDGE_TEST_LARGE_CONTEXT=1
+in the launcher's environment. Linux uses handoff-context and
+handoff-context-restart in a Linux 6.12.115 ARM64 guest. Edge ran on
+the Mac for both targets. IDs below are edit runs or interrupted runs.
+
+| Target | Injected limit | Log | Run | Scenario |
+| --- | ---: | --- | --- | --- |
+| Mac | 8192 | switch1527 | 655eb26111544299aeae46c711e54edd | edit |
+| Mac | 8192 | switch1528 | 5175b8a6f903471aa80ddbf22c084017 | restart |
+| Mac | 3072 | switch1529 | 6936268feb3a4af080b296735be70db2 | edit |
+| Mac | 3072 | switch1530 | ec7d702ab81f45fbb6b02399e9fce959 | restart |
+| Linux | 8192 | switch1532 | 7080d8756a0548e4b39d8bb3b34d41af | edit |
+| Linux | 8192 | switch1532 | 94394892b02a47688d730a9c1914f821 | restart |
+| Linux | 3072 | switch1533 | 1d3df403ac1940b4a68dfaf24648e028 | edit |
+| Linux | 3072 | switch1533 | 9f9232591cc94cc38d48923470bc02fc | restart |
+
+All eight passed Edge and journal checks. Serialized message bytes fell
+from 6,697 to 2,926 on Mac and 6,234 to 2,485 on Linux. At 8,192 the
+peer checked exact equality from the latest user message through the
+end of the retry. The restart cases required fresh approval, preserved
+the offline edit and avoided replay. The ordinary cases also rejected
+an irreducible request without retrying. Provider responses were
+scripted. Live CantorServe recovery and full checkpoint resume remain open.
+
+SHA-256 for the Mac handoff executable was
+`f4c0f2973b31fd982776a8cc1869ef6a6acb0785ffcf79c5b9b9b868674f2a0a`
+and for linux-xmind1531 was
+`3a8de52d79b61a54fd0df0ec9c950cff5f0ce6a786aa37cc552bff66ddd53903`.
+The regular Mac service on port 56384 matched xmind1526 after restart
+(`aecdb781629bd66f6636b9c8b63b143ba3a81ea1ca76de9534342bbe16e57b71`).
+Edge connected with the benchmark selected and Send enabled.

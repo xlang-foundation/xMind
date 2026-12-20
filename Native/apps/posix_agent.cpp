@@ -1334,6 +1334,7 @@ class PosixAgent final : public RunExecutor {
                 scope.recovering_provider_input_limit = recovered_input_limit;
                 const bool small_context = input_limit && *input_limit <= 4096;
                 ordered_reads.omit_prior_pages(request);
+                if(recovered_input_limit&&!small_context)compact_prior_inspections(request);
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 command_replay.annotate_latest_exit(request,correcting_report);
                 request.messages.front().content+=ordered_reads.guidance();
@@ -1584,7 +1585,8 @@ class PosixAgent final : public RunExecutor {
                     } catch (const ProviderHttpError& error) {
                         (void)store_.finish_model_call(id, id, attempt).get();
                         if (read_retry || recovered_input_limit || first_token || cancel.stop_requested() || error.status != 400 ||
-                            turn+1>=max_calls || !error.input_limit || error.input_limit->max_input_tokens > 4096) throw;
+                            turn+1>=max_calls || !error.input_limit || !error.input_limit->valid() ||
+                            !error.input_limit->input_tokens) throw;
                         // Compact the rejected projection in place. Rebuilding the turn can
                         // repeat automatic inspections or send the same oversized request.
                         // Count model history bytes only, never infer a provider token count.
@@ -1598,8 +1600,12 @@ class PosixAgent final : public RunExecutor {
                         };
                         const auto before=history_bytes();
                         scope.recovering_provider_input_limit=true;
-                        if(!bound_historical_file_reads(request,nullptr,nullptr,true,&scope) ||
-                           history_bytes()>=before)throw;
+                        // Larger windows keep the active turn intact, including
+                        // every current tool result and the remaining plan.
+                        const bool changed=error.input_limit->max_input_tokens<=4096
+                            ?bound_historical_file_reads(request,nullptr,nullptr,true,&scope)
+                            :compact_prior_inspections(request);
+                        if(!changed||history_bytes()>=before)throw;
                         recovered_input_limit = true;
                         input_limit = error.input_limit->max_input_tokens;
                         (void)store_.append_event(id,"agent.provider_context_retry",Json{
