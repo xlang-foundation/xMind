@@ -223,11 +223,14 @@ int main(int argc,char** argv) {
             const std::string note="Reviewed saved browser startup error and external effects.";
             for(const std::string name:{"active","unknown","wrong-id","success","non-mcp"})rejects<Conflict>([&]{store.reconcile_acknowledged_mcp_error(name,"controller",note);});
             rejects<std::invalid_argument>([&]{store.reconcile_acknowledged_mcp_error("recorded","controller","short");});
-            start(store,"next");OperationSpec next{"next","workspace-recorded","mcp_tool",R"({"server_config_id":"peer-recorded"})",{"mcp-server:peer-recorded"}};store.request_operation("next",next,expiry());store.decide_operation("next",OperationDecision::allow,"controller");rejects<WorkspaceEffectUncertain>([&]{store.claim_operation("next",next);});
+            start(store,"next");OperationSpec next{"next","workspace-recorded","mcp_tool",R"({"server_config_id":"peer-recorded"})",{"mcp-server:peer-recorded"}};rejects<WorkspaceEffectUncertain>([&]{store.request_operation("next",next,expiry());});
+            require(store.operation("next").state==OperationState::cancelled&&store.operation("next").decision_actor.empty(),"An uncertain MCP resource must block before review");
             const auto original=Json::parse(store.operation("recorded").result_json);const auto resolved=store.reconcile_acknowledged_mcp_error("recorded","controller",note);const auto receipt=Json::parse(resolved.result_json);
             require(resolved.state==OperationState::failed&&receipt["response_json"]==original["response_json"]&&receipt["reconciliation"]["acknowledges_possible_side_effects"]==true,"MCP resolution must retain the actual error and explicit audit");
             require(store.run("recorded").state==RunState::failed,"Resolution must not replay or complete the failed run");rejects<Conflict>([&]{store.reconcile_acknowledged_mcp_error("recorded","controller",note);});
-            store.claim_operation("next",next);store.finish_operation("next",OperationState::succeeded,"{}");
+            rejects<Conflict>([&]{store.claim_operation("next",next);});
+            store.request_operation("fresh",next,expiry());store.decide_operation("fresh",OperationDecision::allow,"controller");
+            store.claim_operation("fresh",next);store.finish_operation("fresh",OperationState::succeeded,"{}");
         }
         {Repository reopened(mcp_recovery_database,roots);require(reopened.operation("recorded").state==OperationState::failed&&reopened.operation("unknown").state==OperationState::uncertain,"Reopen must preserve resolution and unrelated quarantine");}
         const auto resource_database=(folder.path/"resources.sqlite").string();
@@ -244,9 +247,12 @@ int main(int argc,char** argv) {
             store.finish_operation("resource-a",OperationState::succeeded,R"({"acknowledged":true})");store.claim_operation("resource-b",b);
             auto c=a;c.run_id="c";c.workspace="workspace-c";c.resources={"mcp-server:independent-server"};c.arguments_json=R"({"server_config_id":"independent-server"})";
             store.request_operation("resource-c",c,expiry());store.decide_operation("resource-c",OperationDecision::allow,"fixture-controller");store.claim_operation("resource-c",c);store.finish_operation("resource-c",OperationState::succeeded,"{}");
+            store.request_operation("racing",a,expiry());store.decide_operation("racing",OperationDecision::allow,"fixture-controller");
             store.finish_operation("resource-b",OperationState::uncertain,R"({"reason":"labeled_resource_uncertainty"})");
+            rejects<WorkspaceEffectUncertain>([&]{store.claim_operation("racing",a);});
             auto rotated=a;rotated.arguments_json=R"({"server_config_id":"shared-server","config_revision":2})";
-            store.request_operation("rotated",rotated,expiry());store.decide_operation("rotated",OperationDecision::allow,"fixture-controller");rejects<WorkspaceEffectUncertain>([&]{store.claim_operation("rotated",rotated);});
+            rejects<WorkspaceEffectUncertain>([&]{store.request_operation("rotated",rotated,expiry());});
+            require(store.operation("rotated").state==OperationState::cancelled&&store.operation("rotated").decision_actor.empty(),"An uncertain MCP resource must block before review");
             // Reconstruct an actual schema-v3 journal, retaining the old MCP
             // operation payload; v4 must derive its stable server resource.
             XlangSqlite old(resource_database,roots);remove_graph_schema_fixture(old);old.execute("DROP TABLE operation_resources");old.execute("PRAGMA user_version=3");old.execute("CREATE INDEX resource_operations ON messages(session_id)");
@@ -259,7 +265,8 @@ int main(int argc,char** argv) {
         {
             Repository migrated(resource_database,roots);require(migrated.operation("resource-b").spec.resources==std::vector<std::string>{"mcp-server:shared-server"},"v3 MCP migration must restore the stable server resource");
             start(migrated,"after-migration");OperationSpec next{"after-migration","another-workspace","mcp_tool",R"({"server_config_id":"shared-server"})",{"mcp-server:shared-server"}};
-            migrated.request_operation("after-migration",next,expiry());migrated.decide_operation("after-migration",OperationDecision::allow,"fixture-controller");rejects<WorkspaceEffectUncertain>([&]{migrated.claim_operation("after-migration",next);});
+            rejects<WorkspaceEffectUncertain>([&]{migrated.request_operation("after-migration",next,expiry());});
+            require(migrated.operation("after-migration").state==OperationState::cancelled&&migrated.operation("after-migration").decision_actor.empty(),"An uncertain MCP resource must block before review");
             require(migrated.operation("resource-b").state==OperationState::uncertain,"Migration must not release or resolve an uncertain remote effect");
         }
         const auto input_database=(folder.path/"mcp-inputs.sqlite").string();

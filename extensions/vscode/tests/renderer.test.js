@@ -2094,14 +2094,14 @@ test('inspect earlier operation binds a single read-only jump to the same run, w
 test('blocked operations explain the missing approval and distinguish ordinary cancellation',()=>{
  const r=renderer(),panel=r.dom.window.document.querySelector('#operations');
  try{
-  for(const tool of ['run_process','create_file','replace_file','patch_file']){
+  for(const tool of ['run_process','create_file','replace_file','patch_file','mcp_tool']){
    const item={...processProposalFixture(),tool,state:'cancelled',decision_actor:'',
     result_json:JSON.stringify({reason:'workspace_effect_uncertain',message:'PRIVATE'})};
    const show=patch=>r.send({type:'operations',operations:[{...item,...patch}]});
    show({});
    assert.match(panel.querySelector('h4').textContent,/blocked before approval/);
    const note=panel.querySelector('.blocked-effect').textContent;
-   assert.match(note,tool==='run_process'?/command did not run/:/file change was not applied/);
+   assert.match(note,tool==='run_process'?/command did not run/:tool==='mcp_tool'?/MCP tool was not called/:/file change was not applied/);
    assert.doesNotMatch(note,/PRIVATE/);
    assert.match(panel.textContent,/Controller: Approval not requested/);
    assert.doesNotMatch(panel.textContent,/Awaiting decision/);

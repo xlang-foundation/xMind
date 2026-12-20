@@ -4830,7 +4830,7 @@ Operation Repository::request_operation(const std::string& id,const OperationSpe
     if(run(spec.run_id).state!=RunState::running) throw Conflict("Operation requires a running owner");
     const auto owner=run(spec.run_id);if(!owner.parent_id.empty()){const auto admission=child_admission(owner.id);if(admission.kind==ChildAdmissionKind::dynamic_agent){const auto p=dynamic_plan(admission.plan_id);const auto n=std::find_if(p.nodes.begin(),p.nodes.end(),[&](const auto& v){return v.child_run_id==owner.id;});if(n==p.nodes.end()||p.root_run_id!=admission.root_run_id||p.root_run_id!=owner.parent_id||run(p.root_run_id).state!=RunState::running||n->backend_node_id!=owner.node_id||n->definition.label!=admission.node_label||n->claim_id!=admission.claim_id||n->definition_revision!=admission.definition_revision||n->claim_revision!=admission.claim_revision)throw Conflict("Dynamic child effect differs from its actual native ownership");dynamic_effect_authority(spec,p,*n,dynamic_preset(p.capabilities,n->definition));}}
     if(!db.execute("SELECT id FROM operations WHERE id=?",{id}).rows.empty()) throw Conflict("Operation already exists");
-    const bool check_before_review=spec.tool=="run_process" || spec.tool=="create_file" ||
+    const bool check_before_review=spec.tool=="mcp_tool" || spec.tool=="run_process" || spec.tool=="create_file" ||
         spec.tool=="replace_file" || spec.tool=="patch_file";
     const auto occupancy=check_before_review?effect_occupancy(db,resources,id):EffectOccupancy{};
     const bool blocked=!occupancy.uncertain_id.empty();

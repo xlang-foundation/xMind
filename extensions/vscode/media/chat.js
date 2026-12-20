@@ -2964,7 +2964,7 @@ function operations(items){
       }
     }
     let blockedBeforeApproval=false,blockedReceipt;
-    if(item.state==='cancelled'&&!item.decision_actor&&['create_file','replace_file','patch_file','run_process'].includes(item.tool)){
+    if(item.state==='cancelled'&&!item.decision_actor&&['create_file','replace_file','patch_file','run_process','mcp_tool'].includes(item.tool)){
       try{blockedReceipt=JSON.parse(item.result_json);blockedBeforeApproval=blockedReceipt?.reason==='workspace_effect_uncertain';}catch{}
     }
     if(blockedBeforeApproval)displayState='blocked before approval';
@@ -2975,7 +2975,7 @@ function operations(items){
     const controller=item.decision_actor||(item.state==='awaiting_approval'?'Awaiting decision':
       blockedBeforeApproval?'Approval not requested':'No decision recorded');
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+controller),node('pre',item.arguments_json));section.append(meta);
-    if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
+    if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':item.tool==='mcp_tool'?'MCP tool was not called.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
     if(blockedBeforeApproval)offerBlockerReview(section,item,blockedReceipt);
     const review=outcome?.reconciliation;
     if(item.tool==='run_process'&&item.state==='failed'&&outcome?.output_artifact?.state==='complete'&&

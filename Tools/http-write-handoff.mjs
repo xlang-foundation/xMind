@@ -73,11 +73,14 @@ export async function httpWritePeer(dbPath,tls){
       assert.ok(restarted);
       assert.equal(calls,3);
       const runs=db.prepare("select id,session_id,state from runs order by rowid").all();
-      const ops=db.prepare("select id,run_id,tool,state,result,arguments from operations order by rowid").all();
+      const ops=db.prepare("select id,run_id,tool,state,result,arguments,decision_actor from operations order by rowid").all();
       console.error("HTTP WRITE STATE",runs.map(r=>r.state).join(","),ops.map(o=>o.state).join(","));
       assert.deepEqual(runs.map(r=>r.state),["cancelled","failed","failed"]);
       assert.notEqual(runs[1].session_id,runs[2].session_id);
       assert.deepEqual(ops.map(o=>o.state),["denied","uncertain","cancelled"]);
+      assert.ok(!ops[2].decision_actor);
+      assert.deepEqual(JSON.parse(ops[2].result),{reason:"workspace_effect_uncertain"});
+      assert.equal(db.prepare("select count(*) as n from events where run_id=? and kind in ('operation.awaiting_approval','operation.ready','operation.executing')").get(runs[2].id).n,0);
       ops.forEach((op,i)=>{
         assert.equal(op.tool,"mcp_tool");assert.equal(op.run_id,runs[i].id);
         const args=JSON.parse(op.arguments);
@@ -123,6 +126,15 @@ export async function httpWriteEdge(chromium,port,restart){
         await p.waitForFunction(id=>document.querySelector("#sessions").value!==id,before);
       }
       await send('@mcp:releasehttp Save a release note with the text "'+note+'" exactly once. Stop if denied.');
+      if(i===2){
+        await q("run-failure").waitFor();
+        assert.match(await q("run-failure").innerText(),/blocked this action before it started.*external service/i);
+        assert.equal(await p.getByRole("button",{name:"Allow tool"}).count(),0);
+        await q("details-activity").click();
+        if(!await q("operation-activity").evaluate(el=>el.open))await q("operation-activity-summary").click();
+        await q("operations").getByText(/blocked before approval/).first().waitFor();
+        continue;
+      }
       await p.getByRole("button",{name:"Review pending action",exact:true}).first().click().catch(async error=>{console.error("WAIT",await q("status").innerText(),(await q("run-failure").innerText()).slice(0,300));throw error;});
       const button=p.getByRole("button",{name:i?"Allow tool":"Deny",exact:true});
       const section=button.locator("xpath=ancestor::section[@data-operation-id]");
@@ -130,11 +142,7 @@ export async function httpWriteEdge(chromium,port,restart){
       for(const value of [serverId,name,note])assert.ok(text.includes(value),value);
       const run=await q("runs").inputValue();
       await button.click();
-      if(i===2){
-        await q("run-failure").waitFor();
-        assert.match(await q("run-failure").innerText(),/blocked this action before it started.*external service/i);
-        assert.equal(await p.getByRole("button",{name:"Allow tool"}).count(),0);
-      }else if(!i){
+      if(!i){
         await p.locator(".turn-denial").waitFor();
         await p.reload();await p.locator(".turn-denial").waitFor();
       }else{

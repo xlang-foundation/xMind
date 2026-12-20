@@ -294,9 +294,9 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         catch(const WorkspaceEffectUncertain&){}
         client.shutdown();
         require(client.status().exit_code==0&&marker.lines()==lines&&
-            store.operation("retry").get().state==OperationState::cancelled&&
+            store.operation("retry").get().decision_actor.empty()&&store.operation("retry").get().state==OperationState::cancelled&&
             store.operation(mode).get().result_json==saved.result_json,"restart changed an uncertain write");
-        std::cout<<mode<<": Lost MCP write receipt survived owner restart and fresh approval without replay\n";
+        std::cout<<mode<<": Lost MCP write receipt survived owner restart without another approval or replay\n";
         return;
     }
     if(mode=="changed"||mode=="notify"||mode=="drift"||mode=="silent-schema"||mode=="duplicate"){
@@ -380,7 +380,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         require(!client.ready()&&client.status().exit_code==0,"peer did not retire cleanly");
         require(!record.contains("response_json")&&saved.result_json.find("PRIVATE")==std::string::npos,
             "unverified MCP payload persisted in failure receipt");
-        // A newly negotiated peer and a fresh approval cannot settle a lost reply.
+        // A newly negotiated peer and a fresh request cannot settle a lost reply.
         McpStdioClient replacement({argv[4],argv[1],{argv[5],"stable",marker.path,browser_check_schema().dump()},{}});
         replacement.connect(Clock::now()+5s);
         McpToolRegistry fresh(replacement,store,workspace,"dispatch-"+mode,1,Clock::now()+5s);
@@ -388,7 +388,7 @@ void exercise(PersistenceService& store,PosixWorkspaceFiles& workspace,char** ar
         catch(const WorkspaceEffectUncertain&){}
         replacement.shutdown();
         require(replacement.status().exit_code==0&&marker.lines()==lines&&
-            store.operation("retry").get().state==OperationState::cancelled,"restart bypassed quarantine");
+            store.operation("retry").get().decision_actor.empty()&&store.operation("retry").get().state==OperationState::cancelled,"restart bypassed quarantine");
     }
     client.shutdown();
     std::cout<<mode<<" passed\n";

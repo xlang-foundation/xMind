@@ -55,3 +55,54 @@ passed syntax checking and both guest executions.
 | Mac handoff executable | `23dad051701c4f40e0c3a52d572d9b95546518021321e9aebc99de80aa9a02d2` |
 | Linux executable | `25c2911c0ae528f21751b692f2c6b5d54bbdf2518442d8065536dc0aee19ea2f` |
 | chat.js | `e4d82441d5fbaa4455835d1fce43bb1968bf8cec331d4d3b36535ce87a998421` |
+
+## Follow-up · block before approval
+
+The step 3 approval above describes the earlier build. With the new
+repository check, send the same note in a fresh session and wait for
+**blocked before approval**. There should be no button to click. The
+claim check remains in place for operations approved before a conflicting
+write became uncertain.
+
+| Runtime | Evidence stem | Request ID after restart |
+| --- | --- | --- |
+| macOS | switch1268 | `xmind-06706722ee265108aa07880dbf9c18e2-4` |
+| Linux ARM64 | switch1269.handoff-http-write | `xmind-e6492591d8af9ecb0910aa4dadc801f4-4` |
+
+Both Edge tests passed. The third operation had no decision actor and
+the journal contained no approval, ready or execution event for that run.
+The receipt contained only the reason, with no cross-session identifiers.
+The original write remained the only tools/call. The benchmark Git
+snapshots matched. This test uses controlled responses throughout.
+
+The Mac repository test initially tried to claim the old blocked request
+after reconciliation (test1266). The updated test1267 passed with a new
+request and approval. It also verifies rejection of the old request,
+a claim racing another operation and a shared server after migration.
+Mac stdio dispatch passed 23 cases (mcp1266). The shared browser and
+editor suite passed 1,267 tests with zero skips (suites1270).
+
+Run Native/tests/mcp_recovery_cli_contract.mjs against the matching
+dispatch fixture and runtime. On Mac, recovery1272 adjusted only the
+fixture executable and import paths for the private build. For Linux use
+the mcp_recovery scenario with both the guest init and VM launcher built
+with that scenario enabled. The older launcher failed twice before the
+test ran (mcp1271 and mcp1273). With the matching launcher mcp1275 passed.
+The 15 direct, chat and editor client results matched byte for byte after
+normalizing line endings. Each surface acknowledged one explicit peer
+error and one process result, and kept disconnect, inherited write and
+lost form replies quarantined. This exercises the editor client library.
+Installed editor and Windows integration remain open.
+
+After verifying 3,109 inputs including the revised tests and rebuilt
+fixture, the idle Mac service was replaced with the development binary.
+Edge checked session, workspace, composer, Activity and Metrics (mac1276).
+
+| Updated input | SHA-256 |
+| --- | --- |
+| Mac service | `268c98e2f3a1e4f832dc8e36bf0daa05f202d90de6fe47cdadc13a7208a7b7ec` |
+| Mac handoff executable | `2d4c367dfc9cfc6d8241135b888eadc143d2f5c66e83b90405680c189e409334` |
+| Linux executable | `05668b234d6e7220949cc0b0e7f9ff6ebc4cadcea451dc48740c479403d5095d` |
+| chat.js | `ab60b1d0479d84c880e91f4c76ebe88bf78310f3074394d131dc9a107a154c1f` |
+
+Live discovery in Edge returned HTTP 504 after 30.513 seconds (availability1277). Send stayed enabled and the model selection was unchanged.
