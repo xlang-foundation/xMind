@@ -280,3 +280,59 @@ HTTP history and resume with a controlled 503 on Mac retry1763 and
 Linux switch1764. These checks do not establish live inference.
 The idle Mac service switched to this regular binary after backups
 before1762. Both journals retained their row counts and /ui/ returned 200.
+
+## Missing and replaced command inputs
+
+The prior version ignored a missing path. With `EDITOR_TEST_QUEUE=appear`,
+Mac editor1765 failed the offline review contract. The retained SQLite
+journal handoff-9409a29d702789a2a7c6 recorded a successful process
+(exit 0) despite the Node test file first appearing during approval.
+
+Use the same installed-client discovery drivers as above. In appear,
+the fixture checks absence immediately before proposing the command
+and creates the file exclusively after reviewing the pending operation.
+In replace, the fixture holds the original file open, substitutes the
+same bytes and confirms a different inode. Both expect a failed operation
+with reason `command_input_changed`, no automatic model continuation,
+a third turn reading the current file and correct restored session usage.
+
+| EDITOR_TEST_QUEUE | macOS ARM64 | Linux ARM64 guest |
+| --- | --- | --- |
+| appear on 0.1.175 | editor1768 | gui1770 |
+| replace on 0.1.175 | editor1769 | gui1771 |
+| review on 0.1.175 | editor1772 | gui1773 |
+
+All six passed with the controlled peer. Both unchanged controls ran
+two passing Node tests and repeated them independently. The POSIX
+guard now retains missing entries and compares identity and mode for
+nonregular entries, without following links. It does not detect changes
+behind an unchanged symlink, recursively monitor directories or remove
+the gap between the final check and the program opening a file.
+
+The initial renderer input inventory assumed an on-disk generated parser
+asset and stopped before running tests (renderer1774). The package builder
+generates it from the tracked review source and installed parser. With
+both frozen, vsix1776 produced 25 verified files per target. Installed
+Mac renderer tests passed 351/351 (install1777). Linux x64 was packaged
+only. Mac TLS fixture SHA-256 was
+5fedab23f77fcdcc8d1d8b5012504ca406a23ba661f3e9ee5ddf6a323483bd6f.
+Linux ARM64 SHA-256 was
+805e3380574773b1cefb328de5123b400d4f607ee7ed04f6a4f1fc9be2b980f3.
+
+With 0.1.176 installed, rerun appear. Mac editor1778 and Linux gui1779
+checked the revised message in the second VS Code process and recovered
+on turn three. Linux upgraded from 0.1.175, rolled back and uninstalled.
+The message no longer assumes the agent had read or written the input.
+
+Edge 159.0.4402.72 on the Mac passed controlled HTTP 503 recovery against
+both runtimes (retry1780 and switch1781). Draft restoration, retry timing,
+HTTP history and journal checks passed. Separately, unauthenticated
+CantorServe /health/live returned 200 while /health/ready returned 503
+after 31.18 seconds. No live generation result is claimed here.
+
+Regular Mac SHA-256
+28c32947e9faf5231fd5f040a2f7aa17d76f179f03af5528a038db01ca599096
+passed the application CLI contract (mac1782). The idle loopback service
+switched after before1775 backups and integrity checks. Both journals
+retained row counts. The UI returned 200 and /ui/chat.js matched the
+tested renderer source byte for byte.

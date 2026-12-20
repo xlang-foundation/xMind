@@ -31,9 +31,10 @@ const pem = execFileSync(process.env.OPENSSL || "openssl", [
 const tls = { key: pem.match(/-----BEGIN PRIVATE KEY-----[^]+?-----END PRIVATE KEY-----/)[0],
   cert: pem.match(/-----BEGIN CERTIFICATE-----[^]+?-----END CERTIFICATE-----/)[0] };
 const queue=process.env.EDITOR_TEST_QUEUE;
+const inputChange=["existing","replace","appear"].includes(queue)?queue:"";
 const editor=conflict==="discovery"&&process.env.EDITOR_TEST_VERSION?{
-  heldQueue:["1","restart","review","changed","existing","stop"].includes(queue),restartQueue:["restart","review","changed","existing","stop"].includes(queue),
-  existingInput:queue==="existing",changedInput:["changed","existing"].includes(queue),stopReview:queue==="stop",reviewQueue:["review","changed","existing","stop"].includes(queue),delayCatalogue:process.env.EDITOR_TEST_DELAY==="1"
+  heldQueue:["1","restart","review","changed","stop"].includes(queue)||!!inputChange,restartQueue:["restart","review","changed","stop"].includes(queue)||!!inputChange,
+  inputChange,changedInput:queue==="changed"||!!inputChange,stopReview:queue==="stop",reviewQueue:["review","changed","stop"].includes(queue)||!!inputChange,delayCatalogue:process.env.EDITOR_TEST_DELAY==="1"
 }:undefined;
 const files = new Map(), disposable = [];
 let browserTest,fixture, child, finished, deadline;

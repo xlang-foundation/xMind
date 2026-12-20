@@ -4722,8 +4722,8 @@ test('a changed command input explains non-execution without reflecting private 
   r.send({type:'event',event:{kind:'run.failed',data:{reason:'command_input_changed',message:'PRIVATE'}}});
   const card=r.dom.window.document.getElementById('run-failure');
   assert.equal(card.hidden,false);
-  assert.match(card.textContent,/changed or became unavailable.*command did not start.*earlier changes.*reread/);
-  assert.doesNotMatch(card.textContent,/PRIVATE/);
+  assert.match(card.textContent,/input appeared, changed or became unavailable.*command did not start.*earlier changes.*reread/);
+  assert.doesNotMatch(card.textContent,/PRIVATE|after xMind read or wrote/);
  }finally{r.dom.window.close();}
 });
 

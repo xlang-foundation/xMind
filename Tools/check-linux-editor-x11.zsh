@@ -54,8 +54,10 @@ queue=false
 restart=false
 review=false
 changed=false
-existing=false
-if [[ ${EDITOR_TEST_QUEUE:-0} == existing ]]; then queue=true; restart=true; review=true; changed=true; existing=true; fi
+inputChange=""
+case ${EDITOR_TEST_QUEUE:-0} in
+  existing|replace|appear) queue=true; restart=true; review=true; changed=true; inputChange=$EDITOR_TEST_QUEUE ;;
+esac
 stopReview=false
 if [[ ${EDITOR_TEST_QUEUE:-0} == stop ]]; then queue=true; restart=true; review=true; stopReview=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == changed ]]; then queue=true; restart=true; review=true; changed=true; fi
@@ -64,7 +66,7 @@ if [[ ${EDITOR_TEST_QUEUE:-0} == restart ]]; then queue=true; restart=true; fi
 if [[ ${EDITOR_TEST_QUEUE:-0} == 1 ]]; then queue=true; fi
 delay=false
 if [[ ${EDITOR_TEST_DELAY:-0} == 1 ]]; then delay=true; fi
-print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"restartQueue\":$restart,\"reviewQueue\":$review,\"changedInput\":$changed,\"existingInput\":$existing,\"stopReview\":$stopReview,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
+print -r -- "{\"delayCatalogue\":$delay,\"heldQueue\":$queue,\"restartQueue\":$restart,\"reviewQueue\":$review,\"changedInput\":$changed,\"inputChange\":\"$inputChange\",\"stopReview\":$stopReview,\"version\":\"$version\",\"sha\":\"$sha\"}" >"$tag.pin"
 tar --format=newc -cf "$tag.add" --no-recursion node_modules
 if [[ $# == 9 ]];then
   [[ $8 == [0-9]##.[0-9]##.[0-9]## && $8 != $6 && $9 == [a-f0-9](#c64) ]] || exit 2

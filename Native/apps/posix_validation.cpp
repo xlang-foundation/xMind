@@ -897,6 +897,7 @@ namespace {
 struct ArgumentStamp {
     dev_t device;
     ino_t inode;
+    mode_t mode;
     off_t size;
     time_t modified,changed;
     long modified_ns,changed_ns;
@@ -913,19 +914,29 @@ std::optional<ArgumentStamp> argument_stamp(int parent,const std::filesystem::pa
     for(const auto& part:path.parent_path()){
         if(part==".")continue;
         int next=::openat(parent,part.c_str(),O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
-        if(next<0)return unavailable();
+        if(next<0){
+            // Observe a blocking link itself, never its target. A new
+            // link must not look like an argument that is still absent.
+            if(errno==ENOTDIR||errno==ELOOP){
+                struct stat blocker{};
+                if(::fstatat(parent,part.c_str(),&blocker,AT_SYMLINK_NOFOLLOW)==0)
+                    return ArgumentStamp{blocker.st_dev,blocker.st_ino,blocker.st_mode,0,0,0,0,0};
+            }
+            return unavailable();
+        }
         directory.emplace(next);
         parent=next;
     }
     struct stat st{};
     if(::fstatat(parent,path.filename().c_str(),&st,AT_SYMLINK_NOFOLLOW)!=0)return unavailable();
-    if(!S_ISREG(st.st_mode))return std::nullopt;
+    // Directory contents can change independently of the named argument.
+    if(!S_ISREG(st.st_mode))return ArgumentStamp{st.st_dev,st.st_ino,st.st_mode,0,0,0,0,0};
 #ifdef __APPLE__
     const auto modified=st.st_mtimespec,changed=st.st_ctimespec;
 #else
     const auto modified=st.st_mtim,changed=st.st_ctim;
 #endif
-    return ArgumentStamp{st.st_dev,st.st_ino,st.st_size,modified.tv_sec,changed.tv_sec,
+    return ArgumentStamp{st.st_dev,st.st_ino,st.st_mode,st.st_size,modified.tv_sec,changed.tv_sec,
         modified.tv_nsec,changed.tv_nsec};
 }
 
@@ -946,14 +957,15 @@ static void acquire_process(const ExecutionWorkspaceMetadata& workspace,const Va
         payload["repository_guidance"]=Json::parse(guidance.metadata_json);
         spec.arguments_json=payload.dump();
     }
-    std::map<std::filesystem::path,ArgumentStamp> inputs;
+    std::map<std::filesystem::path,std::optional<ArgumentStamp>> inputs;
     if(command.id=="workspace-command"||command.id=="development-server"){
         const auto root=command_root(workspace);
         for(const auto& arg:command.arguments){
             std::filesystem::path path(arg);
             if(path.is_absolute())path=path.lexically_relative(workspace.root);
             if(!path.has_filename()||std::find(path.begin(),path.end(),"..")!=path.end())continue;
-            if(auto stamp=argument_stamp(root.get(),path))inputs.emplace(path,*stamp);
+            // Keep absent paths too. A script may appear during review.
+            inputs.emplace(path,argument_stamp(root.get(),path));
         }
     }
     PermissionWaiter(store).acquire(operation,spec,expiry,cancel);

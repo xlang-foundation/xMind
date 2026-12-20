@@ -2691,7 +2691,7 @@ function runFailure(data,runId,seq){
     :data?.reason==='model_protocol_error'&&data.protocol_error_code==='responses_server_error'
     ?'The model provider reported a server error. This run stopped before completing its response. Review recorded tool outcomes before trying again.'
     :data?.reason==='command_input_changed'
-    ?'A file used by the command changed or became unavailable after xMind read or wrote it. The command did not start. Review earlier changes in Activity and ask xMind to reread the file before trying again.'
+    ?'A command input appeared, changed or became unavailable. The command did not start. Review earlier changes in Activity and ask xMind to reread the file before trying again.'
     :data?.reason==='file_version_conflict'
     ?'The file changed or was busy. xMind stopped before applying this change and skipped the remaining actions. Check earlier changes in Activity, then ask xMind to reread the current file before editing.'
     :data?.reason==='repeated_edit_conflict'

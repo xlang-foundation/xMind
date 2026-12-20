@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {spawnSync} from "node:child_process";
 import {join} from "node:path";
-import {writeFileSync,lstatSync,readFileSync,openSync,closeSync,constants,writeSync} from "node:fs";
+import {unlinkSync,writeFileSync,lstatSync,readFileSync,openSync,closeSync,constants,writeSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {checkEditorUsage,ledger} from "./check-edge-usage.mjs";
 
@@ -38,19 +38,20 @@ function checkToolPairs(messages){
   assert.equal(pending.size,0,"Missing final tool result");
 }
 export function reviewPeer(editor,root,local){
-  const existing=editor.existingInput;
-  const task=existing?"Run the existing Node tests and report the result. Do not edit files.":createTask;
+  const direct=!!editor.inputChange,appear=editor.inputChange==="appear",replace=editor.inputChange==="replace";
+  const task=direct?"Run the Node tests and report the result. Do not edit files.":createTask;
   const stop=editor.stopReview,interrupted=stop||editor.changedInput;
-  const finalSource=editor.changedInput?source+note:source;
-  const follow="Read queued-sum.test.cjs again and quote its "+(stop?"first line":"final comment")+". Do not run anything or edit the file.";
-  const quoted=stop?source.split("\n")[0]:note.trim();
+  const finalSource=editor.changedInput&&!replace?source+note:source;
+  const follow="Read queued-sum.test.cjs again and quote its "+(stop||replace?"first line":"final comment")+". Do not run anything or edit the file.";
+  const quoted=stop||replace?source.split("\n")[0]:note.trim();
   let pendingReview;
   const path=join(root,file),node=local?.node??"/node";
   const journal=local?.db??"/tmp/state.sqlite";
   const absent=()=>assert.equal(lstatSync(path,{throwIfNoEntry:false}),undefined);
   absent();
-  if(existing)writeFileSync(path,source,{flag:"wx"});
-  local?.files.set(file,[source]);
+  if(direct&&!appear)writeFileSync(path,source,{flag:"wx"});
+  const original=replace?lstatSync(path,{bigint:true}):null;
+  if(!appear)local?.files.set(file,[source]);
   const started=Promise.withResolvers();
   const release=editor.release=Promise.withResolvers();
   let session,firstRun,input,run,creation,command,recovering=false,recoveryRun;
@@ -63,14 +64,14 @@ export function reviewPeer(editor,root,local){
       const pending=db.prepare("select id,run_id from operations where state='awaiting_approval'");
       for(let i=0;i<80&&!creation&&!command;i++){
         const row=pending.get();
-        if(row){if(existing)command=row.id;else creation=row.id;run=row.run_id;}
+        if(row){if(direct)command=row.id;else creation=row.id;run=row.run_id;}
         else await delay(100);
       }
       assert.ok(creation||command,"Missing offline approval");
       const item=await receipt();
       assert.deepEqual([item.state,item.run_id],["claimed",run]);
       assert.notEqual(run,firstRun);
-      if(!existing){
+      if(!direct){
         const review=await editor.command(["review",run,creation]);
         assert.equal(review.session_id,session);
         assert.equal(review.tool,"create_file");
@@ -96,7 +97,20 @@ export function reviewPeer(editor,root,local){
         pendingReview=proposal.review_id;
         assert.ok(pendingReview);
       }
-      if(editor.changedInput){
+      if(appear){
+        writeFileSync(path,finalSource,{flag:"wx"});
+        local?.files.set(file,[finalSource]);
+      }else if(replace){
+        const current=lstatSync(path,{bigint:true});
+        assert.ok(current.isFile()&&current.ino===original.ino&&current.dev===original.dev);
+        assert.equal(readFileSync(path,"utf8"),source);
+        const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW);
+        try{
+          unlinkSync(path);
+          writeFileSync(path,source,{flag:"wx"});
+          assert.notEqual(lstatSync(path,{bigint:true}).ino,original.ino);
+        }finally{closeSync(fd);}
+      }else if(editor.changedInput){
         const fd=openSync(path,constants.O_RDWR|constants.O_APPEND|constants.O_NOFOLLOW);
         try{
           assert.equal(readFileSync(fd,"utf8"),source);
@@ -165,6 +179,7 @@ export function reviewPeer(editor,root,local){
         await editor.command(["decide",run,command,"--stdin"],
           JSON.stringify({review_id:pendingReview,decision:"allow"}),1);
       }else await q("run-failure").filter({hasText:"command did not start"}).waitFor({timeout:7000});
+      if(appear)assert.match(await q("run-failure").innerText(),/A command input appeared, changed or became unavailable/);
       assert.equal(readFileSync(path,"utf8"),finalSource);
       console.log(stop?"EDITOR STOP REVIEW PASS":"EDITOR CHANGED INPUT PASS",version,session,run,command);
       recovering=true;
@@ -214,7 +229,7 @@ export function reviewPeer(editor,root,local){
   };
   return {
     usage(step){
-      if(existing&&step>=2)step++;
+      if(direct&&step>=2)step++;
       const [input,output,cache]=step===5&&recovering?[105,14,65]:counts[step-1];
       return {prompt_tokens:input,completion_tokens:output,total_tokens:input+output,
         ...(cache===null?{}:{prompt_tokens_details:{cached_tokens:cache}})};
@@ -224,8 +239,8 @@ export function reviewPeer(editor,root,local){
       res.end(JSON.stringify({object:"list",data:[{id:"handoff-test",object:"model"}]}));
     },
     async respond(step,body,res,send,call){
-      if(existing&&step===2)assert.ok(!body.messages.some(m=>m.role==="tool"));
-      if(existing&&step>=2)step++;
+      if(direct&&step===2)assert.ok(!body.messages.some(m=>m.role==="tool"));
+      if(direct&&step>=2)step++;
       if(recovering){
         const messages=body.messages;
         checkToolPairs(messages);
@@ -251,7 +266,8 @@ export function reviewPeer(editor,root,local){
         return send(call("create_file",{path:file,content:source}));
       }
       assert.ok(!interrupted||step===3,"Unexpected model request after interrupted command");
-      assert.equal(readFileSync(path,"utf8"),source);
+      if(appear)absent();
+      else assert.equal(readFileSync(path,"utf8"),source);
       if(step===3)return send(call("run_command",{executable:"node",arguments:["--test",file]}));
       assert.equal(step,4);
       const result=JSON.parse(body.messages.filter(m=>m.role==="tool").at(-1).content);
@@ -260,10 +276,10 @@ export function reviewPeer(editor,root,local){
     },
     async audit(db,calls){
       if(interrupted){
-        assert.equal(calls,existing?4:5);
+        assert.equal(calls,direct?4:5);
         const rows=db.prepare("select id,state,result from operations order by rowid").all();
         const terminal=stop?"cancelled":"failed";
-        assert.deepEqual(rows.map(o=>[o.id,o.state]),existing?[[command,terminal]]:[[creation,"succeeded"],[command,terminal]]);
+        assert.deepEqual(rows.map(o=>[o.id,o.state]),direct?[[command,terminal]]:[[creation,"succeeded"],[command,terminal]]);
         if(stop){
           assert.equal(db.prepare("select decision_actor from operations where id=?").get(command).decision_actor,"");
           const events=db.prepare("select kind from events where run_id=? and kind like 'operation.%' order by seq").all(run);
@@ -271,10 +287,10 @@ export function reviewPeer(editor,root,local){
         }else assert.equal(JSON.parse(rows.at(-1).result).reason,"command_input_changed");
         const usage=await editor.command(["usage",session,"--diagnostics"]);
         assert.deepEqual(usage.turns.map(t=>[t.run_id,t.state,t.requests.length]),
-          [[firstRun,"completed",1],[run,terminal,existing?1:2],[recoveryRun,"completed",2]]);
+          [[firstRun,"completed",1],[run,terminal,direct?1:2],[recoveryRun,"completed",2]]);
         if(!stop)assert.equal(usage.turns[1].failure_reason,"command_input_changed");
         assert.deepEqual(usage.turns.flatMap(t=>t.requests.map(r=>[r.input,r.output,r.cache??null])),
-          [...counts.filter((_,i)=>!existing||i!==1),[105,14,65]]);
+          [...counts.filter((_,i)=>!direct||i!==1),[105,14,65]]);
         assert.equal(readFileSync(path,"utf8"),finalSource);
         console.error(stop?"STOP REVIEW JOURNAL PASS":"CHANGED INPUT JOURNAL PASS",session,run,command);
         return;
