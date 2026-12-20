@@ -1,0 +1,8 @@
+HANDOFF model 1
+HANDOFF CLI 817c7ba20301c6dc2aa468f8801e41ce app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF CLI DENY {"session":"817c7ba20301c6dc2aa468f8801e41ce","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"52040b0e23d65b4ebafc72dfcc0c3f00"}
+HANDOFF cancellation {"session":"817c7ba20301c6dc2aa468f8801e41ce","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"52040b0e23d65b4ebafc72dfcc0c3f00","reason":"permission_denied","calls":1,"file":false}
+EDGE attempt {"session":"817c7ba20301c6dc2aa468f8801e41ce","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"52040b0e23d65b4ebafc72dfcc0c3f00"}
+EDGE external denial {"phase":"live","session":"817c7ba20301c6dc2aa468f8801e41ce","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"52040b0e23d65b4ebafc72dfcc0c3f00","drop":"request","attempts":1,"forwarded":0,"checks":2}
+EDGE external denial {"phase":"reload","session":"817c7ba20301c6dc2aa468f8801e41ce","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"52040b0e23d65b4ebafc72dfcc0c3f00","drop":"request","attempts":1,"forwarded":0,"checks":2}

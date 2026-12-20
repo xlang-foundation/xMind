@@ -179,6 +179,9 @@ inline Json project(const Json& source,const std::string& session,const std::str
         }
         turns.push_back({{"run_id",id},{"state",t.at("state")},{"summary",turn.json()},{"requests",std::move(rows)}});
         if(timing)turns.back()["summary"]["timing"]=turn_time.json();
+        if(diagnostics && t.at("state")=="cancelled" && t.contains("cancellation_reason") &&
+            t.at("cancellation_reason")=="permission_denied")
+            turns.back()["cancellation_reason"]="permission_denied";
         if(t.at("state")=="failed" && t.contains("failure_reason")){
             const auto safe=watch_protocol::project("run.failed",Json{{"reason",t.at("failure_reason")}},true).at("payload");
             if(safe.contains("reason"))turns.back()["failure_reason"]=safe.at("reason");

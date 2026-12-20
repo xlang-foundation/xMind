@@ -145,8 +145,10 @@
     "turn": {
       "type": "object",
       "additionalProperties": false,
-      "if": {"required": ["failure_reason"]},
-      "then": {"properties": {"state": {"const": "failed"}}},
+      "allOf": [
+        {"if": {"required": ["failure_reason"]}, "then": {"properties": {"state": {"const": "failed"}}}},
+        {"if": {"required": ["cancellation_reason"]}, "then": {"properties": {"state": {"const": "cancelled"}}}}
+      ],
       "required": [
         "run_id",
         "state",
@@ -155,6 +157,7 @@
       ],
       "properties": {
         "run_id": {"$ref": "#/definitions/id"},
+        "cancellation_reason": {"const": "permission_denied"},
         "failure_reason": {
           "enum": [
             "provider_http_error",

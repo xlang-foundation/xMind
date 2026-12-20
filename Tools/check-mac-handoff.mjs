@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "cli-deny"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);

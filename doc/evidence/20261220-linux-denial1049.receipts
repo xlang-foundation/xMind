@@ -1,0 +1,10 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+HANDOFF model 1
+HANDOFF CLI 2a251887094b0023d5adf163c9f4e532 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF CLI DENY {"session":"2a251887094b0023d5adf163c9f4e532","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"6eaa7d9eb0cd9079b0499dda136ede08"}
+HANDOFF cancellation {"session":"2a251887094b0023d5adf163c9f4e532","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"6eaa7d9eb0cd9079b0499dda136ede08","reason":"permission_denied","calls":1,"file":false}
+XMIND GUEST PASS
+EDGE attempt {"session":"2a251887094b0023d5adf163c9f4e532","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"6eaa7d9eb0cd9079b0499dda136ede08"}
+EDGE external denial {"phase":"live","session":"2a251887094b0023d5adf163c9f4e532","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"6eaa7d9eb0cd9079b0499dda136ede08","drop":"request","attempts":1,"forwarded":0,"checks":2}
+EDGE external denial {"phase":"reload","session":"2a251887094b0023d5adf163c9f4e532","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"6eaa7d9eb0cd9079b0499dda136ede08","drop":"request","attempts":1,"forwarded":0,"checks":2}

@@ -3235,7 +3235,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
                     WHEN e.kind='budget.model_call.finished' AND json_extract(e.payload,'$.was_started')=1
                          THEN json_extract(e.payload,'$.attempt_id') END,
                CASE WHEN e.kind IN ('agent.empty_stream','agent.empty_document') THEN json_extract(e.payload,'$.content_state')
-                    WHEN e.kind IN ('run.failed','agent.model_call_limits','agent.incomplete_action_retry',
+                    WHEN e.kind IN ('run.failed','run.cancelled','agent.model_call_limits','agent.incomplete_action_retry',
                    'agent.read_answer_retry','agent.provider_context_retry','agent.file_continuation','budget.model_call.finished') THEN e.payload END,
                CASE WHEN e.kind IN ('run.failed','agent.command_evidence_required','agent.incomplete_action_retry',
                    'agent.read_answer_retry','agent.provider_context_retry','agent.browser_evidence_required','agent.file_continuation') THEN
@@ -3244,7 +3244,7 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         FROM turns t JOIN runs r ON r.id=t.run_id AND r.session_id=?
         JOIN run_status_clock c ON c.run_id=t.run_id
         JOIN events e ON e.run_id=t.run_id AND e.kind IN
-            ('run.queued','run.running','run.failed','budget.model_call.started','budget.model_call.finished',
+            ('run.queued','run.running','run.failed','run.cancelled','budget.model_call.started','budget.model_call.finished',
              'model.usage','agent.model_call_limits','agent.empty_stream','agent.empty_document',
              'agent.incomplete_action_retry','agent.read_answer_retry','agent.provider_context_retry',
              'agent.browser_evidence_required','agent.command_evidence_required','agent.file_continuation')
@@ -3299,6 +3299,11 @@ Json session_turn_metrics(XlangSqlite& db,const std::string& session_id) {
         }
         // A tool loop may stop after a successful call, or a run may fail
         // before any request. Only project the authoritative status event.
+        if(kind=="run.cancelled" && text(row[2])=="cancelled" && integer(row[18])){
+            const auto data=Json::parse(text(row[14]),nullptr,false);
+            if(data.is_object() && data.contains("reason") && data.at("reason")=="permission_denied")
+                turn["cancellation_reason"]="permission_denied";
+        }
         Json raw_failure,safe_failure;
         if(kind=="run.failed" && text(row[2])=="failed" && integer(row[18])){
             raw_failure=Json::parse(text(row[14]),nullptr,false);

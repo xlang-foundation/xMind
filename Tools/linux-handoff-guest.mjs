@@ -196,7 +196,26 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
   }
   const scoped = ["--workspace", root];
   let conflict;
-  function changeDuringReview(mode) {
+  async function changeDuringReview(mode) {
+    if (mode === "cli-deny") {
+      assert.ok(!conflict && calls === 1 && !existsSync(file));
+      const [review] = await cli([...scoped, "review", first, creation, "--json"]);
+      assert.equal(review.session_id, session);
+      assert.equal(review.operation_id, creation);
+      assert.equal(review.tool, "create_file");
+      const args = JSON.parse(review.arguments_json);
+      assert.equal(args.path, "clamp.cjs");
+      assert.equal(args.after_content, source);
+      const [receipt] = await cli([...scoped, "decide", first, creation, "--stdin", "--json"],
+        JSON.stringify({review_id:review.review_id, decision:"deny"}));
+      assert.equal(receipt.state, "denied");
+      assert.equal(receipt.review_id, review.review_id);
+      assert.equal(receipt.operation_id, creation);
+      assert.equal(receipt.run_id, first);
+      conflict = {mode};
+      console.error("HANDOFF CLI DENY", JSON.stringify({session,run:first,operation:creation}));
+      return;
+    }
     assert.ok(!conflict && ["delete", "recreate"].includes(mode));
     const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", {readOnly:true});
     try {
@@ -226,6 +245,37 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     }
   }
   async function auditConflict(db) {
+    if (conflict.mode === "cli-deny") {
+      assert.equal(calls, 1);
+      assert.ok(!existsSync(file));
+      const ops = db.prepare("select id,state from operations").all();
+      assert.deepEqual(ops.map(o => [o.id, o.state]), [[creation,"denied"]]);
+      const runs = db.prepare("select id,state from runs").all();
+      assert.deepEqual(runs.map(r => [r.id, r.state]), [[first,"cancelled"]]);
+      const events = db.prepare("select payload from events where run_id=? and kind='run.cancelled'").all(first);
+      assert.equal(events.length, 1);
+      assert.equal(JSON.parse(events[0].payload).reason, "permission_denied");
+      const replay = await cli([...scoped,"watch",first,"--after",String(cursor),"--jsonl","--diagnostics"], "", 130);
+      const [history] = await cli([...scoped, "usage", session, "--diagnostics", "--json"]);
+      assert.equal(replay.at(-1).kind, "run.cancelled");
+      assert.deepEqual(replay.at(-1).payload, {state:"cancelled",reason:"permission_denied"});
+      assert.equal(history.turns.length, 1);
+      const [turn] = history.turns;
+      assert.equal(turn.run_id, first);
+      assert.equal(turn.state, "cancelled");
+      assert.equal(turn.failure_reason, undefined);
+      assert.equal(turn.cancellation_reason, "permission_denied");
+      const [basic] = await cli([...scoped,"usage",session,"--json"]);
+      assert.equal(basic.turns[0].cancellation_reason, undefined);
+      const host = await readTurnOutcomes({
+        program, port:Number(port), token:auth, workspace:root,
+        checkpoint:{run_id:first, session_id:session}, terminal:"run.cancelled",
+      });
+      assert.deepEqual(host.operations, [{operation_id:creation,tool:"create_file",state:"denied"}]);
+      console.error("HANDOFF cancellation", JSON.stringify({session,run:first,operation:creation,
+        reason:turn.cancellation_reason,calls,file:existsSync(file)}));
+      return;
+    }
     const {mode, expected, run, operation, tool} = conflict;
     const row = db.prepare("select state,result from operations where run_id=? and id=?").get(run, operation);
     assert.equal(row.state, "failed");

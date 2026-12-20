@@ -503,6 +503,10 @@ const observer=createServer((req,res)=>{
  if(mode==='foreign')page.events=[{...row(30,'model.text',{text:token}),run_id:'different'}];
  if(mode==='backwards')page.events=[row(after,'model.text',{text:token})];
  if(mode==='missing')page.events=[];
+ if(mode==='deniedCancellation'||mode==='unrelatedCancellation'){
+  page.state='cancelled';
+  page.events=[row(21,'run.cancelled',{reason:mode==='deniedCancellation'?'permission_denied':token,message:token})];
+ }
  if(mode==='cancelled'||mode==='failed'){page.state=mode;page.events=[row(21,'run.'+mode)];}
  if(mode.startsWith('diagnostic')){
   assert.equal(req.headers['x-xmind-watch-diagnostics'],mode==='diagnosticDefault'?undefined:'1');
@@ -869,6 +873,13 @@ try{
  for(const name of ['owner','foreign','backwards','missing','malformed'])assert.deepEqual((await observe(name,16,5)).records,[]);
  const race=await observe('race',0,0);assert.deepEqual(seen,[0,16]);assert.deepEqual(race.records.map(r=>r.seq),saved.map(r=>r.seq));
  assert.equal((await observe('cancelled',0,130)).records[0].kind,'run.cancelled');
+ for(const mode of ['cancelled','deniedCancellation','unrelatedCancellation']){
+  for(const flags of [[],['--diagnostics']]){
+   const [event]=(await observe(mode,0,130,flags)).records;
+   assert.deepEqual(event.payload,flags.length&&mode==='deniedCancellation'
+    ?{state:'cancelled',reason:'permission_denied'}:{state:'cancelled'});
+  }
+ }
  assert.equal((await observe('failed',0,1)).records[0].kind,'run.failed');
  await observe('receiptUnsupported',11,5,['--tool-receipts']);assert.deepEqual(seen,[]);
  const plain=await observe('receiptDefault',11,0,['--diagnostics']);
@@ -1097,7 +1108,8 @@ if(process.platform!=='win32'){
    if(scenario==='sessionUsageTiming'){
     rows[0].requests[0].ttft=1400;
     rows[0].requests[1].ttft=900;
-    rows.push({run_id:'cancelled',session_id,state:'cancelled',requests:[{kind:'attempt',status:'unconfirmed',ms:100}]});
+    rows[1].cancellation_reason='permission_denied';
+    rows.push({run_id:'cancelled',session_id,state:'cancelled',cancellation_reason:'permission_denied',requests:[{kind:'attempt',status:'unconfirmed',ms:100}]});
     rows.push({run_id:'partial',session_id,state:'running',requests:[{kind:'attempt',status:'running',ttft:900}]});
    }
    if(scenario==='sessionUsageOverflow')rows[0].requests[0].input=Number.MAX_SAFE_INTEGER;
@@ -1581,6 +1593,8 @@ if(process.platform!=='win32'){
   const partialTime=await readSessionUsage({...budgetClient,limits:false,timing:true},session_id);
   assert.deepEqual(partialTime.summary.timing,{paired_requests:2,to_first_token_ms:900,after_first_token_ms:600,
     longest_wait:{run_id,request:2,ttft_ms:900}});
+  assert.equal(partialTime.turns[1].cancellation_reason,undefined);
+  assert.equal(partialTime.turns[3].cancellation_reason,undefined);
   assert.deepEqual(partialTime.turns[3].summary.timing,unknownTiming);
   assert.deepEqual(partialTime.turns[4].summary.timing,{...unknownTiming,longest_wait:{run_id:'partial',request:1,ttft_ms:900}});
   assert.ok(calls.every(c=>c.startsWith('GET ')));
@@ -2095,7 +2109,15 @@ if(process.platform!=='win32'){
        assert.equal(preview().text,'x'.repeat(16383));assert.equal(preview().truncated,true);
        change.run('model.usage',JSON.stringify({prompt_tokens:12,completion_tokens:4,prompt_tokens_details:{cached_tokens:6}}),107);
        change.run('budget.model_call.finished',JSON.stringify({attempt_id,at_ms:6500}),108);
+       for(const reason of ['permission_denied',undefined]){
+        change.run('run.cancelled',JSON.stringify({state:'cancelled',reason}),110);
+        const cancelled=host().usage(request_id);
+        assert.equal(cancelled.terminal,'run.cancelled');
+        assert.equal(cancelled.cancellation_reason,reason);
+        assert.equal(cancelled.failure_reason,undefined);
+       }
        change.run('run.failed',JSON.stringify({state:'failed',reason:'port_in_use'}),110);
+       assert.equal(host().usage(request_id).cancellation_reason,undefined);
        assert.equal(host().usage(request_id).requests[1].status,'finished');
        usageDb.exec('DELETE FROM host_events_v1 WHERE seq=108');
        assert.equal(host().usage(request_id).requests[1].status,'unconfirmed');

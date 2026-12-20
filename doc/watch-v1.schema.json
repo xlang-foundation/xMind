@@ -138,7 +138,8 @@
           "properties": {
             "state": {
               "const": "cancelled"
-            }
+            },
+            "reason": {"const": "permission_denied"}
           },
           "required": [
             "state"

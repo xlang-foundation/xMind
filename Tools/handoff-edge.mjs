@@ -17,7 +17,9 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
     let session, first;
     let lastEdit, lostDecision, lostReceipt;
     const decisionFaults = new Map();
-    if (!conflict) {
+    let reviewFailure;
+    const crossClient = conflict === "cli-deny";
+    if (!conflict || crossClient) {
       // Abort the actual browser request or its response. Reissuing it
       // through a separate HTTP client changes same-origin credentials.
       const cdp = await p.context().newCDPSession(p);
@@ -29,6 +31,10 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
             new URL(request.url).pathname.endsWith("/operations/" + lostDecision.operation) &&
             lostDecision.attempts === 1 && lostDecision.checks < 2) {
           drop = ++lostDecision.checks === 1;
+          if (!drop && crossClient) {
+            try { await changeDuringReview(conflict); }
+            catch (error) { reviewFailure = error; drop = true; }
+          }
         }
         if (fault && request.method === "POST" && new URL(request.url).pathname.endsWith("/decision")) {
           if (responseStatusCode || responseErrorReason) {
@@ -95,13 +101,13 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       for (const path of targets) assert.ok(visible.includes(path), "Missing approval target " + path);
       assert.equal(await p.locator("#access-mode").inputValue(), "default");
       console.log(
-        (name === "Deny" ? "EDGE deny " : "EDGE approve ") + JSON.stringify({ session: active, run, operation }),
+        (crossClient ? "EDGE attempt " : name === "Deny" ? "EDGE deny " : "EDGE approve ") + JSON.stringify({ session: active, run, operation }),
       );
       if ((conflict === "delete" && name === "Allow deletion") ||
           (conflict === "recreate" && name === "Allow creation" && run !== first)) {
         await changeDuringReview(conflict);
       }
-      if (!conflict && !lostDecision && name === "Allow creation") {
+      if ((!conflict || crossClient) && !lostDecision && name === "Allow creation") {
         lostDecision = {operation, drop:"request", attempts:0, forwarded:0, checks:0};
         decisionFaults.set(operation, lostDecision);
         await button.click();
@@ -119,7 +125,23 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         assert.equal(lostDecision.attempts, 1);
         assert.equal(lostDecision.checks, 1);
         await check.click();
-        await check.waitFor({state:"hidden"});
+        await check.waitFor({state:"hidden"}).catch(error => { throw reviewFailure ?? error; });
+        if (reviewFailure) throw reviewFailure;
+        if (crossClient) {
+          await button.waitFor({state:"hidden"});
+          for (const phase of ["live","reload"]) {
+            if (phase === "reload") await p.reload();
+            await p.locator(".turn-denial").first().waitFor();
+            assert.equal(await p.locator("#runs").inputValue(), run);
+            assert.equal(await p.locator("#sessions").inputValue(), session);
+            assert.equal(await p.locator(".operation-actions .primary").count(), 0);
+            console.log("EDGE external denial", JSON.stringify({phase,session,run,operation,...lostDecision}));
+          }
+          assert.equal(lostDecision.forwarded, 0);
+          assert.equal(lostDecision.attempts, 1);
+          assert.equal(lostDecision.checks, 2);
+          return;
+        }
         assert.equal(await section.getAttribute("data-operation-id"), operation);
         assert.equal(await section.locator("pre.after").textContent(), original);
         assert.equal(lostDecision.attempts, 1);
@@ -165,6 +187,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       }
     };
     await allow("Allow creation", "clamp.cjs");
+    if (crossClient) return;
     await p.getByText("Created clamp.cjs.", { exact: true }).first().waitFor();
     await restoreSaved(/Delete created file .*clamp\.cjs/);
     await allow("Allow deletion", "clamp.cjs");
@@ -276,7 +299,19 @@ const rows = (file, label) =>
     .split(/\r?\n/)
     .filter((line) => line.startsWith(label))
     .map((line) => JSON.parse(line.slice(label.length)));
-if (process.argv[2] === "--verify-conflict") {
+if (process.argv[2] === "--verify-external") {
+  const decisions = rows(process.argv[3], "HANDOFF CLI DENY ");
+  assert.equal(decisions.length, 1);
+  const [decision] = decisions;
+  for (const key of ["session","run","operation"]) assert.ok(decision[key]);
+  assert.deepEqual(rows(process.argv[4], "EDGE attempt "), decisions);
+  assert.deepEqual(rows(process.argv[4], "EDGE external denial "), ["live","reload"].map(phase =>
+    ({phase,...decision,drop:"request",attempts:1,forwarded:0,checks:2})));
+  assert.deepEqual(rows(process.argv[3], "HANDOFF cancellation "), [
+    {...decision,reason:"permission_denied",calls:1,file:false}
+  ]);
+  console.log("HANDOFF MATCH external denial verified");
+} else if (process.argv[2] === "--verify-conflict") {
   const mode = process.argv[5];
   assert.ok(["delete","recreate"].includes(mode));
   const protectedRows = rows(process.argv[3], "HANDOFF protected ");

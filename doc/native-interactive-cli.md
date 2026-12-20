@@ -1071,6 +1071,8 @@ When the validated terminal record supplies a failure reason, both
 include `failure_reason`. A completed provider request can be followed
 by a rejected edit, so inspect the turn separately from individual requests.
 The field is absent for a failure without a reported reason.
+For a cancelled turn, the two offline reports can instead include
+`cancellation_reason` when the final watch record confirms a denied operation.
 
 If a provider failure immediately follows a finished request, the offline
 request record can include `http_status`, `provider_error_code` and
@@ -1319,6 +1321,12 @@ xmind --port "$PORT" --workspace "$PROJECT" usage "$SESSION" --json
 ```
 
 Expect one [version 1 JSON record](session-usage-v1.schema.json) on success. Match its workspace and session IDs to the intended conversation. The command reads the authenticated backend's session ledger through `GET /v1/sessions/{id}/usage`. It does not open SQLite, submit prompts, invoke tools or return message text. A failed lookup emits no report. Exit codes are 1 for missing session, 2 for invalid arguments, 3 for denied access and 5 for an unavailable or invalid report. An older backend may lack this command entirely.
+
+With `--diagnostics`, a denied operation that cancels the run produces
+`payload.reason` equal to `permission_denied` on the final `run.cancelled`
+watch record (exit 130). The corresponding usage turn includes
+`cancellation_reason` with the same value. A missing reason leaves the
+cause unknown. Ordinary Stop and older runtimes can both omit it.
 
 Failed turns can include `failure_reason`, a public watch diagnostic code.
 For example, `repeated_read` means the agent stopped after reading the

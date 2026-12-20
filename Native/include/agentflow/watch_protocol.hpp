@@ -244,6 +244,8 @@ inline Json project(std::string kind,const Json& data,bool diagnostics=false,boo
             if(matches("phase",{"request_send","response_headers","response_body"}))payload["phase"]=data.at("phase");
         }
     }
+    if(diagnostics&&kind=="run.cancelled"&&matches("reason",{"permission_denied"}))
+        payload["reason"]="permission_denied";
     if(diagnostics&&kind=="run.failed"&&matches("reason",{
         "server_restart","provider_http_error","provider_timeout","provider_failure","provider_transport_error","provider_protocol_error",
         "provider_incomplete_action","model_protocol_error","execution_budget","deadline","agent_timeout",
