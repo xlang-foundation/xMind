@@ -1,0 +1,28 @@
+XMIND KERNEL Linux 6.12.115-0-virt aarch64
+LINUX UI READY
+HANDOFF model 1
+HANDOFF CLI dd842f8600adf925938c139cd1a688f8 app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591 operation.awaiting_approval 13
+HANDOFF permission default
+HANDOFF model 2
+HANDOFF model 3
+HANDOFF model 4
+HANDOFF model 5
+HANDOFF model 6
+HANDOFF model 7
+HANDOFF model 8
+HANDOFF model 9
+HANDOFF model 10
+HANDOFF protected {"mode":"restore","session":"dd842f8600adf925938c139cd1a688f8","run":"8ff344c21163eb8380d892037ffc9c13","operation":"0143c9b95208145ebcc948edfb7c78a1","reason":"stale_edit_precondition","calls":10,"operationState":"failed","terminal":"run.failed","diagnostic":"file_version_conflict","totalTokens":1155,"sha256":"879c82039cf4079ee3c311c2dca3fd419e71094ebee90bc0ea86132b6c21c3ab"}
+XMIND GUEST PASS
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"app_0665f95125459988c26e426068692c74a13c5f0c0ca7a467507e6c382fe2a591","operation":"91e04f4020bc989bd1ffe4ca477b93bb"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"c3161403b91083b82e67d0f38b32b9f7","operation":"112f764c61d37ac7227a4e9d6ec9cb1b-0"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"5e87d2b4b6a0550c445746eae501bf78","operation":"2fcb66ceeb48d90cbb1ae98c6b86ba08"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"5222363bd38047008fd4f76ada678654","operation":"fa5d4c6106443f1505392d18cf9130e2"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"4aefcb0e3dd44f90a3998693de7f063f","operation":"a5a4972638fb893b1de41b4127219460"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"4aefcb0e3dd44f90a3998693de7f063f","operation":"6d830a536eb4cd712f0697358ccb66da"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"4aefcb0e3dd44f90a3998693de7f063f","operation":"36e51bd9e3c41b1e670f5af30d32982a"}
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"4aefcb0e3dd44f90a3998693de7f063f","operation":"e36057d89550892def4db43856bc8d0f"}
+EDGE REPAIR RECEIPTS ["Command · exit 1 · 2 arguments\nNode reported 1 test · 0 passed · 1 failed","Edited clamp.cjs","Command · exit 0 · 2 arguments\nNode reported 1 test · 1 passed · 0 failed","Command · exit 0 · 3 arguments\nNode reported 6 tests · 6 passed · 0 failed"]
+EDGE approve {"session":"dd842f8600adf925938c139cd1a688f8","run":"8ff344c21163eb8380d892037ffc9c13","operation":"0143c9b95208145ebcc948edfb7c78a1"}
+EDGE conflict {"phase":"live","mode":"restore","session":"dd842f8600adf925938c139cd1a688f8","run":"8ff344c21163eb8380d892037ffc9c13","operation":"0143c9b95208145ebcc948edfb7c78a1"}
+EDGE conflict {"phase":"reload","mode":"restore","session":"dd842f8600adf925938c139cd1a688f8","run":"8ff344c21163eb8380d892037ffc9c13","operation":"0143c9b95208145ebcc948edfb7c78a1"}

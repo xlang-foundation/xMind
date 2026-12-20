@@ -2888,10 +2888,12 @@ function operations(items){
         if(typeof plan.path!=='string'||!plan.path.trim()||typeof before!=='string'||typeof plan.after_content!=='string'||
           (item.tool==='create_file'&&before!==''))throw new Error('Invalid file snapshots');
         section.append(node('strong',plan.path));
-        if(item.tool==='create_file'&&item.state==='failed'){
+        if(item.state==='failed'){
           let receipt;
           try{receipt=JSON.parse(item.result_json);}catch{}
-          if(receipt?.reason==='creation_precondition_failed')
+          if(item.tool==='replace_file'&&receipt?.reason==='stale_edit_precondition')
+            section.append(node('p','Edit stopped. The file no longer matched the approved version. This edit was not applied. Review the current file before requesting another change.','file-conflict inspection-note'));
+          if(item.tool==='create_file'&&receipt?.reason==='creation_precondition_failed')
             section.append(node('p','Creation stopped. xMind could not confirm that the path was available. Check the current file and parent folder before trying again.','file-conflict inspection-note'));
         }
         diagnostic=syntaxReview(section,plan.path,before,plan.after_content);

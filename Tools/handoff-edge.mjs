@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 
 const original = "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));\n";
 
+const repaired = "module.exports = (value, min, max) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), value));\n";
+
 export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port = 56385, conflict, changeDuringReview } = {}) {
   const browser = await chromium.launch({
     channel: "msedge",
@@ -54,7 +56,6 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       await cdp.send("Fetch.enable", {patterns:["Request","Response"].map(requestStage =>
         ({urlPattern:"*/operations/*", requestStage}))});
     }
-    const repaired = "module.exports = (value, min, max) => Math.max(Math.min(min, max), Math.min(Math.max(min, max), value));\n";
     const allow = async (name, ...targets) => {
       await p
         .getByText("Review pending action", { exact: true })
@@ -103,7 +104,8 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
       console.log(
         (crossClient ? "EDGE attempt " : name === "Deny" ? "EDGE deny " : "EDGE approve ") + JSON.stringify({ session: active, run, operation }),
       );
-      if ((conflict === "delete" && name === "Allow deletion") ||
+      if ((conflict === "restore" && name === "Allow edit" && await section.locator("pre.before").textContent() === repaired) ||
+          (conflict === "delete" && name === "Allow deletion") ||
           (conflict === "recreate" && name === "Allow creation" && run !== first)) {
         await changeDuringReview(conflict);
       }
@@ -172,6 +174,8 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         const failure = p.locator("#run-failure");
         await failure.waitFor();
         assert.match(await failure.innerText(), /file changed or was busy/i);
+        const label={delete:"Delete created file",recreate:"Recreate deleted file",restore:"Restore previous contents"}[conflict];
+        assert.equal(await failure.locator(".restore-conflict").innerText(),label+" · clamp.cjs");
         assert.equal(await p.locator("#runs").inputValue(), run);
         await p.locator("#details-activity").click();
         const panel = p.locator("#operation-activity");
@@ -180,7 +184,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         const section = p.locator('#operations section[data-operation-id="' + lastEdit + '"]');
         const note = section.locator(".file-conflict");
         await note.waitFor();
-        assert.match(await note.innerText(), conflict === "delete" ? /Deletion stopped/ : /Creation stopped/);
+        assert.match(await note.innerText(), conflict === "restore" ? /Edit stopped/ : conflict === "delete" ? /Deletion stopped/ : /Creation stopped/);
         assert.ok((await section.innerText()).includes("clamp.cjs"));
         assert.equal(await section.locator(".operation-restore").count(), 0);
         console.log("EDGE conflict", JSON.stringify({phase, mode:conflict, session, run, operation:lastEdit}));
@@ -333,6 +337,7 @@ export async function handoffEdge(chromium, { nodePath = "/usr/bin/node", port =
         }
       } else {
         await allow("Allow edit", "clamp.cjs", before, after);
+        if (conflict === "restore") return await conflictNotice();
         console.log("EDGE RESTORE", action, lastEdit);
       }
     }
@@ -404,23 +409,24 @@ if (process.argv[2] === "--verify-restart") {
   console.log("HANDOFF MATCH external denial verified");
 } else if (process.argv[2] === "--verify-conflict") {
   const mode = process.argv[5];
-  assert.ok(["delete","recreate"].includes(mode));
+  assert.ok(["delete","recreate","restore"].includes(mode));
+  const restoring=mode==="restore";
   const protectedRows = rows(process.argv[3], "HANDOFF protected ");
   assert.equal(protectedRows.length, 1);
   const {session, run, operation} = protectedRows[0];
   assert.match(session, /^[a-f0-9]{32}$/);
   assert.match(run, /^[a-f0-9]{32}$/);
   assert.match(operation, mode === "delete" ? /^[a-f0-9]{32}-0$/ : /^[a-f0-9]{32}$/);
-  const expected = (mode === "delete" ? original : "") + "// Independent developer change while review is open.\n";
-  assert.deepEqual(protectedRows[0], {mode, session, run, operation, calls:2,
-    reason:mode === "delete" ? "removal_precondition_failed" : "creation_precondition_failed",
-    operationState:"failed", terminal:"run.failed", diagnostic:"file_version_conflict", totalTokens:223,
+  const expected = (restoring ? repaired : mode === "delete" ? original : "") + "// Independent developer change while review is open.\n";
+  assert.deepEqual(protectedRows[0], {mode, session, run, operation, calls:restoring ? 10 : 2,
+    reason:restoring ? "stale_edit_precondition" : mode === "delete" ? "removal_precondition_failed" : "creation_precondition_failed",
+    operationState:"failed", terminal:"run.failed", diagnostic:"file_version_conflict", totalTokens:restoring ? 1155 : 223,
     sha256:createHash("sha256").update(expected).digest("hex")});
   const approvals = rows(process.argv[4], "EDGE approve ");
-  assert.equal(approvals.length, mode === "delete" ? 2 : 3);
+  assert.equal(approvals.length, restoring ? 9 : mode === "delete" ? 2 : 3);
   assert.ok(approvals.every(a => a.session === session));
   assert.equal(new Set(approvals.map(a => a.operation)).size, approvals.length);
-  assert.equal(new Set(approvals.map(a => a.run)).size, approvals.length);
+  assert.equal(new Set(approvals.map(a => a.run)).size, restoring ? 6 : approvals.length);
   assert.deepEqual(approvals.at(-1), {session, run, operation});
   assert.deepEqual(rows(process.argv[4], "EDGE conflict "),
     ["live","reload"].map(phase => ({phase, mode, session, run, operation})));

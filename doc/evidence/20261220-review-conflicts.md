@@ -88,3 +88,66 @@ for platform in mac linux; do
   done
 done
 ```
+
+## Restoring a previous version after a repair
+
+Replay 1077 used external headless Edge 159 on the Mac, Default access
+and the controlled TLS model from the [repair exercise](20261220-repair-handoff.md).
+In the restore trial xMind created the function, removed and recreated
+it, ran the tests, reproduced the reversed-bounds failure, fixed it and
+ran all six tests successfully. Edge opened Restore previous contents.
+The driver checked both snapshots, appended a developer comment while
+approval was pending and only then allowed the restore.
+
+| Action | Mac ARM64 | Linux ARM64 guest |
+| --- | --- | --- |
+| Restore the version before the repair | [Receipt](20261220-mac-review-restore.receipts) | [Receipt](20261220-linux-review-restore.receipts) |
+| Delete a created file | [Receipt](20261220-mac-review-delete.receipts) | [Receipt](20261220-linux-review-delete.receipts) |
+| Recreate a deleted file | [Receipt](20261220-mac-review-recreate.receipts) | [Receipt](20261220-linux-review-recreate.receipts) |
+
+All six attempts preserved the exact developer bytes. The failed run
+identified the action and file. Activity explained why the operation
+stopped, both live and after reload. CLI diagnostic watch gave the
+conflict reason without a filename in its terminal payload. The restore
+trial recorded nine operations in six turns, ten model calls and 1,155
+fixture tokens. The final undo made no model calls. A separate Node
+process passed all six tests against the preserved file on each system.
+
+Use the same Mac invocation with the final argument `restore`. Linux
+contracts now include `handoff-restore`. The renderer SHA-256 was
+5c3ecaec06cdb930a83cbcfe4883bd27b502fac87d3095ab098406dba72c20fa.
+To verify the recorded IDs, counts, outcomes and digests, run
+
+```sh
+for platform in mac linux; do
+  for action in delete recreate restore; do
+    record="doc/evidence/20261220-$platform-review-$action.receipts"
+    node Tools/handoff-edge.mjs --verify-conflict "$record" "$record" "$action" || exit 1
+  done
+done
+```
+
+## Regression and live Stop check
+
+Mac browser and extension suites passed 1,259 tests. The 0.1.163 editor
+checks passed 561 tests each on Linux ARM64 and emulated Linux x64. No
+tests were skipped. The first Mac renderer assertion checked the entire
+operation including its raw receipt. The corrected check verifies that
+the warning excludes arbitrary receipt text while keeping the original
+receipt available for inspection.
+
+In external headless Edge on the Mac, Default access, Vue benchmark,
+CantorServe gpt-oss-120b-4080x2, session `a701478eb7fb523a298d8bf05c913fe3`:
+
+- Run `493e14bd081e4b269bb7b38269b756f0` asked for a Vue explanation
+  without tools. Send to cleared draft took 132 ms. After the call started,
+  the driver waited 1.4 s and verified the selected run was running.
+  Stop to disabled or hidden took 16 ms. Stop to hidden took 798 ms.
+  Reload confirmed the same selection. Events 137930–137936 recorded one
+  call and cancellation. This single local measurement establishes
+  neither a percentile nor remote cancellation.
+- A fresh Edge context reopened the same session. Run
+  `a10022d2bcf94f9a904e43826de21394` requested the root TypeScript target
+  and module. Events 137937–137944 recorded one new model call, HTTP 503
+  and failure. Edge displayed 44.99 s. Neither run created an operation.
+  The benchmark status and diff hashes were unchanged.

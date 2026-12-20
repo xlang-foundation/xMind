@@ -90,7 +90,7 @@ if (driver === "--mac") {
 
   try {
     const { promise, resolve } = Promise.withResolvers();
-    const conflict = ["handoff-delete", "handoff-recreate", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit"].includes(mode) ? mode.slice(8) : undefined;
+    const conflict = ["handoff-delete", "handoff-recreate", "handoff-restore", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit"].includes(mode) ? mode.slice(8) : undefined;
     const changed = Promise.withResolvers();
     const reader = bridge.read(resolve, undefined, conflict ? changed.resolve : undefined);
     await Promise.race([

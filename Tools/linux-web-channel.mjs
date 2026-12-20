@@ -34,7 +34,7 @@ export function channel(input, output, guest = false, liveBuild = false, receipt
     async read(ready, restart, reviewChange) {
       for await (const line of lines) {
         if (line === "stop" && guest) break;
-        if (guest && reviewChange && (line === "review-delete" || line === "review-recreate" || line === "review-cli-deny" || line === "review-crash")) {
+        if (guest && reviewChange && (line === "review-delete" || line === "review-recreate" || line === "review-restore" || line === "review-cli-deny" || line === "review-crash")) {
           await reviewChange(line.slice(7));
           output.write("review-changed\n");
           continue;

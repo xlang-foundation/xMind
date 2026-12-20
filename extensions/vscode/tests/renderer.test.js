@@ -2551,6 +2551,22 @@ test('composer stages workspace file references safely and clears them only afte
 test('graph join summary keeps full observed outputs expandable without fabricated aggregate metrics',()=>{
  const r=renderer(),doc=r.dom.window.document;r.send({type:'transcript',history:[{role:'assistant',data:{source:'graph_join',graph_id:'fixture.read',content:'Raw joined JSON text',nodes:[{id:'read',state:'completed',output:{content:'Observed fixture bytes'}}]}}]});const card=doc.querySelector('#history .message');assert.ok(card.textContent.includes('Completed graph fixture.read.'));assert.equal(card.querySelector('.metrics'),null);assert.equal(card.querySelector('details').open,false);assert.ok(card.querySelector('pre').textContent.includes('Observed fixture bytes'));assert.equal(card.querySelector('.markdown'),null);r.dom.window.close();
 });
+test('Activity distinguishes stale edit receipts from uncertain or unrelated failures',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const item={...patchFixture('add'),tool:'replace_file',arguments_json:JSON.stringify({path:'src/a.js',before_content:'a',after_content:'b'})};
+  for(const [state,reason,show] of [['failed','stale_edit_precondition',true],
+    ['failed','creation_precondition_failed',false],['uncertain','stale_edit_precondition',false]]){
+   r.send({type:'operations',operations:[{...item,state,result_json:JSON.stringify({reason,message:'PRIVATE'})}]});
+   const note=doc.querySelector('#operations .file-conflict');
+   assert.equal(!!note,show);
+   if(show){
+    assert.match(note.textContent,/Edit stopped.*not applied.*Review the current file/);
+    assert.doesNotMatch(note.textContent,/PRIVATE|Creation stopped/);
+   }
+  }
+ }finally{r.dom.window.close();}
+});
 test('creation conflicts show guidance only for a confirmed failed attempt',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

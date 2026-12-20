@@ -253,23 +253,24 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       console.error("HANDOFF CLI DENY", JSON.stringify({session,run:first,operation:creation}));
       return;
     }
-    assert.ok(!conflict && ["delete", "recreate"].includes(mode));
+    assert.ok(!conflict && ["delete", "recreate", "restore"].includes(mode));
     const db = new DatabaseSync(local?.db ?? "/tmp/state.sqlite", {readOnly:true});
     try {
       const rows = db.prepare("select id,run_id,tool,arguments from operations where state='awaiting_approval'").all();
       assert.equal(rows.length, 1);
       const op = rows[0], plan = JSON.parse(op.arguments);
-      const removing = mode === "delete";
-      assert.equal(op.tool, removing ? "patch_file" : "create_file");
+      const removing = mode === "delete", restoring = mode === "restore";
+      const before = restoring ? fixed : removing ? source : "";
+      assert.equal(op.tool, restoring ? "replace_file" : removing ? "patch_file" : "create_file");
       assert.equal(plan.path, "clamp.cjs");
-      assert.equal(plan.before_content, removing ? source : "");
+      assert.equal(plan.before_content, before);
       assert.equal(plan.after_content, removing ? "" : source);
-      assert.equal(calls, 2);
+      assert.equal(calls, restoring ? 10 : 2);
       const suffix = "// Independent developer change while review is open.\n";
-      const expected = (removing ? source : "") + suffix;
-      if (removing) {
-        assert.equal(plan.action, "delete");
-        assert.equal(readFileSync(file, "utf8"), source);
+      const expected = before + suffix;
+      if (removing || restoring) {
+        if (removing) assert.equal(plan.action, "delete");
+        assert.equal(readFileSync(file, "utf8"), before);
         appendFileSync(file, suffix, {flag:constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW});
       } else {
         writeFileSync(file, expected, {flag:"wx"});
@@ -316,14 +317,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const {mode, expected, run, operation, tool} = conflict;
     const row = db.prepare("select state,result from operations where run_id=? and id=?").get(run, operation);
     assert.equal(row.state, "failed");
-    const reason = mode === "delete" ? "removal_precondition_failed" : "creation_precondition_failed";
+    const restoring = mode === "restore";
+    const reason = restoring ? "stale_edit_precondition" : mode === "delete" ? "removal_precondition_failed" : "creation_precondition_failed";
     assert.equal(JSON.parse(row.result).reason, reason);
     const [event] = db.prepare("select payload from events where run_id=? and kind='run.failed'").all(run);
-    assert.equal(JSON.parse(event.payload).reason, "file_version_conflict");
+    assert.deepEqual(JSON.parse(event.payload),{reason:"file_version_conflict",restore_action:mode,restore_path:"clamp.cjs"});
     const count = mode === "delete" ? 2 : 3;
-    assert.equal(db.prepare("select count(*) n from operations").get().n, count);
-    assert.equal(db.prepare("select count(*) n from runs").get().n, count);
-    assert.equal(calls, 2);
+    assert.equal(db.prepare("select count(*) n from operations").get().n, restoring ? 9 : count);
+    assert.equal(db.prepare("select count(*) n from runs").get().n, restoring ? 6 : count);
+    assert.equal(calls, restoring ? 10 : 2);
     const host = await readTurnOutcomes({
       program, port:Number(port), token:auth, workspace:root,
       checkpoint:{run_id:run, session_id:session}, terminal:"run.failed",
@@ -336,7 +338,15 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     const [usage] = await cli([...scoped, "usage", session, "--diagnostics", "--json"]);
     assert.equal(usage.turns.at(-1).run_id, run);
     assert.equal(usage.turns.at(-1).failure_reason, "file_version_conflict");
-    assert.equal(usage.summary.total.value, 223);
+    assert.equal(usage.summary.total.value, restoring ? 1155 : 223);
+    assert.equal(usage.turns.at(-1).requests.length,0);
+    assert.ok(!JSON.stringify(replay.at(-1)).includes("clamp.cjs"));
+    if (restoring) {
+      assert.equal(readFileSync(file,"utf8"),expected);
+      const rerun=spawnSync(node,["--test","clamp.test.cjs","reversed.test.cjs"],{cwd:root,encoding:"utf8",timeout:10000});
+      assert.equal(rerun.status,0);
+      assert.match(rerun.stdout,/pass 6\b/);
+    }
     assert.equal(readFileSync(file, "utf8"), expected);
     assert.equal(readFileSync(root + "/clamp.test.cjs", "utf8"), test);
     assert.equal(readFileSync(root + "/reversed.test.cjs", "utf8"), reversed);
