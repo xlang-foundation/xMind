@@ -237,6 +237,7 @@ inline SingleSave single_save_limit(std::string_view prompt){
             if(phrase=="make one small edit and stop"||phrase=="make one edit and stop"||
                phrase=="stop after one edit"||phrase=="stop after the first edit"||
                phrase=="stop after this edit"||phrase=="stop after this single edit"||
+               phrase=="stop after that edit"||phrase=="stop after that single edit"||
                phrase=="stop after a single edit"||phrase=="stop after one small edit"||
                phrase=="make a single edit and stop")return SingleSave::edit;
             if(phrase.ends_with(" for now"))phrase.resize(phrase.size()-8);

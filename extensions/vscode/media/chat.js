@@ -4002,11 +4002,12 @@ function finishSend(message){
         if(active)checkReceipt=draft.checkReceipt;
       }
       if(draft.text!==submitted.prompt){refreshSendControl();return;}
-      draft.rejectedDraft=!draft.checkReceipt&&['queue_full','busy','rejected'].includes(message.rejection);
+      draft.rejectedDraft=!draft.checkReceipt&&['queue_full','queue_missing','busy','rejected'].includes(message.rejection);
       if(active)rejectedDraft=draft.rejectedDraft;
       draft.notice=message.queueCancelled?queueCancellationNotice
         :draft.checkReceipt?receiptNotice(draft.checkReceipt)
         :message.rejection==='queue_full'?'Queue full. Your prompt was not queued. Wait for space or cancel a queued prompt, then try again.'
+        :message.rejection==='queue_missing'?'Queue unavailable. Your draft is kept. Copy it, reconnect to xMind and check the conversation before sending again.'
         :message.rejection==='busy'?'Workspace busy. Your prompt was not sent. Wait for a run to finish, then try again.'
         :message.rejection==='rejected'?'xMind rejected this prompt. Your draft is kept. Review the error before retrying.'
         :submitted.queue?'Queue unconfirmed. Check the queue and conversation before retrying.'

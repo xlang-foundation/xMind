@@ -4299,6 +4299,24 @@ test('an accepted editor prompt binds the turn clock before initial status polli
  }finally{win.close();}
 });
 
+test('missing queue keeps the prompt and explains how to reconnect',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document;
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session'}],selected:'s'});
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  const prompt=doc.getElementById('prompt');
+  prompt.value='Inspect source';prompt.dispatchEvent(new win.Event('input'));
+  doc.getElementById('send').click();
+  const sent=r.posted.at(-1);assert.equal(sent.type,'send');
+  r.send({type:'submission-result',ticket:sent.ticket,accepted:false,rejection:'queue_missing'});
+  const notice=doc.getElementById('submission-notice');
+  assert.equal(prompt.value,'Inspect source');assert.ok(!notice.hidden);
+  assert.match(notice.textContent,/draft is kept.*reconnect.*check the conversation/i);
+  assert.equal(r.posted.filter(m=>m.type==='send').length,1);
+ }finally{win.close();}
+});
+
 for(const queued of [false,true])test('undo after a lost '+(queued?'Queue':'Send')+' acknowledgement checks the original ID without replacing a newer draft',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
  const edit=text=>{prompt.value=text;prompt.dispatchEvent(new win.Event('input'));};

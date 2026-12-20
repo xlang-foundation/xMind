@@ -415,7 +415,10 @@ class BackendClient {
     if(dispatched&&!rejected)return;
     const cleared=await clear();
     if(dispatched&&cleared){
-      error.rejection=error.capacityFull?(queue?'queue_full':'busy'):'rejected';
+      // A missing binding and a missing session share a 404. Never replay
+      // the POST against a newly selected connection or session.
+      error.rejection=error.capacityFull?(queue?'queue_full':'busy'):
+        queue&&error.status===404?'queue_missing':'rejected';
       if(error.capacityFull)error.message=queue
         ?'The queue is full. Your draft is kept. Wait for space or cancel a queued prompt, then try again.'
         :'The workspace is busy. Your draft is kept. Wait for the active run to finish, then send again.';

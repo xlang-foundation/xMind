@@ -1034,6 +1034,18 @@ test('lost queue acknowledgement is recovered through a read after restart, even
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
+test('missing inbox resource keeps the draft retryable without replaying a POST',async()=>{
+ const store=submissionStore(),calls=[];
+ const client=new BackendClient('http://localhost:8765',()=>token,async(url,options)=>{
+  calls.push(options.method);
+  return new Response('{"detail":"Resource not found"}',{status:404});
+ });
+ client.bindTurnStore('posix-local-file-v1:1:2',store);
+ await assert.rejects(client.enqueueSessionInput('saved','Build','one'),{status:404,rejection:'queue_missing'});
+ assert.equal(store.records.size,0);
+ assert.deepEqual(calls,['POST']);
+});
+
 test('queue rejection releases its identity and confirmed cancellation clears only the matching receipt',async()=>{
  const store=submissionStore(),scope='posix-local-file-v1:1:2';
  let mode='refused';

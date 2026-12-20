@@ -1623,11 +1623,14 @@ int main() {
     for(auto task:{"Fix bitcount.cpp. Make one small edit and stop. We will add tests next.",
                    "Please stop after one edit!","STOP AFTER THE FIRST EDIT","Make a single edit and stop.",
                    "Read lines 207–220 of dep.ts. Fix the count. Stop after this single edit.",
-                   "Please stop after this edit.", "Stop after a single edit.", "Stop after one small edit."})
+                   "Please stop after this edit.", "Stop after a single edit.", "Stop after one small edit.",
+                   "Edit only util.hpp. Inline the function. Stop after that single edit.",
+                   "Please stop after that edit."})
         assert(single_save_limit(task)==SingleSave::edit);
     for(auto task:{"Do not stop after one edit.","Make one edit and stop?","Explain 'stop after one edit'.",
                    "Make one edit and stop the server.","Fix this. Run tests.",
-                   "Do not stop after this single edit.", "Stop after this edit?", "Stop after this edit and run tests."})
+                   "Do not stop after this single edit.", "Stop after this edit?", "Stop after this edit and run tests.",
+                   "Do not stop after that single edit.", "Stop after that edit?", "Stop after that edit and build."})
         assert(single_save_limit(task)==SingleSave::none);
     auto single=searched;
     single.tools={{"edit_file","edit","{}"},{"read_file","read","{}"},{"run_command","run","{}"},
