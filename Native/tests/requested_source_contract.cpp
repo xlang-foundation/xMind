@@ -129,6 +129,21 @@ int main() {
                          {MessageRole::assistant,"",{{"build","create_file",R"({"path":"Makefile"})"}}},
                          {MessageRole::tool,R"({"error":{"code":"target_exists"}})",{},"build"},
                          {MessageRole::user,draft},{MessageRole::user,draft}};
+        assert(RecoveryInspection::resumes_edit(replay));
+        assert(!RecoveryInspection::resumes_edit(initial));
+        auto otherTask=replay;
+        otherTask.messages[1].content="A different task";
+        assert(!RecoveryInspection::resumes_edit(otherTask));
+        otherTask=replay;
+        otherTask.messages.back().content="Explain this text: "+draft;
+        assert(!RecoveryInspection::resumes_edit(otherTask));
+        otherTask=replay;
+        otherTask.messages.back().content+="\n\nOriginal request\nAnother task";
+        assert(!RecoveryInspection::resumes_edit(otherTask));
+        otherTask=replay;
+        otherTask.messages[2].tool_calls[0].name="read_file";
+        otherTask.messages[4].tool_calls[0].name="list_files";
+        assert(!RecoveryInspection::resumes_edit(otherTask));
         const auto names=guard.targets(replay);
         assert((names==std::vector<std::string>{"Makefile","sample.cpp"}));
         WorkspaceListing listed;

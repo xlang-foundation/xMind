@@ -739,6 +739,7 @@ class PosixAgent final : public RunExecutor {
             const auto context = public_provider(captured.profile);
             auto input_limit = captured.provider.max_input_tokens();
             bool recovered_input_limit = false;
+            bool resumed_edit = false;
             cantorserve::ActionRetry repair;
             std::optional<BrowserEvidence> browser;
             std::optional<SourceObservation> requested_page;
@@ -880,6 +881,7 @@ class PosixAgent final : public RunExecutor {
                     }
                     request.messages.push_back(std::move(projected));
                 }
+                if(turn==0)resumed_edit=RecoveryInspection::resumes_edit(request);
                 withhold_prior_browser_results(request);
                 if(turn==0 && request.messages.back().role==MessageRole::user){
                     browser_reads.requested=policy.edit_target;
@@ -1334,7 +1336,7 @@ class PosixAgent final : public RunExecutor {
                 scope.recovering_provider_input_limit = recovered_input_limit;
                 const bool small_context = input_limit && *input_limit <= 4096;
                 ordered_reads.omit_prior_pages(request);
-                if(recovered_input_limit&&!small_context)compact_prior_inspections(request);
+                if((recovered_input_limit || resumed_edit) && !small_context)compact_prior_inspections(request);
                 bound_historical_file_reads(request, nullptr, nullptr, small_context, small_context ? &scope : nullptr);
                 command_replay.annotate_latest_exit(request,correcting_report);
                 request.messages.front().content+=ordered_reads.guidance();

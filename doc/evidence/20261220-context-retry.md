@@ -164,3 +164,56 @@ and for linux-xmind1531 was
 The regular Mac service on port 56384 matched xmind1526 after restart
 (`aecdb781629bd66f6636b9c8b63b143ba3a81ea1ca76de9534342bbe16e57b71`).
 Edge connected with the benchmark selected and Send enabled.
+
+## Keeping obsolete reads out of recovery requests
+
+Mac trial ct1643 reproduced a restart regression. The first follow-up
+sent 9,078 UTF-8 bytes of messages and included the old documentation
+from before the edit. The earlier rejection had already removed that
+inspection from the model view. The retry flag belonged to the old run.
+
+The POSIX agent now recognizes the recovery draft when its original
+request matches an earlier user turn with an edit or create proposal.
+Only identical repeat drafts can intervene. This match controls history
+projection only. It grants no access and does not establish that the
+proposal succeeded. Existing compaction replaces eligible prior read
+groups over the combined 1,024-byte threshold with a source digest.
+It leaves the current turn intact. It can omit multiple old inspection
+groups, including reads unrelated to the changed file.
+
+Repeat the restart scenario above with both context sizes. Mac Edge
+drove both targets against a controlled TLS peer. Each test verifies
+the original tool receipt in SQLite and the absence of its obsolete
+text in all three follow-up requests. It also checks the prior answer,
+source digest, workspace instructions, remaining plan, offline edit,
+a fresh file read, a separate command approval, CLI request counts
+of 2, 5 and 3, and an independent rerun of six tests.
+
+| Runtime | Injected limit | Trial | Session | First follow-up bytes |
+| --- | ---: | --- | --- | ---: |
+| Mac ARM64 | 3072 | ct1648 | 8fd3e437fc82aea255e615200b7cb3d1 | 4752 |
+| Linux ARM64 | 3072 | ct1649 | 709ab86137df208acb66fa7bf7b35814 | 4300 |
+| Mac ARM64 | 8192 | ct1650 | 1a2e65a26d5343f277112b14afec4974 | 4752 |
+| Linux ARM64 | 8192 | ct1651 | d258bec497282f5377ccbe905e1c813e | 4300 |
+
+The test executable hashes were
+`0fe4672d28da1f49e95631e06fccecac23812e8b2ae62bc8b84a11ac60657b6c`
+on Mac and
+`18a601c14baf2375b3328eb2af94839c5b952356525a9cdb1932726c54aabb2f`
+on Linux. Input inventories matched. Before the SQLite assertion was
+added, ct1645 and ct1647 passed the behavioral checks. The ct1647
+wrapper's final plain-text size lookup missed ANSI-colored output.
+The guest and journal passed. The final runs retained the colored
+lines and checked the guest and journal separately.
+
+This covers the generated recovery draft and deterministic history
+projection. It does not demonstrate model-generated checkpoints. The
+existing Mac service used its previous binary in provider1642. The live
+model list returned HTTP 504 locally after 30,489 ms. Edge retained Send
+and the selected model. No live inference was attempted in that probe.
+
+The requested-source C++ contract passed on Mac and in the Linux ARM64
+guest (ct1653). It includes an unrelated original task, quoted draft,
+duplicate divider, read-only history, missing history and repeated valid
+drafts. The initial ct1652 compile failed on a duplicate test variable
+name. Renaming that variable fixed the build.

@@ -1791,6 +1791,33 @@ inline std::optional<std::string> requested_turn_source(const ModelRequest& requ
 class RecoveryInspection {
     bool pending_=false;
 public:
+    // A follow-up may arrive in a fresh process. Rebuild the compact view
+    // from the saved task, never from a model assertion or a path in the draft.
+    static bool resumes_edit(const ModelRequest& request){
+        constexpr std::string_view lead="Continue the unfinished work from the interrupted turn. Check the current workspace first. "
+            "Preserve existing changes and do not repeat completed actions. ";
+        constexpr std::string_view divider="\n\nOriginal request\n";
+        const auto& history=request.messages;
+        if(history.empty() || history.back().role!=MessageRole::user)return false;
+        const std::string_view prompt=history.back().content;
+        if(!prompt.starts_with(lead))return false;
+        const auto split=prompt.find(divider,lead.size());
+        if(split==prompt.npos)return false;
+        const auto original=prompt.substr(split+divider.size());
+        if(original.empty() || original.find(divider)!=original.npos)return false;
+        bool edit=false;
+        for(auto it=history.rbegin()+1;it!=history.rend();++it){
+            if(it->role==MessageRole::user){
+                if(it->content==original)return edit;
+                if(it->content!=prompt)return false;
+            }
+            if(it->role==MessageRole::assistant)
+                for(const auto& call:it->tool_calls)
+                    if(call.name=="edit_file" || call.name=="create_file")edit=true;
+        }
+        return false;
+    }
+
     void begin(std::string_view prompt){
         pending_=prompt.starts_with("Continue the unfinished work from the interrupted turn. Check the current workspace first. ");
     }

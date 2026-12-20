@@ -49,6 +49,9 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
       if(restartPlan&&phase>=6){
         const prompt=messages.filter(m=>m.role==="user").at(-1).content;
         assert.ok(held&&system.includes(code));
+        assert.ok(!history.includes("Historical documentation"),"obsolete inspection restored after restart");
+        assert.match(system,/"source_groups_sha256":"[a-f0-9]{64}"/);
+        assert.ok(history.includes(oldRead),"earlier answer lost");
         assert.match(prompt,/Last plan .*3 of 4 · Run tests → Report results/);
         assert.match(prompt,/1 file change recorded/);
         assert.match(prompt,/cancelled before approval/);
@@ -129,6 +132,8 @@ export function contextPeer(root,local,source,original,replacement,node,restartP
     async audit(db,calls,cli,scoped){
       if(restartPlan){
         assert.equal(phase,9);assert.equal(calls,10);
+        const originals=db.prepare("select payload from messages where role='tool'").all();
+        assert.ok(originals.some(row=>row.payload.includes("Historical documentation")),"saved inspection lost");
         const runs=db.prepare("select id,session_id,state from runs order by rowid").all();
         assert.deepEqual(runs.map(r=>r.state),["completed","failed","completed"]);
         assert.equal(new Set(runs.map(r=>r.session_id)).size,1);
