@@ -82,7 +82,7 @@ if [[ ${7:-} == --contracts ]]; then
     trap 'for part in key crt catalogue.cpio catalogue-add git-bin;do if [[ -f "$tag.$part" && ! -L "$tag.$part" ]];then unlink "$tag.$part";fi;done' EXIT
     "${OPENSSL:-openssl}" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
       -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$tag.key" -out "$tag.crt"
-    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-discovery handoff-http-write handoff-stop-command handoff-cpp;do
+    for mode in catalogue retry-time handoff handoff-switch handoff-guidance handoff-nested handoff-checkout handoff-worktree handoff-origin handoff-resume handoff-delete handoff-recreate handoff-restore handoff-cli-deny handoff-crash handoff-crash-edit handoff-crash-command handoff-context handoff-context-restart handoff-discovery handoff-http-write handoff-stop-command handoff-cpp;do
       if [[ $mode == handoff-cpp && ${EDGE_TEST_CPP:-} != 1 ]];then continue;fi
       if [[ $mode != handoff* ]];then
         peer=receipt-outage.mjs
@@ -112,7 +112,9 @@ if [[ ${7:-} == --contracts ]]; then
       tar --format=newc -cf "$tag.catalogue-add" -s ",^$tag.key$,outage.key," -s ",^$tag.crt$,outage.crt," \
         -s ",^$tag.catalogue-check$,catalogue-check," -s ",^$tag.crash$,crash-after-write," -s ",^$tag.switch$,workspace-check," -s ",^$tag.resume$,resume-check," "$tag.key" "$tag.crt" "${marker[@]}" -C "$tools" "$peer" linux-web-guest.mjs linux-web-channel.mjs application-client-v1.mjs
       cat "$tag.cpio" "$tag.catalogue-add" > "$tag.catalogue.cpio"
-      if [[ $mode == handoff-context ]];then
+      if [[ $mode == handoff-context-restart ]];then
+        tar --format=newc -cf - -s ',^context-handoff.mjs$,context-restart.mjs,' -C "$tools" context-handoff.mjs >>"$tag.catalogue.cpio"
+      elif [[ $mode == handoff-context ]];then
         tar --format=newc -cf - -C "$tools" context-handoff.mjs >>"$tag.catalogue.cpio"
       fi
       if [[ $mode == handoff-discovery ]];then
@@ -151,7 +153,7 @@ if [[ ${7:-} == --contracts ]]; then
       fi
       node "$tools/linux-web-edge.mjs" "$d/$base.vm" "$image" "$d/$tag.catalogue.cpio" "$mode" >"$tag.$mode.result" 2>"$tag.$mode.console"
       grep -F 'XMIND GUEST PASS' "$tag.$mode.console"
-      if [[ $mode == handoff-context ]];then
+      if [[ $mode == handoff-context* ]];then
         grep -F 'CONTEXT EDGE PASS' "$tag.$mode.result"
         grep -F 'CONTEXT JOURNAL PASS' "$tag.$mode.console"
       fi

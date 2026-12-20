@@ -612,9 +612,9 @@ function showInterruptedReply(card,runId,data){
 // The agent's phase selection is intent. Only tool receipts establish outcomes.
 const workPhases=new Map(Object.entries({inspect:'Inspect source',design:'Design changes',edit:'Edit files',
   build:'Build',test:'Run tests',debug:'Debug',run:'Run project',browser:'Check in browser',review:'Review',report:'Report results'}));
-let workOwner,workView,workRevision=0,workTerminal=false;
+let workOwner,workView,workPosition,workRevision=0,workTerminal=false;
 function clearWorkPlan(){
-  workView?.remove();workView=undefined;workRevision=0;workTerminal=false;workOwner=undefined;
+  workView?.remove();workView=undefined;workPosition=undefined;workRevision=0;workTerminal=false;workOwner=undefined;
 }
 function observeWorkPlan(message){
   if(['workspace-clear','reset-run','user'].includes(message.type)){clearWorkPlan();return;}
@@ -636,6 +636,7 @@ function observeWorkPlan(message){
      !Array.isArray(steps)||steps.length<2||steps.length>8||!steps.every(step=>workPhases.has(step))||
      !Number.isSafeInteger(current)||current<1||current>steps.length)return;
   workRevision=revision;
+  workPosition={steps:steps.slice(),current};
   if(!workView){
     workView=node('details',undefined,'work-plan');workView.id='work-plan';workView.open=!workTerminal;
     (byId('activity-running')||byId('run-activity')).before(workView);
@@ -651,6 +652,7 @@ function observeWorkPlan(message){
     return row;
   }));
   if(workTerminal)settleWorkPlan();
+  if(failedRun===workOwner)syncFollowUp();
 }
 function settleWorkPlan(){
   workTerminal=true;
@@ -2276,6 +2278,7 @@ function recoverySummary(actions){
 const recoveryLead='Continue the unfinished work from the interrupted turn. Check the current workspace first. '+
   'Preserve existing changes and do not repeat completed actions. ';
 const recoveryDivider='\n\nOriginal request\n';
+const cancelledCommandNotice='The pending command was cancelled before approval. Verify the current files before proposing it again.';
 function recoveryTask(text){
   // Replace only complete generated summaries. Preserve any added instructions.
   const count=/^[1-9]\d* (?:file changes? recorded|failed browser checks?|interrupted commands?|commands? with (?:failing tests|no tests run|cancelled tests|skipped or todo tests)|commands? exited (?:0|nonzero))$/;
@@ -2284,6 +2287,14 @@ function recoveryTask(text){
     const split=text.indexOf(recoveryDivider,recoveryLead.length);
     if(split<0)break;
     let header=text.slice(recoveryLead.length,split);
+    if(header.endsWith('\n'+cancelledCommandNotice)){
+      const plan=header.slice(0,-cancelledCommandNotice.length-1).match(/\nLast plan \(intent only\) · ([1-8]) of ([2-8]) · ([^\n]+)$/);
+      if(!plan)break;
+      const phases=plan[3].split(' → ');
+      if(phases.length!==Number(plan[2])-Number(plan[1])+1||
+         !phases.every(label=>[...workPhases.values()].includes(label)))break;
+      header=header.slice(0,plan.index);
+    }
     for(const notice of [noExitAfterEdit,noExitAfterCompiler]){
       if(header.endsWith('\n'+notice)){
         header=header.slice(0,-notice.length-1);
@@ -2303,14 +2314,30 @@ function followUpText(){
   const source=failedPrompts.get(failedRun);
   if(!source?.followUp||source.key!==draftKey||byId('runs').value!==failedRun||
      failedActionList?.dataset.followUp!=='true')return;
-  const actions=recordedActions(failedRun);
+  let actions=recordedActions(failedRun);
+  let resume='';
+  if(failedActionList.dataset.restart==='true'){
+    if(workOwner!==failedRun||!workTerminal||!workPosition)return;
+    const items=currentOperations.filter(item=>item.run_id===failedRun);
+    if(items.length!==actions.length)return;
+    const pending=items.at(-1);
+    // Recovery cancels proposals without dispatch. Never treat an approved,
+    // executing, uncertain or otherwise unverified command as unstarted.
+    if(pending?.tool!=='run_process'||pending.state!=='cancelled'||pending.decision_actor||
+       pending.result_json!=='{}'||actions.at(-1)?.[0]!==pending.id)return;
+    actions=actions.slice(0,-1);
+    const {steps,current}=workPosition;
+    const remaining=steps.slice(current-1).map(step=>workPhases.get(step)).join(' → ');
+    resume='\nLast plan (intent only) · '+current+' of '+steps.length+' · '+remaining+
+      '\n'+cancelledCommandNotice;
+  }
   // Keep tool strings, paths and provider messages out of the next request.
   if(!actions.length||!actions.every(([id])=>{
     const f=operationRows.get(id).facts;
     return !f.unresolved&&(f.changed||Number.isSafeInteger(f.exit));
   }))return;
   const timing=recoveryTiming(actions);
-  const text=recoveryLead+recoverySummary(actions)+(timing?'\n'+timing:'')+recoveryDivider+recoveryTask(source.text);
+  const text=recoveryLead+recoverySummary(actions)+(timing?'\n'+timing:'')+resume+recoveryDivider+recoveryTask(source.text);
   if(text.length<=262144)return text;
 }
 function syncFollowUp(){
@@ -2338,7 +2365,7 @@ function syncFailedActions(){
   if(!failedRun||!failedActionList)return;
   const actions=recordedActions(failedRun);
   const signature=JSON.stringify(actions.map(([id,label])=>[id,label,operationRows.get(id).facts]));
-  if(failedActionKey===signature)return;
+  if(failedActionKey===signature){syncFollowUp();return;}
   failedActionKey=signature;
   const reason=byId('run-failure').querySelector('[data-execution-fallback]');
   if(reason){
@@ -2690,8 +2717,9 @@ function runFailure(data,runId,seq){
   failedActionList=node('section');failedActionList.hidden=true;
   // Drafting is local. The user reviews confirmed actions before choosing
   // whether to send. Preserve the normal auth, policy and quota guidance.
+  failedActionList.dataset.restart=String(data?.reason==='server_restart');
   failedActionList.dataset.followUp=String(
-    ['provider_timeout','provider_incomplete_action','provider_transport_error'].includes(data?.reason)||
+    ['server_restart','provider_timeout','provider_incomplete_action','provider_transport_error'].includes(data?.reason)||
     (data?.reason==='provider_http_error'&&[408,500,502,503,504].includes(status)));
   failedActionList.dataset.reason=data?.reason==='provider_timeout'?'Run failed. '+providerTimeoutDetails(data):
     data?.reason==='provider_incomplete_action'?'Incomplete model response. Run failed.':'Run failed.';

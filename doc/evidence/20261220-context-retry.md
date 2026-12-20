@@ -69,7 +69,55 @@ The restarted Mac development service passed the Edge smoke check.
 | Linux executable | `ba6c1ba1c2a4f7475c757f281cc61a1b50d5951a6beebd9d515c0861306d0176` |
 | chat.js | `1b07b8d4a945a42df61ea3665be96cee50b4af4ec4b1937b8bf76d0cafe39eaa` |
 
-Full checkpoint compaction, restart with a pending plan, worker retirement,
+Full checkpoint compaction, worker retirement,
 live generation and Windows qualification remain open.
 
 Live model discovery on the Mac returned HTTP 504 after 30.419 seconds (availability1308). Edge showed the timeout and retained the selected model and enabled Send button.
+
+## Restart while the test command awaits approval
+
+The follow-up trial uses the same reduced history, plan and approved
+edit. Once the test command reaches review, the harness checks SQLite
+and sends SIGKILL to the isolated runtime. It appends a distinct line
+to the fixture source while the runtime is offline. Edge reloads the
+same run after restart. Activity shows the last plan at step 3 of 4,
+Run tests. The old command is cancelled without a decision actor.
+
+**Draft follow-up** now prepares a local message for this situation. It
+includes verified action counts, remaining plan labels as intent, a
+notice that a command was cancelled before approval, and the original
+task. The user must send the draft. The command still needs a new
+proposal and approval. Renderer tests cover changed selection, stale
+buttons, unknown outcomes, prior approvals, malformed plans, unsent text
+and repeated drafts. The pending command arguments, source content and
+tool output are excluded from the generated summary.
+
+Both native runtimes passed with Edge 159.0.4402.72 on the Mac. The
+controlled peer required the new file contents before proposing a test
+command. The journal retained a single successful edit, the cancelled
+proposal and a separate successful command. The CLI recorded 2, 5 and
+3 requests for the original read, interrupted edit and continuation.
+The harness independently reran six tests and checked the full source
+including the offline change. Mac Git snapshots matched.
+
+| Target | Private log stem | Interrupted run | Cancelled operation | Fresh approval |
+| --- | --- | --- | --- | --- |
+| macOS | switch1310 | 3318838c2a82405e9cb54bf629eab7e6 | 9357bf2bfbea0b8dd94b63673240744a | 6024b2b1b0be2d2c039a957c71562722 |
+| Linux ARM64 | switch1311.handoff-context-restart | 301a62ebcfc3481fadea9adf86aa58ae | adb50083ea9a92269b2f06a5ad812354 | a11d4074cbae77ae9c9ef2df356805c2 |
+
+Repeat the Mac command above with `context-restart`, or select
+`handoff-context-restart` in the Linux contracts launcher. Check for
+CONTEXT EDGE PASS ending in restart and CONTEXT JOURNAL PASS with
+different held and approved IDs. These tests cover restart at review.
+A command already executing requires separate outcome reconciliation.
+The model was scripted. Model-directed full checkpoint compaction and
+live CantorServe continuation remain unverified.
+
+The shared browser and editor suite passed 1,272 tests with zero skips
+(`suites1312.log`). Edge and journal checks also passed for ordinary
+context reduction and lost HTTP write replies on macOS (`switch1313`,
+`switch1314`) and Linux ARM64 (`switch1316.handoff-context` and
+`switch1316.handoff-http-write`). After the Mac service restart, the
+served chat and client scripts matched the tested sources byte for byte.
+Edge 159.0.4402.72 verified the session, workspace, composer, Activity
+and Metrics on port 56384 (`mac1315.result`).

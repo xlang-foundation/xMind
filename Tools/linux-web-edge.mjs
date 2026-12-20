@@ -92,7 +92,7 @@ if (driver === "--mac") {
     const { promise, resolve } = Promise.withResolvers();
     const conflict = ["handoff-delete", "handoff-recreate", "handoff-restore", "handoff-cli-deny", "handoff-crash", "handoff-crash-edit", "handoff-crash-command", "handoff-stop-command"].includes(mode) ? mode.slice(8) : undefined;
     const changed = Promise.withResolvers();
-    const reader = bridge.read(resolve, undefined, conflict || mode==="handoff-http-write" ? changed.resolve : undefined);
+    const reader = bridge.read(resolve, undefined, conflict || mode==="handoff-http-write" || mode==="handoff-context-restart" ? changed.resolve : undefined);
     await Promise.race([
       promise,
       reader.then(() => {
@@ -101,6 +101,15 @@ if (driver === "--mac") {
     ]);
     server.listen(56385, "127.0.0.1");
     await once(server, "listening");
+    const restart=async()=>{
+      vm.stdin.write("review-crash\n");
+      let timer;
+      try{
+        await Promise.race([changed.promise,new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error("No guest restart acknowledgement")),20000);
+        })]);
+      }finally{clearTimeout(timer);}
+    };
     const changeBranch=mode==="handoff-checkout"||mode==="handoff-worktree";
     const changeOrigin=mode==="handoff-origin";
     if (mode==="handoff-switch"||mode==="handoff-guidance"||mode==="handoff-nested"||changeBranch||changeOrigin) {
@@ -112,23 +121,15 @@ if (driver === "--mac") {
     } else if(mode==="handoff-resume"){
       const {resumeEdge}=await import("./workspace-switch-edge.mjs");
       await resumeEdge(chromium,56385);
-    } else if(mode==="handoff-context"){
+    } else if(mode==="handoff-context"||mode==="handoff-context-restart"){
       const {contextEdge}=await import("./context-handoff.mjs");
-      await contextEdge(chromium,56385);
+      await contextEdge(chromium,56385,mode==="handoff-context-restart"?restart:null);
     } else if(mode==="handoff-discovery"){
       const {discoverySendEdge}=await import("./discovery-send.mjs");
       await discoverySendEdge(chromium,56385);
     } else if(mode==="handoff-http-write"){
       const {httpWriteEdge}=await import("./http-write-handoff.mjs");
-      await httpWriteEdge(chromium,56385,async()=>{
-        vm.stdin.write("review-crash\n");
-        let timer;
-        try{
-          await Promise.race([changed.promise,new Promise((_,reject)=>{
-            timer=setTimeout(()=>reject(Error("No guest restart acknowledgement")),20000);
-          })]);
-        }finally{clearTimeout(timer);}
-      });
+      await httpWriteEdge(chromium,56385,restart);
     } else if (mode==="handoff" || conflict) {
       const {handoffEdge}=await import("./handoff-edge.mjs");
       await handoffEdge(chromium, {conflict, async changeDuringReview(action) {

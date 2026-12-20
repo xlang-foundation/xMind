@@ -164,7 +164,10 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     if (!existsSync("/usr/bin/node")) linkSync("/node", "/usr/bin/node");
     copyFileSync("/outage.crt", "/etc/ssl/certs/ca-certificates.crt");
   }
-  const context=(local?local.context:existsSync("/context-handoff.mjs"))?(await import("./context-handoff.mjs")).contextPeer(root,local,source,original,replacement,node):null;
+  const restartPlan=local?local.restartPlan:existsSync("/context-restart.mjs");
+  const contextModule=!local&&restartPlan?"./context-restart.mjs":"./context-handoff.mjs";
+  const context=(local?local.context:restartPlan||existsSync("/context-handoff.mjs"))
+    ?(await import(contextModule)).contextPeer(root,local,source,original,replacement,node,restartPlan):null;
   let port,
     catalogues = 0, secondReads = 0,
     calls = 0,
@@ -601,6 +604,16 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     base: "https://127.0.0.1:" + peer.address().port + "/v1",
     mcpEnv:remote?{XMIND_MCP_CONFIG:remote.config}:{},
     async interrupt(child) {
+      if(restartPlan){
+        assert.equal(calls,7);
+        const db=new DatabaseSync(local?.db??"/tmp/state.sqlite",{readOnly:true});
+        try{context.beforeRestart(db);}finally{db.close();}
+        const exit=once(child,"close");
+        assert.ok(child.kill("SIGKILL"));
+        assert.equal((await exit)[1],"SIGKILL");
+        context.offlineChange();
+        return;
+      }
       if(remote){
         await remote.restart();
         const done=once(child,"exit");child.kill();await done;return;
@@ -682,7 +695,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
       }
       assert.ok(port);
       if (restart) {
-        if(remote)return;
+        if(remote||restartPlan)return;
         assert.ok(crash && calls===(commandCrash?3:2));
         assert.equal(readFileSync(file,"utf8"),expectedFile);
         const events=await cli([...scoped,"watch",commandCrash?interrupted.run:first,"--after",commandCrash?"0":String(cursor),"--jsonl","--diagnostics"],"",1);

@@ -10,7 +10,7 @@ import { handoff } from "./linux-handoff-guest.mjs";
 import { handoffEdge } from "./handoff-edge.mjs";
 
 const [program, sdk, web, conflict] = process.argv.slice(2);
-assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","http-write","discovery","context"].includes(conflict));
+assert.ok([undefined, "delete", "recreate", "restore", "cli-deny", "catalogue", "resume", "switch", "guidance", "nested", "crash", "crash-edit", "crash-command", "stop-command","cpp","http-write","discovery","context","context-restart"].includes(conflict));
 assert.equal(process.platform, "darwin");
 assert.equal(basename(program), "xmind-handoff-only");
 process.umask(0o077);
@@ -39,7 +39,7 @@ try {
     disposable.push(path);
   }
   const nested=conflict==="nested", guidance=nested||conflict==="guidance", switching=guidance||conflict==="switch";
-  if(guidance||conflict==="context")assert.equal(lstatSync(join(root,"AGENTS.md"),{throwIfNoEntry:false}),undefined);
+  if(guidance||conflict?.startsWith("context"))assert.equal(lstatSync(join(root,"AGENTS.md"),{throwIfNoEntry:false}),undefined);
   if(switching){
     const secondary=join(root,"xlang3");
     assert.equal(realpathSync(secondary),secondary);
@@ -56,7 +56,7 @@ try {
   const branch=nested?execFileSync("/usr/bin/git",["branch","--show-current"],{cwd:root,encoding:"utf8"}).trim():"";
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
-  fixture = await handoff(root, {context:conflict==="context",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
+  fixture = await handoff(root, {context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {
     output = "";
@@ -79,25 +79,26 @@ try {
   await fixture.configure(child);
   const port = Number(output.match(/http:\/\/127\.0\.0\.1:(\d+)\/ui\//)?.[1]);
   assert.ok(port, "No local web address");
+  const restart=async()=>{
+    await fixture.interrupt(child);start(port);await fixture.configure(child,true);
+    for(let i=0;i<60;i++){
+      if(await fetch("http://127.0.0.1:"+port+"/ui/").then(r=>r.ok,()=>false))return;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw Error("UI restart timed out");
+  };
   if(switching){
     const {switchEdge}=await import("./workspace-switch-edge.mjs");
     await switchEdge(chromium,port,guidance,nested);
-  } else if(conflict==="context"){
+  } else if(conflict?.startsWith("context")){
     const {contextEdge}=await import("./context-handoff.mjs");
-    await contextEdge(chromium,port);
+    await contextEdge(chromium,port,conflict==="context-restart"?restart:null);
   } else if(conflict==="discovery"){
     const {discoverySendEdge}=await import("./discovery-send.mjs");
     await discoverySendEdge(chromium,port);
   } else if(conflict==="http-write"){
     const {httpWriteEdge}=await import("./http-write-handoff.mjs");
-    await httpWriteEdge(chromium,port,async()=>{
-      await fixture.interrupt(child);start(port);await fixture.configure(child,true);
-      for(let i=0;i<60;i++){
-        if(await fetch("http://127.0.0.1:"+port+"/ui/").then(r=>r.ok,()=>false))return;
-        await new Promise(resolve=>setTimeout(resolve,100));
-      }
-      throw Error("UI restart timed out");
-    });
+    await httpWriteEdge(chromium,port,restart);
   } else if(conflict==="cpp"){
     const {cppEdge}=await import("./cpp-handoff.mjs");
     await cppEdge(chromium,port);

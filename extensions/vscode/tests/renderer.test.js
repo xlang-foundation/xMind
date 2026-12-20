@@ -6200,3 +6200,44 @@ test('the direct model context error requires the recorded 400 and matching prov
    assert.doesNotMatch(show(status,code),/exceeded the model context limit|PRIVATE/);
  }finally{r.dom.window.close();}
 });
+
+test('restart drafts preserve pending plan labels and exclude unresolved or previously approved commands',()=>{
+ const r=renderer(),doc=r.dom.window.document,prompt=doc.getElementById('prompt');
+ const run_id='restart',session_id='saved',original='Fix the function and test it.';
+ const turn={run_id,session_id,first:1,last:1,state:'failed',failure_reason:'server_restart',requests:[]};
+ const history=content=>r.send({type:'transcript',turnMetrics:[turn],history:[{id:'msg_1',seq:1,role:'user',data:{content}}]});
+ const event=(kind,data,id=run_id)=>r.send({type:'event',event:{run_id:id,kind,data}});
+ const confirmed={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify({...processOutcomeFixture(),exit_code:0})};
+ const pending={...processProposalFixture(),run_id,id:'held',state:'cancelled',decision_actor:''};
+ const actions=(patch={})=>r.send({type:'operations',operations:[confirmed,{...pending,...patch}]});
+ const button=()=>doc.getElementById('draft-follow-up');
+ const plan={steps:['inspect','edit','test','report'],revision:3,current:3};
+ try{
+  r.send({type:'sessions',selected:session_id,workspace_id:'root',sessions:[{id:session_id,title:'Saved'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  event('run.failed',{reason:'server_restart'});
+  history(original);actions();
+  assert.equal(button(),null);
+  event('agent.work_plan',plan,'other');
+  event('agent.work_plan',{...plan,steps:['inspect','edit','PRIVATE']});
+  assert.equal(button(),null);
+  event('agent.work_plan',plan);
+  const old=button();assert.ok(old);
+  actions({decision_actor:'owner'});old.click();
+  assert.equal(prompt.value,'');assert.equal(button(),null);
+  for(const patch of [{state:'uncertain'},{state:'executing'},{state:'awaiting_approval'},{state:'denied'},
+    {tool:'mcp_tool'},{result_json:'{"reason":"workspace_effect_uncertain"}'}]){
+   actions(patch);assert.equal(button(),null);
+  }
+  actions();const n=r.posted.length;
+  prompt.value='Unsent';button().click();assert.equal(prompt.value,'Unsent');
+  prompt.value='';button().click();const draft=prompt.value;
+  assert.match(draft,/Last plan .*3 of 4 · Run tests → Report results/);
+  assert.match(draft,/pending command was cancelled before approval/);
+  assert.doesNotMatch(draft,/PRIVATE|fixtureAttack|tool.exe/);
+  assert.ok(draft.endsWith(original));assert.equal(r.posted.length,n);
+  history(draft);prompt.value='';button().click();assert.equal(prompt.value,draft);
+  const amended=draft.replace('Run tests','Review private changes');
+  history(amended);prompt.value='';button().click();assert.ok(prompt.value.endsWith(amended));
+ }finally{r.dom.window.close();}
+});

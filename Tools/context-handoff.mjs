@@ -7,7 +7,7 @@ const code="CX-781",guard="Preserve the release marker "+code+".\n";
 const oldRead="The previous marker is PX-401.",done="All six tests passed with the new marker preserved.";
 const steps=["inspect","edit","test","report"];
 const testFiles=["clamp.test.cjs","reversed.test.cjs"];
-export function contextPeer(root,local,source,original,replacement,node){
+export function contextPeer(root,local,source,original,replacement,node,restartPlan){
   const path=root+"/clamp.cjs";
   const old=source+"// PX-401\n"+"// Historical documentation for the previous version.\n".repeat(62);
   const current=source+"// "+code+"\n",fixed=current.replace(original,replacement);
@@ -15,6 +15,8 @@ export function contextPeer(root,local,source,original,replacement,node){
   local?.files.set("clamp.cjs",[old,current,fixed]);
   writeFileSync(root+"/AGENTS.md",guard,{flag:"wx"});
   local?.files.set("AGENTS.md",[guard]);
+  const offline=fixed+"// Offline edit OU-819\n";
+  let held,interrupted;
   const rejectContext=res=>{
     res.writeHead(400,{"Content-Type":"application/json"});
     res.end(JSON.stringify({error:{type:"context_length_exceeded",code:"context_length_exceeded",
@@ -22,12 +24,47 @@ export function contextPeer(root,local,source,original,replacement,node){
   };
   let phase=0,priorRead=false,rejected,reduced,planCalls=0;
   return {
+    beforeRestart(db){
+      assert.equal(phase,6);
+      const rows=db.prepare("select id,run_id,tool,state from operations order by rowid").all();
+      assert.deepEqual(rows.map(r=>[r.tool,r.state]),[["replace_file","succeeded"],["run_process","awaiting_approval"]]);
+      held=rows[1].id;interrupted=rows[1].run_id;
+      assert.equal(rows[0].run_id,interrupted);
+      assert.equal(readFileSync(path,"utf8"),fixed);
+    },
+    offlineChange(){
+      assert.ok(held);
+      assert.equal(readFileSync(path,"utf8"),fixed);
+      writeFileSync(path,offline);
+      local?.files.get("clamp.cjs").push(offline);
+    },
     respond(step,body,call,res,send){
       const messages=body.messages,system=messages[0].content;
       const tools=body.tools?.map(t=>t.function.name)??[];
       const results=messages.filter(m=>m.role==="tool").map(m=>m.content);
       const history=JSON.stringify(messages);
       console.error("CONTEXT STEP",step,phase,Buffer.byteLength(history));
+      if(restartPlan&&phase>=6){
+        const prompt=messages.filter(m=>m.role==="user").at(-1).content;
+        assert.ok(held&&system.includes(code));
+        assert.match(prompt,/Last plan .*3 of 4 · Run tests → Report results/);
+        assert.match(prompt,/1 file change recorded/);
+        assert.match(prompt,/cancelled before approval/);
+        assert.equal(readFileSync(path,"utf8"),offline);
+        if(phase===6){
+          phase++;
+          return send(call("read_file",{path:"clamp.cjs"}));
+        }
+        if(phase===7){
+          assert.equal(JSON.parse(results.at(-1)).content,offline);
+          phase++;
+          return send(call("run_command",{executable:"node",arguments:["--test",...testFiles]}));
+        }
+        assert.equal(phase,8);
+        assert.equal(JSON.parse(results.at(-1)).reported_tests.passed,6);
+        phase++;
+        return send({content:done});
+      }
       if(phase===7){
         assert.equal(tools.length,0);
         assert.ok(history.includes("twenty plus one")&&!history.includes(oldRead));
@@ -85,6 +122,26 @@ export function contextPeer(root,local,source,original,replacement,node){
       send({content:done});
     },
     async audit(db,calls,cli,scoped){
+      if(restartPlan){
+        assert.equal(phase,9);assert.equal(calls,10);
+        const runs=db.prepare("select id,session_id,state from runs order by rowid").all();
+        assert.deepEqual(runs.map(r=>r.state),["completed","failed","completed"]);
+        assert.equal(new Set(runs.map(r=>r.session_id)).size,1);
+        assert.equal(runs[1].id,interrupted);
+        const ops=db.prepare("select id,run_id,tool,state,decision_actor from operations order by rowid").all();
+        assert.deepEqual(ops.map(o=>[o.run_id,o.tool,o.state]),[[interrupted,"replace_file","succeeded"],
+          [interrupted,"run_process","cancelled"],[runs[2].id,"run_process","succeeded"]]);
+        assert.equal(ops[1].id,held);assert.ok(!ops[1].decision_actor);
+        assert.notEqual(held,ops[2].id);assert.ok(ops[2].decision_actor);
+        assert.equal(readFileSync(path,"utf8"),offline);
+        const [usage]=await cli([...scoped,"usage",runs[0].session_id,"--diagnostics","--json"]);
+        assert.deepEqual(usage.turns.map(t=>t.requests.length),[2,5,3]);
+        assert.equal(usage.turns[1].failure_reason,"server_restart");
+        const check=spawnSync(node,["--test",...testFiles],{cwd:root,encoding:"utf8",timeout:10000});
+        assert.equal(check.status,0);assert.match(check.stdout,/pass 6/);
+        console.error("CONTEXT JOURNAL PASS",JSON.stringify({interrupted,held,approved:ops[2].id,calls,rejected,reduced}));
+        return;
+      }
       assert.equal(phase,8);assert.equal(planCalls,1);
       assert.ok(priorRead);assert.equal(calls,9);
       const runs=db.prepare("select id,session_id,state from runs order by rowid").all();
@@ -123,7 +180,7 @@ export function contextPeer(root,local,source,original,replacement,node){
     }
   };
 }
-export async function contextEdge(chromium,port){
+export async function contextEdge(chromium,port,restart){
   const browser=await chromium.launch({channel:"msedge",headless:true,args:["--use-mock-keychain"]});
   try{
     const p=await browser.newPage({viewport:{width:1480,height:940}});
@@ -147,16 +204,36 @@ export async function contextEdge(chromium,port){
         for(const file of testFiles)assert.ok(text.includes(file));
         assert.match(await q("work-plan").textContent(),/3 of 4/);
       }
+      if(restart&&name==="Allow command"){
+        const run=await q("runs").inputValue(),held=await section.getAttribute("data-operation-id");
+        await restart();await p.reload();
+        await q("run-failure").waitFor();
+        assert.equal(await q("runs").inputValue(),run);
+        assert.equal(await button.count(),0);
+        await q("details-activity").click();
+        await q("work-plan").locator("summary").filter({hasText:/Last plan · 3 of 4 · Run tests/}).waitFor({state:"attached"});
+        await q("failure-review").click();
+        await q("draft-follow-up").click();
+        const draft=await q("prompt").inputValue();
+        assert.match(draft,/Last plan .*3 of 4 · Run tests → Report results/);
+        assert.doesNotMatch(draft,/PX-401|CX-781|clamp.test.cjs|OU-819/);
+        await q("send").click();
+        await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
+        assert.notEqual(await section.getAttribute("data-operation-id"),held);
+        for(const file of testFiles)assert.ok((await section.innerText()).includes(file));
+      }
       await button.click();await button.waitFor({state:"hidden"});
     }
     for(const reload of [false,true]){
       if(reload)await p.reload();
       await p.getByText(done,{exact:true}).first().waitFor();
+      if(restart)continue;
       await q("details-activity").click();
       await q("work-plan").locator("summary").filter({hasText:/4 of 4/}).waitFor({state:"attached"});
       assert.match(await q("history").textContent(),/Context limit reached/);
     }
     const session=await q("sessions").inputValue();
+    if(restart){console.log("CONTEXT EDGE PASS",browser.version(),session,"restart");return;}
     await send("/new");
     await p.waitForFunction(id=>document.querySelector("#sessions").value&&document.querySelector("#sessions").value!==id,session);
     await send("No tools. What is twenty plus one?");
