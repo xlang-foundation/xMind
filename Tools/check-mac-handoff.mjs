@@ -56,7 +56,7 @@ try {
   const branch=nested?execFileSync("/usr/bin/git",["branch","--show-current"],{cwd:root,encoding:"utf8"}).trim():"";
   const revision=nested?execFileSync("/usr/bin/git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim():undefined;
   if(nested)assert.match(revision,/^[0-9a-f]{40}$/);
-  if(conflict?.startsWith("browser-"))browserTest=await (await import("./browser-handoff.mjs")).browserFixture(chromium,conflict==="browser-existing");
+  if(conflict?.startsWith("browser-"))browserTest=await (await import("./browser-handoff.mjs")).browserFixture(chromium,conflict==="browser-existing",undefined,{root,files});
   fixture = await handoff(root, {browserTest,server:conflict==="server"||conflict==="server-crash",serverCrash:conflict==="server-crash",gitReview:conflict==="git-review",context:conflict?.startsWith("context"),restartPlan:conflict==="context-restart",discovery:conflict==="discovery",httpWrite:conflict==="http-write",cpp:conflict==="cpp",stopCommand:conflict==="stop-command",resume:conflict==="resume",branch,revision,program, node:nodePath, db, tls, files, switching, guidance, nested, catalogue:conflict === "catalogue", crash:conflict?.startsWith("crash"), commandCrash:conflict==="crash-command", offlineEdit:conflict === "crash-edit"});
   let output = "";
   function start(webPort) {

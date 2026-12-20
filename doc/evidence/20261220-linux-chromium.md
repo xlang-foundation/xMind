@@ -32,7 +32,7 @@ before launching the runtime or browser. No sandbox disable flag is used.
 The test image maps the headless executable to the Chromium fallback path.
 This does not qualify a stock distribution install or a graphical desktop.
 
-## Checks
+## Original three-turn checks
 
 1. Start the managed browser or explicitly select the preview tab in
    an existing test browser with a second unselected tab. Read the
@@ -49,7 +49,7 @@ This does not qualify a stock distribution install or a graphical desktop.
    identities and URLs on Linux and both headings on Mac. No sibling
    marker may reach the model and no sibling button may be activated.
 
-## Results
+## Three-turn results
 
 | Runtime | Browser mode | Session | Requests by turn |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ with XMIND GUEST PASS. The attached guest also recorded EXISTING TABS
 PASS. The third turn is an expected denial. The checks cover these
 operations and do not establish resistance to hostile page instructions,
 all browser capabilities, live CantorServe tool selection or public
-search. The UI bug repair scenario remains open.
+search. The next test adds a reviewed UI repair.
 
 Initial boot 1364 hit an initramfs write failure and timed out. With
 more RAM, 1365 reached the guest but could not execute Chromium as the
@@ -73,3 +73,43 @@ succeeded in 1366. The guest logged D-Bus and CPU diagnostics in this
 minimal environment. The first managed and existing cases 1367 and
 1368 verified clicks. The intermediate 1369 and 1371–1373 runs added
 form entry. The final table includes post-disconnect verification.
+
+## Four-turn UI repair
+
+The current [browser fixture](../../Tools/browser-handoff.mjs) adds a
+repair turn between the initial observation and form entry. The harness
+serves a local page backed by an exclusively created benchmark file,
+`xmind-preview-progress.js`. A one-off error in the remaining test
+count hides Reveal even after all tests have finished.
+
+1. Confirm that the page reports one remaining test and lacks Reveal.
+2. The scripted peer requests a file read and proposes removing the
+   extra increment. Edge checks the diff and approves it. The runtime
+   edits the file and reloads the target. Check the actual script bytes
+   served before and after, the zero count and the new button. Four
+   arithmetic cases must all fail before and pass after the edit.
+3. Complete the form and verify the unique result as above.
+4. Revoke access and require the expected denial with zero requests.
+
+The journal must contain exactly one replacement with matching path,
+before and after content and occurrence count. CLI usage must match
+the per-turn counts below. The peer supplies the repair, so the test
+checks execution and review, leaving autonomous diagnosis unverified.
+
+| Runtime | Browser mode | Session | Requests by turn |
+| --- | --- | --- | --- |
+| Mac 1379 | Managed Edge | 02da6cf5417fa029a6b79d5cd3cf5a72 | 3, 5, 6, 0 |
+| Mac 1380 | Existing Edge | ef207a28b810ea5e532d5b48ed30115c | 2, 5, 6, 0 |
+| Linux 1381 | Managed Chromium | 734c7c3ae7640133ce14bded42250f86 | 3, 5, 6, 0 |
+| Linux 1381 | Existing Chromium | 8efd2252c09a2fecee8227a3c1643d09 | 2, 5, 6, 0 |
+
+Local receipts under `.agentflow/macos-web-capability` use prefixes
+`switch1379`, `switch1380` and `switch1381.handoff-browser-{managed,existing}`
+with .console and .result suffixes. All four passed. Input hashes
+matched for each Mac run (22 entries) and the Linux pair (24 entries).
+Mac benchmark Git state matched before and after, and the temporary
+script was removed. Both Linux guests exited successfully.
+
+The separate live Edge check in `availability1377.result` returned
+HTTP 504 during CantorServe model discovery after 30.472 seconds.
+Send remained enabled and the selected model stayed unchanged.

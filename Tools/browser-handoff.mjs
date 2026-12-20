@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {randomUUID} from "node:crypto";
+import {readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {runInNewContext} from "node:vm";
 import {once} from "node:events";
 async function listen(server,port=0){
   server.listen(port,"127.0.0.1");
@@ -9,11 +12,35 @@ async function listen(server,port=0){
   return server.address().port;
 }
 
-export async function browserFixture(chromium,attached,linux){
+const file="xmind-preview-progress.js",wrong="total - finished + 1",right="total - finished";
+const original="function remaining(total, finished) { return "+wrong+"; }\n";
+const fixed=original.replace(wrong,right);
+function regressions(source){
+  assert.ok(source===original||source===fixed);
+  const remaining=runInNewContext(source+"remaining");
+  return [[3,3,0],[8,5,3],[0,0,0],[9,0,9]].filter(([total,done,expected])=>remaining(total,done)!==expected).length;
+}
+
+export async function browserFixture(chromium,attached,linux,workspace){
   const host=linux&&!!chromium;
   const marker=linux?.marker??randomUUID(),secret=randomUUID(),title="Preview "+marker.slice(0,8);
+  const path=workspace&&join(workspace.root,file);
+  if(!host){
+    writeFileSync(path,original,{flag:"wx"});
+    workspace.files?.set(file,[original,fixed]);
+    assert.equal(regressions(readFileSync(path,"utf8")),4);
+  }
+  const served=[];
   let clicks=0,otherClicks=0;
   const site=createServer((req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    if(req.url==="/"+file){
+      const code=readFileSync(path,"utf8");
+      if(code!==original&&code!==fixed)return res.writeHead(409).end();
+      served.push(code);
+      res.setHeader("Content-Type","application/javascript");
+      return res.end(code);
+    }
     res.setHeader("Content-Type","text/html; charset=utf-8");
     if(req.url==="/other")return res.end('<title>Unselected tab</title><h1>'+secret+'</h1><button onclick="fetch(\'/wrong\')">Reveal</button>');
     if(req.url==="/wrong")otherClicks++;
@@ -21,40 +48,67 @@ export async function browserFixture(chromium,attached,linux){
       clicks++;
       return res.end("<title>Build result</title><h1>Passed "+marker+"</h1>");
     }
-    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Build pending</h1><input placeholder="Build code"><button onclick="location.href=document.querySelector(&quot;input&quot;).value===&quot;Cedar 27&quot;?&quot;/reveal&quot;:&quot;/wrong&quot;">Reveal</button>');
+    if(req.url==="/preview")return res.end('<title>'+title+'</title><h1>Loading</h1><template><input placeholder="Build code"><button onclick="location.href=document.querySelector(&quot;input&quot;).value===&quot;Cedar 27&quot;?&quot;/reveal&quot;:&quot;/wrong&quot;">Reveal</button></template><script src="/'+file+'"></script><script>const left=remaining(3,3);document.querySelector("h1").textContent=left===1?"1 test remaining":left+" tests remaining";if(!left)document.body.append(document.querySelector("template").content.cloneNode(true));</script>');
     res.writeHead(404).end();
   });
   const base="http://127.0.0.1:"+(host?45630:await listen(site,linux?45630:0)),url=base+"/preview";
   const prompts=[attached?"Use the browser to read the build status in the shared tab.":"Use the browser to open "+url+" and read the build status.",
+    "All three tests finished, but Reveal is missing. Fix the remaining count in "+file+", reload the page and verify the button appears.",
     "Type Cedar 27 in Build code and click Reveal in that tab and tell me the exact result shown on the page."];
-  const answers=["The build is pending.","Passed "+marker];
-  const expected=host?[...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"},{action:"snapshot"},{action:"type",index:0,text:"Cedar 27"},{action:"snapshot"},{action:"click",index:1},{action:"snapshot"}]:[];
+  const answers=["One test remains and Reveal is missing.","Zero tests remain and Reveal is visible.","Passed "+marker];
+  const expected=host?[...(attached?[]:[{action:"navigate",url}]),{action:"snapshot"},{action:"edit"},{action:"reload"},{action:"snapshot"},{action:"snapshot"},{action:"type",index:0,text:"Cedar 27"},{action:"snapshot"},{action:"click",index:1},{action:"snapshot"}]:[];
   const existing=linux&&!host&&attached?await (await import("./linux-browser-guest.mjs")).existing(base,title):null;
   let sibling,shared,external;
   return {
     dispose:async()=>{if(!host){site.close();site.closeAllConnections();}await existing?.close();await external?.close();},
     async reply(step,body,call,previous){
-      const n=step-(attached?0:1);
-      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||n===8||n===2,"Browser tool missing at step "+step);
-      assert.ok(n<=8);
+      const stage=step-(attached?0:1);
+      assert.ok(body.tools?.some(t=>t.function?.name==="browser_use")||stage===13||stage===2||stage===7,"Browser tool missing at step "+step);
+      assert.ok(stage<=13);
       assert.ok(!JSON.stringify(body.messages).includes(secret));
-      assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[n<=2?0:1]));
+      assert.ok(body.messages.filter(m=>m.role==="user").at(-1).content.includes(prompts[stage<=2?0:stage<=7?1:2]));
       const action=args=>{expected.push(args);return call("browser_use",args);};
-      if(!n)return action({action:"navigate",url});
-      if(n===3||n===1&&attached)return action({action:"snapshot"});
-      const observation=JSON.parse(previous());
-      assert.ok(!observation.error,observation.error?.code);
-      if(n===5)assert.equal(observation.matches,true);
-      if(n===1||n===5||n===7)return action({action:"snapshot"});
-      if(n===8){
-        assert.equal(observation.heading,"Passed "+marker);
-        assert.equal(clicks,1);
+      if(stage===3)return call("read_file",{path:file});
+      if(stage===4){
+        assert.equal(JSON.parse(previous()).content,original);
+        expected.push({action:"edit"});
+        return call("edit_file",{path:file,old_text:wrong,new_text:right});
+      }
+      if(stage===5){
+        assert.equal(readFileSync(path,"utf8"),fixed);
+        assert.equal(regressions(fixed),0);
+        return action({action:"reload"});
+      }
+      if(stage===6){
+        assert.equal(JSON.parse(previous()).navigation,"started");
+        return action({action:"snapshot"});
+      }
+      if(stage===7){
+        const page=JSON.parse(previous());
+        assert.equal(page.heading,"0 tests remaining");
+        assert.ok(page.controls.some(c=>c.label==="Reveal"));
+        assert.deepEqual(served,[original,fixed]);
         return {content:answers[1]};
       }
-      assert.equal(observation.heading,"Build pending");
+      if(!stage)return action({action:"navigate",url});
+      if(stage===8||stage===1&&attached)return action({action:"snapshot"});
+      const observation=JSON.parse(previous());
+      assert.ok(!observation.error,observation.error?.code);
+      if(stage===10)assert.equal(observation.matches,true);
+      if(stage===1||stage===10||stage===12)return action({action:"snapshot"});
+      if(stage===13){
+        assert.equal(observation.heading,"Passed "+marker);
+        assert.equal(clicks,1);
+        return {content:answers[2]};
+      }
+      assert.equal(observation.heading,stage===2?"1 test remaining":"0 tests remaining");
       assert.equal(clicks,0);
-      if(n===2)return {content:answers[0]};
-      if(n===4){
+      if(stage===2){
+        assert.ok(!observation.controls.some(c=>c.label==="Reveal"));
+        assert.deepEqual(served,[original]);
+        return {content:answers[0]};
+      }
+      if(stage===9){
         const field=observation.controls.find(c=>c.placeholder==="Build code");
         assert.ok(Number.isInteger(field?.index));
         return action({action:"type",index:field.index,text:"Cedar 27"});
@@ -64,29 +118,41 @@ export async function browserFixture(chromium,attached,linux){
       return action({action:"click",index:link.index});
     },
     async audit(db,calls,cli,scoped){
-      assert.equal(calls,attached?8:9);
+      assert.equal(calls,attached?13:14);
       assert.equal(clicks,1);
       assert.equal(otherClicks,0);
       await existing?.check();
       const turns=db.prepare("select id,session_id,state from runs order by rowid").all();
-      assert.deepEqual(turns.map(t=>t.state),["completed","completed","failed"]);
+      assert.deepEqual(turns.map(t=>t.state),["completed","completed","completed","failed"]);
       assert.equal(turns[0].session_id,turns[1].session_id);
       assert.equal(turns[0].session_id,turns[2].session_id);
-      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[2].id);
+      assert.equal(turns[0].session_id,turns[3].session_id);
+      assert.equal(regressions(readFileSync(path,"utf8")),0);
+      const failure=db.prepare("select payload from events where kind='run.failed' and run_id=?").get(turns[3].id);
       assert.equal(JSON.parse(failure.payload).reason,"browser_tab_unavailable");
       const ops=db.prepare("select run_id,tool,state,decision_actor,arguments,result from operations order by rowid").all();
       assert.equal(ops.length,expected.length);
       ops.forEach((o,i)=>{
-        assert.equal(o.run_id,turns[i<(attached?1:2)?0:1].id);
-        assert.equal(o.tool,"mcp_tool");
+        const first=attached?1:2;
+        assert.equal(o.run_id,turns[i<first?0:i<first+3?1:2].id);
         assert.equal(o.state,"succeeded");
         assert.ok(o.decision_actor&&!o.result.includes(secret));
         const plan=JSON.parse(o.arguments);
+        if(expected[i].action==="edit"){
+          assert.equal(o.tool,"replace_file");
+          assert.equal(plan.path,file);
+          assert.equal(plan.before_content,original);
+          assert.equal(plan.after_content,fixed);
+          assert.equal(plan.replaced_occurrences,1);
+          return;
+        }
+        assert.equal(o.tool,"mcp_tool");
         assert.equal(plan.peer_tool,"browser_use");
         assert.deepEqual(JSON.parse(plan.arguments_json),expected[i]);
       });
       const [usage]=await cli([...scoped,"usage",turns[0].session_id,"--diagnostics","--json"]);
-      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,6,0]);
+      assert.deepEqual(usage.turns.map(t=>t.requests.length),[attached?2:3,5,6,0]);
+      console.error("BROWSER REPAIR PASS",file,"4 failing to 4 passing");
       console.error("BROWSER JOURNAL PASS",turns[0].session_id,expected.map(a=>a.action).join(","));
     },
     async drive(port){
@@ -135,8 +201,20 @@ export async function browserFixture(chromium,attached,linux){
         for(const [i,prompt] of prompts.entries()){
           await p.locator("#prompt").fill(prompt);
           await p.locator("#send").click();
-          for(const action of i?["snapshot","type","snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
+          for(const action of i===1?["edit","reload","snapshot"]:i===2?["snapshot","type","snapshot","click","snapshot"]:attached?["snapshot"]:["navigate","snapshot"]){
             await p.getByRole("button",{name:"Review pending action",exact:true}).first().click();
+            if(action==="edit"){
+              const allow=p.getByRole("button",{name:"Allow edit",exact:true});
+              const card=allow.locator("xpath=ancestor::section[@data-operation-id]");
+              assert.ok((await card.innerText()).includes(file));
+              assert.equal(await card.locator("pre.before").textContent(),original);
+              assert.equal(await card.locator("pre.after").textContent(),fixed);
+              assert.equal(expected[index++].action,"edit");
+              const id=await card.getAttribute("data-operation-id");
+              assert.match(id,/^[a-f0-9]{32}$/);
+              await p.locator('section[data-operation-id="'+id+'"]').getByRole("button",{name:"Allow edit",exact:true}).click();
+              continue;
+            }
             const allow=p.getByRole("button",{name:"Allow tool",exact:true});
             const card=allow.locator("xpath=ancestor::section[@data-operation-id]");
             await card.getByText("Browser action · "+action,{exact:true}).waitFor();
@@ -165,7 +243,7 @@ export async function browserFixture(chromium,attached,linux){
         await unavailable.waitFor({state:"attached"});
         console.log("BROWSER ACCESS REVOKED");
         if(attached&&!host){
-          assert.equal(await shared.locator("h1").textContent(),answers[1]);
+          assert.equal(await shared.locator("h1").textContent(),answers[2]);
           assert.equal(await sibling.locator("h1").textContent(),secret);
           assert.equal(sibling.url(),base+"/other");
         }

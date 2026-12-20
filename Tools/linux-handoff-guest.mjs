@@ -93,7 +93,7 @@ function guestGit(root,changeBranch,linked,changeOrigin) {
 
 export async function handoff(root, local) {
   const linuxBrowser=!local&&existsSync("/browser-mode")?JSON.parse(readFileSync("/browser-mode","utf8")):null;
-  const browserTest=linuxBrowser?await (await import("./browser-handoff.mjs")).browserFixture(null,linuxBrowser.attached,linuxBrowser):local?.browserTest;
+  const browserTest=linuxBrowser?await (await import("./browser-handoff.mjs")).browserFixture(null,linuxBrowser.attached,linuxBrowser,{root}):local?.browserTest;
   const serverCrash=local?local.serverCrash:existsSync("/server-crash.mjs");
   const serverModule=serverCrash&&!local?"./server-crash.mjs":"./server-handoff.mjs";
   const server=(local?local.server:serverCrash||existsSync("/server-handoff.mjs"))?(await import(serverModule)).serverPeer(root,local,serverCrash):null;
@@ -238,7 +238,7 @@ test('reversed bounds',()=>assert.equal(clamp(0,3,-2),0));
     assert.ok(body.stream);
     const step = ++calls;
     console.error("HANDOFF model", step);
-    assert.ok(step <= (cpp?13:10));
+    assert.ok(step <= (browserTest?14:cpp?13:10));
     const previousResult = () => {
       const results = body.messages.filter(m => m.role === "tool");
       const result = results.find(m => m.tool_call_id === "handoff-" + (step - 1));
