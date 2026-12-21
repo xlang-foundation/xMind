@@ -162,7 +162,7 @@ class CommandReplay {
         const auto& args=command.at("arguments");
         std::size_t i=0;
         auto take=[&](std::string_view token){
-            if(i>=args.size()||args[i]!=token)return false;
+            if(i>=args.size()||args[i]!=std::string(token))return false;
             ++i;
             return true;
         };

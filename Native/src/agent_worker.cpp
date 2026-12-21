@@ -282,7 +282,7 @@ void start_worker(WorkerSession& session,const std::filesystem::path& binary,
     WorkerHandle child_stderr(CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,nullptr));
     if(child_stdout.value==INVALID_HANDLE_VALUE||child_stderr.value==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot create private worker output handles");
     HANDLE inherited[]{child_input.value,child_stdout.value,child_stderr.value};WorkerAttributes attributes(inherited);
-    STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;startup.StartupInfo.hStdInput=inherited[0];startup.StartupInfo.hStdOutput=inherited[1];startup.StartupInfo.hStdError=inherited[2];startup.lpAttributeList=attributes.value;
+    STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES|STARTF_USESHOWWINDOW;startup.StartupInfo.wShowWindow=SW_HIDE;startup.StartupInfo.hStdInput=inherited[0];startup.StartupInfo.hStdOutput=inherited[1];startup.StartupInfo.hStdError=inherited[2];startup.lpAttributeList=attributes.value;
     PROCESS_INFORMATION created{};auto environment=worker_environment();auto secret=random_worker_secret();
     if(!CreateProcessW(binary.c_str(),command.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,environment.data(),binary.parent_path().c_str(),&startup.StartupInfo,&created))throw std::runtime_error("Cannot start xMind agent worker");
     if(effect)effect->dispatched=true;

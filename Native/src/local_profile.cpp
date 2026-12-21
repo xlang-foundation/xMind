@@ -638,7 +638,7 @@ Child launch(Store &store, Json &state) {
     startup.lpAttributeList = attributes;
     PROCESS_INFORMATION process{};
     require(CreateProcessW(native_program.c_str(), command.data(), nullptr, nullptr, TRUE,
-                           CREATE_SUSPENDED | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT |
+                           CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT |
                                EXTENDED_STARTUPINFO_PRESENT,
                            env.data(), wide(state.at("workspace").get<std::string>()).c_str(),
                            &startup.StartupInfo, &process) != 0,

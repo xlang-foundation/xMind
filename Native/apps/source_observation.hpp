@@ -213,7 +213,7 @@ inline bool executed_program(const ModelRequest& request,std::string_view progra
     if(call.name!="run_command"||call.id.empty()||call.id!=m.back().tool_call_id)return false;
     const auto args=nlohmann::json::parse(call.arguments_json,nullptr,false);
     const auto receipt=nlohmann::json::parse(m.back().content,nullptr,false);
-    return args.contains("executable")&&args["executable"]==program&&
+    return args.contains("executable")&&args["executable"]==std::string(program)&&
         !receipt.contains("error")&&receipt.contains("termination")&&receipt["termination"]=="exited"&&
         receipt.contains("exit_code")&&receipt["exit_code"]==0;
 }

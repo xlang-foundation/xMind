@@ -913,7 +913,7 @@ inline std::string literal_arguments(const LiteralEdit& edit,const ModelRequest&
        result.tool_call_id!=read.tool_calls.front().id)throw invalid;
     const auto args=Json::parse(read.tool_calls.front().arguments_json,nullptr,false);
     const auto page=Json::parse(result.content,nullptr,false);
-    if(source_excerpt(page,args,true,true).empty()||page.at("path")!=edit.path||
+    if(source_excerpt(page,args,true,true).empty()||page.at("path")!=std::string(edit.path)||
        !page.contains("truncated_lines")||page.at("truncated_lines")!=Json::array()||
        (args.contains("offset")&&args.at("offset")!=page.at("offset")))throw invalid;
     const std::string_view text=page.at("content").get_ref<const std::string&>();
@@ -1387,7 +1387,7 @@ inline std::string unvisited_test_target(const ModelRequest& wire,std::vector<Mo
     if(target.empty())return {};
     for(;begin!=wire.messages.end();++begin)for(const auto& call:begin->tool_calls){
         const auto args=Json::parse(call.arguments_json,nullptr,false);
-        if(args.contains("path") && args["path"]==target)return {};
+        if(args.contains("path") && args["path"]==std::string(target))return {};
     }
     return std::string(target);
 }
