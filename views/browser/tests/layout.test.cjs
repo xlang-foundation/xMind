@@ -25,6 +25,74 @@ test('switching workspace cannot copy the old global session select into the new
   assert.equal(b().querySelector('.conversation-link').textContent,'B history');assert.equal(doc.querySelector('.workspace-group .conversation-link').textContent,'A history');
  }finally{win.close();}
 });
+test('Settings category tabs navigate without submitting or clearing the model draft',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const dialog=doc.getElementById('provider-settings');
+  dialog.open=true;
+  const list=dialog.querySelector('[role="tablist"][aria-orientation="vertical"]');
+  assert.ok(list,'Settings has a vertical category list');
+  const tabs=[...list.querySelectorAll('[role="tab"]')];
+  assert.deepEqual(tabs.map(tab=>tab.textContent.trim()),['Models','Connections','MCP','About']);
+  const panels=tabs.map(tab=>doc.getElementById(tab.getAttribute('aria-controls')));
+  ['provider-form','connection-settings','mcp-settings','settings-info'].forEach((id,index)=>{
+   const panel=panels[index];
+   assert.ok(dialog.contains(panel)&&panel.matches('[role="tabpanel"]')&&panel.contains(doc.getElementById(id)),id);
+  });
+  const selected=index=>tabs.forEach((tab,i)=>{
+   assert.equal(tab.getAttribute('aria-selected'),String(i===index));
+   assert.equal(tab.tabIndex,i===index?0:-1);
+   assert.equal(panels[i].hidden,i!==index);
+  });
+  selected(0);
+  let submissions=0;
+  dialog.addEventListener('submit',event=>{event.preventDefault();submissions++;});
+  doc.getElementById('provider-key').value='unsaved-example';
+  tabs[1].click();selected(1);
+  tabs[1].focus();
+  for(const [key,index] of [['ArrowDown',2],['ArrowUp',1],['End',3],['Home',0]]){
+   doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+   assert.equal(doc.activeElement,tabs[index],key);selected(index);
+  }
+  assert.equal(doc.getElementById('provider-key').value,'unsaved-example');
+  assert.equal(submissions,0);
+  assert.equal(dialog.open,true);
+ }finally{win.close();}
+});
+
+test('Models lets the user add a profile and save only a chosen fetched model',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  const calls=[],byId=id=>doc.getElementById(id),dialog=byId('provider-settings');
+  win.xMindView={postMessage:message=>calls.push(JSON.parse(JSON.stringify(message)))};
+  byId('profile-controls').hidden=false;
+  byId('provider-profile').prepend(new win.Option('Saved','saved',true,true));
+  byId('provider-profile').value='saved';
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  dialog.open=true;dialog.close=()=>{dialog.open=false;};
+  let changes=0;
+  byId('provider-profile').addEventListener('change',()=>changes++);
+  byId('provider-add').click();
+  assert.equal(byId('provider-profile').value,'');assert.equal(changes,1);
+  const model=byId('model'),pick=byId('settings-model'),save=byId('settings-apply');
+  model.replaceChildren(new win.Option('Choose a model','',true,true),new win.Option('First','one'),new win.Option('Second','two'));
+  model.options[0].disabled=true;
+  const fetched=()=>dialog.dispatchEvent(new win.Event('models-fetched',{cancelable:true}));
+  assert.equal(fetched(),false);assert.ok(dialog.open);assert.ok(save.disabled);
+  assert.equal(pick.options.length,3);assert.equal(calls.length,0);
+  pick.value='two';pick.dispatchEvent(new win.Event('change'));save.click();save.click();
+  assert.deepEqual(calls,[{type:'model',id:'two',settingsTicket:1}]);
+  const ack=(settingsTicket,saved)=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data:{type:'settings-model-result',settingsTicket,saved}}));
+  ack(9,true);assert.ok(dialog.open);
+  ack(1,false);assert.ok(dialog.open);assert.match(byId('settings-status').textContent,/fetch models again/i);
+  model.value='two';fetched();assert.ok(!save.disabled,'same model with a replacement key can be saved');
+  byId('provider-name').dispatchEvent(new win.Event('change'));
+  assert.ok(pick.parentElement.hidden);
+  fetched();save.click();ack(2,true);assert.ok(!dialog.open);
+ }finally{win.close();}
+});
+
 test('bounded composer menus forward selection, preserve it on Escape, and follow native metadata',async()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only'}),doc=dom.window.document,model=doc.getElementById('model'),changes=[];
  try{

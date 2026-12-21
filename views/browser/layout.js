@@ -24,12 +24,106 @@
     const info=make('div',undefined,'folder-item-info');row.title=path.textContent;info.append(name,path);row.append(icon,info);
   }};
   new MutationObserver(renderFolderRows).observe(folderList,{childList:true,subtree:true});renderFolderRows();
-  const settingsAdvanced=make('details',undefined,'settings-advanced');settingsAdvanced.append(make('summary','Advanced'));
-  for(const id of ['connection-settings','mcp-settings','settings-info'])if(byId(id))settingsAdvanced.append(byId(id));byId('provider-settings').append(settingsAdvanced);
-  byId('settings-info').textContent='API keys are stored securely on this computer.';
-  const providerLabel=document.querySelector('label[for="provider-name"]');if(providerLabel)providerLabel.textContent='Provider';
-  byId('provider-key-status').classList.add('redundant-setting-note');
-  const providerHint=byId('provider-form').querySelector(':scope > p.hint:last-child');if(providerHint)providerHint.hidden=true;
+  // Keep the existing forms and their credential handling. The browser supplies
+  // the navigation and a place to finish model selection inside the dialog.
+  function setupSettings(){
+    const dialog=byId('provider-settings'),form=byId('provider-form');
+    const heading=form.querySelector('.settings-heading'),body=make('div',undefined,'settings-body');
+    const nav=make('div',undefined,'settings-tabs'),tabs=[],panes=[];
+    nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Settings categories');
+    nav.setAttribute('aria-orientation','vertical');
+    body.append(nav);dialog.prepend(heading,body);
+    function selectPane(index,focus=false){
+      tabs.forEach((tab,i)=>{
+        tab.tabIndex=i===index?0:-1;
+        tab.setAttribute('aria-selected',String(i===index));
+        panes[i].hidden=i!==index;
+      });
+      if(focus)tabs[index].focus();
+    }
+    for(const [title,id] of [['Models','provider-form'],['Connections','connection-settings'],['MCP','mcp-settings'],['About','settings-info']]){
+      const index=tabs.length,tab=make('button',title),pane=make('div',undefined,'settings-pane');
+      tab.type='button';tab.id='settings-tab-'+id;pane.id='settings-pane-'+id;
+      tab.setAttribute('role','tab');tab.setAttribute('aria-controls',pane.id);
+      pane.setAttribute('role','tabpanel');pane.setAttribute('aria-labelledby',tab.id);
+      tab.onclick=()=>selectPane(index);
+      tab.onkeydown=event=>{
+        const end=tabs.length-1;
+        const next={ArrowUp:index?index-1:end,ArrowDown:index===end?0:index+1,Home:0,End:end}[event.key];
+        if(typeof next==='number'){event.preventDefault();selectPane(next,true);}
+      };
+      tabs.push(tab);panes.push(pane);nav.append(tab);pane.append(byId(id));body.append(pane);
+    }
+    selectPane(0);
+    const about=byId('settings-info');
+    about.before(make('h3','About xMind'),make('p','xMind runs on your computer. Conversations and workspace settings are saved locally.'));
+    about.textContent='Provider keys are encrypted in your local profile. Model requests go to the provider you select.';
+    const bar=make('div',undefined,'mcp-heading'),add=make('button','+ Profile');
+    add.id='provider-add';add.type='button';bar.append(make('h3','Models'),add);form.prepend(bar);
+    const profiles=byId('provider-profile'),provider=byId('provider-name'),key=byId('provider-key');
+    const note=byId('settings-status'),fetch=byId('settings-save');
+    byId('provider-key-status').classList.add('redundant-setting-note');
+    const providerLabel=form.querySelector('label[for="provider-name"]');
+    if(providerLabel)providerLabel.textContent='Provider';
+    form.querySelector(':scope > p.hint:last-child')?.remove();
+    const fields=make('div',undefined,'settings-selection'),label=make('label','Model');
+    const model=make('select'),save=make('button','Save and use model','primary');
+    model.id='settings-model';label.htmlFor=model.id;save.type='button';save.id='settings-apply';
+    fields.hidden=true;fields.append(label,model,save);form.append(fields);
+    let serial=0,pending;
+    function resetSelection(){
+      pending=undefined;fields.hidden=true;model.replaceChildren();delete note.dataset.state;
+    }
+    const profileControls=byId('profile-controls');
+    const syncAdd=()=>{add.hidden=profileControls.hidden;add.disabled=!profiles.value;};
+    new MutationObserver(syncAdd).observe(profileControls,{attributes:true,childList:true,subtree:true});
+    syncAdd();
+    add.onclick=()=>{
+      profiles.value='';profiles.dispatchEvent(new Event('change',{bubbles:true}));provider.focus();
+    };
+    profiles.addEventListener('change',()=>{resetSelection();syncAdd();});
+    provider.addEventListener('change',resetSelection);
+    byId('profile-use').addEventListener('click',resetSelection);
+    key.addEventListener('input',()=>{
+      if(!fields.hidden){resetSelection();note.textContent='Fetch models again to use the new key.';}
+    });
+    form.addEventListener('submit',resetSelection);
+    dialog.addEventListener('close',()=>{resetSelection();selectPane(0);});
+    dialog.addEventListener('settings-section',event=>{
+      const index=panes.findIndex(pane=>pane.contains(event.detail));
+      selectPane(index<0?0:index);syncAdd();
+    });
+    dialog.addEventListener('models-fetched',event=>{
+      event.preventDefault();
+      const source=byId('model');
+      model.replaceChildren(...Array.from(source.options,option=>option.cloneNode(true)));
+      model.value=source.value;
+      save.disabled=!model.value;fields.hidden=false;
+      const count=Array.from(model.options).filter(option=>!option.disabled).length;
+      note.dataset.state='ready';
+      note.textContent='Fetched '+count+(count===1?' model.':' models.')+' Choose a model and save to use it.';
+      if(!panes[0].hidden)model.focus();
+    });
+    model.onchange=()=>{save.disabled=!model.value;};
+    save.onclick=()=>{
+      if(!model.value||pending||fields.hidden||fetch.disabled)return;
+      pending=++serial;save.disabled=true;
+      note.textContent='Saving model…';
+      window.xMindView.postMessage({type:'model',id:model.value,settingsTicket:pending});
+    };
+    window.addEventListener('message',event=>{
+      if(event.source!==window||event.origin!==location.origin||!dialog.open)return;
+      const message=event.data;
+      if(message?.type==='provider-clear'||(message?.type==='settings-state'&&!message.busy&&!message.complete&&!message.activeLookup)){
+        resetSelection();return;
+      }
+      if(message?.type!=='settings-model-result'||!pending||pending!==message.settingsTicket)return;
+      resetSelection();
+      if(message.saved)dialog.close();
+      else note.textContent='Could not save the model. Check the profile and fetch models again.';
+    });
+  }
+  setupSettings();
   const gitDetails=document.querySelector('.workspace-git-details');
   if(gitDetails){const actions=make('div',undefined,'workspace-actions');for(const id of ['workspace-vcs-status','workspace-vcs-init'])if(byId(id))actions.append(byId(id));gitDetails.querySelector('summary').after(actions);}
   const status=byId('status'),compactStatus=()=>{status.hidden=['Ready','completed','queued','running','paused'].includes(status.textContent.trim());};

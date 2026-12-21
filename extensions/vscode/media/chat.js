@@ -4936,6 +4936,10 @@ function showCatalogueIssue(lookup){
 }
 function openSettings(section){
   settingsProfileSelection=profileState?.active||'';byId('provider-key').value='';byId('settings-status').textContent='';
+  if(byId('settings-model')){
+    if(profileState){byId('provider-profile').value=settingsProfileSelection;profileRoutes();}
+    settings.dispatchEvent(new CustomEvent('settings-section',{detail:section||byId('provider-form')}));
+  }
   if(section){revealSection(section);section.tabIndex=-1;}
   settings.showModal();
   if(section){section.focus();section.scrollIntoView?.({block:'start'});}
@@ -5390,7 +5394,7 @@ window.addEventListener('message',event=>{
     if(m.busy)byId('settings-status').textContent=m.text;
     else{
       finishModelFetch(m.text);
-      if(m.complete&&settings.open)settings.close();
+      if(m.complete&&settings.open&&settings.dispatchEvent(new Event('models-fetched',{cancelable:true})))settings.close();
     }
   }
   else if(m.type==='mcp-authorization'){renderMcpSettings(m);}

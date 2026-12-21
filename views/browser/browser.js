@@ -626,6 +626,21 @@ class BrowserController {
           if(session===this.session&&prompt===decodeChatPrompt(message.prompt).prompt&&ticket)
             this.post({type:'submission-dispatched',ticket,...receipt});
         };
+        if(message?.type==='model'&&Number.isSafeInteger(message.settingsTicket)){
+          // A Settings choice must be backed by the current discovery, never
+          // an unrelated cached catalogue after a draft expires.
+          const version=this.generation;
+          let saved=false;
+          try{
+            const owner=this.profileController;
+            if(owner&&(!owner.draft||owner.choice()!==owner.draft))throw Error('Fetch models again before saving.');
+            await this.command(message,acknowledge);
+            saved=this.current(version)&&this.model===message.id;
+          }finally{
+            if(this.current(version))this.post({type:'settings-model-result',settingsTicket:message.settingsTicket,saved});
+          }
+          return;
+        }
         await this.command(message,acknowledge);
         if(selecting&&intent===this.selectionIntent&&typeof message.selectionTicket==='string')
           this.post({type:'selection-result',id:message.id,selectionTicket:message.selectionTicket,ready:this.session===message.id&&this.loadingSession===undefined});
@@ -1224,7 +1239,7 @@ else {
       <button type="button" data-action="status">Refresh browser status</button>
     </fieldset>
     <p role="status"></p><img hidden alt="Connected browser tab preview">`;
-  element('provider-settings').append(browserPanel);
+  element('connection-settings').append(browserPanel);
   const part=selector=>browserPanel.querySelector(selector), input=name=>part('[name="'+name+'"]');
   input('mode').onchange=()=>{
     part('[data-managed]').hidden=input('mode').value!=='launch';
