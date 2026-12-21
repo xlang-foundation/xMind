@@ -1,5 +1,6 @@
 #include "agentflow/saved_test_counts.hpp"
 #include "posix_validation.hpp"
+#include "posix_program_lookup.hpp"
 #include "foreground_guard.hpp"
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -584,11 +585,8 @@ ValidationCommand resolve_command(std::string executable,std::vector<std::string
         throw std::invalid_argument("Invalid command");
     // Never search the current directory or inherit the owner's PATH.
     if(executable.find('/')==std::string::npos){
-        for(auto dir:{"/opt/homebrew/bin","/usr/local/bin","/usr/bin","/bin"}){
-            const auto candidate=fs::path(dir)/executable;
-            if(::access(candidate.c_str(),X_OK)==0){executable=candidate.string();break;}
-        }
-        if(executable.find('/')==std::string::npos)throw ExecutableUnavailable{};
+        executable=find_installed_program(executable);
+        if(executable.empty())throw ExecutableUnavailable{};
     }
     std::error_code error;
     if(!fs::path(executable).is_absolute())throw ProcessBeforeDispatchError("Executable not found");

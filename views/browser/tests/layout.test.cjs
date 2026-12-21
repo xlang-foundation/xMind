@@ -225,6 +225,25 @@ test('Activity scopes child calls, preserves interrupted outcomes, and bounds fi
  }finally{win.close();}
 });
 
+test('local program lookup distinguishes discovery from execution',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  let seq=0;
+  for(const found of [true,false,'PRIVATE']){
+   const base={name:'find_program',activity_id:String(seq),arguments:{executable:'clang++'}};
+   for(const kind of ['tool.started','tool.completed'])
+    send({type:'event',event:{run_id:'root',seq:++seq,kind,data:{...base,data:{found,stdout:'PRIVATE',exit_code:0}}}});
+   const row=doc.querySelector('#activity-finished .activity-item:last-child');
+   assert.match(row.textContent,/clang\+\+/);
+   assert.doesNotMatch(row.textContent,/PRIVATE|Exit 0|Running/);
+   assert.equal(row.textContent.includes('Found locally · Not run'),found===true);
+   assert.equal(row.textContent.includes('Not found in command search'),found===false);
+  }
+ }finally{win.close();}
+});
 test('file read receipts distinguish a partial page from EOF and never display source bytes',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

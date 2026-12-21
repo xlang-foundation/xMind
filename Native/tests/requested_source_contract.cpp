@@ -1,4 +1,7 @@
 #include "../apps/requested_source.hpp"
+#if defined(__APPLE__) || defined(__linux__)
+#include "../apps/posix_program_lookup.hpp"
+#endif
 #include "../apps/source_observation.hpp"
 #include "../apps/work_plan.hpp"
 #include "../apps/command_replay.hpp"
@@ -9,6 +12,69 @@
 #include <cassert>
 
 int main() {
+#if defined(__APPLE__) || defined(__linux__)
+    {
+        using namespace agentflow;
+        using Json=nlohmann::json;
+        for(const auto& name:{"c++","clang++","node-22","python3.14","a_b","tool@3"})assert(valid_program_query(name));
+        for(std::string name:{"","-flag","..","../bin/sh","/bin/sh","evil.exe /c","a;b","foo\nbar","$(id)","a\\b"})
+            assert(!valid_program_query(name));
+        assert(!valid_program_query(std::string("foo\0bar",7))&&!valid_program_query(std::string(129,'x')));
+        for(const auto& args:{Json(nullptr),Json::array(),Json{{"executable",42}},Json{{"executable","../bin/sh"}},
+                              Json{{"executable","test"},{"arguments",Json::array()}}}){
+            bool rejected=false;
+            try{(void)lookup_program(args);}catch(const std::invalid_argument&){rejected=true;}
+            assert(rejected);
+        }
+        const auto missing=lookup_program({{"executable","xmind-missing-command-fixture-2109"}});
+        assert(!missing.at("found").get<bool>()&&!missing.at("executed").get<bool>()&&!missing.contains("path"));
+        if(::access("/bin/sh",X_OK)==0){
+            const auto present=lookup_program({{"executable","sh"}});
+            assert(present.at("found")==true && present.at("executed")==false && !present.contains("path"));
+        }
+    }
+#endif
+    for(bool retry:{false,true}){
+        using namespace agentflow;
+        using Json=nlohmann::json;
+        ModelRequest check;
+        check.tools={{"find_program","","{}"},{"run_command","","{}"}};
+        check.messages={{MessageRole::system,"Workspace rules"},{MessageRole::user,"Check the installed version of ruby."},
+            {MessageRole::assistant,"",{{"query","find_program",R"({"executable":"ruby"})"}}},
+            {MessageRole::tool,R"({"executable":"ruby","found":true,"executed":false,"scope":"local_command_search"})",{},"query"}};
+        auto guidance=[&]{
+            return cantorserve::text_actions(check,false,retry).messages.back().content;
+        };
+        const auto hint="A program lookup only checks availability";
+        assert(guidance().find(hint)!=std::string::npos);
+        assert(guidance().find(R"(ACTION {"tool":"run_command","arguments":{"executable":)")!=std::string::npos);
+        check.messages.back().tool_call_id="unrelated";
+        assert(guidance().find(hint)==std::string::npos);
+        check.messages.back().tool_call_id="query";
+        auto available=check.tools;check.tools.clear();
+        check.answer_only=true;
+        assert(guidance().find(hint)==std::string::npos);
+        check.answer_only=false;check.tools=available;
+        check.tools.pop_back();
+        assert(guidance().find(hint)==std::string::npos);
+        CommandReplay replay;
+        ModelToolCall run{"execute","run_command",R"({"executable":"make","arguments":["check"]})"};
+        ModelToolCall lookup{"lookup","find_program",R"({"executable":"make"})"};
+        int launches=0,skips=0;
+        auto execute=[&]{
+            return replay.invoke(run,!retry,[&]{
+                ++launches;
+                return Json{{"operation_id","op1"},{"termination","exited"},{"process_tree_retired",true},{"exit_code",0}};
+            },[&](const auto& prior,bool){assert(prior=="op1");++skips;});
+        };
+        assert(execute().at("exit_code")==0);
+        if(retry)replay.recovering_reply();
+        auto observed=replay.invoke(lookup,true,[]{return Json{{"found",true},{"executed",false}};},
+            [](auto,bool){assert(false);});
+        assert(observed.at("found")==true);
+        assert(execute().value("skipped","")=="duplicate_command");
+        assert(launches==1&&skips==1);
+    }
     {
         using namespace agentflow;
         using Json=nlohmann::json;
@@ -1342,9 +1408,15 @@ int main() {
         auto task=history;
         assert(workspace_action_guidance(task).find("user's target platform")!=std::string::npos);
         assert(workspace_action_guidance(task).find("Target macOS")==std::string::npos);
-        assert(execution_guidance(task,true).find("/usr/bin/which")!=std::string::npos);
-        assert(execution_guidance(task,false).find("/usr/bin/which")==std::string::npos);
-        assert(execution_guidance(task,false).find("requested destination")!=std::string::npos);
+        assert(execution_guidance(task).find("find_program")==std::string::npos);
+        assert(execution_guidance(task).find("requested destination")!=std::string::npos);
+        task.tools.push_back({"find_program","Locate a local program","{}"});
+        assert(execution_guidance(task).find("find_program")!=std::string::npos);
+        auto limited=task;
+        restrict_commands(limited);
+        assert(!offers_execution(limited)&&execution_guidance(limited).empty());
+        assert(std::ranges::none_of(limited.tools,[](const auto& t){return t.name=="find_program";}));
+        task.tools.pop_back();
         for(auto question:{"Which compiler is installed here?", "How much space remains on the build machine?",
                            "What does the parser in src/main.ts do?"}){
             task.messages.back().content=question;
@@ -1359,7 +1431,7 @@ int main() {
             assert(system.find("read_file")!=std::string::npos);
         }
         task.tools.resize(1);
-        assert(!offers_execution(task) && execution_guidance(task,true).empty());
+        assert(!offers_execution(task) && execution_guidance(task).empty());
         const auto restricted=cantorserve::text_actions(task);
         assert(restricted.messages.front().content.find("run_command")==std::string::npos);
         assert(restricted.messages.back().content.find("read_file")!=std::string::npos);

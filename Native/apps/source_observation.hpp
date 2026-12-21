@@ -291,15 +291,15 @@ inline bool offers_execution(const ModelRequest& request){
     return !request.answer_only && !request.recovery_read &&
         std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";});
 }
-inline std::string execution_guidance(const ModelRequest& request,bool has_locator){
+inline std::string execution_guidance(const ModelRequest& request){
     if(!offers_execution(request) || request.messages.empty() ||
        request.messages.front().role!=MessageRole::system || request.messages.back().role!=MessageRole::user)return {};
     std::string text="\nUse run_command for live checks within the user's scope. Programs start on the local host. "
         "To work on another system, use a configured client with the requested destination. "
         "A local result cannot establish the state of another machine. Never probe unrelated systems or access credentials.";
-    if(has_locator)
-        text+=" If unsure which client or build tool is installed, propose /usr/bin/which with candidate program names "
-              "as separate arguments before claiming it is unavailable. A lookup checks availability only.";
+    if(std::ranges::any_of(request.tools,[](const auto& t){return t.name=="find_program";}))
+        text+=" When unsure which client or build tool is installed, check a candidate with find_program "
+              "before claiming it is unavailable. A lookup checks local availability only.";
     text+=" Ask for a missing connection method or prerequisite when needed.";
     return text;
 }

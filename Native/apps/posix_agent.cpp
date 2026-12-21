@@ -1,6 +1,7 @@
 #include <set>
 #include "../src/cantorserve_actions.hpp"
 #include "posix_agent.hpp"
+#include "posix_program_lookup.hpp"
 #include "posix_mcp_servers.hpp"
 #include "posix_xlang_tools.hpp"
 #include "posix_prompt_files.hpp"
@@ -321,6 +322,8 @@ class PosixAgent final : public RunExecutor {
 #endif
             if(call.name=="read_command_output" && validation_)
                 return Json::parse(validation_->output(store_,run,call.arguments_json));
+            if(call.name=="find_program" && commands_)
+                return lookup_program(Json::parse(call.arguments_json));
             if(call.name=="browser_use" && commands_ && !binding.empty()){
                 BrowserPeer peer(binding);
                 McpToolRegistry registry(peer,store_,files_,"browser-"+binding,1,deadline,cancel);
@@ -546,6 +549,8 @@ class PosixAgent final : public RunExecutor {
             if (file) label("path");
             if (call.name=="search_files" && !args.contains("path")) target["path"]=".";
             if (call.name=="run_command") label("executable");
+            if (call.name=="find_program" && args.contains("executable") && args["executable"].is_string() &&
+                valid_program_query(args["executable"].get_ref<const std::string&>()))label("executable");
             if (call.name=="run_validation") label("profile_id");
             if (call.name=="desktop_use" && args.contains("action") &&
                 (args["action"]=="status"||args["action"]=="inspect"))label("action");
@@ -594,6 +599,7 @@ class PosixAgent final : public RunExecutor {
             receipt["exit_code"]=result["exit_code"];
         if(command && result.contains("termination_signal") && result["termination_signal"].is_number_integer())
             receipt["termination_signal"]=result["termination_signal"];
+        if(call.name=="find_program" && !external && !failed)receipt["found"]=result.at("found");
         if (call.name=="read_file" && !failed) {
             for(const auto* key:{"offset","lines_read","has_more","content_sha256"})
                 receipt[key]=result.at(key);
@@ -874,6 +880,10 @@ class PosixAgent final : public RunExecutor {
                 if (commands_) request.tools.push_back({"dev_server",
                     "Start, check, restart or stop a project web server in this session. Start requires executable, literal arguments binding 127.0.0.1, port, and optional URL path. Status can also verify an optional path starting with /. Restart and stop require only action and port. Return the verified URL as a clickable Markdown link when ready.",
                     R"({"type":"object","properties":{"action":{"enum":["start","status","restart","stop"],"type":"string"},"port":{"type":"integer","minimum":1024,"maximum":65535},"executable":{"type":"string"},"arguments":{"type":"array","items":{"type":"string"}},"path":{"type":"string"}},"required":["action","port"],"additionalProperties":false})"});
+                if (commands_) request.tools.push_back({"find_program",
+                    "Check one local program name in the command runner's search directories without running it. "
+                    "No paths or arguments. A match does not verify a version, service or connection.",
+                    R"({"type":"object","properties":{"executable":{"type":"string","pattern":"^[a-zA-Z0-9][a-zA-Z0-9.+_@-]{0,127}$"}},"required":["executable"],"additionalProperties":false})"});
                 if (commands_) request.tools.push_back({"run_command",
                     "Run a foreground program from the workspace after approval. Installed clients can query user-authorized remote systems using existing configuration. "
                     "Use a program name, ./local-binary or absolute path and literal arguments. No interactive input. Never put credentials in arguments or disable host verification. "
@@ -1446,8 +1456,10 @@ class PosixAgent final : public RunExecutor {
                 }
                 browser_reads.restrict_tools(request);
                 // Describe only capabilities left after turn policy and tool selection.
+                if(!external && !offers_execution(request))
+                    std::erase_if(request.tools,[](const auto& tool){return tool.name=="find_program";});
                 if(offers_execution(request) && !request.messages.empty())
-                    request.messages.front().content+=execution_guidance(request,::access("/usr/bin/which",X_OK)==0);
+                    request.messages.front().content+=execution_guidance(request);
                 enum class Dispatch { accepted,rebuild,answer,smaller_context };
                 ChatProviderConfig provider;
                 std::string attempt;

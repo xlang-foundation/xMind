@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Program discovery and approval · 2026-12-20
+
+[Edge replay and Mac/Linux checks](evidence/20261220-program-lookup.md) cover local discovery, approval and execution. The compiler version check passed after a prompt correction. The remote disk query still failed before execution with two empty final replies.
+
 ## Command selection and restored history · 2026-12-20
 
 [Three-turn Edge comparison](evidence/20261220-tool-selection.md) verified local compiler discovery, a no-tools follow-up and resumed file access. Vue package version rendering was fixed and checked after restart. The remote query still failed.

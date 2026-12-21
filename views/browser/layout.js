@@ -630,7 +630,7 @@
       row.card.dataset.state=outcome==='cancelled'?'interrupted':'failed';
       row.evidence.state=outcome;
     }
-    const verbs={desktop_use:['Checking','Checked'],run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
+    const verbs={find_program:['Looking up','Checked'],desktop_use:['Checking','Checked'],run_command:['Running','Ran'],run_validation:['Testing','Tested'],dev_server:['Checking','Checked'],browser_use:['Browsing','Browsed'],browser_check:['Checking','Checked'],download:['Downloading','Downloaded'],read_file:['Reading','Read'],list_files:['Listing','Listed'],search_files:['Searching','Searched'],create_file:['Creating','Created'],replace_file:['Updating','Updated'],patch_file:['Editing','Edited'],edit_file:['Editing','Edited'],run_process:['Running','Ran'],delete_file:['Deleting','Deleted']};
     const verb=(row.isMcp?['Calling','Called']:verbs[row.name]||[row.label,row.label])[row.state==='running'?0:1];row.stateLabel.textContent=phase==='cancelled'?'Cancelled':phase==='waiting'?'Review':phase==='input'?'Input':phase==='paused'?'Paused':row.state==='failed'?'Failed':row.state==='interrupted'?'Interrupted':row.state==='skipped'?'Skipped':verb;
     if(phase==='disconnected')row.stateLabel.textContent='Last seen';
     if(row.state==='running'&&phase==='working'&&row.boundId){
@@ -790,7 +790,7 @@
   };
   const clearActivity=()=>{clearRecovery();monitorActivity(false);awaitingSince=formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();clearEarlier();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
-  const toolLabel=name=>({'read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
+  const toolLabel=name=>({'find_program':'Program lookup','read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
   const resourceLabel=args=>{
     if(args.port && Number.isInteger(args.port))return 'localhost:'+args.port;
@@ -799,7 +799,7 @@
     return label.includes('://')?'':label;
   };
   const visualFor=name=>({
-    read_file:'read',list_files:'read',search_files:'read',edit_file:'write',replace_file:'write',
+    find_program:'read',read_file:'read',list_files:'read',search_files:'read',edit_file:'write',replace_file:'write',
     patch_file:'write',create_file:'write',delete_file:'delete',run_process:'command',run_command:'command',
     run_validation:'command',browser_use:'browser',browser_check:'browser',dev_server:'browser',download:'download'
   })[name]||'peer';
@@ -915,6 +915,11 @@
     }
     if(row.kind==='command'&&row.elapsed)evidence.tool_elapsed_ms=result.elapsed_ms;
     if(row.kind==='command'&&validExit(result?.exit_code))evidence.exit_code=result.exit_code;
+    if(row.name==='find_program'&&!row.isMcp&&state==='completed'&&typeof result?.found==='boolean'){
+      row.searchReport=result.found?'Found locally · Not run':'Not found in command search';
+      row.duration.before(make('small',row.searchReport));
+      evidence.found=result.found;
+    }
     if(row.name==='read_file'&&!row.isMcp&&state==='completed'&&result){
       const {offset,lines_read:count,has_more:more,content_sha256:revision}=result;
       if(Number.isSafeInteger(offset)&&offset>0&&Number.isSafeInteger(count)&&count>=0&&count<=200&&

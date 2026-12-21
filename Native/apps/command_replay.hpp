@@ -1135,6 +1135,9 @@ public:
                     {"message",next_>=requested_.size()?"No command ran. Report the existing results without further launches.":
                         "No command ran. Match the next program and every argument in the latest request exactly, in order."}}}};
         }
+        // A name lookup has no process or filesystem effects. Preserve the
+        // prior command receipt, including the guard during reply recovery.
+        if(call.name=="find_program")return dispatch();
         if(!id.empty()&&!test_package_.empty()&&call.name=="run_command"&&outside_package(Json::parse(call.arguments_json)))
             return {{"executed",false},{"error",{{"code","test_scope_mismatch"},
                 {"message","No process started. Use only the requested test selector "+test_package_+" or clarify the command."}}}};
