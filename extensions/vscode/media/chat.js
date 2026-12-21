@@ -4601,7 +4601,12 @@ byId('runs').onchange=()=>{
   syncCompletedActions();
   api.postMessage({type:'select-run',id:byId('runs').value});
 };
-byId('model').onchange=()=>{refreshSendControl();api.postMessage({type:'model',id:byId('model').value});};
+byId('model').onchange=()=>{
+  refreshSendControl();
+  const active=profileState?.profiles.find(p=>p.id===profileState.active);
+  const provider=settings.dataset.modelPreview&&active?{profile:active.id,route:active.route_id,revision:active.revision}:{};
+  api.postMessage({type:'model',id:byId('model').value,...provider});
+};
 function resizePrompt(){const prompt=byId('prompt');prompt.style.height='auto';prompt.style.height=prompt.value?Math.min(180,prompt.scrollHeight)+'px':'';}
 
 // The host lists capabilities only. A selection is a draft, never an invocation.
@@ -4853,6 +4858,7 @@ function savedProfileOption(profile,profiles,settings){
   const option=node('option',label);
   option.value=profile.id;
   option.title=profile.id+' · '+model;
+  if(!settings&&profile.model)option.dataset.profileModel=profile.model;
   return option;
 }
 function savedProviders(){
@@ -5110,7 +5116,7 @@ byId('provider-form').onsubmit=event=>{
   const key=byId('provider-key').value;
   byId('provider-key').value='';
   startModelFetch();
-  api.postMessage({type:'saveProviderKey',key,...(profileState?{profile:byId('provider-profile').value,route:byId('provider-name').value}:{})});
+  api.postMessage({type:'saveProviderKey',key,...(settings.dataset.modelPreview&&profileState?{preview:true}:{}),...(profileState?{profile:byId('provider-profile').value,route:byId('provider-name').value}:{})});
 };
 function renderModels(models,selected){byId('model').replaceChildren();const profiles=profileState?.profiles||[],active=profiles.find(profile=>profile.id===profileState?.active),placeholderText=models.length?'Choose a model':profiles.length?(active?'Retry model discovery':'Choose a saved provider'):'Add a provider in Settings';const help=models.length?'Choose a discovered model':profiles.length?(active?'Model discovery failed; retry with the saved provider in Settings':'Choose a provider below to load models from its saved profile'):'Open Settings to add a provider and load models';const placeholder=node('option',placeholderText);placeholder.value='';placeholder.disabled=true;placeholder.selected=!models.some(model=>model.id===selected);byId('model').append(placeholder);for(const model of models){const option=node('option',model.id);option.value=model.id;option.selected=model.id===selected;byId('model').append(option);}byId('model').disabled=!models.length;byId('model').title=help;refreshSendControl();}
 window.addEventListener('message',event=>{
@@ -5394,7 +5400,7 @@ window.addEventListener('message',event=>{
     if(m.busy)byId('settings-status').textContent=m.text;
     else{
       finishModelFetch(m.text);
-      if(m.complete&&settings.open&&settings.dispatchEvent(new Event('models-fetched',{cancelable:true})))settings.close();
+      if(m.complete&&settings.open&&settings.dispatchEvent(new CustomEvent('models-fetched',{cancelable:true,detail:m.preview})))settings.close();
     }
   }
   else if(m.type==='mcp-authorization'){renderMcpSettings(m);}

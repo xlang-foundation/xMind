@@ -526,6 +526,56 @@ test('browser saved catalogue remains usable after settings close, new conversat
  }finally{view.dispose();}
 });
 
+test('Settings preview, blocked save and discard leave the active conversation catalogue intact',async()=>{
+ const routes=['one','two'].map(id=>({id,provider:id,wire:'chat-completions',discovery:true}));
+ let state={revision:2,active:'one',profiles:routes.map(({id})=>({id,provider:id,route_id:id,model:id+'-default',revision:1})),routes};
+ const posted=[],writes=[];
+ let blocked=true,seen={session_id:'chat',revision:4,editable:true,selected:{provider_profile_id:'one',provider_route_id:'one',model_id:'one-alt'}};
+ const client={
+  providerProfiles:async()=>state,health:async()=>({agent_execution:true,session_model_selection:true,provider_profile_admission:true}),
+  models:async()=>({models:[{id:state.active+'-default'}],default_model:state.active+'-default'}),graphs:async()=>({graphs:[]}),
+  discoverProfileModels:async id=>({models:[{id:id+'-default'},{id:id+'-alt'}]}),
+  saveProviderProfile:async(id,route,model,key,revision)=>{
+   writes.push([id,model,revision]);assert.equal(key,undefined);
+   if(blocked)throw Object.assign(Error('Wait for active runs before changing provider profiles'),{status:409});
+   state={...state,active:id,revision:revision+1,profiles:state.profiles.map(p=>p.id===id?{...p,model,revision:p.revision+1}:p)};
+   return state;
+  },
+  sessionModel:async()=>seen,
+  replaceSessionModel:async(session,model,binding,observed)=>{
+   assert.equal(observed.editable,true);assert.equal(binding.provider_profile_id,state.active);
+   writes.push([session,model,binding.expected_provider_revision]);
+   return seen={...observed,revision:observed.revision+1,selected:{model_id:model,provider_profile_id:state.active,provider_route_id:state.active}};
+  }
+ };
+ const view=new BrowserController(client,m=>posted.push(m));
+ const latest=type=>posted.findLast(m=>m.type===type);
+ const fetch=()=>view.handle({type:'saveProviderKey',key:'',profile:'two',route:'two',preview:true});
+ const save=ticket=>view.handle({type:'model',id:'two-alt',settingsTicket:ticket});
+ try{
+  await view.refreshCapabilities();view.session='chat';view.sessionModel={...seen,editable:false};await view.discover();
+  await fetch();
+  assert.deepEqual(latest('settings-state').preview.ids,['two-default','two-alt']);
+  assert.equal(latest('model-list').model,'one-alt');
+  await save(1);
+  assert.equal(latest('settings-model-result').reason,'busy');
+  assert.equal(view.profileController.draft.id,'two');
+  assert.equal(latest('model-list').model,'one-alt');
+  assert.deepEqual(latest('model-list').models.map(m=>m.id),['one-default','one-alt']);
+  await view.handle({type:'discardProviderKey'});
+  assert.equal(view.profileController.choice().id,'one');assert.equal(view.model,'one-alt');
+  await fetch();await save(2);blocked=false;await save(3);
+  assert.equal(latest('settings-model-result').saved,true);
+  assert.equal(view.model,'two-alt');assert.equal(seen.selected.provider_profile_id,'two');
+  assert.equal(latest('model-list').model,'two-alt');
+  assert.deepEqual(writes,[['two','two-alt',2],['two','two-alt',2],['two','two-alt',2],['chat','two-alt',3]]);
+  await view.handle({type:'model',id:'two-default',profile:'one',route:'one',revision:1});
+  assert.equal(writes.length,4);
+  await view.handle({type:'model',id:'two-default',profile:'two',route:'two',revision:2});
+  assert.deepEqual(writes.slice(4),[['chat','two-default',3]]);
+ }finally{view.dispose();}
+});
+
 test('saved account model choice is session-only and cannot follow a session switch',async()=>{
  for(const switchSession of [false,true]){
   const writes=[],observed={session_id:'first',revision:1,editable:true,selected:null};
@@ -674,7 +724,7 @@ test('browser slash command uses the current command catalogue and selected grap
 for(const inDialog of [false,true])test('browser Settings preserves the selected profile route through private discovery and '+(inDialog?'in-dialog':'footer')+' enrollment',async()=>{
  let state={revision:3,active:'openai',profiles:[{id:'openai',provider:'openai',route_id:'openai.responses',model:'fixture-openai',revision:3}],routes:[{id:'openai.responses',provider:'openai',wire:'responses',discovery:true},{id:'anthropic.messages',provider:'anthropic',wire:'anthropic-messages',discovery:true}]};const posted=[],calls=[],secret='synthetic-browser-claude-profile-key';
  const client={providerProfiles:async()=>state,discoverProfileModels:async(...args)=>{calls.push(['discover',...args]);return {models:[{id:'fixture-claude'}]};},saveProviderProfile:async(...args)=>{calls.push(['save',...args]);state={...state,revision:4,active:args[0],profiles:[...state.profiles,{id:args[0],provider:'anthropic',route_id:args[1],model:args[2],revision:1}]};return state;},health:async()=>({agent_execution:true}),models:async()=>({models:[{id:state.profiles.at(-1).model}],default_model:state.profiles.at(-1).model}),graphs:async()=>({graphs:[]})};
- const view=new BrowserController(client,value=>posted.push(value));try{const message={type:'saveProviderKey',key:secret,profile:'',route:'anthropic.messages'};await view.handle(message);assert.ok(!Object.hasOwn(message,'key'));assert.equal(calls[0][2],'anthropic.messages');assert.equal(calls.length,1);await view.handle({type:'model',id:'fixture-claude',...(inDialog?{settingsTicket:7}:{})});if(inDialog)assert.deepEqual(posted.find(m=>m.type==='settings-model-result'),{type:'settings-model-result',settingsTicket:7,saved:true});assert.equal(calls[1][2],'anthropic.messages');assert.equal(calls[1][4],secret);assert.equal(view.model,'fixture-claude');assert.ok(!JSON.stringify(posted).includes(secret));assert.equal(state.profiles[0].model,'fixture-openai');}finally{view.dispose();}
+ const view=new BrowserController(client,value=>posted.push(value));try{const message={type:'saveProviderKey',key:secret,profile:'',route:'anthropic.messages',preview:inDialog};await view.handle(message);assert.ok(!Object.hasOwn(message,'key'));assert.equal(calls[0][2],'anthropic.messages');assert.equal(calls.length,1);await view.handle({type:'model',id:'fixture-claude',...(inDialog?{settingsTicket:7}:{})});if(inDialog)assert.deepEqual(posted.find(m=>m.type==='settings-model-result'),{type:'settings-model-result',settingsTicket:7,saved:true});assert.equal(calls[1][2],'anthropic.messages');assert.equal(calls[1][4],secret);assert.equal(view.model,'fixture-claude');assert.ok(!JSON.stringify(posted).includes(secret));assert.equal(state.profiles[0].model,'fixture-openai');}finally{view.dispose();}
 });
 test('rename sends the displayed expected title only for the selected supported conversation and retains conflicts',async()=>{
  const posted=[],calls=[];let conflict=false;

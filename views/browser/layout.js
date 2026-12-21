@@ -28,6 +28,7 @@
   // the navigation and a place to finish model selection inside the dialog.
   function setupSettings(){
     const dialog=byId('provider-settings'),form=byId('provider-form');
+    dialog.dataset.modelPreview='true';
     const heading=form.querySelector('.settings-heading'),body=make('div',undefined,'settings-body');
     const nav=make('div',undefined,'settings-tabs'),tabs=[],panes=[];
     nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Settings categories');
@@ -72,7 +73,7 @@
     fields.hidden=true;fields.append(label,model,save);form.append(fields);
     let serial=0,pending;
     function resetSelection(){
-      pending=undefined;fields.hidden=true;model.replaceChildren();delete note.dataset.state;
+      pending=undefined;model.disabled=false;fields.hidden=true;model.replaceChildren();delete note.dataset.state;
     }
     const profileControls=byId('profile-controls');
     const syncAdd=()=>{add.hidden=profileControls.hidden;add.disabled=!profiles.value;};
@@ -95,9 +96,17 @@
     });
     dialog.addEventListener('models-fetched',event=>{
       event.preventDefault();
-      const source=byId('model');
-      model.replaceChildren(...Array.from(source.options,option=>option.cloneNode(true)));
-      model.value=source.value;
+      if(event.detail){
+        const placeholder=new Option('Choose a model','');
+        placeholder.disabled=true;
+        model.replaceChildren(placeholder,...event.detail.ids.map(id=>new Option(id,id)));
+        model.value=event.detail.ids.includes(event.detail.model)?event.detail.model:'';
+      }else{
+        // Older single-provider backends expose discovery through the footer.
+        const source=byId('model');
+        model.replaceChildren(...Array.from(source.options,option=>option.cloneNode(true)));
+        model.value=source.value;
+      }
       save.disabled=!model.value;fields.hidden=false;
       const count=Array.from(model.options).filter(option=>!option.disabled).length;
       note.dataset.state='ready';
@@ -107,7 +116,7 @@
     model.onchange=()=>{save.disabled=!model.value;};
     save.onclick=()=>{
       if(!model.value||pending||fields.hidden||fetch.disabled)return;
-      pending=++serial;save.disabled=true;
+      pending=++serial;save.disabled=true;model.disabled=true;delete note.dataset.state;
       note.textContent='Saving model…';
       window.xMindView.postMessage({type:'model',id:model.value,settingsTicket:pending});
     };
@@ -118,9 +127,17 @@
         resetSelection();return;
       }
       if(message?.type!=='settings-model-result'||!pending||pending!==message.settingsTicket)return;
-      resetSelection();
-      if(message.saved)dialog.close();
-      else note.textContent='Could not save the model. Check the profile and fetch models again.';
+      if(message.saved){resetSelection();dialog.close();return;}
+      if(message.reason==='busy'){
+        pending=undefined;model.disabled=false;save.disabled=!model.value;
+        note.textContent='A run is active in this workspace. Wait for it to finish, then save again.';
+      }else{
+        resetSelection();
+        note.textContent=message.reason==='session'?'Profile saved. The conversation changed before the model could be applied. Refresh the conversation and choose the model again.':
+          message.reason==='changed'?'Provider or conversation settings changed. Refresh and fetch models again.':
+          'Could not save the model. Check the profile and fetch models again.';
+      }
+      note.dataset.state='error';
     });
   }
   setupSettings();
@@ -354,7 +371,7 @@
   originalSessions.addEventListener('change',refresh);byId('workspace-picker').addEventListener('change',refresh);refresh();
   // Bound composer menus reuse the existing native select/change contracts.
   let openComposerMenu;
-  for(const [id,width]of [['footer-provider',200],['model',260],['access-mode',180]]){
+  for(const [id,width]of [['footer-provider',320],['model',260],['access-mode',180]]){
     const source=byId(id),shell=make('div',undefined,'composer-picker'),trigger=make('button',undefined,'composer-picker-trigger'),label=make('span'),popup=make('div',undefined,'composer-picker-menu');
     source.classList.add('composer-picker-source');shell.dataset.picker=id;trigger.type='button';trigger.id=id+'-trigger';trigger.setAttribute('role','combobox');trigger.setAttribute('aria-label',source.getAttribute('aria-label'));trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-controls',id+'-options');trigger.setAttribute('aria-expanded','false');
     const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path');arrow.setAttribute('viewBox','0 0 16 16');arrow.setAttribute('aria-hidden','true');path.setAttribute('d','m4 6 4 4 4-4');arrow.append(path);trigger.append(label,arrow);shell.append(trigger);source.after(shell);
@@ -363,8 +380,8 @@
     const close=(focus=false)=>{popup.hidden=true;trigger.setAttribute('aria-expanded','false');if(openComposerMenu?.popup===popup)openComposerMenu=undefined;if(focus)trigger.focus();};
     const options=()=>[...popup.querySelectorAll('button:not(:disabled)')];
     const focusOption=button=>{button?.focus();button?.scrollIntoView?.({block:'nearest'});};
-    const renderOptions=()=>{const focused=popup.contains(document.activeElement)?document.activeElement.dataset.value:undefined;popup.replaceChildren();for(const option of source.options){const item=make('button',option.textContent,'composer-picker-option');item.type='button';item.disabled=option.disabled;item.dataset.value=option.value;item.title=option.textContent;item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));item.onclick=()=>{if(source.disabled)return;if(source.value!==option.value){source.value=option.value;source.dispatchEvent(new Event('change',{bubbles:true}));}close(true);sync();};popup.append(item);}if(focused!==undefined)focusOption(options().find(item=>item.dataset.value===focused));};
-    const sync=()=>{const next=JSON.stringify([source.hidden,source.disabled,source.value,source.title,[...source.options].map(option=>[option.value,option.textContent,option.disabled])]);if(signature===next)return;signature=next;shell.hidden=source.hidden;trigger.disabled=source.disabled;trigger.classList.toggle('full-access',id==='access-mode'&&source.value==='full');const selected=source.selectedOptions[0]?.textContent||'Choose';label.textContent=id==='access-mode'?(source.value==='full'?'Full access':'Default'):selected;trigger.title=selected+' · '+source.title;if(source.hidden||source.disabled)close();if(!popup.hidden){renderOptions();position();}};
+    const renderOptions=()=>{const focused=popup.contains(document.activeElement)?document.activeElement.dataset.value:undefined;popup.replaceChildren();for(const option of source.options){const text=option.dataset.profileModel?option.textContent+' · '+option.dataset.profileModel:option.textContent;const item=make('button',text,'composer-picker-option');item.type='button';item.disabled=option.disabled;item.dataset.value=option.value;item.title=text;item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));item.onclick=()=>{if(source.disabled)return;if(source.value!==option.value){source.value=option.value;source.dispatchEvent(new Event('change',{bubbles:true}));}close(true);sync();};popup.append(item);}if(focused!==undefined)focusOption(options().find(item=>item.dataset.value===focused));};
+    const sync=()=>{const next=JSON.stringify([source.hidden,source.disabled,source.value,source.title,[...source.options].map(option=>[option.value,option.textContent,option.dataset.profileModel,option.disabled])]);if(signature===next)return;signature=next;shell.hidden=source.hidden;trigger.disabled=source.disabled;trigger.classList.toggle('full-access',id==='access-mode'&&source.value==='full');const selected=source.selectedOptions[0]?.textContent||'Choose';label.textContent=id==='access-mode'?(source.value==='full'?'Full access':'Default'):selected;trigger.title=selected+' · '+source.title;if(source.hidden||source.disabled)close();if(!popup.hidden){renderOptions();position();}};
     const position=()=>{const composerWidth=source.closest('.composer')?.getBoundingClientRect().width||width;popup.style.width=Math.min(width,window.innerWidth-16,composerWidth)+'px';const anchor=trigger.getBoundingClientRect(),height=Math.min(popup.getBoundingClientRect().height,260);popup.style.left=Math.max(8,Math.min(anchor.left,window.innerWidth-popup.getBoundingClientRect().width-8))+'px';popup.style.top=Math.max(8,anchor.top-height-5)+'px';};
     const open=()=>{if(trigger.disabled)return;openComposerMenu?.close();sync();renderOptions();popup.hidden=false;position();trigger.setAttribute('aria-expanded','true');openComposerMenu={popup,trigger,close};};
     trigger.onclick=()=>popup.hidden?open():close();trigger.onkeydown=event=>{if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();if(popup.hidden)open();const items=options();focusOption(event.key==='End'||event.key==='ArrowUp'?items.at(-1):items.find(item=>item.getAttribute('aria-selected')==='true')||items[0]);}else if(event.key==='Escape')close(true);};

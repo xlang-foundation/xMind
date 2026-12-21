@@ -2284,13 +2284,13 @@ class ProviderProfileController {
   }
   constructor(client,post,guard=()=>true){this.client=client;this.post=post;this.guard=guard;this.epoch=0;this.metadataRead=0;}
   clearDraft(){clearTimeout(this.timer);if(this.draft)this.draft.key=undefined;this.draft=undefined;}
-  invalidate({catalogue=false,sameSession=false}={}){
+  invalidate({catalogue=false,sameSession=false,publish=true}={}){
     // Following a new run retires run observations, but an active saved
     // profile lookup still belongs to this conversation.
     const pending=this.savedLookup;
     if(sameSession&&!catalogue&&!this.draft&&pending&&this.current(pending.epoch)&&
        pending.binding.id===this.state?.active&&this.bound(pending.binding))return;
-    this.epoch++;this.clearDraft();if(catalogue)this.savedCatalogue=undefined;else if(!this.disposed&&this.guard()&&!this.models())this.configuredModels();}
+    this.epoch++;this.clearDraft();if(catalogue)this.savedCatalogue=undefined;else if(publish&&!this.disposed&&this.guard()&&!this.models())this.configuredModels();}
   dispose(){this.disposed=true;this.invalidate({catalogue:true});}
   current(epoch){return !this.disposed&&this.epoch===epoch&&this.guard();}
   present(){if(this.state)this.post({type:'provider-profiles',profiles:this.state.profiles,routes:this.state.routes,active:this.state.active});}
@@ -2315,7 +2315,14 @@ class ProviderProfileController {
   }
   wire(id){const profile=this.state?.profiles.find(value=>value.id===id);return this.state?.routes.find(value=>value.id===profile?.route_id)?.wire;}
   choice(){if(this.bound(this.draft))return this.draft;if(this.bound(this.savedCatalogue))return this.savedCatalogue;return undefined;}
-  models(selected){const choice=this.choice();if(!choice||!this.current(this.epoch))return false;const profile=this.state.profiles.find(value=>value.id===choice.id);this.post({type:'model-list',models:choice.ids.map(id=>({id})),model:selected??profile?.model});return true;}
+  models(selected){
+    // A Settings preview is not a change to the composer's provider.
+    const choice=this.draft?.preview?this.savedCatalogue:this.choice();
+    if(!this.bound(choice)||!this.current(this.epoch))return false;
+    const profile=this.state.profiles.find(value=>value.id===choice.id);
+    this.post({type:'model-list',models:choice.ids.map(id=>({id})),model:selected??profile?.model});
+    return true;
+  }
   async admission(){if(!this.state&&!await this.refresh())throw new Error('Provider profile admission requires profile metadata');if(this.disposed||!this.state||!this.guard())throw new Error('Backend changed before run admission');if(!this.state.active)return undefined;return {provider_profile_id:this.state.active,expected_provider_revision:this.state.revision};}
   async reconcileAdmission(binding,error){
     if(error?.status!==409||error.code==='provider_key_unavailable'||!binding)return false;
@@ -2345,16 +2352,16 @@ class ProviderProfileController {
         lookup:{id:active.id,route:active.route_id,revision:active.revision}});
     }
   }
-  async discover(key,id,route_id){
+  async discover(key,id,route_id,preview=false){
     // Settings may open while automatic discovery for the same saved profile is pending.
     const pending=this.savedLookup;
-    if(key===undefined&&pending?.promise&&this.current(pending.epoch)&&this.bound(pending.binding)&&
+    if(key===undefined&&pending?.promise&&pending.preview===preview&&this.current(pending.epoch)&&this.bound(pending.binding)&&
        (id??this.state.active)===pending.binding.id&&(route_id||pending.binding.owned_route)===pending.route)
       return pending.promise;
     let release;
     const discarded=new Promise(resolve=>{release=()=>resolve(true);});
     this.releaseDiscovery=release;
-    const lookup={};
+    const lookup={preview};
     try{
       lookup.promise=Promise.race([discarded,this.discoverCatalogue(key,id,route_id,lookup)]);
       return await lookup.promise;
@@ -2367,7 +2374,8 @@ class ProviderProfileController {
     const before=this.epoch;
     if(!this.state&&!await this.refresh())return false;
     if(this.epoch!==before||this.disposed||!this.state)return true;
-    this.invalidate({catalogue:true});const epoch=this.epoch;
+    const preview=lookup?.preview===true;
+    this.invalidate({catalogue:!preview,publish:!preview});const epoch=this.epoch;
     let activeLookup;
     try{
       if(!this.current(epoch))return true;
@@ -2448,9 +2456,11 @@ class ProviderProfileController {
       if(!this.current(epoch))return true;
       if(!this.bound(captured))throw new Error('Provider settings changed. Fetch models again.');
       if(!catalogue.models.length)throw new Error('The provider returned no models');
-      this.draft={...captured,route_id,key,savedCredential,ids:catalogue.models.map(value=>value.id),expires:key===undefined?Infinity:Date.now()+300000};key=undefined;
-      if(savedCredential)this.savedCatalogue={...captured,route_id:saved.route_id,ids:[...this.draft.ids],expires:Infinity,savedCredential:true};
-      this.models(saved?.model);const confirmation=savedCredential?`Fetched ${this.draft.ids.length} ${saved.provider} models using this profile's saved key. The key stays in local xMind.`:'Choose a model below to save this profile';this.post({type:'settings-state',busy:false,complete:true,text:confirmation,...(activeLookup?{activeLookup}:{})});if(savedCredential)this.post({type:'status',text:confirmation});
+      this.draft={...captured,route_id,key,savedCredential,preview,ids:catalogue.models.map(value=>value.id),expires:key===undefined?Infinity:Date.now()+300000};key=undefined;
+      if(savedCredential&&!preview)this.savedCatalogue={...captured,route_id:saved.route_id,ids:[...this.draft.ids],expires:Infinity,savedCredential:true};
+      if(!preview)this.models(saved?.model);
+      const result=preview?{preview:{ids:[...this.draft.ids],model:saved?.model}}:{};
+      const confirmation=savedCredential?`Fetched ${this.draft.ids.length} ${saved.provider} models using this profile's saved key. The key stays in local xMind.`:'Choose a model below to save this profile';this.post({type:'settings-state',busy:false,complete:true,text:confirmation,...result,...(activeLookup?{activeLookup}:{})});if(savedCredential)this.post({type:'status',text:confirmation});
       if(this.draft.key!==undefined)this.timer=setTimeout(()=>{if(this.current(epoch)){this.invalidate();this.post({type:'settings-state',busy:false,text:'Unsaved key expired · fetch models again'});}},300000);
       return true;
     }catch(error){
@@ -2498,8 +2508,9 @@ class ProviderProfileController {
     catch(error){if(error.status===409)await this.refresh();throw error;}
     draft.key=undefined;if(!this.current(epoch))return true;
     this.state=state;const saved=this.binding(draft.id),routeChanged=draft.profile_revision!==undefined&&(saved.owned_route!==draft.owned_route||saved.provider!==draft.provider||saved.wire!==draft.wire||saved.route_provider!==draft.route_provider||saved.route_discovery!==draft.route_discovery);
-    this.draft=routeChanged?undefined:{...saved,route_id:draft.route_id,key:undefined,savedCredential:draft.savedCredential,ids:[...draft.ids],expires:Infinity};clearTimeout(this.timer);
-    this.savedCatalogue=draft.savedCredential&&!routeChanged?{...saved,route_id:saved.owned_route,ids:[...draft.ids],expires:Infinity,savedCredential:true}:undefined;
+    const confirmed=draft.savedCredential||!!(draft.preview&&state.active===draft.id&&saved.owned_route===draft.route_id&&saved.profile_revision!==undefined);
+    this.draft=routeChanged?undefined:{...saved,route_id:draft.route_id,key:undefined,savedCredential:confirmed,ids:[...draft.ids],expires:Infinity};clearTimeout(this.timer);
+    this.savedCatalogue=confirmed&&!routeChanged?{...saved,route_id:saved.owned_route,ids:[...draft.ids],expires:Infinity,savedCredential:true}:undefined;
     this.present();if(!this.models(model))this.configuredModels();this.post({type:'provider-wire',wire:this.wire(state.active)});return true;
   }
   activeBinding(){

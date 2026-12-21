@@ -230,11 +230,15 @@ class BrowserController {
     const session=this.session,version=this.generation,client=this.client;
     const current=()=>this.current(version)&&this.session===session&&this.client===client;
     const binding=await this.profileController.admission();if(!binding?.provider_profile_id||!current())return;
-    const observed=this.sessionModel||await client.sessionModel(session);
+    const previous=this.sessionModel;
+    const observed=previous&&previous.editable!==false?previous:await client.sessionModel(session);
+    if(previous&&observed.revision!==previous.revision)throw Error('Conversation model changed. Refresh before editing.');
     if(!current()||observed.session_id!==session)return;
     const saved=await client.replaceSessionModel(session,model,binding,observed);
     if(!current())return;
     if(saved.session_id!==this.session||saved.revision!==observed.revision+1||saved.selected?.model_id!==model||saved.selected.provider_profile_id!==binding.provider_profile_id)throw new Error('Backend conversation model acknowledgement changed.');
+    const active=this.profileController.state?.profiles.find(profile=>profile.id===binding.provider_profile_id);
+    if(active&&saved.selected.provider_route_id!==active.route_id)throw Error('Conversation model route changed.');
     this.sessionModel=saved;return true;
   }
   watch(){
@@ -524,9 +528,9 @@ class BrowserController {
     if(result.id!==root||result.session_id!==session||result.parent_id||result.graph_root)throw new Error('Plan controller result identity changed');
     await this.poll();this.watch();
   }
-  async discover(key,id,route){const version=this.generation;clearTimeout(this.keyTimer);this.selection=undefined;try{
+  async discover(key,id,route,preview=false){const version=this.generation;clearTimeout(this.keyTimer);this.selection=undefined;try{
     this.profileController??=new ProfileController(this.client,message=>{if(message.type!=='status'||!this.runId)this.post(message);});
-    if(await this.profileController.discover(key,id,route)){const active=this.profileController.state?.profiles.find(profile=>profile.id===this.profileController.state.active);if(this.current(version)&&key===undefined&&(!id||id===active?.id)&&(!route||route===active?.route_id))this.showSelectedModel();return;}
+    if(await this.profileController.discover(key,id,route,preview)){const active=this.profileController.state?.profiles.find(profile=>profile.id===this.profileController.state.active);if(this.current(version)&&!preview&&key===undefined&&(!id||id===active?.id)&&(!route||route===active?.route_id))this.showSelectedModel();return;}
     if(key!==undefined&&(typeof key!=='string'||!/^[\x21-\x7e]{1,32768}$/.test(key)))throw new Error('Enter your provider API key without spaces');const setup=await this.client.providerConfiguration();if(!this.current(version))return;const wire=viewEnrollmentWire(setup);this.post({type:'provider-wire',wire:setup.configured?wire:undefined});if(!setup.configured&&key===undefined)throw new Error('Open Settings and enter your OpenAI API key');this.post({type:'settings-state',busy:true,text:'Fetching models from OpenAI…'});const catalogue=await this.client.discoverProviderModels(key,setup.revision);if(!this.current(version))return;if(!Array.isArray(catalogue.models)||catalogue.models.length>4096||catalogue.models.some(m=>!m||typeof m.id!=='string'||!/^[A-Za-z0-9_.:/-]{1,256}$/.test(m.id)))throw new Error('Invalid model catalogue');const ids=[...new Set(catalogue.models.map(m=>m.id))];if(!ids.length)throw new Error('No models returned');this.selection={key,revision:setup.revision,ids,expires:key===undefined?Infinity:Date.now()+300000};key=undefined;this.post({type:'model-list',models:ids.map(id=>({id})),model:this.selection.key===undefined?setup.model:undefined});this.post({type:'settings-state',busy:false,complete:true,text:'Choose a model below to save configuration'});if(this.selection.key!==undefined)this.keyTimer=setTimeout(()=>{this.selection=undefined;this.post({type:'settings-state',busy:false,text:'Unsaved key expired · fetch models again'});},300000);
   }catch(error){if(this.current(version))this.post({type:'settings-state',busy:false,text:error.message});throw error;}finally{key=undefined;}}
   async cancelSelected(id){
@@ -606,7 +610,7 @@ class BrowserController {
         }
       })();
     }
-    if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
+    if(['new','select','select-run','refresh','model','select-provider'].includes(message?.type)){this.contextController?.invalidate();if(['new','select','select-run','refresh'].includes(message?.type)){this.stop();this.operations.clear();}}if(message?.type==='saveProviderKey'){const key=message.key;delete message.key;message={type:message.type,key,profile:message.profile,route:message.route,preview:message.preview===true};}this.queue=this.queue.then(async()=>{const presentationOnly=message?.type==='sidebar-session-action'&&(message.action!=='delete'||message.id!==this.session);
       let ticket=message?.type==='send'?message.ticket:undefined;
       const acknowledge=(accepted,details={})=>{
         if(typeof ticket!=='string')return;
@@ -630,14 +634,21 @@ class BrowserController {
           // A Settings choice must be backed by the current discovery, never
           // an unrelated cached catalogue after a draft expires.
           const version=this.generation;
-          let saved=false;
+          let saved=false,reason;
           try{
             const owner=this.profileController;
-            if(owner&&(!owner.draft||owner.choice()!==owner.draft))throw Error('Fetch models again before saving.');
+            if(owner?.state&&(!owner.draft?.preview||owner.choice()!==owner.draft))throw Error('Fetch models again before saving.');
             await this.command(message,acknowledge);
             saved=this.current(version)&&this.model===message.id;
+          }catch(error){
+            // Only fixed categories cross into the dialog. Never echo provider data.
+            if(error.profileSaved)reason='session';
+            else if(/Wait for active runs|Wait for this conversation to become idle|while execution or context maintenance owns/.test(error.message))reason='busy';
+            else if(error.status===409||/changed|Fetch models again/i.test(error.message))reason='changed';
+            if(this.current(version))this.showSelectedModel();
+            if(!reason)throw error;
           }finally{
-            if(this.current(version))this.post({type:'settings-model-result',settingsTicket:message.settingsTicket,saved});
+            if(this.current(version))this.post({type:'settings-model-result',settingsTicket:message.settingsTicket,saved,...(reason?{reason}:{})});
           }
           return;
         }
@@ -733,15 +744,19 @@ class BrowserController {
     if(message.type==='skills-refresh'){if(!this.session&&this.health?.skill_controls===true){const session=await this.client.createSession('Workspace skills');if(this.current(version))await this.select(session.id);}await this.readSkills();return;}
     if(message.type==='skills-change'){try{if(this.health?.skill_controls!==true||this.busy()||!this.skillController)throw new Error('Wait for the selected conversation to become idle.');await this.skillController.change(message);}catch(error){if(this.current(version))this.post({type:'skills-error',text:error.message});}return;}
     if(message.type==='agent-select'){try{if(this.health?.agent_selection!==true||this.busy()||!this.agentController)throw new Error('Wait for this conversation to become idle before changing its agent.');await this.agentController.change(message);}catch(error){if(this.current(version))this.post({type:'agent-selection-error',text:error.message});}return;}
-    if(message.type==='saveProviderKey'){let key=message.key;delete message.key;try{await this.discover(key||undefined,message.profile,message.route);}finally{key=undefined;}return;}
-    if(message.type==='discardProviderKey'){this.selection=undefined;clearTimeout(this.keyTimer);this.profileController?.invalidate();await this.refreshCapabilities();return;}
+    if(message.type==='saveProviderKey'){let key=message.key;delete message.key;try{await this.discover(key||undefined,message.profile,message.route,message.preview);}finally{key=undefined;}return;}
+    if(message.type==='discardProviderKey'){this.selection=undefined;clearTimeout(this.keyTimer);this.profileController?.invalidate();await this.refreshCapabilities();if(this.current(version))this.showSelectedModel();return;}
     if(message.type==='select-provider'){
       this.profileController??=new ProfileController(this.client,message=>{if(message.type!=='status'||!this.runId)this.post(message);});
-      await this.profileController.selectAndRefresh(message.id,async()=>{
+      const before=this.profileController.state?.active;
+      const selected=await this.profileController.selectAndRefresh(message.id,async()=>{
         if(!this.current(version))return;
         await this.refreshCapabilities();if(!this.current(version))return;
-        this.model=this.models.default_model;this.remember();this.discover().catch(()=>{});
-      });return;
+        this.model=this.models.default_model;this.showSelectedModel();this.remember();this.discover().catch(()=>{});
+      });
+      if(selected&&this.current(version)&&this.model&&before!==message.id&&this.profileController.state?.active===message.id)
+        await this.saveSessionModel(this.model);
+      return;
     }
     if(message.type==='refresh'){this.selection=undefined;clearTimeout(this.keyTimer);await this.refreshCapabilities();await this.refreshSessions();if(this.session)await this.select(this.session,this.inspectedRun===this.runId?this.runId:undefined,{inspect:true});try{await this.discover();}catch{}return;}
     if(message.type==='sidebar-session-action'){await this.sidebarSessionAction(message,version);return;}
@@ -806,7 +821,15 @@ class BrowserController {
     }
     if(message.type==='select-run'){if(!this.session)throw new Error('Select a conversation');const runs=await this.client.runs(this.session);if(!this.current(version))return;if(!runs.some(run=>run.id===message.id))throw new Error('Run belongs to another conversation');await this.select(this.session,message.id,{inspect:true});return;}
     if(message.type==='model'){
-      if(this.session&&this.health?.session_model_selection===true&&this.profileController?.sessionChoice?.(message.id)){
+      const owner=this.profileController,preview=owner?.draft?.preview;
+      if(preview&&!Number.isSafeInteger(message.settingsTicket))throw Error('Finish or close Settings before changing models.');
+      if(message.profile!==undefined){
+        const active=owner?.state?.profiles.find(p=>p.id===owner.state.active);
+        if(!active||active.id!==message.profile||active.route_id!==message.route||active.revision!==message.revision){
+          this.showSelectedModel();throw Error('Provider changed. Choose a model from the current profile.');
+        }
+      }
+      if(!preview&&this.session&&this.health?.session_model_selection===true&&owner?.sessionChoice?.(message.id)){
         try{
           if(!await this.saveSessionModel(message.id))throw new Error('Conversation model selection unavailable');
           if(!this.current(version))return;
@@ -814,7 +837,31 @@ class BrowserController {
         }catch(error){if(this.current(version))this.showSelectedModel();throw error;}
         return;
       }
-      let saved;try{saved=await this.profileController?.save(message.id);}catch(error){if(this.current(version))await this.refreshCapabilities();throw error;}if(saved){if(!this.current(version))return;await this.refreshCapabilities();this.profileController.models(message.id);this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}if(this.selection){if(Date.now()>this.selection.expires||!this.selection.ids.includes(message.id))throw new Error('Fetch models and select a returned ID');const selection=this.selection,configured=await this.client.configureProvider(message.id,selection.key,selection.revision);selection.key=undefined;if(!this.current(version))return;this.post({type:'provider-wire',wire:viewEnrollmentWire(configured)});selection.revision=configured.revision;selection.expires=Infinity;clearTimeout(this.keyTimer);await this.refreshCapabilities();this.post({type:'model-list',models:selection.ids.map(id=>({id})),model:message.id});}else if(!this.models.models.some(model=>model.id===message.id))throw new Error('Select an advertised model');this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}
+      const draft=owner?.choice?.();
+      let saved;
+      try{saved=await owner?.save(message.id);}
+      catch(error){
+        if(this.current(version)&&(!draft||!owner.bound(draft)))await this.refreshCapabilities();
+        throw error;
+      }
+      if(saved){
+        if(!this.current(version))return;
+        const revision=owner.state?.revision;
+        try{
+          await this.refreshCapabilities();
+          if(!this.current(version))return;
+          if(draft){
+            const active=owner.state.profiles.find(p=>p.id===owner.state.active);
+            if(revision!==owner.state.revision||!active||active.id!==draft.id||active.route_id!==draft.route_id||active.model!==message.id)
+              throw Error('Provider settings changed. Fetch models again.');
+          }
+          await this.saveSessionModel(message.id);
+          if(!this.current(version))return;
+          this.model=message.id;owner.models(message.id);this.remember();
+        }catch(error){error.profileSaved=true;throw error;}
+        return;
+      }
+      if(this.selection){if(Date.now()>this.selection.expires||!this.selection.ids.includes(message.id))throw new Error('Fetch models and select a returned ID');const selection=this.selection,configured=await this.client.configureProvider(message.id,selection.key,selection.revision);selection.key=undefined;if(!this.current(version))return;this.post({type:'provider-wire',wire:viewEnrollmentWire(configured)});selection.revision=configured.revision;selection.expires=Infinity;clearTimeout(this.keyTimer);await this.refreshCapabilities();this.post({type:'model-list',models:selection.ids.map(id=>({id})),model:message.id});}else if(!this.models.models.some(model=>model.id===message.id))throw new Error('Select an advertised model');this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}
     if(message.type==='graph-select'){if(message.id&&!this.graphs.some(g=>g.id===message.id&&g.executable))throw new Error('Select an executable workflow');this.graphId=message.id||undefined;this.remember();this.post({type:'graphs',graphs:this.graphs,selected:this.graphId});return;}
     if(message.type==='graph-input'){
       if(!this.graph||message.root!==this.runId||message.revision!==this.graph.checkpoint_revision)throw new Error('Refresh the current human step');

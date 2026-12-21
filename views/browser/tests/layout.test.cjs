@@ -93,6 +93,26 @@ test('Models lets the user add a profile and save only a chosen fetched model',(
  }finally{win.close();}
 });
 
+test('a busy profile save keeps the chosen preview available without changing the main picker',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  const byId=id=>doc.getElementById(id),calls=[],dialog=byId('provider-settings'),main=byId('model');
+  win.xMindView={postMessage:message=>calls.push(message)};
+  main.replaceChildren(new win.Option('Main','current',true,true));
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  dialog.open=true;dialog.close=()=>{dialog.open=false;};
+  const pick=byId('settings-model'),save=byId('settings-apply');
+  dialog.dispatchEvent(new win.CustomEvent('models-fetched',{cancelable:true,detail:{ids:['other','chosen'],model:'other'}}));
+  assert.equal(pick.value,'other');pick.value='chosen';pick.dispatchEvent(new win.Event('change'));save.click();
+  const reply=(settingsTicket,saved,reason)=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data:{type:'settings-model-result',settingsTicket,saved,reason}}));
+  reply(1,false,'busy');
+  assert.match(byId('settings-status').textContent,/wait for it to finish/i);
+  assert.equal(main.value,'current');assert.equal(pick.value,'chosen');
+  assert.ok(dialog.open&&!save.disabled&&!pick.disabled);assert.equal(calls.length,1);
+  save.click();assert.equal(calls[1].id,'chosen');reply(2,true);assert.ok(!dialog.open);
+ }finally{win.close();}
+});
+
 test('bounded composer menus forward selection, preserve it on Escape, and follow native metadata',async()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only'}),doc=dom.window.document,model=doc.getElementById('model'),changes=[];
  try{

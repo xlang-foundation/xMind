@@ -83,6 +83,7 @@
 #provider-form #settings-status{margin:8px 0;font-size:12px;line-height:1.45}
 #provider-form #settings-status:empty{display:none}
 #provider-form #settings-status[data-state=ready]{color:#9dd5bd}
+#provider-form #settings-status[data-state=error]{color:#ffb8a6}
 #provider-form #settings-save{margin:0}
 .settings-selection{padding-top:15px;margin-top:16px;border-top:1px solid #313c4b}
 @media(max-width:640px){
