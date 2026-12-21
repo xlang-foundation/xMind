@@ -3580,6 +3580,40 @@ inline bool last_program_lookup(const ModelRequest& request){
         prior.tool_calls.front().id==result.tool_call_id && prior.tool_calls.front().name=="find_program";
 }
 
+// Only numeric page coordinates enter the guidance. Names and paths stay
+// inside the untrusted receipt. Never schedule another read on the model's behalf.
+inline std::string directory_progress(const ModelRequest& request) {
+    const auto n=request.messages.size();
+    if(n<3 || !std::ranges::any_of(request.tools,[](const auto& t){return t.name=="list_files";}))return {};
+    const auto& action=request.messages[n-2];
+    const auto& result=request.messages.back();
+    if(action.role!=MessageRole::assistant || action.tool_calls.size()!=1 ||
+       result.role!=MessageRole::tool || result.tool_call_id.empty())return {};
+    const auto& call=action.tool_calls.front();
+    if(call.name!="list_files"||call.id!=result.tool_call_id)return {};
+    const auto args=Json::parse(call.arguments_json,nullptr,false);
+    const auto page=Json::parse(result.content,nullptr,false);
+    if(!args.is_object()||!args.contains("path")||!args["path"].is_string()||
+       !page.is_object()||page.contains("error")||!page.contains("path")||page["path"]!=args["path"]||
+       !page.contains("entries")||!page["entries"].is_array()||page["entries"].size()>64||
+       !page.contains("offset")||!page["offset"].is_number_unsigned()||
+       !page.contains("truncated")||!page["truncated"].is_boolean())return {};
+    const auto start=page["offset"].get<std::uint64_t>();
+    const auto count=page["entries"].size();
+    if(!start||start>1000||start+count>1001||
+       (args.contains("offset")?(!args["offset"].is_number_unsigned()||args["offset"]!=start):start!=1))return {};
+    const bool more=page.contains("next_offset"), limited=page.contains("scan_limit");
+    if((limited&&page["scan_limit"]!=true)||page["truncated"]!=(more||limited)||
+       (more&&(count!=64||start+count>1000||!page["next_offset"].is_number_unsigned()||
+               page["next_offset"]!=start+count)))return {};
+    std::string note=count?"Entries "+std::to_string(start)+"-"+std::to_string(start+count-1)+".":"No entries on this page.";
+    if(more)note+=" If more entries are needed, request list_files for the same path with offset "+
+        std::to_string(start+count)+" in one ACTION line. Do not claim a complete listing yet.";
+    else if(!limited)note+=" End of listing. Answer from the observed pages if sufficient.";
+    if(limited)note+=" The directory scan reached its limit. Some entries may be missing.";
+    return note;
+}
+
 inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revision=false,bool document_retry=false) {
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
@@ -4826,7 +4860,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     if(!literal_page.empty() && !can_edit)
         wire.messages.front().content+=" Explain the observed behavior in prose. When quoting source, copy the exact lines from the current literal file data. Preserve format strings, escapes and dollar signs. Do not reconstruct commands from memory.";
     if(!read_task.empty() && source.unfinished_file.empty()){
-        if(inspection)
+        const auto progress=inspection?directory_progress(source):std::string{};
+        if(!progress.empty())wire.messages.back().content+="\n"+progress;
+        else if(inspection)
             wire.messages.back().content+=
                 "\nFor diagnostic questions, identify exactly what was measured and what is only inferred. "
                 "Could an alternative explanation produce the same observation? If so, the cause is unproven. "

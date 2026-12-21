@@ -2,7 +2,7 @@
 
 ## Large workspace recovery · 2026-12-20
 
-[Directory paging and restrictions](evidence/20261220-directory-recovery.md) covers a held edit, restored draft and the Edge replay with commands disabled across retries. Empty model replies stopped the replay after the first page. The requested Vue helper remains unimplemented.
+[Directory paging and restrictions](evidence/20261220-directory-recovery.md) covers a held edit, restored draft and the Edge replay with commands disabled across retries. Empty replies stopped the first replay. After adding page guidance, Edge showed all 174 visible entries across three ranges and xMind identified both package directories and both TypeScript configuration files. The requested Vue helper remains unimplemented.
 
 ## Encoded command output · 2026-12-20
 
