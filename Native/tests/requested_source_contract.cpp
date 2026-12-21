@@ -1750,6 +1750,26 @@ int main() {
             restrict_to_answer(other);
             assert(cantorserve::text_actions(other,false,retry).messages.back().content.find("run_process")==text.npos);
         }
+        {
+            auto remote=task;
+            remote.messages.back().content="Report load on the two remote servers by nickname.";
+            remote.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["ssh","powershell"]},"arguments":{"type":"array"}}})";
+            const auto wire=cantorserve::text_actions(remote);
+            const auto& text=wire.messages.back().content;
+            const auto pos=text.rfind("ACTION ");
+            assert(pos!=text.npos && text.starts_with(remote.messages.back().content));
+            const auto action=nlohmann::json::parse(text.substr(pos+7,text.find('\n',pos)-pos-7));
+            assert(action.at("tool")=="run_process");
+            assert(action.at("arguments").at("profile")=="powershell");
+            const auto cmd=action.at("arguments").at("arguments").at(0).get<std::string>();
+            assert(cmd.find("Host|User")!=cmd.npos && cmd.find("IdentityFile")==cmd.npos);
+            assert(cmd.find("Select-String -LiteralPath")!=cmd.npos);
+            remote.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["ssh"]},"arguments":{"type":"array"}}})";
+            const auto limited=cantorserve::text_actions(remote).messages.back().content;
+            assert(limited.find("configured aliases")!=limited.npos && limited.find("powershell")==limited.npos);
+            restrict_to_answer(remote);
+            assert(cantorserve::text_actions(remote).messages.back().content.find("Select-String")==std::string::npos);
+        }
         assert(task.messages.back().content==prompt);
         ModelCompletion call;
         call.finish_reason="stop";
