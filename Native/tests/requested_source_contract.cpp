@@ -1140,6 +1140,54 @@ int main() {
                 assert(!cantorserve::focus_navigation(copy));
             }
         }
+        {
+            using namespace agentflow;
+            ModelRequest request;
+            request.tools={{"edit_file","","{}"},{"create_file","","{}"},{"read_file","","{}"},
+                           {"list_files","","{}"},{"run_command","","{}"}};
+            request.messages={{MessageRole::system,"Preserve local changes."},
+                {MessageRole::user,"Please add a parser. Put it in its own module. Export it and add tests."},
+                {MessageRole::assistant,"",{{"source","read_file",R"({"path":"lib/index.ts"})"}}},
+                {MessageRole::tool,R"({"path":"lib/index.ts","offset":1,"has_more":false,"lines_read":1,"truncated_lines":[],"content":"export * from './old'\n"})",{},"source"}};
+            const auto create_prompt=[&](const ModelRequest& r,bool retry){
+                const auto wire=cantorserve::text_actions(r,false,retry);
+                const auto& tail=wire.messages.back().content;
+                const bool create=tail.find("CREATE relative/path.ext")!=tail.npos;
+                if(create){
+                    assert(tail.find("EDIT example.js")==tail.npos&&tail.find("END_EDIT")==tail.npos);
+                    assert(tail.find("export * from './old'")!=tail.npos);
+                    assert(wire.messages.front().content.find("Preserve local changes.")!=tail.npos);
+                    assert(wire.messages.front().content.find("read_file")!=tail.npos);
+                    assert(tail.find("one new file")!=tail.npos);
+                }
+                return create;
+            };
+            for(bool retry:{false,true}){
+                assert(create_prompt(request,retry));
+                auto alternative=request;
+                alternative.messages[1].content="Implement formatting in a separate file and add tests.";
+                assert(create_prompt(alternative,retry));
+                for(auto task:{"Explain how to add a new module.","Add a new module. Do not create files.",
+                               "Add a parser in a new file, but first run tests.","Extend this parser and run tests.",
+                               "Add support for a new file format.","Add an import from a new module."}){
+                    alternative.messages[1].content=task;
+                    assert(!create_prompt(alternative,retry));
+                }
+                auto wrong=request;
+                wrong.messages.back().tool_call_id="different";
+                assert(!create_prompt(wrong,retry));
+                auto restricted=request;
+                restricted.tools.erase(restricted.tools.begin()+1);
+                assert(!create_prompt(restricted,retry));
+                auto later=request;
+                later.messages.insert(later.messages.begin()+2,{{MessageRole::assistant,"",{{"save","create_file","{}"}}},
+                    {MessageRole::tool,"{}",{},"save"}});
+                assert(!create_prompt(later,retry));
+            }
+            ModelCompletion file{"CREATE lib/parser.ts\nexport const parse = Number\nEND_CREATE","","stop"};
+            cantorserve::decode_action(file,request,"newfile");
+            assert(file.tool_calls.size()==1&&file.tool_calls[0].name=="create_file");
+        }
         bounds("list_files","offset",1000);
         assert(!accepts("list_files","limit",64));
         agentflow::WorkspaceListing dir;

@@ -2,11 +2,11 @@
 
 ## Scoped package discovery · 2026-12-20
 
-[Feature navigation in the Vue checkout](evidence/20261220-feature-navigation.md) records seven verified read-only steps in Edge and focused macOS and Linux ARM64 checks. The latest replay reached the public export file, then rejected a malformed edit and invalid sequence. Implementation and build verification remain open.
+[Feature navigation in the Vue checkout](evidence/20261220-feature-navigation.md) records seven verified read-only steps in Edge and focused macOS and Linux ARM64 checks. The next replay created the requested module and passed 33 independent direct checks. Two malformed actions then stopped the run before the public export, new tests or build verification.
 
 ## Large workspace recovery · 2026-12-20
 
-[Directory paging and restrictions](evidence/20261220-directory-recovery.md) covers a held edit, restored draft and the Edge replay with commands disabled across retries. Empty replies stopped the first replay. After adding page guidance, Edge showed all 174 visible entries across three ranges and xMind identified both package directories and both TypeScript configuration files. The requested Vue helper remains unimplemented.
+[Directory paging and restrictions](evidence/20261220-directory-recovery.md) covers a held edit, restored draft and the Edge replay with commands disabled across retries. Empty replies stopped the first replay. After adding page guidance, Edge showed all 174 visible entries across three ranges and xMind identified both package directories and both TypeScript configuration files. This earlier run stopped before implementing the Vue helper.
 
 ## Encoded command output · 2026-12-20
 
