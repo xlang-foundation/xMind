@@ -27,6 +27,7 @@
 #include <thread>
 #include <atomic>
 #if defined(_WIN32)
+#include "provider_timing.hpp"
 #include "agentflow/agent_service.hpp"
 #include "agentflow/provider_setup.hpp"
 #include "agentflow/provider_profile_legacy_setup.hpp"
@@ -412,6 +413,7 @@ int run_server(int argc,char** argv) {
 #if defined(_WIN32)
             agentflow::AgentSettings settings;settings.provider.model=options.at("--model");settings.provider.endpoint=options.at("--model-endpoint");
             if(options.contains("--model-wire")&&options.at("--model-wire")=="responses")settings.provider.wire=agentflow::ProviderWire::responses;
+            agentflow::apply_server_provider_timing(settings.provider);
             if(settings.provider.endpoint.size()>8192) throw std::invalid_argument("Provider endpoint exceeds its limit");
             if(options.contains("--workspace")) settings.workspace=options.at("--workspace");
             bind_workspace_membership(settings);
@@ -465,6 +467,7 @@ int run_server(int argc,char** argv) {
             const auto add=[&](std::string id,std::string provider,std::string endpoint,agentflow::ProviderWire wire,std::string catalogue,agentflow::ProviderCatalogueFormat format,agentflow::ChatDialect dialect=agentflow::ChatDialect::openai){
                 agentflow::ProviderProfileRoute route{std::move(id),std::move(provider),endpoint,"server",provider_purpose(endpoint,"provider:setup:"),wire};
                 agentflow::ChatProviderConfig configuration;configuration.endpoint=std::move(endpoint);configuration.wire=wire;configuration.chat_dialect=dialect;
+                agentflow::apply_server_provider_timing(configuration);
                 configuration.tools=wire==agentflow::ProviderWire::gemini_generate_content||dialect==agentflow::ChatDialect::deepseek?agentflow::Capability::unknown:agentflow::Capability::supported;configuration.stream_usage=agentflow::Capability::supported;
                 if(wire==agentflow::ProviderWire::responses||wire==agentflow::ProviderWire::anthropic_messages||wire==agentflow::ProviderWire::gemini_generate_content||dialect==agentflow::ChatDialect::deepseek)configuration.output_limit=agentflow::Capability::supported;
                 if(dialect==agentflow::ChatDialect::deepseek)configuration.reasoning=agentflow::Capability::supported;
@@ -472,7 +475,7 @@ int run_server(int argc,char** argv) {
                 if(dialect==agentflow::ChatDialect::deepseek)tools=agentflow::deepseek_documented_tool_policy();
                 routes.push_back(route);policies.push_back({std::move(route),std::move(configuration),agentflow::ProviderCataloguePolicy{std::move(catalogue),format},std::move(tools)});
             };
-            add("cantorserve.chat","cantorserve","https://serve.cantorai.com/v1/chat/completions",agentflow::ProviderWire::chat_completions,"https://serve.cantorai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);
+            add("cantorserve.chat","cantorserve",agentflow::cantorserve_chat_endpoint,agentflow::ProviderWire::chat_completions,"https://serve.cantorai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);
             add("openai.chat","openai","https://api.openai.com/v1/chat/completions",agentflow::ProviderWire::chat_completions,"https://api.openai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);
             policies.back().model_capabilities=agentflow::documented_openai_model_policy(agentflow::ProviderWire::chat_completions);
             add("openai.responses","openai","https://api.openai.com/v1/responses",agentflow::ProviderWire::responses,"https://api.openai.com/v1/models",agentflow::ProviderCatalogueFormat::openai);

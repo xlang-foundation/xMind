@@ -44,6 +44,20 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
         {
+            ChatProviderConfig slow{cantorserve_chat_endpoint,"model"};
+            apply_server_provider_timing(slow);
+            require(slow.deadline==360s && slow.idle_timeout==60s,"CantorServe call or idle limit changed");
+            const auto now=std::chrono::steady_clock::now();
+            require(provider_call_budget(slow.deadline,now+180s,now)==180s,"Call exceeded remaining run budget");
+            ChatProviderConfig other{"https://example.org/v1/chat/completions","model"};
+            apply_server_provider_timing(other);
+            require(other.deadline==120s,"Unrelated provider deadline changed");
+            other.endpoint=cantorserve_chat_endpoint;
+            other.wire=ProviderWire::responses;
+            apply_server_provider_timing(other);
+            require(other.deadline==120s,"Unrelated wire deadline changed");
+        }
+        {
             using Clock=std::chrono::steady_clock;
             std::mutex mutex;
             std::condition_variable_any changed;

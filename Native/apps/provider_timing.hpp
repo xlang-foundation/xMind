@@ -1,10 +1,19 @@
 #pragma once
 #include "agentflow/http_stream_transport.hpp"
+#include "agentflow/model_provider.hpp"
 #include "agentflow/draft_progress.hpp"
 #include <algorithm>
 #include <chrono>
 
 namespace agentflow {
+inline constexpr char cantorserve_chat_endpoint[]="https://serve.cantorai.com/v1/chat/completions";
+// Both the built-in route and a saved compatible route can reach this service.
+// The worker still caps each call by the remaining run time and enforces idle timeout.
+inline void apply_server_provider_timing(ChatProviderConfig& provider) {
+    if(provider.wire==ProviderWire::chat_completions && provider.endpoint==cantorserve_chat_endpoint)
+        provider.deadline=std::chrono::seconds(360);
+}
+
 inline std::chrono::milliseconds provider_call_budget(std::chrono::milliseconds configured,
         std::chrono::steady_clock::time_point deadline, std::chrono::steady_clock::time_point now) {
     using namespace std::chrono;
