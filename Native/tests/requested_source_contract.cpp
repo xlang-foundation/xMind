@@ -4044,6 +4044,78 @@ int main() {
         assert(next.find("Do not recreate saved files")!=std::string::npos);
         assert(retry.messages.front().content.find("ACTION {")==std::string::npos);
         auto suite=build;
+        for(bool retry:{false,true}){
+            auto batch=history;
+            batch.messages.back().content="Build a small C++17 project here that prints the median of three signed integers, including ties and negatives. Use mid3.hpp for the shared function, mid3.cpp for the CLI and mid3_test.cpp for tests. Compile both programs as mid3 and mid3_test, run the tests and show me the output of ./mid3 9 -5 2. Leave other files alone.";
+            batch.messages.push_back({MessageRole::assistant,""});
+            for(const std::string path:{"mid3.hpp","mid3.cpp","mid3_test.cpp"}){
+                const auto args=cantorserve::Json{{"path",path},{"content","// PRIVATE DRAFT\n"}};
+                batch.messages[3].tool_calls.push_back({"id-"+path,"create_file",args.dump()});
+                auto saved=receipt;
+                saved["path"]=path;
+                saved["operation_id"]="op-"+path;
+                batch.messages.push_back({MessageRole::tool,saved.dump(),{},"id-"+path});
+            }
+            auto focused=[&](const ModelRequest& request){
+                auto wire=cantorserve::text_actions(request,false,retry);
+                const auto& next=wire.messages.back().content;
+                if(next.find("Saved project paths")==next.npos)return false;
+                assert(next.find("RUN [")!=next.npos&&next.find("END_CREATE")==next.npos);
+                assert((next.find("previous reply")!=next.npos)==retry);
+                assert(wire.messages.back().role==MessageRole::user&&next.starts_with(request.messages[2].content+"\n\n"));
+                for(const auto& m:wire.messages){
+                    assert(m.tool_calls.empty()&&m.content.find("PRIVATE DRAFT")==m.content.npos);
+                }
+                return true;
+            };
+            assert(focused(batch));
+            assert(batch.messages.size()==7&&batch.messages[3].tool_calls.size()==3);
+            auto changed=batch;
+            changed.messages[4].content=R"({"error":{"code":"permission_denied"}})";assert(!focused(changed));
+            changed=batch;changed.messages[5].tool_call_id="other";assert(!focused(changed));
+            changed=batch;changed.messages[4].content=changed.messages[5].content;assert(!focused(changed));
+            changed=batch;
+            auto duplicate=cantorserve::Json::parse(changed.messages[4].content);
+            duplicate["operation_id"]="op-mid3.cpp";
+            changed.messages[4].content=duplicate.dump();assert(!focused(changed));
+            changed=batch;changed.messages[3].tool_calls[1].id=changed.messages[5].tool_call_id="id-mid3.hpp";
+            assert(!focused(changed));
+            changed=batch;duplicate["operation_id"]="op-mid3.hpp";duplicate["folder_id"]="other";
+            changed.messages[4].content=duplicate.dump();assert(!focused(changed));
+            changed=batch;changed.messages[2].content+=" Ask before compiling.";assert(!focused(changed));
+            changed=batch;changed.tools.pop_back();assert(!focused(changed));
+            changed=batch;changed.messages[3].tool_calls.pop_back();changed.messages.pop_back();assert(!focused(changed));
+            changed=batch;changed.messages[2].content.replace(changed.messages[2].content.find("mid3.hpp"),8,"calc.hpp");
+            assert(!focused(changed));
+            auto compiled=batch;
+            const auto empty=cantorserve::Json{{"data",""},{"byte_count",0},{"retained_bytes",0}};
+            for(const std::string name:{"mid3","mid3_test"}){
+                const auto argv=cantorserve::Json{{"executable","g++"},{"arguments",{"-std=c++17",name+".cpp","-o",name}}};
+                compiled.messages.push_back({MessageRole::assistant,"",{{name,"run_command",argv.dump()}}});
+                const auto result=cantorserve::Json{{"operation_id",name},{"termination","exited"},{"exit_code",0},
+                    {"process_tree_retired",true},{"profile_id","workspace-command"},{"truncated",false},
+                    {"stdout",empty},{"stderr",empty},{"output_artifact",{{"operation_id",name},{"state","complete"},
+                    {"stdout_bytes",0},{"stderr_bytes",0}}}};
+                compiled.messages.push_back({MessageRole::tool,result.dump(),{},name});
+                assert(focused(compiled));
+                const auto next=cantorserve::text_actions(compiled,false,retry).messages.back().content;
+                assert(next.find(argv.dump())!=next.npos&&next.find("No builds")==next.npos);
+                for(auto key:{"exit_code","truncated","process_tree_retired","stderr"}){
+                    changed=compiled;
+                    auto broken=result;
+                    broken.erase(key);
+                    changed.messages.back().content=broken.dump();
+                    assert(!focused(changed));
+                }
+                changed=compiled;
+                auto warning=result;
+                warning["stderr"]["data"]="warning: review me";
+                changed.messages.back().content=warning.dump();
+                assert(!focused(changed));
+                assert(cantorserve::text_actions(changed,false,retry).messages.back().content.find("review me")!=std::string::npos);
+                changed=compiled;changed.messages.back().tool_call_id="wrong";assert(!focused(changed));
+            }
+        }
         suite.messages[suite.messages.size()-3].content=
             "Build a C++ CLI named sample. Include automated tests, compile it and run the tests.";
         for(bool document:{false,true}){

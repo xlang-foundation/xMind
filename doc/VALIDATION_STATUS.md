@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Multi-file build handoff — 2026-12-20
+
+[Fresh Edge trial](evidence/20261220-mid3.md#handoff-after-three-saved-files) reached the CLI build on the original prompt. Two empty model responses then prevented the test build. Independent rebuilds passed on both systems. The subsequent compiler handoff still needs a live rerun.
+
 ## Multi-file C++ generation — 2026-12-20
 
 [Median project in Edge](evidence/20261220-mid3.md) recovered three files after an empty reply. Two more empty replies prevented a one-turn build. A follow-up completed both compilations and runs. Independent Mac and Linux ARM64 builds passed 512 checks each.
