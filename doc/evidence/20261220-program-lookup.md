@@ -45,3 +45,13 @@ ORDER BY seq;
 ```
 
 The updated incremental Linux ARM64 build passed application_cli and watch-v1 JSONL schema validation in the Linux 6.12.115 guest (gcd2123). Input manifests matched. Live provider checks ran on Mac only. No Windows build was tested.
+
+## Empty reply diagnostics and language comparison
+
+The original two responses in `5d440c424d0c4190916860dd69289870` had HTTP 200. The stream parser in Native/src/model_stream.cpp and document parser in Native/src/cantorserve_actions.hpp emit their empty content markers only for stop, with no usable text, refusal or tool call. This distinguishes these replies from length or content_filter. The protocol does not identify the cause of the missing text. The model.http_response events contain the correlation IDs for the serving operator.
+
+The expanded turn now reports output tokens from matched empty replies separately in the shared web and editor renderer. The count is a subset of total output. It excludes earlier tool results, unclassified errors and older attempts without a matched response format and content state. Incomplete counts retain their lower bound. The renderer passed all 359 tests and the classic browser script suite passed four (render2127). No live editor-host test was performed.
+
+The running server retained its previous script until an idle restart with verified backups. Edge restored the failed turn, showed two empty replies with 101 output tokens included and distinguished the stream from the JSON retry. Both database row counts and the vue2128 input manifests matched across their respective checks.
+
+In another new conversation ask in Chinese for the total and free space of both drives on the same configured computer without naming any tool or providing credentials. Run `7c9e12198bb44df7a6e2b5e9eb1ed351` had command_available true and returned an English refusal after one HTTP 200 response in 48.44 seconds. No tool started. A completed conversational response alone does not satisfy the remote command gate.

@@ -1493,6 +1493,17 @@ function emptyResponseDetails(r){
   const source=r.response_format==='stream'?'Stream':r.response_format==='json'?'JSON response':'';
   return source?' · '+source+' returned '+emptyContentLabels.get(r.content_state):'';
 }
+// Only the matched native stream/document markers establish a stop without
+// public text or a tool call. Token usage alone says nothing about the cause.
+function emptyTurnDetails(requests){
+  const empty=requests.filter(r=>emptyResponseDetails(r));
+  if(!empty.length)return '';
+  const output=measuredSum(empty,'output');
+  const subject=empty.length===1?'1 empty reply':count(empty.length)+' empty replies';
+  const tokens=validCount(output.value)?' · '+measuredText(output)+(output.value===1&&!output.partial?' output token':' output tokens')+' included in this turn':'';
+  return subject+tokens+'. The provider reported “stop” without usable text or a tool call. '+
+    (empty.length===1?'No action ran from this reply.':'No action ran from these replies.');
+}
 function requestMetadata(r,i,sidebar){
   const model=value=>typeof value==='string'&&/^(?!sk-)[a-zA-Z0-9_.:/-]{1,256}$/.test(value);
   const label=model(r.model)?r.model:model(r.requested_model)?'Requested '+r.requested_model:'Model —';
@@ -1611,6 +1622,8 @@ function requestBreakdown(turn,sidebar=false){
   const body=node('div',undefined,'usage-body');
   const stop=stopExplanation(turn);
   if(stop)body.append(node('div',stop,'usage-caption'));
+  const emptyDetails=emptyTurnDetails(requests);
+  if(emptyDetails)body.append(node('div',emptyDetails,'usage-caption empty-turn-details'));
   if(!requests.length&&['completed','failed','cancelled'].includes(turn.state)){
     const label=turn.state==='completed'?'0 model requests':n;
     summary.append(node('span',prefix+label,'usage-toggle'),node('span','Time '+duration(turn.elapsed_ms),'usage-number'));

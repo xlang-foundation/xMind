@@ -5026,6 +5026,30 @@ test('a recovered read identifies the expired clock only on the retried request'
  }finally{r.dom.window.close();}
 });
 
+test('turn explains provider stops with empty content and counts only matched attempts',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const show=requests=>r.send({type:'history',history:[{role:'user',seq:1,data:{content:'Check'}}],
+   turnMetrics:[{first:1,last:1,state:'failed',requests}]});
+  const retry={kind:'retry',status:'retried',retry_reason:'incomplete_action',action_error:'empty',
+   response_format:'stream',content_state:'empty',retry_format:'json',output:52};
+  const failed={status:'failed',failure:'provider_incomplete_action',action_error:'empty',
+   response_format:'json',content_state:'empty',output:49};
+  const tool={kind:'tool',status:'completed',output:78};
+  const check=pattern=>{
+   for(const root of [doc.getElementById('inspector-metrics'),doc.getElementById('history')]){
+    const rows=root.querySelectorAll('.empty-turn-details');
+    assert.equal(rows.length,pattern?1:0);
+    if(pattern)assert.match(rows[0].textContent,pattern);
+   }
+  };
+  show([tool,retry,failed]);check(/2 empty replies · 101 output tokens included in this turn.*“stop”.*No action ran from these replies/);
+  show([retry,{...failed,output:undefined}]);check(/2 empty replies · ≥52 output tokens/);
+  show([{...failed,output:undefined}]);check(/1 empty reply[.] The provider/);
+  show([tool,{...failed,content_state:undefined},{...retry,action_error:'output_limit'},
+   {...failed,response_format:'PRIVATE'},{...failed,status:'completed'}]);check(null);
+ }finally{r.dom.window.close();}
+});
 test('session empty replies count explicit failures and retries without double counting output',()=>{
  const r=renderer(),doc=r.dom.window.document,panel=doc.getElementById('inspector-metrics');
  try{
