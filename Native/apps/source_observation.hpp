@@ -627,9 +627,26 @@ struct WorkspaceRestrictions {
     void clause(std::string_view text){
         auto directive=text;
         if(directive.starts_with("then "))directive.remove_prefix(5);
-        for(std::string_view prefix:{"without running ","without executing "}){
-            if(directive.starts_with(prefix))
-                object(directive.substr(prefix.size()),false);
+        // A standalone "without" applies to each gerund in a conjunction.
+        // Never interpret a following positive imperative as a restriction.
+        if(directive.starts_with("without ")){
+            auto parts=directive.substr(8);
+            while(!parts.empty()){
+                const auto split=std::min(parts.find(" or "),parts.find(" and "));
+                auto part=parts.substr(0,split);
+                if(part.starts_with("without "))part.remove_prefix(8);
+                for(std::string_view verb:{"editing ","modifying ","changing ","running ","executing "}){
+                    if(!part.starts_with(verb))continue;
+                    const auto target=part.substr(verb.size());
+                    if(verb=="running "||verb=="executing ")object(target,false);
+                    else if(target=="files"||target=="any files"||target=="anything")edits=true;
+                    else if(target=="existing files")existing=true;
+                    break;
+                }
+                if(split==parts.npos)break;
+                parts.remove_prefix(split+(parts.substr(split).starts_with(" or ")?4:5));
+            }
+            return;
         }
         for(std::string_view prefix:{"only change ","only edit ","only modify ","change only ","edit only ","modify only "}){
             if(!directive.starts_with(prefix))continue;
@@ -2437,6 +2454,24 @@ struct InvalidReadRange final : std::invalid_argument {
         "Invalid read_file limit. Use an integer from 1 to 200 or omit limit. Use next_offset to continue."){}
 };
 
+// Page only the visible entries from browse_files. The filesystem scan may
+// itself have stopped at its own bound, independent of the model page size.
+inline nlohmann::json directory_page(WorkspaceListing listing,std::size_t offset){
+    using Json=nlohmann::json;
+    constexpr std::size_t window=64;
+    if(!offset||offset>1000)throw std::invalid_argument("Invalid directory offset");
+    auto& entries=listing.entries;
+    if(entries.size()>window)
+        std::stable_partition(entries.begin(),entries.end(),[](const auto& e){return e.kind=="directory";});
+    const auto end=std::min(entries.size(),offset-1+window);
+    Json page={{"offset",offset},{"entries",Json::array()},{"truncated",listing.truncated||end<entries.size()}};
+    for(auto i=offset-1;i<end;++i)
+        page["entries"].push_back({{"name",entries[i].name},{"kind",entries[i].kind}});
+    if(end<entries.size())page["next_offset"]=end+1;
+    if(listing.truncated)page["scan_limit"]=true;
+    return page;
+}
+
 inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
     using Json=nlohmann::json;
     if (call.arguments_json.size() > 64 * 1024) throw std::invalid_argument("Tool arguments exceed limits");
@@ -2456,6 +2491,7 @@ inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
     };
     for (const auto& [key, value] : args.items()) {
         if (key == "path") continue;
+        if (call.name=="list_files" && key=="offset" && positive(value,1000))continue;
         if (call.name == "search_files" && key == "query" && value.is_string()) continue;
         if (call.name == "search_files" && key == "limit" && positive(value,40)) continue;
         if (call.name == "create_file" && key == "content" && value.is_string()) continue;

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Large workspace recovery · 2026-12-20
+
+[Directory paging and restrictions](evidence/20261220-directory-recovery.md) covers a held edit, restored draft and the Edge replay with commands disabled across retries. Empty model replies stopped the replay after the first page. The requested Vue helper remains unimplemented.
+
 ## Encoded command output · 2026-12-20
 
 [Saved output and Edge comparison](evidence/20261220-output-preview.md) verified a single approved launch and a correct translation of a short GB18030 log. The user named the encoding. Automatic encoding detection and long excerpts remain outside this result.

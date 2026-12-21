@@ -172,8 +172,8 @@ std::string operation_id() {
 
 const std::vector<ModelToolDefinition>& tools() {
     static const std::vector<ModelToolDefinition> result{
-        {"list_files", "List one workspace directory. Use . for the root.",
-            R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false})"},
+        {"list_files", "List a workspace directory, . for root. Large listings show directories first. Omit offset for the first page. For more, copy next_offset exactly into offset (1-based entry position, not a page number). Pages reflect the current directory.",
+            R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1,"maximum":1000}},"required":["path"],"additionalProperties":false})"},
         {"search_files", "Find a literal case-sensitive string in visible UTF-8 workspace files. Optional path is a directory, default . for the project. Returns matching lines and paths. Narrow the directory if truncated.",
             R"({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":256},"path":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":40}},"required":["query"],"additionalProperties":false})"},
         {"read_file", "Read bounded UTF-8 lines. Use offset (1-based) or symbol for a unique named declaration hint. Use next_offset to continue.",
@@ -411,17 +411,15 @@ class PosixAgent final : public RunExecutor {
                     {"folder_id",workspace_.workspace_id},{"workspace_revision",1}};
             }
             if (call.name == "list_files") {
-                const auto listing = files_.browse_files(path, cancel);
+                auto listing = files_.browse_files(path, cancel);
                 // Resolve locally before the 64-entry display limit. Do not send
                 // unrelated directory entries to the provider.
                 if(!program.empty())return {{"candidate",program_source(listing,program)}};
                 if(path=="." && !recovery_names.empty())return RecoveryInspection::filter_listing(listing,recovery_names);
-                auto entries = Json::array();
-                const auto count = std::min<std::size_t>(listing.entries.size(), 64);
-                for (std::size_t i = 0; i < count; ++i)
-                    entries.push_back({{"name", listing.entries[i].name}, {"kind", listing.entries[i].kind}});
-                return {{"path",path},{"entries",std::move(entries)},{"truncated",listing.truncated || count != listing.entries.size()},
-                    {"workspace_id",workspace_.workspace_id},{"folder_id",workspace_.workspace_id},{"workspace_revision",1}};
+                auto page=directory_page(std::move(listing),args.value("offset",1));
+                page.update({{"path",path},{"workspace_id",workspace_.workspace_id},
+                             {"folder_id",workspace_.workspace_id},{"workspace_revision",1}});
+                return page;
             }
             if (call.name == "read_file") {
                 const auto snapshot=files_.snapshot_file(path,cancel);
@@ -607,6 +605,11 @@ class PosixAgent final : public RunExecutor {
             for(const auto* key:{"offset","lines_read","has_more","content_sha256"})
                 receipt[key]=result.at(key);
             result.erase("content_sha256");
+        }
+        if (call.name=="list_files" && !external && !failed && result.contains("offset") && result.contains("entries")){
+            receipt["entry_count"]=result.at("entries").size();
+            for(const auto* key:{"offset","next_offset","scan_limit","truncated"})
+                if(result.contains(key))receipt[key]=result.at(key);
         }
         if (call.name=="search_files" && !failed) {
             receipt["matches"]=result.at("matches").size();

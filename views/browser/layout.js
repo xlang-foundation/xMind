@@ -920,6 +920,18 @@
       row.duration.before(make('small',row.searchReport));
       evidence.found=result.found;
     }
+    if(row.name==='list_files'&&!row.isMcp&&state==='completed'&&result){
+      const {offset,entry_count:n,next_offset:next,scan_limit:limited=false,truncated}=result;
+      if(Number.isSafeInteger(offset)&&offset>0&&offset<=1000&&Number.isSafeInteger(n)&&n>=0&&n<=64&&
+         offset+n<=1001&&typeof limited==='boolean'&&truncated===(limited||next!==undefined)&&
+         (next===undefined||(n===64&&next===offset+n&&next<=1000))){
+        const span=n===0?'No entries on this page':n===1?'Entry '+offset:'Entries '+offset+'–'+(offset+n-1);
+        row.readRange=span+(next!==undefined?' · More available':'')+(limited?' · Scan limit reached':!truncated?' · End of listing':'');
+        row.duration.before(make('small',row.readRange));
+        Object.assign(evidence,{offset,entry_count:n,truncated,scan_limit:limited});
+        if(next!==undefined)evidence.next_offset=next;
+      }
+    }
     if(row.name==='read_file'&&!row.isMcp&&state==='completed'&&result){
       const {offset,lines_read:count,has_more:more,content_sha256:revision}=result;
       if(Number.isSafeInteger(offset)&&offset>0&&Number.isSafeInteger(count)&&count>=0&&count<=200&&

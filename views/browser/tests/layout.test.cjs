@@ -189,6 +189,28 @@ test('live Activity follows native tool receipts without changing tabs, reexecut
  }finally{win.close();}
 });
 
+test('Activity shows directory ranges and distinguishes paging from the scan limit',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+  for(const [id,stats] of [['first',{offset:1,entry_count:64,next_offset:65,truncated:true}],
+      ['last',{offset:65,entry_count:1,truncated:false}],['limit',{offset:961,entry_count:40,scan_limit:true,truncated:true}],
+      ['bad',{offset:65,entry_count:64,next_offset:1,truncated:true}],['old',{}]]){
+    const data={activity_id:id,name:'list_files',arguments:{path:'.'}};
+    send({type:'event',event:{run_id:'root',kind:'tool.started',data}});
+    send({type:'event',event:{run_id:'root',kind:'tool.completed',data:{...data,data:{...stats,entries:['PRIVATE']}}}});
+  }
+  const rows=[...doc.querySelectorAll('.activity-item')].map(e=>e.textContent);
+  assert.match(rows[0],/Entries 1–64 · More available/);
+  assert.match(rows[1],/Entry 65 · End of listing/);
+  assert.match(rows[2],/Entries 961–1000 · Scan limit reached/);
+  assert.doesNotMatch(rows.slice(3).join(' '),/Entries|More available|End of listing/);
+  assert.doesNotMatch(rows.join(' '),/PRIVATE/);
+ }finally{win.close();}
+});
+
 test('Activity shows bounded search coverage without copying queries or source lines',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{

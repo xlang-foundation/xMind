@@ -981,6 +981,22 @@ int main() {
                     4294967297ULL,-4294967295LL,18446744073709551615ULL}))
                 assert(!accepts(tool,field,bad));
         };
+        bounds("list_files","offset",1000);
+        assert(!accepts("list_files","limit",64));
+        agentflow::WorkspaceListing dir;
+        for(int i=0;i<128;++i)dir.entries.push_back({"file"+std::to_string(i),"file"});
+        dir.entries.push_back({"zeta","directory"});
+        auto first=agentflow::directory_page(dir,1);
+        assert(first["entries"].size()==64&&first["entries"][0]["name"]=="zeta"&&first["next_offset"]==65);
+        auto second=agentflow::directory_page(dir,65);
+        assert(second["entries"][0]["name"]=="file63"&&second["next_offset"]==129);
+        auto last=agentflow::directory_page(dir,129);
+        assert(last["entries"].size()==1&&last["entries"][0]["name"]=="file127"&&!last.contains("next_offset")&&last["truncated"]==false);
+        assert(agentflow::directory_page(dir,130)["entries"].empty());
+        dir.truncated=true;
+        last=agentflow::directory_page(dir,129);
+        assert(last["scan_limit"]==true&&last["truncated"]==true&&!last.contains("next_offset"));
+        assert(agentflow::directory_page({},1)["entries"].empty());
         bounds("read_file","offset",2147483647);
         bounds("read_file","limit",200);
         bounds("edit_file","expected_occurrences",1024);
@@ -2150,6 +2166,19 @@ int main() {
         assert(extend.edit_target=="tests/cpp/native_path_tests.cpp"&&!extend.unresolved_target&&!extend.no_edits&&extend.no_commands);
         assert(turn_limits("Please extend `src/My File.cpp` with a check. Modify only that file.").edit_target=="src/My File.cpp");
         assert(turn_limits("Edit handler.cc, without executing shell commands.").no_commands);
+        for(auto task:{"Inspect the directory, without editing files or running commands.",
+                       "List the folder, without running any shell commands or modifying files.",
+                       "Check the layout, without changing any files and executing terminal commands.",
+                       "Inspect the paths. Without editing files or executing any commands."}){
+            const auto limits=turn_limits(task);
+            assert(limits.inspect&&limits.no_commands&&limits.no_edits);
+        }
+        assert(turn_limits("Read the code, without editing files.").no_edits);
+        assert(!turn_limits("Read the code, without editing files.").no_commands);
+        assert(!turn_limits("Explain how to work without editing files or running commands.").inspect);
+        assert(!turn_limits("Search for 'without editing files or running commands'.").inspect);
+        assert(!turn_limits("Without changing file names or running totals.").inspect);
+        assert(!turn_limits("Run a check, without editing files and run tests.").no_commands);
         assert(!turn_limits("Describe how to work without running any commands.").no_commands);
         assert(!turn_limits("Extend tests/one.cc with a check.").edit_target);
         assert(turn_limits("Please apply the patch to `lib/Store Files/cache.cc`. Only edit this file.").edit_target=="lib/Store Files/cache.cc");
