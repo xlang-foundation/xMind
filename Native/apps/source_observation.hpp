@@ -275,13 +275,32 @@ inline std::string workspace_action_guidance(const ModelRequest& request){
     if(offered("dev_server"))text+=" For website requests inspect project scripts and use dev_server. Never invent a URL.";
 #if defined(__APPLE__)
     if(offered("run_command")||offered("edit_file")||offered("create_file"))
-        text+=" Target macOS, Apple Clang and Bash 3.2. Use portable shell syntax and BSD utilities. "
+        text+=" The local host runs macOS. For local work with Apple Clang and Bash 3.2, use portable shell syntax and BSD utilities. "
               "Avoid associative arrays and GNU-only flags such as stat -c. For byte-empty output, "
               "test the captured file with -s before cleanup. Command substitution strips trailing newlines.";
 #elif defined(__linux__)
     if(offered("run_command")||offered("edit_file")||offered("create_file"))
-        text+=" This host runs Linux. Prefer portable shell syntax and check available tools before relying on platform-specific flags.";
+        text+=" The local host runs Linux. Prefer portable shell syntax and check available tools before relying on platform-specific flags.";
 #endif
+    if(offered("run_command")||offered("edit_file")||offered("create_file"))
+        text+=" Preserve the user's target platform even when it differs from the local host.";
+    return text;
+}
+
+inline bool offers_execution(const ModelRequest& request){
+    return !request.answer_only && !request.recovery_read &&
+        std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";});
+}
+inline std::string execution_guidance(const ModelRequest& request,bool has_locator){
+    if(!offers_execution(request) || request.messages.empty() ||
+       request.messages.front().role!=MessageRole::system || request.messages.back().role!=MessageRole::user)return {};
+    std::string text="\nUse run_command for live checks within the user's scope. Programs start on the local host. "
+        "To work on another system, use a configured client with the requested destination. "
+        "A local result cannot establish the state of another machine. Never probe unrelated systems or access credentials.";
+    if(has_locator)
+        text+=" If unsure which client or build tool is installed, propose /usr/bin/which with candidate program names "
+              "as separate arguments before claiming it is unavailable. A lookup checks availability only.";
+    text+=" Ask for a missing connection method or prerequisite when needed.";
     return text;
 }
 

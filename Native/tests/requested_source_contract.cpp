@@ -1340,6 +1340,29 @@ int main() {
                       {MessageRole::user,"Read src/main.ts and explain it."}};
     {
         auto task=history;
+        assert(workspace_action_guidance(task).find("user's target platform")!=std::string::npos);
+        assert(workspace_action_guidance(task).find("Target macOS")==std::string::npos);
+        assert(execution_guidance(task,true).find("/usr/bin/which")!=std::string::npos);
+        assert(execution_guidance(task,false).find("/usr/bin/which")==std::string::npos);
+        assert(execution_guidance(task,false).find("requested destination")!=std::string::npos);
+        for(auto question:{"Which compiler is installed here?", "How much space remains on the build machine?",
+                           "What does the parser in src/main.ts do?"}){
+            task.messages.back().content=question;
+            const auto wire=cantorserve::text_actions(task);
+            assert(wire.messages.back().content.starts_with(question));
+            assert(wire.messages.back().content.find("README.md")==std::string::npos);
+            const auto& system=wire.messages.front().content;
+            assert(system.find("run_command")!=std::string::npos);
+            assert(system.find("read_file")!=std::string::npos);
+        }
+        task.tools.resize(1);
+        assert(!offers_execution(task) && execution_guidance(task,true).empty());
+        const auto restricted=cantorserve::text_actions(task);
+        assert(restricted.messages.front().content.find("run_command")==std::string::npos);
+        assert(restricted.messages.back().content.find("read_file")!=std::string::npos);
+    }
+    {
+        auto task=history;
         task.messages.back().content="Run ssh -V once and report the version and exit code. Do not connect to any host or change files.";
         auto wire=cantorserve::text_actions(task);
         cantorserve::PublicText display(false);

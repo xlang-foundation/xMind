@@ -1446,23 +1446,8 @@ class PosixAgent final : public RunExecutor {
                 }
                 browser_reads.restrict_tools(request);
                 // Describe only capabilities left after turn policy and tool selection.
-                const auto command_available=[&]{
-                    return !request.answer_only && !request.recovery_read &&
-                        std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";});
-                };
-                if(command_available() && !request.messages.empty() &&
-                   request.messages.front().role==MessageRole::system && request.messages.back().role==MessageRole::user){
-                    request.messages.front().content+=
-#if defined(__APPLE__)
-                        "\nExecution host: macOS. "
-#else
-                        "\nExecution host: Linux. "
-#endif
-                        "You can propose a local program with run_command. For a requested live check, use an "
-                        "available tool within the user's scope. Base capability claims on the tools offered here "
-                        "and observed results. If a prerequisite is unknown, ask for it. Do not assume that an "
-                        "untested resource is unreachable. Never probe unrelated systems or access credentials.";
-                }
+                if(offers_execution(request) && !request.messages.empty())
+                    request.messages.front().content+=execution_guidance(request,::access("/usr/bin/which",X_OK)==0);
                 enum class Dispatch { accepted,rebuild,answer,smaller_context };
                 ChatProviderConfig provider;
                 std::string attempt;
@@ -1504,7 +1489,7 @@ class PosixAgent final : public RunExecutor {
                         Json call_limits={
                             {"attempt_id",attempt},{"deadline_ms",provider.deadline.count()},
                             {"response_format",document?"json":"stream"},
-                            {"command_available",command_available()},
+                            {"command_available",offers_execution(request)},
                             {"idle_ms",provider.idle_timeout.count()},
                             {"run_ms",std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()},
                             {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}};
