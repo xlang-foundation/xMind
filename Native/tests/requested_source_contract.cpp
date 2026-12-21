@@ -1764,6 +1764,10 @@ int main() {
             const auto cmd=action.at("arguments").at("arguments").at(0).get<std::string>();
             assert(cmd.find("Host|User")!=cmd.npos && cmd.find("IdentityFile")==cmd.npos);
             assert(cmd.find("Select-String -LiteralPath")!=cmd.npos);
+            assert(wire.messages.front().content.find("before asking for hostnames")!=text.npos);
+            auto local=remote;
+            local.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["powershell"]},"arguments":{"type":"array"}}})";
+            assert(cantorserve::text_actions(local).messages.front().content.find("local alias discovery")==text.npos);
             remote.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["ssh"]},"arguments":{"type":"array"}}})";
             const auto limited=cantorserve::text_actions(remote).messages.back().content;
             assert(limited.find("configured aliases")!=limited.npos && limited.find("powershell")==limited.npos);
