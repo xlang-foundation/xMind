@@ -291,11 +291,38 @@ inline bool offers_execution(const ModelRequest& request){
     return !request.answer_only && !request.recovery_read &&
         std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";});
 }
+inline constexpr const char* command_host_platform(){
+#if defined(__APPLE__)
+    return "macOS";
+#elif defined(__linux__)
+    return "Linux";
+#else
+    return "the local host";
+#endif
+}
+
+inline nlohmann::json unavailable_program_result(){
+    return {{"error",{{"code","executable_unavailable"},
+        {"message",std::string("Executable unavailable on ")+command_host_platform()+
+            ". The process did not start. Check the local launcher and preserve the requested destination."}}},
+        {"executed",false}};
+}
+
 inline std::string execution_guidance(const ModelRequest& request){
     if(!offers_execution(request) || request.messages.empty() ||
-       request.messages.front().role!=MessageRole::system || request.messages.back().role!=MessageRole::user)return {};
-    std::string text="\nUse run_command for live checks within the user's scope. Programs start on the local host. "
-        "To work on another system, use a configured client with the requested destination. "
+       request.messages.front().role!=MessageRole::system)return {};
+    const auto& last=request.messages.back();
+    if(last.role!=MessageRole::user){
+        if(last.role!=MessageRole::tool||last.tool_call_id.empty()||request.messages.size()<2)return {};
+        const auto& previous=request.messages[request.messages.size()-2];
+        if(previous.role!=MessageRole::assistant||previous.tool_calls.size()!=1||
+           previous.tool_calls.front().name!="run_command"||previous.tool_calls.front().id!=last.tool_call_id||
+           last.content!=unavailable_program_result().dump())return {};
+    }
+    std::string text="\nUse run_command for live checks within the user's scope. The executable starts on ";
+    text+=command_host_platform();
+    text+=". For another system the local client is the executable. Pass the requested destination and "
+        "the remote command as arguments using that client's syntax. "
         "A local result cannot establish the state of another machine. Never probe unrelated systems or access credentials.";
     if(std::ranges::any_of(request.tools,[](const auto& t){return t.name=="find_program";}))
         text+=" When unsure which client or build tool is installed, check a candidate with find_program "

@@ -1825,6 +1825,27 @@ test('command results preserve separate escaped output, hex bytes and actual exi
   assert.ok(doc.querySelector('#history .process-result'));assert.match(doc.querySelector('#history .tool summary').textContent,/Command result/);assert.equal(doc.querySelector('#history .turn-activity').open,false);r.dom.window.close();
 });
 
+test('encoded command preview is local, strict and reversible without executing markup',()=>{
+ const r=renderer(),doc=r.dom.window.document,result=processOutcomeFixture();
+ try{
+  const data='d6d0cec41b3c623e';
+  result.stderr={encoding:'hex',data,retained_bytes:8,byte_count:8};
+  r.send({type:'operations',operations:[{...processProposalFixture(),state:'succeeded',result_json:JSON.stringify(result)}]});
+  const before=r.posted.length,view=doc.querySelector('.process-result'),preview=view.querySelector('.process-stderr');
+  const select=view.querySelector('select[aria-label="View stderr as"]');
+  const choose=value=>{select.value=value;select.dispatchEvent(new r.dom.window.Event('change'));};
+  assert.equal(preview.textContent,data);
+  choose('gb18030');assert.equal(preview.textContent,'中文\\u001b<b>');assert.equal(preview.childElementCount,0);
+  choose('hex');assert.equal(preview.textContent,data);
+  assert.equal(r.posted.length,before);
+  const invalid=processOutcomeFixture();
+  r.send({type:'history',history:[{role:'tool',data:{content:JSON.stringify(invalid),tool_call_id:'fixture-call'}}]});
+  const other=doc.querySelector('#history .process-result select');
+  other.value='gb18030';other.dispatchEvent(new r.dom.window.Event('change'));
+  assert.match(doc.querySelector('#history .process-result').textContent,/Cannot decode/);
+  assert.equal(doc.querySelector('#history .process-stderr').textContent,'ff00fe0a');
+ }finally{r.dom.window.close();}
+});
 test('uncertain commands remain blocked and malformed outcomes retain raw evidence',()=>{
   const r=renderer(),doc=r.dom.window.document,operation=processProposalFixture(),result={...processOutcomeFixture(),termination:'cancelled',exit_code:1};
   r.send({type:'operations',operations:[{...operation,state:'uncertain',result_json:JSON.stringify(result)}]});

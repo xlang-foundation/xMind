@@ -1412,6 +1412,30 @@ int main() {
         assert(execution_guidance(task).find("requested destination")!=std::string::npos);
         task.tools.push_back({"find_program","Locate a local program","{}"});
         assert(execution_guidance(task).find("find_program")!=std::string::npos);
+        {
+            auto remote=task;
+            remote.messages.back().content="Run a status check on the configured build host.";
+            remote.messages.front().content+=execution_guidance(remote);
+            for(bool retry:{false,true}){
+                const auto wire=cantorserve::text_actions(remote,false,retry);
+                assert(wire.messages.back().content.find("first string must name a local executable")!=std::string::npos);
+            }
+            const auto unavailable=unavailable_program_result();
+            assert(unavailable.at("executed")==false && unavailable.at("error").at("code")=="executable_unavailable");
+#if defined(__APPLE__)
+            assert(unavailable.dump().find("macOS")!=std::string::npos);
+#elif defined(__linux__)
+            assert(unavailable.dump().find("Linux")!=std::string::npos);
+#endif
+            remote.messages.push_back({MessageRole::assistant,"",{{"start","run_command",R"({"executable":"missing","arguments":[]})"}}});
+            remote.messages.push_back({MessageRole::tool,unavailable.dump(),{},"start"});
+            assert(execution_guidance(remote).find("requested destination")!=std::string::npos);
+            remote.messages.back().tool_call_id="another";
+            assert(execution_guidance(remote).empty());
+            remote.messages.back().tool_call_id="start";
+            remote.messages.back().content=R"({"error":{"code":"permission_denied"}})";
+            assert(execution_guidance(remote).empty());
+        }
         auto limited=task;
         restrict_commands(limited);
         assert(!offers_execution(limited)&&execution_guidance(limited).empty());

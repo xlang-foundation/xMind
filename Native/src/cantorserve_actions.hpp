@@ -3820,6 +3820,11 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.
     const bool command_retry=command_prompt && !compound && document_retry;
+    const std::string_view launcher_hint=command_prompt &&
+        std::ranges::any_of(source.tools,[](const auto& tool){return tool.name=="find_program";})
+        ? "The first string must name a local executable. For a remote task, start with the installed client, "
+          "then its arguments including the destination and remote command. Never substitute a local check. "
+        : "";
     // Compilation may require inspection or repairs. Keep all tools
     // available, but don't prime a read of README or an unrelated edit.
     // "Build <file> with <compiler>. Then ..." can include follow-up
@@ -5030,6 +5035,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nStart the compiler proposal with the literal word RUN followed by a space. "
             "One executable only. Do not chain commands with && or include the test run in the compiler arguments.";
     }else if(command_retry){
+        if(!launcher_hint.empty()){
+            wire.messages.back().content+='\n';
+            wire.messages.back().content+=launcher_hint;
+        }
         wire.messages.back().content+=
             "\n\nReturn the proposal in your final answer as a single line starting with RUN followed by a JSON "
             "array of strings. The first string is the requested executable, then one string per argument. "
@@ -5157,6 +5166,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         // source edit. The response still goes through normal tool approval.
         wire.messages.back().content+=
             command_prompt_hint;
+        wire.messages.back().content+=launcher_hint;
         wire.messages.back().content+=saved_build_source.empty()
             ? "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
             : "For a build use one flat array of strings. Do not nest arguments or append a test command. "

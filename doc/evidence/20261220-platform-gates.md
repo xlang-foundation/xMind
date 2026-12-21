@@ -7,7 +7,7 @@ the required release-wide evidence. Windows is untested in this review.
 Linux refers to an ARM64 guest unless a record explicitly says otherwise.
 Edge ran on the Mac. An emulated x64 editor test cannot qualify an x64
 backend or a Linux desktop.
-The [remote command trial](20261220-remote-command.md) failed target selection on Mac. Remote execution remains unverified on Linux.
+The [remote command trial](20261220-remote-command.md) initially failed target selection on Mac. A [three-turn replay](20261220-remote-volumes.md) completed the configured-host query using structured output. Remote execution remains unverified on Linux.
 
 
 The [C++ project trial](20261220-gcd.md) records the failed test

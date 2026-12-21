@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Configured remote execution · 2026-12-20
+
+[Three-turn Windows drive check from Mac](evidence/20261220-remote-volumes.md) verified discovery, two separately approved SSH processes and a table matching the second command's JSON output. The initial request needed clarification. The first command's encoded output still produced empty model replies.
+
 ## Program discovery and approval · 2026-12-20
 
 [Edge replay and Mac/Linux checks](evidence/20261220-program-lookup.md) cover local discovery, approval and execution. The compiler version check passed after a prompt correction. The remote disk query still failed before execution with two empty final replies.

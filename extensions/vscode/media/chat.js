@@ -1151,6 +1151,35 @@ function terminationSignal(result){
   return result.termination==='exited'&&Number.isInteger(signal)&&signal>0&&signal<128&&
     result.exit_code===128+signal?signal:0;
 }
+function commandBytePreview(detail,key,channel,preview){
+  if(channel.encoding!=='hex'||!channel.data||typeof TextDecoder!=='function'||
+     channel.data.length!==channel.retained_bytes*2||channel.retained_bytes>65536||
+     !/^[0-9a-f]+$/i.test(channel.data))return;
+  const select=node('select'),label=node('label','View '+key+' as ','inspection-note');
+  select.setAttribute('aria-label','View '+key+' as');
+  const choices=new Map([['hex','Hex (original)'],['gb18030','GB18030 / GBK'],['big5','Big5'],
+    ['shift_jis','Shift JIS'],['euc-kr','EUC-KR'],['windows-1252','Windows-1252'],
+    ['utf-16le','UTF-16 LE'],['utf-16be','UTF-16 BE']]);
+  for(const [id,name] of choices){
+    const option=node('option',name);option.value=id;select.append(option);
+  }
+  const note=node('p','','inspection-note');note.hidden=true;
+  label.append(select);detail.insertBefore(label,preview);detail.append(note);
+  select.addEventListener('change',()=>{
+    preview.textContent=channel.data;note.hidden=true;
+    if(select.value==='hex'||!choices.has(select.value))return;
+    note.hidden=false;
+    try{
+      const bytes=Uint8Array.from(channel.data.match(/../g),pair=>parseInt(pair,16));
+      const text=new TextDecoder(select.value,{fatal:true,ignoreBOM:true}).decode(bytes);
+      preview.textContent=text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,
+        c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+      note.textContent='Preview only. Encoding is unverified. The original bytes are unchanged.';
+    }catch{
+      note.textContent='Cannot decode these bytes with the selected encoding. Showing original hex.';
+    }
+  });
+}
 function renderProcessOutcome(section,result,reportedTests){
   const view=node('div',undefined,'process-result'),labels={exited:'Exited',cancelled:'Cancelled',timed_out:'Timed out'};
   const signal=terminationSignal(result);
@@ -1164,7 +1193,9 @@ function renderProcessOutcome(section,result,reportedTests){
     detail.append(node('summary',key+' · '+count(channel.byte_count)+' bytes · '+count(channel.retained_bytes)+' retained'+(channel.encoding==='hex'?' · hex':'')));
     // Controls are visible escapes; markup and terminal escapes never execute.
     const visible=channel.encoding==='hex'?channel.data:channel.data.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-    detail.append(node('pre',visible,'process-'+key));view.append(detail);processArtifactWidget(view,result,key,channel.retained_bytes);
+    const preview=node('pre',visible,'process-'+key);
+    detail.append(preview);commandBytePreview(detail,key,channel,preview);
+    view.append(detail);processArtifactWidget(view,result,key,channel.retained_bytes);
     if(channel.encoding==='utf-8'&&visible!==channel.data)detail.append(node('p','Control bytes are shown as Unicode escapes.','inspection-note'));
   }
   if(result.truncated)view.append(node('p','Output exceeded the retained capture limit. Byte counts include drained output.','inspection-note'));
