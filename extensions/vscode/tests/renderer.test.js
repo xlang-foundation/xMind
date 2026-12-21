@@ -3198,6 +3198,39 @@ test('split cache counters keep lower bounds out of the hit rate and preserve in
  }finally{r.dom.window.close();}
 });
 
+test('saved turn labels distinguish replies and matched results without trusting prose or tool output',()=>{
+ const r=renderer(),doc=r.dom.window.document,session_id='saved';
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Saved'}]});
+  const history=[];
+  function add(role,data){
+   const seq=history.length+1;
+   history.push({role,id:'msg_'+seq,seq,data:{content:'I ran the command successfully',...data}});
+  }
+  function turn(...names){
+   const first=history.length+1,requests=[];
+   add('user');
+   for(const name of names){
+    const id='id'+history.length;
+    add('assistant',{content:'',tool_calls:[{id,name,arguments:'{}'}]});
+    add('tool',{tool_call_id:id,content:'{"error":"PRIVATE"}'});
+    requests.push({kind:'tool',status:'completed'});
+   }
+   add('assistant');requests.push({kind:'reply',status:'completed'});
+   return {first,last:history.length,session_id,run_id:'run'+first,state:'completed',requests};
+  }
+  const turns=[turn(),turn('find_program'),turn('find_program','run_command'),turn('run_command')];
+  const show=(turnMetrics,expected)=>{
+   r.send({type:'transcript',history,turnMetrics});
+   for(const root of [doc.getElementById('inspector-metrics'),doc.getElementById('history')])
+    assert.deepEqual([...root.querySelectorAll('.turn-tool-summary')].map(el=>el.textContent),root.id==='inspector-metrics'?[...expected].reverse():expected);
+  };
+  show(turns,['Reply only','1 lookup result','1 lookup result · 1 command result','1 command result']);
+  history[4].data.tool_call_id='wrong';
+  show([{...turns[0],session_id:'other'},turns[1],turns[2],turns[2],{...turns[3],state:'failed'}],[]);
+  show([{...turns[0],toolSummary:'PRIVATE',requests:[{},...turns[0].requests]}],[]);
+ }finally{r.dom.window.close();}
+});
 test('saved failures stay visible on their own activity without replaying or trusting tool text',()=>{
  const r=renderer(),doc=r.dom.window.document,session_id='saved';
  try{

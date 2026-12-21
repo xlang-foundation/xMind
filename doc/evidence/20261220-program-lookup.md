@@ -55,3 +55,16 @@ The expanded turn now reports output tokens from matched empty replies separatel
 The running server retained its previous script until an idle restart with verified backups. Edge restored the failed turn, showed two empty replies with 101 output tokens included and distinguished the stream from the JSON retry. Both database row counts and the vue2128 input manifests matched across their respective checks.
 
 In another new conversation ask in Chinese for the total and free space of both drives on the same configured computer without naming any tool or providing credentials. Run `7c9e12198bb44df7a6e2b5e9eb1ed351` had command_available true and returned an English refusal after one HTTP 200 response in 48.44 seconds. No tool started. A completed conversational response alone does not satisfy the remote command gate.
+
+## Saved turn evidence in chat and Metrics
+
+The shared renderer pairs the session, run, message boundaries, completed provider requests, tool calls and corresponding tool results. The summary counts results, including errors. Only a recorded operation establishes the exit status. Incomplete or ambiguous histories omit the summary. The label “Reply only” describes a saved exchange without a tool call. It makes no judgment about whether the task required one.
+
+The initial test expected chronological order in both views (render2129). Correcting the test to expect the newest turn first in Metrics preserved the existing layout. All 360 renderer and four classic browser script tests passed (render2130 and render2132). The fixture includes a mismatched session, duplicate run, unmatched call ID, unconfirmed request, failed turn and untrusted result text.
+
+External Edge restored the existing sessions after idle restarts. The first pass (vue2131) showed the Chinese reply as “Reply only” and two tool results for the compiler. The final pass (vue2133) split those counts. Check both the transcript and Metrics tab in the original benchmark sessions.
+
+* Run `dc700c90261840c0844d07987bec9235` showed three requests, one lookup result and one command result. The separate recorded action showed exit 0.
+* Run `e68dc2ce5a584c8aab80eecc0543974c` showed one lookup result. Its follow-up `6b618d9723e14a0db7ea04b388a38b0a` showed “Reply only” in both views. The earlier lookup was not counted again.
+
+Both Edge input manifests matched. These are replay checks on Mac, with no new provider submission or remote execution. Live VS Code and Linux desktop checks remain open.

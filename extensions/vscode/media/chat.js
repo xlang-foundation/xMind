@@ -1339,7 +1339,7 @@ function normalizeTurns(records){
       total:validCount(r.total)?r.total:validCount(r.input)&&validCount(r.output)?r.input+r.output:null,
       total_partial:!validCount(r.total)&&r.input_partial===true
     }));
-    return {...t,number:i+1,requests,totals:usageTotals(requests)};
+    return {...t,number:i+1,requests,totals:usageTotals(requests),toolSummary:undefined};
   });
 }
 const requestStates=new Map([['retried','Retried'],['completed','Completed'],['running','Running'],
@@ -1632,6 +1632,12 @@ function requestBreakdown(turn,sidebar=false){
     return details;
   }
   summary.append(node('span',prefix+n,'usage-toggle'));
+  if(turn.toolSummary){
+    const evidence=node('span',turn.toolSummary,'usage-caption turn-tool-summary');
+    evidence.title=turn.toolSummary==='Reply only'?'No tool call was recorded for this turn.':
+      'Counts matched tool results, including errors. Check Activity for outcomes.';
+    summary.append(evidence);
+  }
   const time=validCount(turn.elapsed_ms)?'Time '+duration(turn.elapsed_ms):'Model '+measuredText(totals.ms,duration);
   const stats=node('span',undefined,'turn-counts');
   for(const [key,label] of [['input','In'],['output','Out'],['cache','Cache'],['total','Total']])
@@ -1866,6 +1872,47 @@ function renderSessionMetrics(turns){
     first?.querySelector('summary')?.focus();
   };
 }
+// Describe the recorded exchange, never infer success from assistant prose.
+// Omit the label for partial transcripts, unpaired calls and uncertain attempts.
+function savedToolSummary(turn,history,start,end){
+  if(turn.state!=='completed'||!turn.run_id||!renderedSession||turn.session_id!==renderedSession||
+     start<0||end<=start||history[start].seq!==turn.first||turn.first<=0||
+     turn.requests.at(-1)?.kind!=='reply'||turn.requests.at(-1)?.status!=='completed')return;
+  const ids=new Set();
+  let i=start,results=0,commands=0,lookups=0;
+  const advance=()=>{
+    const item=history[i++];
+    if(!item||!validCount(item.seq)||item.id!=='msg_'+item.seq||
+       (i>start+1&&item.seq<=history[i-2].seq))return;
+    return item;
+  };
+  if(advance()?.role!=='user')return;
+  for(const request of turn.requests){
+    if(request.kind==='retry'&&request.status==='retried')continue;
+    if(request.status!=='completed'||i>end)return;
+    const answer=advance();
+    if(answer?.role!=='assistant')return;
+    const calls=answer.data.tool_calls;
+    if(request.kind==='reply'){
+      if(i!==end+1||answer.seq!==turn.last||request!==turn.requests.at(-1)||
+         (calls!=null&&(!Array.isArray(calls)||calls.length))||(!answer.data.content&&!answer.data.refusal))return;
+      if(!results)return 'Reply only';
+      const label=(n,kind)=>count(n)+' '+kind+' result'+(n===1?'':'s');
+      if(commands+lookups!==results)return label(results,'tool');
+      return [lookups&&label(lookups,'lookup'),commands&&label(commands,'command')].filter(Boolean).join(' · ');
+    }
+    if(request.kind!=='tool'||!Array.isArray(calls)||!calls.length)return;
+    for(const call of calls){
+      if(i>=end||typeof call?.id!=='string'||!call.id||ids.has(call.id))return;
+      const result=advance();
+      if(result?.role!=='tool'||result.data.tool_call_id!==call.id)return;
+      ids.add(call.id);
+      results++;
+      if(call.name==='run_command')commands++;
+      if(call.name==='find_program')lookups++;
+    }
+  }
+}
 function renderTranscript(history,records){
   const turns=normalizeTurns(records),byLast=new Map(turns.map(t=>[t.last,t]));
   clearCompletedActions();
@@ -1875,6 +1922,14 @@ function renderTranscript(history,records){
       if(seen.has(key))ambiguous.add(key);
       seen.add(key);
     }
+  }
+  let start=-1;
+  for(let i=0;i<history.length;i++){
+    const item=history[i];
+    if(item.role==='user')start=i;
+    const turn=byLast.get(item.seq);
+    if(turn&&!ambiguous.has('last:'+turn.last)&&!ambiguous.has('run:'+turn.run_id))
+      turn.toolSummary=savedToolSummary(turn,history,start,i);
   }
   indexFailedPrompts(history,turns);
   renderSessionMetrics(turns);
