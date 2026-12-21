@@ -2,7 +2,7 @@
 
 ## Scoped package discovery · 2026-12-20
 
-[Feature navigation in the Vue checkout](evidence/20261220-feature-navigation.md) records seven verified read-only steps in Edge and focused macOS and Linux ARM64 checks. The model returned empty replies after package discovery. Implementation and build verification remain open.
+[Feature navigation in the Vue checkout](evidence/20261220-feature-navigation.md) records seven verified read-only steps in Edge and focused macOS and Linux ARM64 checks. The latest replay reached the public export file, then rejected a malformed edit and invalid sequence. Implementation and build verification remain open.
 
 ## Large workspace recovery · 2026-12-20
 

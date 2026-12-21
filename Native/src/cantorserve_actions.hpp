@@ -2439,9 +2439,30 @@ inline std::optional<NavigationChoices> focus_navigation(ModelRequest& request){
         const auto& receipt=messages[i+1];
         if(proposal.tool_calls.size()!=1||!proposal.content.empty()||!proposal.refusal.empty())return {};
         const auto& call=proposal.tool_calls.front();
-        if(call.name!="list_files"||call.id.empty()||call.id!=receipt.tool_call_id||!ids.insert(call.id).second)return {};
+        if(call.id.empty()||call.id!=receipt.tool_call_id||!ids.insert(call.id).second)return {};
         const auto args=Json::parse(call.arguments_json,nullptr,false);
         const auto page=Json::parse(receipt.content,nullptr,false);
+        // A complete, named manifest can anchor the first listing. Never
+        // offer its parent itself, its scripts, or paths from its contents.
+        if(i==start&&call.name=="read_file"&&i+2<messages.size()){
+            if(!args.is_object()||!args.contains("path")||!args["path"].is_string()||
+               args!=Json{{"path",args["path"]},{"offset",1},{"limit",200}}||
+               !page.is_object()||page.contains("error")||!page.contains("path")||page["path"]!=args["path"]||
+               !page.contains("offset")||page["offset"]!=1||!page.contains("has_more")||page["has_more"]!=false||
+               !page.contains("truncated_lines")||page["truncated_lines"]!=Json::array()||
+               !page.contains("content")||!page["content"].is_string())return {};
+            const auto& path=args["path"].get_ref<const std::string&>();
+            if(!path.ends_with("/package.json")||path.front()=='/'||path.front()=='.'||
+               path.find("/.")!=path.npos||path.find("//")!=path.npos||path.find_first_of("\\:")!=path.npos||
+               std::ranges::any_of(path,[](unsigned char c){return c<32||c==127;}))return {};
+            const auto manifest=Json::parse(page["content"].get_ref<const std::string&>(),nullptr,false);
+            if(!manifest.is_object()||!manifest.contains("name")||!manifest["name"].is_string())return {};
+            const auto& name=manifest["name"].get_ref<const std::string&>();
+            if(!name.starts_with('@')||name.find('/')==name.npos||!task_names_path(messages[start-1].content,name))return {};
+            choices.folders.insert(path.substr(0,path.rfind('/')));
+            continue;
+        }
+        if(call.name!="list_files")return {};
         if(!args.is_object()||args.size()!=1||!args.contains("path")||!args["path"].is_string()||
            !page.is_object()||page.contains("error")||!page.contains("path")||page["path"]!=args["path"]||
            !page.contains("entries")||!page["entries"].is_array()||page["entries"].size()>64||

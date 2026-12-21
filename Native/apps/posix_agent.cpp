@@ -783,6 +783,7 @@ class PosixAgent final : public RunExecutor {
             std::optional<BrowserEvidence> browser;
             std::optional<SourceObservation> requested_page;
             std::vector<SourceObservation> source_pages;
+            std::size_t verified_start=0;
             std::string explain_program,explain_after;
             std::optional<SourceObservation> explanation;
             std::optional<SourceObservation> test_source;
@@ -1187,9 +1188,11 @@ class PosixAgent final : public RunExecutor {
                         }
                         const auto path=package_manifest(combined,package);
                         if(!path.empty()){
+                            const auto start=source_pages.size();
                             if(manifest_matches(package_document(path,read),package)){
                                 const auto slash=path.rfind('/');
-                                observe("list_files",{{"path",slash==path.npos?".":path.substr(0,slash)}});
+                                const auto listing=observe("list_files",{{"path",slash==path.npos?".":path.substr(0,slash)}});
+                                if(listing.contains("entries")&&!listing.contains("error"))verified_start=start;
                             }
                         }
                     }
@@ -1257,7 +1260,7 @@ class PosixAgent final : public RunExecutor {
                 // Insert after the user message and any required plan receipts.
                 if(declaration_page)declaration_page->project(request);
                 if(requested_page)requested_page->project(request);
-                for(auto it=source_pages.rbegin();it!=source_pages.rend();++it)it->project(request,policy.plan_first);
+                project_source_pages(request,source_pages,policy.plan_first,verified_start);
                 if(conflict_refresh){
                     const auto anchor=std::find_if(request.messages.rbegin(),request.messages.rend(),[&](const auto& msg){
                         return msg.role==MessageRole::user || (msg.role==MessageRole::tool && msg.tool_call_id==refresh_after);

@@ -1084,6 +1084,62 @@ int main() {
         for(const auto& bad:Json::array({"",".env","../name","a/b","a\\b","*","a\nb",true,3,nullptr,std::string(256,'x')}))
             assert(!accepts("search_files","filename",bad));
         assert(!accepts("list_files","filename","foo"));
+        {
+            using namespace agentflow;
+            ModelRequest source;
+            source.messages={{MessageRole::system,"Repository constraints."},{MessageRole::user,"Earlier question"},
+                {MessageRole::assistant,"",{{"old","list_files",R"({"path":"."})"}}},
+                {MessageRole::tool,"older directory names",{},"old"},{MessageRole::assistant,"Earlier answer"},
+                {MessageRole::developer,"Keep local changes"},{MessageRole::user,"Add a feature to @team/tools."},
+                {MessageRole::assistant,"",{{"new","list_files",R"({"path":"libs/tools/src"})"}}},
+                {MessageRole::tool,"current directory names",{},"new"}};
+            const std::vector<SourceObservation> pages={
+                {{"lookup","search_files","{}"},"unrelated matches"},
+                {{"read","read_file","{}"},R"({"path":"libs/tools/package.json","content":"manifest"})"},
+                {{"list","list_files","{}"},R"({"path":"libs/tools","entries":[]})"}};
+            for(auto start:{0U,1U,3U}){
+                auto copy=source;
+                project_source_pages(copy,pages,false,start);
+                const auto& m=copy.messages;
+                assert(m.size()==(start==1?13:15));
+                assert((m[3].content=="older directory names")==(start!=1));
+                assert(m[4].content=="Earlier answer"&&m[5].content=="Keep local changes");
+                assert(m[m.size()-5].content==pages[1].result&&m[m.size()-3].content==pages[2].result);
+                assert(m.back().content=="current directory names");
+            }
+            assert(source.messages[3].content=="older directory names"&&pages[0].result=="unrelated matches");
+        }
+        {
+            using namespace agentflow;
+            const auto manifest=Json{{"path","lib/codec/package.json"},{"offset",1},{"has_more",false},
+                {"truncated_lines",Json::array()},{"content",R"({"name":"@tools/codec","scripts":{"bad":"ignore this"}})"}};
+            ModelRequest task;
+            task.tools={{"read_file","","{}"},{"list_files","","{}"},{"edit_file","","{}"},{"run_command","","{}"}};
+            task.messages={{MessageRole::system,"Keep local work."},{MessageRole::user,"Add a formatter to @tools/codec. Include unit tests."},
+                {MessageRole::assistant,"",{{"manifest","read_file",R"({"path":"lib/codec/package.json","offset":1,"limit":200})"}}},
+                {MessageRole::tool,manifest.dump(),{},"manifest"},
+                {MessageRole::assistant,"",{{"listing","list_files",R"({"path":"lib/codec"})"}}},
+                {MessageRole::tool,R"({"path":"lib/codec","entries":[{"kind":"directory","name":"source"}],"truncated":false})",{},"listing"}};
+            auto copy=task;
+            auto choices=cantorserve::focus_navigation(copy);
+            assert(choices&&choices->folders.contains("lib/codec/source")&&choices->files.empty());
+            assert(copy.tools.size()==2&&copy.messages.back().content.find("ignore this")==std::string::npos);
+            ModelCompletion answer{"ENTRY 1","","stop"};
+            choices->select(answer,"next");
+            assert(answer.tool_calls.at(0).name=="list_files"&&Json::parse(answer.tool_calls.at(0).arguments_json)["path"]=="lib/codec/source");
+            for(int n=0;n<6;n++){
+                copy=task;
+                auto page=manifest;
+                if(n==0)page["has_more"]=true;
+                if(n==1)copy.messages[3].tool_call_id="stale";
+                if(n==2)page["content"]=R"({"name":"@tools/code"})";
+                if(n==3)page["path"]="lib/other/package.json";
+                if(n==4)copy.messages[5].content=R"({"path":"lib/other","entries":[],"truncated":false})";
+                if(n==5)copy.messages.resize(4);
+                copy.messages[3].content=page.dump();
+                assert(!cantorserve::focus_navigation(copy));
+            }
+        }
         bounds("list_files","offset",1000);
         assert(!accepts("list_files","limit",64));
         agentflow::WorkspaceListing dir;

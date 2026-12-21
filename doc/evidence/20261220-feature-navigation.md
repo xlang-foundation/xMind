@@ -41,3 +41,17 @@ Mac incremental xmind2204 used SHA-256 4d8d98f5c35613083339aa6e36d7331f7af62e398
 Fork again immediately before the same feature request and repeat it. Run af27758274cc47349171bf8e043e3f99 showed seven completed tools in Edge before the first model call. The root package.json ranges were 1–96 and 97–117. The pnpm workspace file had 40 lines. The two searches matched the counts from names2199 without truncation. xMind read the 47 lines of packages/shared/package.json and listed seven entries in packages/shared. These were local read-only steps in the agent. They verify package discovery independently of any subsequent model answer.
 
 The streaming request reported 6,191 input and 52 output tokens. The complete-document retry reported 6,055 input and 50 output tokens. Both returned empty content. The run failed with provider_incomplete_action. The color2206 before and after manifests matched, as did the original Git diff and status. The agent made no edit, ran no tests and produced no feature. Output tokens alone do not identify a cause for the empty content.
+
+## Focused model context
+
+After a verified package read and listing, xMind can omit the workspace-wide discovery steps from the model context. Activity retains all seven receipts. The target manifest, directory listing, previous user messages and answers, and current-turn observations remain. Focused tests passed on macOS and Linux ARM64 (scope2208). CLI checks passed on Mac and Linux ARM64 (gcd2209 and gcd2212).
+
+On xmind2209 (SHA-256 12a1e52d662c360c21c6964c7edc4096b410d1d42ea978693e94f1c9953aee39) the same Edge replay, run 0a7adaa08f5d42b2a7ce7724f4fc3768, retained seven finished results. The two requests used 3,083 and 2,947 input tokens. This is less than half the 12,246 combined input tokens in the prior run. Both returned empty content. The workspace comparison, Git diff and status matched (color2211).
+
+The next change permits a complete named manifest followed by a listing of its own directory to supply read-only navigation choices. A regression failed before the change (scope2213) and passed on macOS and Linux ARM64 after it (scope2214). Mismatched receipt IDs, different directories, partial manifests and partial package-name matches cannot seed this choice.
+
+## Model-selected source in Edge
+
+On xmind2215 (SHA-256 8aa3e344d75488ef06738a7742f63c34231e9b94b94d48a2ffaf39cd9c759a05), fork before the same feature request and submit it. Run f044dd70791f48a0ba5a366b14b60844 retained the seven automatic observations. The model selected packages/shared/src (885 input and 25 output) and then packages/shared/src/index.ts (1,001 input and 105 output). Edge showed all 16 directory entries and lines 1–15 through end of file. There was no user hint about these paths.
+
+The third response failed edit syntax checks after 652 output tokens. The correction failed sequence validation after 534 output tokens. The journal recorded edit_syntax and invalid_sequence. These codes do not reveal the precise malformed text. No approval, mutation, build or test occurred. The workspace input comparison, original Git diff and status matched (color2217). The full turn used 9,033 input, 1,316 output, 0 cached and 5m 13.9s. The application CLI contract passed on Mac and Linux ARM64 with matching inputs, including Linux JSONL schema validation (gcd2215 and gcd2218). No full-suite or Windows result is implied.

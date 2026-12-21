@@ -2798,6 +2798,31 @@ struct SourceObservation {
     }
 };
 
+// Preserve each Activity receipt. Once automatic discovery verifies the
+// target, only its own pages and later observations belong in model context.
+inline void project_source_pages(ModelRequest& request,const std::vector<SourceObservation>& pages,
+                                 bool after_plan,std::size_t verified_start){
+    if(!after_plan&&verified_start>0&&verified_start<pages.size()){
+        auto& history=request.messages;
+        // A fresh listing supersedes old directory choices for this task.
+        // Leave the conversation, other tools and current-turn reads intact.
+        auto current=std::find_if(history.rbegin(),history.rend(),[](const auto& m){return m.role==MessageRole::user;});
+        if(current!=history.rend()){
+            for(auto it=history.begin();it!=current.base()-1;++it){
+                if(it==history.begin()||it->role!=MessageRole::tool||it->tool_call_id.empty())continue;
+                const auto& previous=*(it-1);
+                if(previous.role!=MessageRole::assistant||previous.tool_calls.size()!=1)continue;
+                const auto& call=previous.tool_calls.front();
+                if(call.name=="list_files"&&call.id==it->tool_call_id)
+                    it->content="[Earlier directory listing omitted. Inspect paths again if needed.]";
+            }
+            history.front().content+=" The package manifest has been verified against the requested name. "
+                "Earlier discovery steps are omitted. Use the observed package directory to locate relevant sources and tests.";
+        }
+    }else verified_start=0;
+    for(auto i=pages.size();i>verified_start;--i)pages[i-1].project(request,after_plan);
+}
+
 // A requested reread may repeat a single whole-file observation once. Bind
 // it to the initial user-selected path, never to a path suggested by the model.
 inline bool requested_conflict_refresh(const ModelRequest& request,const SourceObservation& initial){
