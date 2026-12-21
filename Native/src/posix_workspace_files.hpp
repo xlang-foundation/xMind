@@ -74,6 +74,10 @@ public:
         for (const auto& [path, value] : pending_) remember(known_, value);
         pending_.clear();
     }
+    std::optional<WorkspaceFingerprint> pending_read(const std::string& path) const {
+        if(auto it=pending_.find(path);it!=pending_.end())return it->second;
+        return {};
+    }
     bool observed(const std::string& path) const {
         return known_.contains(path) || pending_.contains(path);
     }
@@ -118,7 +122,7 @@ public:
     std::optional<WorkspaceSnapshot> root_instructions(std::stop_token cancel = {}) const;
     WorkspaceListing browse_files(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSearch search_files(const std::string& query, const std::string& path = ".",
-        std::size_t limit = 20, std::stop_token cancel = {}) const;
+        std::size_t limit = 20, std::stop_token cancel = {}, std::string_view filename = {}) const;
     WorkspaceFile browse_file(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSnapshot snapshot_file(const std::string& path, std::stop_token cancel = {}) const;
     WorkspaceSnapshot execute_creation(PersistenceService& store, const std::string& operation_id,

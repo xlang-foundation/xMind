@@ -14,6 +14,133 @@
 #include <vector>
 
 namespace agentflow {
+inline constexpr std::size_t source_page_bytes=4608;
+
+// A scoped package in a feature request can be searched as a literal.
+// Never derive a filesystem path from the scope, package or a dependency.
+inline std::string feature_package(std::string task){
+    if(task.size()>4096||task.find('@')==task.npos||task.find('@')!=task.rfind('@'))return {};
+    const auto literal=task.substr(task.find('@'));
+    for(auto& c:task)if(c>='A'&&c<='Z')c+=('a'-'A');
+    std::string_view text=task;
+    if(text.starts_with("please "))text.remove_prefix(7);
+    if(!text.starts_with("add ")&&!text.starts_with("implement ")&&!text.starts_with("extend "))return {};
+    for(auto veto:{"without ","do not ","don't ","don’t ","no ","only edit","only read","only search",
+                   "only inspect","never ","avoid ","skip ","ask first","instead of ","from scratch","new project"})
+        if(text.find(veto)!=text.npos)return {};
+    auto at=text.find('@');
+    auto prefix=text.substr(0,at);
+    if(!prefix.ends_with(" to ")&&!prefix.ends_with(" in ")&&!prefix.ends_with(" for "))return {};
+    auto name=text.substr(at);
+    name=name.substr(0,name.find_first_of(" ,;\n"));
+    if(name.ends_with('.'))name.remove_suffix(1);
+    if(!literal.starts_with(name))return {};
+    const auto slash=name.find('/');
+    if(slash==name.npos||slash<2||slash+1>=name.size()||name.size()>214)return {};
+    for(auto part:{name.substr(1,slash-1),name.substr(slash+1)}){
+        if(part.front()=='.'||part.back()=='.'||part.find("..")!=part.npos||
+           part.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_.")!=part.npos)return {};
+    }
+    return std::string(name);
+}
+
+inline std::string package_manifest(const nlohmann::json& search,const std::string& name){
+    using Json=nlohmann::json;
+    if(!search.is_object()||search.contains("error")||!search.contains("matches")||
+       !search["matches"].is_array()||!search.contains("truncated")||search["truncated"]!=false)return {};
+    std::string candidate;
+    for(const auto& hit:search["matches"]){
+        if(!hit.is_object()||!hit.contains("text")||!hit["text"].is_string()||
+           !hit.contains("path")||!hit["path"].is_string())continue;
+        const auto& path=hit["path"].get_ref<const std::string&>();
+        if(path!="package.json"&&!path.ends_with("/package.json"))continue;
+        if(path.empty()||path.front()=='/'||path.front()=='.'||path.find("/.")!=path.npos||
+           path.find("//")!=path.npos||path.find_first_of("\\:\n\r\t")!=path.npos)continue;
+        if(!hit.contains("text_truncated")||hit["text_truncated"]!=false)continue;
+        auto line=hit["text"].get<std::string>();
+        line.erase(line.find_last_not_of(" \t\r")+1);
+        if(line.ends_with(','))line.pop_back();
+        const auto field=Json::parse(line.starts_with('{')?line:"{"+line+"}",nullptr,false);
+        if(!field.is_object()||!field.contains("name")||field["name"]!=name)continue;
+        if(!candidate.empty())return {};
+        candidate=path;
+    }
+    return candidate;
+}
+
+// A line limit is not a promise that the entire manifest fits in one
+// byte-bounded read. Join only consecutive pages from one file revision.
+template<class Read>
+std::string package_document(const std::string& path,Read read){
+    std::optional<WorkspaceFingerprint> version;
+    std::string text;
+    int offset=1;
+    for(int part=0;part<4;++part){
+        const auto [page,seen]=read(path,offset);
+        if(!seen||seen->path!=path||seen->size>4*source_page_bytes||seen->content_sha256.empty())return {};
+        if(version&&(version->workspace_id!=seen->workspace_id||version->file_id!=seen->file_id||
+                    version->content_sha256!=seen->content_sha256||version->size!=seen->size))return {};
+        version=seen;
+        if(!page.is_object()||page.contains("error")||!page.contains("path")||page["path"]!=path||
+           !page.contains("offset")||page["offset"]!=offset||!page.contains("has_more")||!page["has_more"].is_boolean()||
+           !page.contains("truncated_lines")||page["truncated_lines"]!=nlohmann::json::array()||
+           !page.contains("content")||!page["content"].is_string()||!page.contains("lines_read")||
+           !page["lines_read"].is_number_integer()||page["lines_read"]<1||page["lines_read"]>200)return {};
+        text+=page["content"].template get_ref<const std::string&>();
+        if(page["has_more"]==false)return text.size()==seen->size?text:std::string{};
+        offset+=page["lines_read"].template get<int>();
+        if(!page.contains("next_offset")||page["next_offset"]!=offset||text.size()>=seen->size)return {};
+    }
+    return {};
+}
+
+inline bool manifest_matches(const std::string& text,const std::string& name){
+    const auto manifest=nlohmann::json::parse(text,nullptr,false);
+    return manifest.is_object()&&manifest.contains("name")&&manifest["name"]==name;
+}
+
+// Restrict automatic searches to a short list of simple top-level workspace
+// globs. Unsupported, negative or nested patterns cannot select a directory.
+inline std::vector<std::string> workspace_package_roots(const nlohmann::json& patterns){
+    if(!patterns.is_array()||patterns.size()>4)return {};
+    std::vector<std::string> roots;
+    for(const auto& item:patterns){
+        if(!item.is_string())return {};
+        auto pattern=item.get<std::string>();
+        if(!pattern.ends_with("/*")||pattern.size()<3||pattern.size()>128)return {};
+        pattern.resize(pattern.size()-2);
+        if(pattern.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=pattern.npos||
+           std::ranges::find(roots,pattern)!=roots.end())return {};
+        roots.push_back(pattern);
+    }
+    return roots;
+}
+
+inline std::vector<std::string> pnpm_package_roots(std::string_view text){
+    auto patterns=nlohmann::json::array();
+    bool reading=false,done=false;
+    while(!text.empty()){
+        const auto end=text.find('\n');
+        auto line=text.substr(0,end);
+        text.remove_prefix(end==text.npos?text.size():end+1);
+        while(line.ends_with('\r')||line.ends_with(' '))line.remove_suffix(1);
+        if(line.empty()||line.starts_with('#'))continue;
+        if(line=="packages:"){
+            if(reading||done)return {};
+            reading=true;
+        }else if(!line.starts_with(' ')&&!line.starts_with('\t')){
+            if(reading){done=true;reading=false;}
+        }else if(reading){
+            if(!line.starts_with("  - "))return {};
+            line.remove_prefix(4);
+            if(line.size()>=2&&(line.front()=='\''||line.front()=='"')&&line.front()==line.back())
+                line=line.substr(1,line.size()-2);
+            patterns.push_back(std::string(line));
+        }
+    }
+    return workspace_package_roots(patterns);
+}
+
 // Resolve a repair target only from the current user instruction, after the
 // first requested test command failed. Output can never name a file to open.
 inline std::string failed_test_source(const ModelRequest& request){
@@ -107,7 +234,7 @@ inline std::string program_source(const WorkspaceListing& listing,std::string_vi
     }
     return found?path:std::string{};
 }
-inline constexpr std::size_t source_page_bytes=4608;
+
 // Avoid splitting a small file in the middle of its last function when
 // the complete file fits both page budgets. Keep explicit ranges intact.
 inline int source_page_limit(const nlohmann::json& args,std::string_view content,int offset){
@@ -2494,6 +2621,12 @@ inline nlohmann::json source_tool_arguments(const ModelToolCall& call) {
         if (call.name=="list_files" && key=="offset" && positive(value,1000))continue;
         if (call.name == "search_files" && key == "query" && value.is_string()) continue;
         if (call.name == "search_files" && key == "limit" && positive(value,40)) continue;
+        if (call.name=="search_files" && key=="filename" && value.is_string()){
+            const auto& name=value.get_ref<const std::string&>();
+            if(!name.empty() && name.size()<=255 && name.front()!='.' &&
+               name.find_first_of("/\\:*?")==name.npos &&
+               std::ranges::none_of(name,[](unsigned char c){return c<32||c==127;}))continue;
+        }
         if (call.name == "create_file" && key == "content" && value.is_string()) continue;
         if (call.name=="read_file" && key=="symbol" && !args.contains("offset") && value.is_string() &&
             source_identifier(value.get_ref<const std::string&>()))continue;

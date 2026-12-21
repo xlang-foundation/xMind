@@ -21,3 +21,23 @@ The incremental macOS application CLI passed on xmind2179 (SHA-256 5c0e21a70fb75
 Use Fork before this message on the feature request. Confirm the directory answer remains and the failed task is absent from the fork. Repeat the user request above with the same model and permissions. The original session remains available. The replay run ID is 9a4ea6fe0ebf4ff394a367fc8c447808.
 
 The replay again received an empty opening reply and listed the root on retry. The first directory selection used 1,275 input tokens compared with 2,698 on the earlier run. Both selection responses had empty content, so this does not verify a successful real-provider selection. The run failed after four calls. The color2181 before and after inputs matched. No implementation, test or build occurred.
+
+## Scoped package discovery
+
+The first manifest search on xmind2188, run 99306d596d284de6b461d2d2d6a027f7, hit the byte limit. Edge showed 12 matches in 992 scanned files, 13 ignored and 87 skipped. The agent did not automatically choose a declaration from partial results. Two empty replies ended the run. The color2190 manifests matched.
+
+The next revision adds an exact basename filter to POSIX search. A feature request naming a scoped package can read the root package metadata and search declared simple workspace roots for package.json. Plain top-level directory globs are supported in a workspaces array or a simple pnpm packages list. Unsupported formats fall back to a bounded search, without interpreting arbitrary glob or YAML syntax. A reference in dependencies does not identify the target. The lookup checks the declaration against a complete manifest before listing the containing directory. Search authority, command and edit approvals remain separate.
+
+The pre-filter regression failed in scope2191. The requested source contract passed on macOS and Linux ARM64 (scope2198). The focused Mac search harness used search_contract from posix_commands_contract.cpp and the existing Vue checkout. The first harness had an escaping error (names2192). Its first fixture parent exceeded the listing limit (names2194). A wide search still hit ignore matching (names2195–2196) and then the listing limit under a separate checkout (names2197). In names2199, repeat search_files with the JSON-quoted package name as query, filename package.json, limit 40, and each declared package root as path. The public root returned 11 matches from 15 files and the private root one from six files. Neither search was truncated. This is a focused search check, not the entire command suite.
+
+In Edge on xmind2200, the same request (ab75fbc928c5413e9b74a29652d41101) showed a new integration failure. The initial read of package.json stopped after 96 of 117 lines due to the byte budget. Without the package manager metadata, the fallback root manifest search hit the listing limit, as expected. Both replies were empty, no edit ran and color2202 matched.
+
+The corrected reader continues up to four bounded pages and verifies matching workspace, path, file identity, size, and content digest. It rejects skipped offsets and incomplete content. Tests for replacements, changed digests and noncontiguous pages passed on macOS and Linux ARM64 (scope2203).
+
+## Scoped search in Edge
+
+Mac incremental xmind2204 used SHA-256 4d8d98f5c35613083339aa6e36d7331f7af62e398490975aea738a2fb7e78717. The application CLI passed on macOS (gcd2204) and in the Linux ARM64 guest (gcd2207, including watch-v1 JSONL validation). Both comparisons of build inputs matched.
+
+Fork again immediately before the same feature request and repeat it. Run af27758274cc47349171bf8e043e3f99 showed seven completed tools in Edge before the first model call. The root package.json ranges were 1–96 and 97–117. The pnpm workspace file had 40 lines. The two searches matched the counts from names2199 without truncation. xMind read the 47 lines of packages/shared/package.json and listed seven entries in packages/shared. These were local read-only steps in the agent. They verify package discovery independently of any subsequent model answer.
+
+The streaming request reported 6,191 input and 52 output tokens. The complete-document retry reported 6,055 input and 50 output tokens. Both returned empty content. The run failed with provider_incomplete_action. The color2206 before and after manifests matched, as did the original Git diff and status. The agent made no edit, ran no tests and produced no feature. Output tokens alone do not identify a cause for the empty content.

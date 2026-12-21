@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Scoped package discovery · 2026-12-20
+
+[Feature navigation in the Vue checkout](evidence/20261220-feature-navigation.md) records seven verified read-only steps in Edge and focused macOS and Linux ARM64 checks. The model returned empty replies after package discovery. Implementation and build verification remain open.
+
 ## Large workspace recovery · 2026-12-20
 
 [Directory paging and restrictions](evidence/20261220-directory-recovery.md) covers a held edit, restored draft and the Edge replay with commands disabled across retries. Empty replies stopped the first replay. After adding page guidance, Edge showed all 174 visible entries across three ranges and xMind identified both package directories and both TypeScript configuration files. The requested Vue helper remains unimplemented.

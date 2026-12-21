@@ -2218,6 +2218,11 @@ void search_contract(const std::string& root) {
     require(!all.truncated&&all.matches.size()==6&&all.matches[3].path=="aaa/other.txt"&&
             all.matches[4].path=="docs/old.txt"&&all.matches[5].line==2,
             "ranking must preserve documentation and ignore rules");
+    const auto named=files.search_files("bounded-hit",".",20,{},"impl.cc");
+    require(!named.truncated&&named.matches.size()==1&&named.matches.front().path=="src/impl.cc"&&
+            named.scanned_files==1,"exact basename filter should only read matching visible files");
+    const auto absent=files.search_files("bounded-hit",".",20,{},"src/impl.cc");
+    require(absent.matches.empty()&&!absent.scanned_files,"basename is never a path");
     const auto docs=files.search_files("bounded-hit","docs",1);
     require(docs.truncated&&docs.matches.size()==1&&docs.matches[0].path=="docs/old.txt",
             "explicit documentation scope must win");

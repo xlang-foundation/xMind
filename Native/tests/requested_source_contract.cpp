@@ -1020,6 +1020,70 @@ int main() {
             try{unrelated.select(guess,"next");assert(false);}catch(const ModelProtocolError&){}
             assert(guess.tool_calls.empty());
         }
+        {
+            using namespace agentflow;
+            const std::vector<std::string> roots={"libs","modules-private"};
+            assert(workspace_package_roots(Json::array({"libs/*","modules-private/*"}))==roots);
+            assert(pnpm_package_roots("packages:\r\n  - 'libs/*'\n  - modules-private/*\n\ncatalog:\n  - extra/*")==roots);
+            for(auto pattern:{"../*","libs/**","a/b/*","/etc/*","!ignore/*","libs/*\npackages:\n  - more/*"})
+                assert(pnpm_package_roots(std::string("packages:\n  - ")+pattern).empty());
+            assert(workspace_package_roots(Json::array({"libs/*","libs/*"})).empty());
+            const std::string pkg="@team/format-kit";
+            assert(feature_package("Please add a formatter to @team/format-kit. Include tests.")==pkg);
+            assert(feature_package("Implement a helper in @team/format-kit and test it.")==pkg);
+            for(auto text:{"Explain adding a feature to @team/format-kit.","Add to @team/a and @team/b.",
+                    "Add a converter to @org/api/src.","Add to @team/api without searching.",
+                    "Add a widget to @team/api. Do not read other files.","Add a file to @team/../oops.",
+                    "Add a function to @scope/tool@1.0.","Add a helper to @team/api. Only edit one file."})
+                assert(feature_package(text).empty());
+            Json hit={{"path","lib/tools/package.json"},{"text","  \"name\" : \"@team/format-kit\","},{"text_truncated",false}};
+            auto dependency=hit;
+            dependency["path"]="apps/site/package.json";
+            dependency["text"]="  \"@team/format-kit\": \"workspace:*\"";
+            Json result={{"path","."},{"truncated",false},{"matches",Json::array({dependency,hit})}};
+            assert(package_manifest(result,pkg)=="lib/tools/package.json");
+            result["truncated"]=true;
+            assert(package_manifest(result,pkg).empty());
+            result["truncated"]=false;
+            result["matches"]=Json::array({dependency});
+            assert(package_manifest(result,pkg).empty());
+            result["matches"]=Json::array({hit});
+            assert(feature_package("Add a helper to @Team/Tool.").empty());
+            auto duplicate=hit;
+            duplicate["path"]="copy/package.json";
+            result["matches"].push_back(duplicate);
+            assert(package_manifest(result,pkg).empty());
+            for(auto bad:{"../lib/package.json","foo/.hidden/package.json","other.json","lib/package.json.bak","a//package.json"}){
+                hit["path"]=bad;
+                result["matches"]=Json::array({hit});
+                assert(package_manifest(result,pkg).empty());
+            }
+            const std::string path="lib/package.json",head="{\n",tail="  \"name\": \"@team/format-kit\"\n}";
+            WorkspaceFingerprint version{path,"workspace","file","revision",head.size()+tail.size()};
+            auto later=version;
+            int next=2;
+            auto read=[&](const std::string& file,int offset){
+                assert(file==path&&(offset==1||offset==2));
+                Json page={{"path",file},{"offset",offset},{"has_more",offset==1},{"truncated_lines",Json::array()},
+                           {"content",offset==1?head:tail},{"lines_read",offset==1?1:2}};
+                if(offset==1)page["next_offset"]=next;
+                return std::pair{page,std::optional{offset==1?version:later}};
+            };
+            const auto text=package_document(path,read);
+            assert(text==head+tail&&manifest_matches(text,pkg)&&!manifest_matches(text,"@other/lib"));
+            later.file_id="replaced";
+            assert(package_document(path,read).empty());
+            later=version;
+            later.content_sha256="new";
+            assert(package_document(path,read).empty());
+            later=version;
+            next=3;
+            assert(package_document(path,read).empty());
+        }
+        assert(accepts("search_files","filename","Example source.ts"));
+        for(const auto& bad:Json::array({"",".env","../name","a/b","a\\b","*","a\nb",true,3,nullptr,std::string(256,'x')}))
+            assert(!accepts("search_files","filename",bad));
+        assert(!accepts("list_files","filename","foo"));
         bounds("list_files","offset",1000);
         assert(!accepts("list_files","limit",64));
         agentflow::WorkspaceListing dir;

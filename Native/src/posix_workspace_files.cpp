@@ -423,7 +423,7 @@ WorkspaceListing PosixWorkspaceFiles::enumerate(const std::string& path, std::st
 }
 
 WorkspaceSearch PosixWorkspaceFiles::search_files(const std::string& query, const std::string& path,
-    std::size_t limit, std::stop_token cancel) const {
+    std::size_t limit, std::stop_token cancel, std::string_view filename) const {
     check_cancel(cancel);
     if (query.empty() || query.size() > 256 || !valid_text(query) ||
         query.find_first_of("\r\n") != query.npos || !limit || limit > 40)
@@ -527,6 +527,9 @@ WorkspaceSearch PosixWorkspaceFiles::search_files(const std::string& query, cons
             if (!valid_text(item.name)) { ++result.skipped_entries; continue; }
             const auto child = dir == "." ? item.name : dir + "/" + item.name;
             const bool directory = item.kind == "directory";
+            // Exclude irrelevant files before matching rules. Every directory
+            // and candidate still passes through the normal ignore checks.
+            if (!directory && !filename.empty() && item.name != filename) continue;
             if (ignore.ignored(child, directory, steps, cancel)) { ++result.ignored_entries; continue; }
             if (directory ? !self(self, child, depth + 1) : !scan(child)) return false;
         }

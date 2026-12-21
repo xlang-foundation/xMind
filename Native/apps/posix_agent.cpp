@@ -174,8 +174,8 @@ const std::vector<ModelToolDefinition>& tools() {
     static const std::vector<ModelToolDefinition> result{
         {"list_files", "List a workspace directory, . for root. Large listings show directories first. Omit offset for the first page. For more, copy next_offset exactly into offset (1-based entry position, not a page number). Pages reflect the current directory.",
             R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1,"maximum":1000}},"required":["path"],"additionalProperties":false})"},
-        {"search_files", "Find a literal case-sensitive string in visible UTF-8 workspace files. Optional path is a directory, default . for the project. Returns matching lines and paths. Narrow the directory if truncated.",
-            R"({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":256},"path":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":40}},"required":["query"],"additionalProperties":false})"},
+        {"search_files", "Find a literal case-sensitive string in visible UTF-8 workspace files. Optional path is a directory, default . for the project. Optional filename restricts to an exact basename. Returns matching lines and paths. Narrow the directory if truncated.",
+            R"({"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":256},"path":{"type":"string"},"filename":{"type":"string","minLength":1,"maxLength":255},"limit":{"type":"integer","minimum":1,"maximum":40}},"required":["query"],"additionalProperties":false})"},
         {"read_file", "Read bounded UTF-8 lines. Use offset (1-based) or symbol for a unique named declaration hint. Use next_offset to continue.",
             R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1,"maximum":2147483647},"symbol":{"type":"string","maxLength":256},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["path"],"additionalProperties":false})"},
         {"create_file", "Create one new UTF-8 file in an existing workspace directory. Never overwrites. Supply the full file content.",
@@ -401,7 +401,7 @@ class PosixAgent final : public RunExecutor {
             if (call.name == "search_files") {
                 if (path.starts_with("./")) path.erase(0,2);
                 if (path.size()>1 && path.back()=='/') path.pop_back();
-                const auto found = files_.search_files(args.at("query").get<std::string>(), path, args.value("limit",20), cancel);
+                const auto found = files_.search_files(args.at("query").get<std::string>(), path, args.value("limit",20), cancel, args.value("filename",""));
                 auto matches = Json::array();
                 for (const auto& hit : found.matches)
                     matches.push_back({{"path",hit.path},{"line",hit.line},{"text",hit.text},{"text_truncated",hit.text_truncated}});
@@ -548,6 +548,7 @@ class PosixAgent final : public RunExecutor {
                 target[key] = value;
             };
             if (file) label("path");
+            if (call.name=="search_files") label("filename");
             if (call.name=="search_files" && !args.contains("path")) target["path"]=".";
             if (call.name=="run_command") label("executable");
             if (call.name=="find_program" && args.contains("executable") && args["executable"].is_string() &&
@@ -1147,6 +1148,52 @@ class PosixAgent final : public RunExecutor {
                 const auto offers=[&](std::string_view name){
                     return std::ranges::any_of(request.tools,[&](const auto& t){return t.name==name;});
                 };
+                if(initial_request && !policy.plan_first && !policy.attachment_review && !policy.automated_only &&
+                   !policy.unresolved_target && !policy.no_edits && !policy.edit_target &&
+                   !ordered_reads.missing() && attachment_context.empty() && source_pages.empty() &&
+                   !requested_page && !(browser&&browser->requested) && offers("search_files") &&
+                   offers("read_file") && offers("list_files") && offers("edit_file")){
+                    if(const auto package=feature_package(latest.content);!package.empty()){
+                        const auto observe=[&](const char* name,Json args){
+                            if(cancel.stop_requested())throw TransportCancelled("Run cancelled");
+                            if(Clock::now()>=deadline)throw RootBudgetExhausted("Run deadline reached");
+                            const ModelToolCall read{operation_id(),name,args.dump()};
+                            const auto page=tool(versions,read,id,deadline,cancel,guidance);
+                            source_pages.push_back({read,page.dump()});
+                            return page;
+                        };
+                        const auto read=[&](const std::string& path,int offset){
+                            auto page=observe("read_file",{{"path",path},{"offset",offset},{"limit",200}});
+                            return std::pair{std::move(page),versions.pending_read(path)};
+                        };
+                        const auto project=Json::parse(package_document("package.json",read),nullptr,false);
+                        std::vector<std::string> roots;
+                        if(project.is_object()&&project.contains("workspaces"))
+                            roots=workspace_package_roots(project["workspaces"]);
+                        if(project.is_object()&&project.contains("packageManager")&&project["packageManager"].is_string()&&
+                           project["packageManager"].get_ref<const std::string&>().starts_with("pnpm@")){
+                            roots=pnpm_package_roots(package_document("pnpm-workspace.yaml",read));
+                        }
+                        if(roots.empty())roots.push_back(".");
+                        Json combined={{"truncated",false},{"matches",Json::array()}};
+                        for(const auto& dir:roots){
+                            const auto search=observe("search_files",{{"path",dir},{"query",Json(package).dump()},
+                                                                     {"filename","package.json"},{"limit",40}});
+                            if(search.contains("error")||search.value("truncated",true)||search.value("skipped_entries",1)!=0){
+                                combined["truncated"]=true;
+                                break;
+                            }
+                            for(const auto& item:search.at("matches"))combined["matches"].push_back(item);
+                        }
+                        const auto path=package_manifest(combined,package);
+                        if(!path.empty()){
+                            if(manifest_matches(package_document(path,read),package)){
+                                const auto slash=path.rfind('/');
+                                observe("list_files",{{"path",slash==path.npos?".":path.substr(0,slash)}});
+                            }
+                        }
+                    }
+                }
                 if(initial_request && !policy.plan_first && attachment_context.empty() && source_pages.empty() &&
                    !requested_page && !(browser&&browser->requested) && offers("run_command"))
                     explain_program=explanation_program(latest.content);
