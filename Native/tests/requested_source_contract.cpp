@@ -1677,6 +1677,50 @@ int main() {
         req.tools.clear();
         assert(saved_output_guidance(req).empty());
     }
+    {
+        // A new implementation can be followed by edits to its entry point.
+        // Both are candidates for inspection, neither is a current read.
+        using Json=nlohmann::json;
+        ModelRequest follow;
+        follow.tools={{"read_file","read","{}"},{"list_files","list","{}"},
+                      {"edit_file","edit","{}"},{"run_command","run","{}"},{"search_files","search","{}"}};
+        const std::string file="lib/units.ts",entry="lib/index.ts";
+        const Json created={{"path",file},{"content","export function formatBytes() {} // PRIVATE"}};
+        const Json edited={{"path",entry},{"old_text","// placeholder"},{"new_text","export { formatBytes } from './units'"}};
+        const Json receipt={{"path",file},{"content_sha256",std::string(64,'a')},{"operation_id","saved"}};
+        auto exported=receipt;exported["path"]=entry;exported["operation_id"]="exported";
+        follow.messages={{MessageRole::system,"Preserve user work"},
+            {MessageRole::user,"Add formatBytes and export it."},
+            {MessageRole::assistant,"",{{"create","create_file",created.dump()}}},
+            {MessageRole::tool,receipt.dump(),{},"create"},
+            {MessageRole::assistant,"",{{"edit","edit_file",edited.dump()}}},
+            {MessageRole::tool,exported.dump(),{},"edit"},
+            {MessageRole::user,"Extend formatBytes with precision. Include tests."}};
+        const auto candidates=[](ModelRequest request){
+            const auto choices=cantorserve::focus_navigation(request);
+            assert(choices && request.tools.size()==1 && request.tools[0].name=="read_file");
+            assert(request.messages.size()==2 && request.messages.back().content.find("PRIVATE")==std::string::npos);
+            return choices->files;
+        };
+        const std::set<std::string> both{file,entry},only_entry{entry};
+        assert(candidates(follow)==both);
+        for(const auto* field:{"error","skipped","folder_id","path"}){
+            auto rejected=follow;
+            auto bad=receipt;bad[field]="other";
+            rejected.messages[3].content=bad.dump();
+            assert(candidates(rejected)==only_entry);
+        }
+        auto mismatch=follow;mismatch.messages[3].tool_call_id="other";
+        assert(candidates(mismatch)==only_entry);
+        for(const auto& wrong:{Json{{"path",file},{"content","formatBytesLong"}},
+                              Json{{"path",file},{"new_text","formatBytes"}},
+                              Json{{"path",file},{"content",5}}}){
+            auto bad=follow;bad.messages[2].tool_calls[0].arguments_json=wrong.dump();
+            assert(candidates(bad)==only_entry);
+        }
+        follow.messages.erase(follow.messages.begin()+4,follow.messages.begin()+6);
+        assert(candidates(follow)==std::set<std::string>{file});
+    }
     ModelRequest history;
     history.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},
                    {"create_file","create","{}"},{"run_command","run","{}"}};

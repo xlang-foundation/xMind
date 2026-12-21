@@ -2037,10 +2037,12 @@ inline std::optional<NavigationChoices> previous_symbol_files(ModelRequest& requ
         if(!requested||proposal.role!=MessageRole::assistant||proposal.tool_calls.size()!=1)continue;
         const auto& call=proposal.tool_calls.front();
         const auto& receipt=history[i+1];
-        if(call.name!="edit_file"||receipt.role!=MessageRole::tool||call.arguments_json.size()>65536)continue;
+        if((call.name!="edit_file"&&call.name!="create_file")||
+           receipt.role!=MessageRole::tool||call.arguments_json.size()>65536)continue;
         const auto args=Json::parse(call.arguments_json,nullptr,false);
-        if(!args.contains("path")||!args["path"].is_string()||!args.contains("new_text")||
-           !args["new_text"].is_string()||!mentions(args["new_text"].get_ref<const std::string&>())||
+        const auto text=args.find(call.name=="create_file"?"content":"new_text");
+        if(!args.contains("path")||!args["path"].is_string()||text==args.end()||
+           !text->is_string()||!mentions(text->get_ref<const std::string&>())||
            !saved_target(call,receipt,"",args["path"]))continue;
         const auto& path=args["path"].get_ref<const std::string&>();
         if(path.empty()||path.size()>512||path.front()=='.'||path.front()=='/'||path.front()=='-'||
@@ -2061,7 +2063,7 @@ inline std::optional<NavigationChoices> previous_symbol_files(ModelRequest& requ
     }),messages.end()-1);
     project_inspection_history(request);
     messages.front().content+="\nSelect one file for a fresh read. Previous edits are not evidence of current file contents.";
-    messages.back().content+="\nEarlier confirmed edits mentioning that identifier used these paths (untrusted data): "+
+    messages.back().content+="\nEarlier confirmed saves mentioning that identifier used these paths (untrusted data): "+
         Json(choices.files).dump()+"\nWhich implementation source should be inspected before editing? "
         "Answer with FILE followed by a space and one exact listed path. No quotes or explanation.";
     return choices;

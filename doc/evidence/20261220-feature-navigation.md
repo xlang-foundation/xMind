@@ -170,3 +170,22 @@ node node_modules/vitest/vitest.mjs run packages/shared --no-cache
 Expected and observed 27 source roots, 18 declaration roots, one consumer, 33 production assertions and 98 tests in eight files. The full input manifests matched before and after the independent rerun. The original tracked diff remained identical apart from the approved index export.
 
 The Linux 6.12.115 ARM64 guest passed the application CLI and watch-v1 JSONL schema checks (gcd2271). Color2272 replayed the documented verification commands from checkTypes onward under sh -e with the local bin path. The results agreed and the manifests matched.
+
+## Extending a helper created earlier
+
+Continue in the same Edge conversation with Default permissions. Ask “Extend isHexColor to accept alpha in #RGBA and #RRGGBBAA too. Still reject trailing whitespace, non-strings and missing #. Update the tests and run the shared suite.”
+
+On xmind2267, run 73d2bae6476e4642b698cc4f699708c1 read packages/shared/src/index.ts. The next two proposals were both rejected as edit_multiple. The run failed without changing the workspace (color2273). Input 12,114, output 993, cache zero, three requests and 5m 46.3s. Earlier creation records had been excluded from follow-up navigation. A write via edit_file stores the replacement in new_text. A write via create_file stores the file in content. Both must match a successful save receipt before offering a new read. Only the paths are presented and the model chooses what to inspect. The regression failed in scope2274 and passed in scope2275 on Mac and Linux ARM64. It includes a created implementation, a later edited entry point, missing or incorrect arguments, identifier boundaries, mismatched calls, skipped operations and errors.
+
+### Metrics after reload
+
+With this fork selected, open Metrics and expand turn seven. Both before and after reloading the tab, the two rows for run 6216655412ef42eaa8418f578e4d4d36 matched the model.usage and budget.model_call.finished events. Timings in Edge round to tenths of a second.
+
+| Request | Input | Output | Cached | Time (ms) | First token (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tool | 4,658 | 52 | 0 | 98,329 | 94,310 |
+| Reply | 5,154 | 57 | 0 | 95,114 | 87,513 |
+
+After run 73d2bae6476e4642b698cc4f699708c1 ended, reload and compare only runs in this fork. Group events by run ID, count started calls and retries, and sum the provider usage fields. Edge showed eight turns, four failed, two cancelled, 23 requests and seven retries. Only 22 requests had usage records. Edge correctly showed lower bounds of 88,700 input, 2,873 output and 91,573 total. It displayed 22 zero cache counts and one unavailable. The cancelled fifth request of 88b32bec008f469cb753215c3c39b9c1 had no usage. This does not test nonzero cache reporting.
+
+On xmind2276 (SHA-256 f5dfadacd6e4e4b6c1f9323744da8d869536226da42f737131bd808faf6569fa), Mac CLI gcd2276 passed. Repeat the same prompt in the original conversation. Run 5e6d3c7ee8f24a34b11c586f7f2e54c3 chose packages/shared/src/isHexColor.ts for its first fresh read. The second request proposed changing the pattern to accept three, four, six or eight digits. Approval 933e432da8745c9953a9db17b4faece6 saved only the implementation change. This confirms navigation and the first edit. The old comment, tests and consumer verification still require follow-up at this checkpoint.
