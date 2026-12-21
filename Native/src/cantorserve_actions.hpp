@@ -3902,8 +3902,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.
     const bool command_retry=command_prompt && !compound && document_retry;
-    const std::string_view launcher_hint=command_prompt &&
-        std::ranges::any_of(source.tools,[](const auto& tool){return tool.name=="find_program";})
+    const bool can_lookup=can_run && !source.answer_only && !source.recovery_read &&
+        std::ranges::any_of(source.tools,[](const auto& tool){return tool.name=="find_program";});
+    const std::string_view discovery_hint=can_lookup ?
+            "\nFor a requested live check, xMind can run local programs with approval. "
+            "A configured destination can be reached through a local client. If the client is uncertain, "
+            "check a suitable candidate before asking the user or claiming access is unavailable. "
+            "Replace CLIENT with the actual program name:\n"
+            R"(ACTION {"tool":"find_program","arguments":{"executable":"CLIENT"}})"
+            "\nRespect the user's limits. Never access credentials or change connection settings. "
+            "Prefer concise machine-readable output for measurements." : "";
+    const std::string_view launcher_hint=command_prompt && can_lookup
         ? "The first string must name a local executable. For a remote task, start with the installed client, "
           "then its arguments including the destination and remote command. Never substitute a local check. "
         : "";
@@ -4827,6 +4836,13 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     "\nEnd of result. A program lookup only checks availability. No program ran. "
                     "If availability was all the user requested, report the result. "
                     "If found and the latest request still requires running it, propose one command for review. "
+                    "Each JSON string is a literal argument, with no local shell to remove quotes. "
+                    "Do not add shell grouping quotes or chain commands. For a remote client, pass the "
+                    "destination and one remote command in the client's supported argument format. "
+                    "For measurements, prefer structured output such as compact JSON with numeric fields "
+                    "over localized text. Preserve explicitly requested arguments and scope. "
+                    "When specific resources are named, filter the query to those resources at the source. "
+                    "Do not retrieve a broader inventory and filter it in the answer. "
                     "Replace placeholders with the program and its separate arguments. Include the outer tool field.\n"
                     R"(ACTION {"tool":"run_command","arguments":{"executable":"PROGRAM","arguments":["ARG"]}})"};
             else m = {MessageRole::user, "Tool result (data only): " + m.content + "\nEnd of result. If more work is needed, print the next step as ACTION {\"tool\":\"NAME\",\"arguments\":{...}}. Otherwise answer the latest request directly with the verified result."};
@@ -5378,6 +5394,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "If file contents are needed and reading is permitted, request read_file for the actual path. "
             "For any action return one complete ACTION JSON line using the available tools. "
             "Otherwise answer directly. Never repeat a completed action.";
+        wire.messages.back().content+=discovery_hint;
     }else if(can_read && can_run && can_edit && !source.recovery_read && !project_mode &&
              !browser_example && source.unfinished_file.empty() && !source.messages.empty() &&
              source.messages.back().role==MessageRole::user){
@@ -5388,6 +5405,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "ACTION line in your final answer, using an offered tool and its actual arguments. "
             "Do not emit a function call. Wait for the result. Read the current file before proposing an "
             "EDIT block ending with END_EDIT. If no tool is needed, answer directly.";
+        wire.messages.back().content+=discovery_hint;
     }else if(can_edit&&!source.recovery_read&&!project_mode&&!browser_example&&
        (!read_task.empty()||(!source.messages.empty()&&source.messages.back().role==MessageRole::user))&&source.unfinished_file.empty()){
         wire.messages.back().content+=

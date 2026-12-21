@@ -47,6 +47,10 @@ int main() {
         };
         const auto hint="A program lookup only checks availability";
         assert(guidance().find(hint)!=std::string::npos);
+        assert(guidance().find("no local shell")!=std::string::npos);
+        assert(guidance().find("structured output")!=std::string::npos);
+        assert(guidance().find("filter the query")!=std::string::npos);
+        assert(guidance().find("ssh")==std::string::npos);
         assert(guidance().find(R"(ACTION {"tool":"run_command","arguments":{"executable":)")!=std::string::npos);
         check.messages.back().tool_call_id="unrelated";
         assert(guidance().find(hint)==std::string::npos);
@@ -1686,6 +1690,27 @@ int main() {
         assert(execution_guidance(task).find("requested destination")!=std::string::npos);
         task.tools.push_back({"find_program","Locate a local program","{}"});
         assert(execution_guidance(task).find("find_program")!=std::string::npos);
+        {
+            auto check=task;
+            check.messages.back().content="Please check the service status on my configured build machine.";
+            const auto hint=R"(ACTION {"tool":"find_program","arguments":{"executable":"CLIENT"}})";
+            for(bool retry:{false,true}){
+                auto last=[&]{return cantorserve::text_actions(check,false,retry).messages.back().content;};
+                assert(last().find(hint)!=std::string::npos);
+                assert(last().find("machine-readable")!=std::string::npos);
+                const auto full=check.tools;
+                std::erase_if(check.tools,[](const auto& t){return t.name=="run_command";});
+                assert(last().find(hint)==std::string::npos);
+                check.tools=full;
+                check.tools.pop_back();
+                assert(last().find(hint)==std::string::npos);
+                check.tools.clear();
+                check.answer_only=true;
+                assert(last().find(hint)==std::string::npos);
+                check.answer_only=false;
+                check.tools=full;
+            }
+        }
         {
             auto remote=task;
             remote.messages.back().content="Run a status check on the configured build host.";

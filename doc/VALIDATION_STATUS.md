@@ -14,7 +14,7 @@
 
 ## Configured remote execution · 2026-12-20
 
-[Three-turn Windows drive check from Mac](evidence/20261220-remote-volumes.md) verified discovery, two separately approved SSH processes and a table matching the second command's JSON output. The initial request needed clarification. The first command's encoded output still produced empty model replies.
+[Two fresh single-turn Edge checks](evidence/20261220-remote-volumes.md#filtered-single-turn-replay) passed with Default permissions on Mac after CantorServe recovered from HTTP 503. In each, xMind discovered SSH, ran one approved query and reported all four values exactly without retries. The calculated C totals differed by 8,192 bytes between checks. Password login remains unverified.
 
 ## Program discovery and approval · 2026-12-20
 
