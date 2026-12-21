@@ -1765,6 +1765,14 @@ int main() {
             assert(cmd.find("Host|User")!=cmd.npos && cmd.find("IdentityFile")==cmd.npos);
             assert(cmd.find("Select-String -LiteralPath")!=cmd.npos);
             assert(wire.messages.front().content.find("before asking for hostnames")!=text.npos);
+            auto follow=remote;
+            follow.messages.push_back({MessageRole::assistant,"",{{"lookup","run_process",action.at("arguments").dump()}}});
+            follow.messages.push_back({MessageRole::tool,R"({"exit_code":0,"stdout":"Host example"})",{},"lookup"});
+            const auto next=cantorserve::text_actions(follow).messages.back().content;
+            assert(next.find("Pass raw command text")!=next.npos);
+            assert(next.find(R"(["ALIAS","hostname; uptime"])")!=next.npos);
+            follow.messages.back().tool_call_id="other";
+            assert(cantorserve::text_actions(follow).messages.back().content.find("Pass raw command text")==next.npos);
             auto local=remote;
             local.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["powershell"]},"arguments":{"type":"array"}}})";
             assert(cantorserve::text_actions(local).messages.front().content.find("local alias discovery")==text.npos);
