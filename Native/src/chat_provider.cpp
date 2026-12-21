@@ -124,6 +124,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
     cantorserve::PublicText display(manifest||navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty(),
         text_mode && guard_build_proposal(offered));
+    if(wire)display.guard_command(request,*wire);
     ModelCompletion result;
     if(mode==Exchange::text_document||mode==Exchange::text_followup){
         auto document=nlohmann::json::parse(body);
@@ -193,6 +194,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         id<<std::hex<<std::setfill('0');
         for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
         try{
+            if(display.echoed_command(result))
+                throw cantorserve::InvalidProposal(cantorserve::InvalidProposal::Shape::command_sequence,true);
             if(pages)repair_page_proposal(result,*pages,id.str());
             if(navigation)navigation->select(result,id.str());
             else if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);

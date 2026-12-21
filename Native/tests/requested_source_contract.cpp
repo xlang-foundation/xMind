@@ -1340,6 +1340,26 @@ int main() {
                       {MessageRole::user,"Read src/main.ts and explain it."}};
     {
         auto task=history;
+        task.messages.back().content="Run ssh -V once and report the version and exit code. Do not connect to any host or change files.";
+        auto wire=cantorserve::text_actions(task);
+        cantorserve::PublicText display(false);
+        display.guard_command(task,wire);
+        ModelCompletion reply;
+        reply.content=cantorserve::folded_prompt(wire.messages.back().content);
+        for(size_t i=0;i<reply.content.size();i+=13)
+            display.observe({"model.text",nlohmann::json{{"text",reply.content.substr(i,13)}}.dump()},
+                [](const ModelEvent& event){assert(nlohmann::json::parse(event.json).at("text")=="");});
+        assert(display.echoed_command(reply));
+        cantorserve::PublicText quoted(false);
+        quoted.guard_command(wire,wire);
+        assert(!quoted.echoed_command(reply));
+        reply.content=R"(RUN ["ssh","-V"])";
+        assert(!display.echoed_command(reply));
+        reply.content="Run ssh -V once to inspect the local client.";
+        assert(!display.echoed_command(reply));
+    }
+    {
+        auto task=history;
         task.messages.back().content="Read Main.cpp to check the build, then compile it and run it.";
         SourceObservation read{{"source","read_file",R"({"path":"Main.cpp"})"},
             R"({"path":"Main.cpp","content":"#ifdef MY_CLI","offset":1,"has_more":false,"truncated_lines":[]})"};

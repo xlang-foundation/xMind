@@ -112,16 +112,48 @@ inline bool imitates_receipt(std::string_view text){
         (value.contains("exit_code") || value.contains("stdout") || value.contains("stderr"));
 }
 
+inline constexpr std::string_view command_prompt_hint=
+    "\nIf the next step is a foreground command, print one plain text line in your final answer "
+            "for the local runner. Use RUN followed by a JSON array containing the requested executable "
+            "and each argument as a separate string. No markdown, function call, shell or extra text. ";
+
+// Some providers flatten newlines when they echo the rendered user message.
+inline std::string folded_prompt(std::string_view text){
+    std::string out;
+    bool space=false;
+    for(char c:text){
+        if(c==' '||c=='\t'||c=='\n'||c=='\r'){space=true;continue;}
+        if(space&&!out.empty())out+=' ';
+        space=false;
+        out+=c;
+    }
+    return out;
+}
+
 // An empty progress marker preserves first-token timing without draft bytes.
 class PublicText {
     enum class Mode { prefix, answer, withheld };
     Mode mode;
     bool withhold_arrays;
-    std::string prefix;
+    std::string prefix, rendered, instructions;
     std::string_view marker=draft_progress::generic;
 public:
     explicit PublicText(bool continuation,bool guard_arrays=false):
         mode(continuation?Mode::withheld:Mode::prefix),withhold_arrays(guard_arrays){}
+    void guard_command(const ModelRequest& original,const ModelRequest& wire){
+        if(original.messages.empty()||wire.messages.empty())return;
+        const auto& last=wire.messages.back();
+        const auto pos=last.content.rfind(command_prompt_hint);
+        if(last.role!=MessageRole::user||pos==std::string::npos||
+           original.messages.back().content.find(command_prompt_hint)!=std::string::npos)return;
+        rendered=folded_prompt(last.content);
+        instructions=folded_prompt(std::string_view(last.content).substr(pos));
+    }
+    bool echoed_command(const ModelCompletion& result)const{
+        if(instructions.empty()||!result.tool_calls.empty()||!result.refusal.empty())return false;
+        const auto answer=folded_prompt(result.content);
+        return answer==rendered||answer==instructions;
+    }
     void observe(const ModelEvent& event,const ChatCompletionStream::Sink& sink){
         if(event.kind=="model.done" || event.kind=="model.finish" ||
            event.kind=="model.extension" || event.kind=="model.reasoning")return;
@@ -133,6 +165,10 @@ public:
                 std::string_view text(prefix);
                 text.remove_prefix(first);
                 bool possible=false;
+                if(!instructions.empty()&&prefix.size()<=4096){
+                    const auto fragment=folded_prompt(text);
+                    possible=rendered.starts_with(fragment)||instructions.starts_with(fragment);
+                }
                 if(text.starts_with('{') || (withhold_arrays && text.starts_with('[')))mode=Mode::withheld;
                 for(const auto& draft:draft_progress::markers){
                     if(text.starts_with(draft.prefix)){mode=Mode::withheld;marker=draft.payload;break;}
@@ -142,7 +178,7 @@ public:
                     if(text.starts_with(tag)){mode=Mode::withheld;break;}
                     if(tag.starts_with(text))possible=true;
                 }
-                if(mode==Mode::prefix && !possible){
+                if(mode==Mode::prefix && !possible && (instructions.empty()||prefix.size()<=4096)){
                     mode=Mode::answer;
                     sink({"model.text",Json{{"text",prefix}}.dump()});
                     prefix.clear();
@@ -5100,9 +5136,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         // A command request needs the literal argv protocol, not an example
         // source edit. The response still goes through normal tool approval.
         wire.messages.back().content+=
-            "\nIf the next step is a foreground command, print one plain text line in your final answer "
-            "for the local runner. Use RUN followed by a JSON array containing the requested executable "
-            "and each argument as a separate string. No markdown, function call, shell or extra text. ";
+            command_prompt_hint;
         wire.messages.back().content+=saved_build_source.empty()
             ? "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"
             : "For a build use one flat array of strings. Do not nest arguments or append a test command. "
