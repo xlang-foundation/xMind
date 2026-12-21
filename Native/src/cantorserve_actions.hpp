@@ -502,7 +502,14 @@ inline bool listed_cpp_project(std::string_view intent){
         return true;
     };
     consume("here ");
-    if(!consume("with "))return false;
+    if(!consume("with ")){
+        // A description can precede a separate sentence assigning file
+        // roles. Never scan past intervening instructions for a file list.
+        const auto end=files.find(". ");
+        if(!files.starts_with("that ")||end==files.npos||
+           !files.substr(end).starts_with(". use "))return false;
+        files.remove_prefix(end+6);
+    }
     for(auto restriction:{"existing","current files","previous","already","from source","no edits",
                           "do not edit","don't edit","without creating","no new","do not add","don't add",
                           "use the files","do not modify","don't modify","?"})
@@ -524,7 +531,9 @@ inline bool listed_cpp_project(std::string_view intent){
             else if(end==files.npos||(!name.ends_with(".hpp")&&!name.ends_with(".h")))return false;
             if(end==files.npos)return sources>=2;
             files.remove_prefix(end);
-            consume(" for the cli");
+            if(name.ends_with(".hpp")||name.ends_with(".h")){
+                if(!consume(" for the shared function"))consume(" for shared code");
+            }else consume(" for the cli");
             if(consume(", "))consume("and ");
             else if(!consume(" and "))return false;
         }
@@ -5143,7 +5152,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         intent.find("no separate")==intent.npos && intent.find("no extra")==intent.npos &&
         intent.find("without ")==intent.npos;
     if(starting_project && !source.answer_only && listed_cpp_project(intent)){
-        wire.messages.back().content+=
+        if(document_retry){
+            wire.messages.back().content+=
+                "\nThe previous reply did not yield usable files. Start the final answer with CREATE. "
+                "Return only concise, complete files for review, one block for each requested path. "
+                "Include headers and keep shared functions inline in the requested header if present. "
+                "Keep CLI and test mains separate. No prose, fences or commands. Wait for approved saves.\n"
+                "CREATE filename\ncomplete source\nEND_CREATE";
+        }else wire.messages.back().content+=
             "\nPropose the requested files together for review. Use exactly the requested filenames, "
             "one complete plain text block per file. If a header is requested, put shared inline "
             "definitions there. Ensure each executable links with exactly one main. Include the required standard headers. "

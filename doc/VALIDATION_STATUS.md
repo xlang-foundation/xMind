@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Multi-file C++ generation — 2026-12-20
+
+[Median project in Edge](evidence/20261220-mid3.md) recovered three files after an empty reply. Two more empty replies prevented a one-turn build. A follow-up completed both compilations and runs. Independent Mac and Linux ARM64 builds passed 512 checks each.
+
 ## Desktop focus and scaling — 2026-12-20
 
 [Focus return](evidence/20261220-linux-atspi.md#returning-focus-after-takeover) passed on the Mac and Linux ARM64 controllers. Linux Mousepad passed at 1× and 2× in the guest. The Mac peer refused the unavailable session. Authorized Mac input remains unverified.

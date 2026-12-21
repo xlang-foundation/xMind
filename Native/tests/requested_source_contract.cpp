@@ -1429,6 +1429,15 @@ int main() {
         assert(project("Build a small C++17 command-line project called shift here. Compile it and run tests."));
         assert(project("Build a small C++17 greatest common divisor project here with gcd.hpp, gcd.cpp for the CLI and gcd_test.cpp for tests. Support two nonnegative integers including zero, with gcd(0,0) = 0. Compile both programs as gcd and gcd_test, run the tests and show me the result of ./gcd 48 18. Leave other files alone."));
         assert(project("Please create a C++ project with calc.hpp, main.cpp and checks.cpp for unit tests."));
+        assert(project("Build a small C++17 project here that prints the median of three signed integers, including ties and negatives. Use mid3.hpp for the shared function, mid3.cpp for the CLI and mid3_test.cpp for tests. Compile both programs as mid3 and mid3_test, run the tests and show me the output of ./mid3 9 -5 2. Leave other files alone."));
+        const auto creation=cantorserve::text_actions(task,false,retry).messages.back().content;
+        assert((creation.find("Start the final answer with CREATE")!=std::string::npos)==retry);
+        assert((creation.find("Wait for approved saves")!=std::string::npos)==retry);
+        assert(project("Create a C++ project that sorts words. Use sort.h for shared code, sort.cc and checks.cc for unit tests."));
+        assert(!project("Build a C++ project that sorts words. Use existing sort.cpp and checks.cpp for tests."));
+        assert(!project("Build a C++ project that sorts words. Use sort.cpp for shared code, checks.cpp for tests."));
+        assert(!project("Build a C++ project that sorts words. Use sort.cpp and ../checks.cpp for tests."));
+        assert(!project("Build a C++ project that sorts words. Use sort.cpp and checks.cpp for tests. No edits."));
         assert(!project("Build a C++ project with existing main.cpp and checks.cpp for tests."));
         assert(!project("Build a C++ project with src/main.cpp and ../checks.cpp for tests."));
         assert(!project("Build a C++ project with app.cpp and app.cpp for tests."));
