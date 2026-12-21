@@ -981,6 +981,45 @@ int main() {
                     4294967297ULL,-4294967295LL,18446744073709551615ULL}))
                 assert(!accepts(tool,field,bad));
         };
+        {
+            using namespace agentflow;
+            ModelRequest work;
+            work.tools={{"read_file","","{}"},{"list_files","","{}"},{"edit_file","","{}"}};
+            work.messages={{MessageRole::system,"Repository rules"},{MessageRole::user,"Inspect the project."},
+                {MessageRole::assistant,"",{{"old","list_files",R"({"path":"."})"}}},
+                {MessageRole::tool,R"({"path":".","entries":[{"name":"stale-dir","kind":"directory"}]})",{},"old"},
+                {MessageRole::assistant,"Earlier reply."},{MessageRole::developer,"Keep local changes."},
+                {MessageRole::user,"Add a public helper to the parser package and include unit tests."},
+                {MessageRole::assistant,"",{{"fresh","list_files",R"({"path":"."})"}}},
+                {MessageRole::tool,R"({"path":".","truncated":false,"entries":[{"name":"file.ts","kind":"file"},{"name":"src files","kind":"directory"},{"name":"../bad","kind":"file"}]})",{},"fresh"}};
+            auto copy=work;
+            const auto menu=cantorserve::focus_navigation(copy);
+            assert(menu&&copy.messages.back().content.find("ENTRY")!=std::string::npos);
+            assert(copy.messages.back().content.find("src files")!=std::string::npos);
+            assert(copy.messages.back().content.find("../bad")==std::string::npos);
+            std::string history;
+            for(auto& m:copy.messages)history+=m.content;
+            assert(history.find("stale-dir")==history.npos&&history.find("Keep local changes.")!=history.npos);
+            assert(history.find("Earlier reply.")!=history.npos&&work.messages[3].content.find("stale-dir")!=history.npos);
+            for(auto text:{"ENTRY 1","ENTRY 2","DIRECTORY src files","FILE file.ts"}){
+                ModelCompletion reply{text,"","stop"};
+                menu->select(reply,"next");
+                const bool dir=reply.tool_calls.at(0).name=="list_files";
+                assert(reply.tool_calls.size()==1&&dir==(std::string_view(text)=="ENTRY 1"||std::string_view(text)=="DIRECTORY src files"));
+                const auto args=Json::parse(reply.tool_calls[0].arguments_json);
+                assert(args.at("path")==(dir?"src files":"file.ts"));
+                if(!dir)assert(args.at("limit")==120);
+            }
+            for(auto text:{"ENTRY 0","ENTRY 3","ENTRY 01","ENTRY 1\nENTRY 2","ENTRY 1 file.ts","DIRECTORY stale-dir"}){
+                ModelCompletion reply{text,"","stop"};
+                try{menu->select(reply,"next");assert(false);}catch(const ModelProtocolError&){}
+                assert(reply.tool_calls.empty());
+            }
+            cantorserve::NavigationChoices unrelated{{"src files"},{"file.ts"}};
+            ModelCompletion guess{"ENTRY 1","","stop"};
+            try{unrelated.select(guess,"next");assert(false);}catch(const ModelProtocolError&){}
+            assert(guess.tool_calls.empty());
+        }
         bounds("list_files","offset",1000);
         assert(!accepts("list_files","limit",64));
         agentflow::WorkspaceListing dir;
