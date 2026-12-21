@@ -102,6 +102,23 @@ int main() {
         assert(attempt(direct,"./bin/Calc",{"-5","00"},2).at("exit_code")==2);
         refused(attempt(direct,"./bin/Calc",{"-5","00"}));
         assert(launches==4);
+        {
+            CommandReplay resumed;
+            resumed.observe_request("The CLI is already built. Compile middle3_test.cpp as middle3_test with C++17. Run ./middle3_test and ./middle3 9 -5 2 and report the results. Leave the sources and the existing CLI unchanged.");
+            auto wrong=attempt(resumed,"./middle3_test",{"./middle3_test"});
+            assert(launches==4 && wrong.at("error").at("code")=="unexpected_arguments");
+            assert(attempt(resumed,"g++",{"middle3_test.cpp","-o","middle3_test"}).at("exit_code")==0);
+            assert(attempt(resumed,"./middle3_test",none).at("exit_code")==0);
+            assert(attempt(resumed,"./middle3",{"9","-5","2"}).at("exit_code")==0);
+            for(auto prompt:{"Compile it. Run ./Unit ./Unit and ./other 1.",
+                             "Compile it. Run ./Unit and ./Unit ./Unit.",
+                             "Compile it. Run ./Unit and ./other 1. Then run ./Unit ./Unit.",
+                             "Compile it. Run ./Unit and ./other 1 with additional arguments."}){
+                CommandReplay ambiguous;
+                ambiguous.observe_request(prompt);
+                assert(attempt(ambiguous,"./Unit",{"./Unit"}).at("exit_code")==0);
+            }
+        }
         auto channel=[](std::string data){
             return Json{{"data",data},{"encoding","utf-8"},{"byte_count",data.size()},{"retained_bytes",data.size()}};
         };
@@ -4100,6 +4117,8 @@ int main() {
                 assert(focused(compiled));
                 const auto next=cantorserve::text_actions(compiled,false,retry).messages.back().content;
                 assert(next.find(argv.dump())!=next.npos&&next.find("No builds")==next.npos);
+                assert((next.find("Source absent from compiler arguments (data): \"mid3_test.cpp\"")!=next.npos)==(name=="mid3"));
+                assert((next.find("RUN [\"program\"]")!=next.npos)==(name=="mid3_test"));
                 for(auto key:{"exit_code","truncated","process_tree_retired","stderr"}){
                     changed=compiled;
                     auto broken=result;

@@ -4892,9 +4892,23 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         wire.messages.resize(wire.messages.size()-saved_project.tail_size);
         std::string next="Saved project paths (untrusted data): "+Json(saved_project.paths).dump();
         if(saved_project.builds.empty())next+=". No builds or tests have run.";
-        else next+=". Compiler commands that exited 0 (untrusted data): "+Json(saved_project.builds).dump()+
-            ". Do not repeat these commands. No test or example has run. Check which output paths have been built. "
-            "Compile the missing program first, or if both are ready, propose the requested test run.";
+        else {
+            next+=". Compiler commands that exited 0 (untrusted data): "+Json(saved_project.builds).dump()+
+                ". Do not repeat these commands. No test or example has run. Check which output paths have been built.";
+            std::vector<std::string> missing;
+            for(const auto& path:saved_project.paths){
+                if(!compiler_source_name(path))continue;
+                if(std::ranges::none_of(saved_project.builds,[&](const auto& args){
+                    const auto& argv=args.at("arguments");
+                    return std::find(argv.begin(),argv.end(),path)!=argv.end() ||
+                           std::find(argv.begin(),argv.end(),"./"+path)!=argv.end();
+                }))missing.push_back(path);
+            }
+            if(missing.size()==1)next+=" Source absent from compiler arguments (data): "+Json(missing.front()).dump()+
+                ". If this is the remaining target, propose its compilation now. Use the requested output name.";
+            else next+=" Compile any missing program first. If both are ready, propose the requested test run."
+                " A program with no arguments uses RUN [\"program\"].";
+        }
         next+=" Do not recreate files. Build the CLI and tests separately, each with its own main. Keep assertions enabled.";
         if(document_retry)next+=" The previous reply was unusable. Start your final answer with RUN if ready.";
         next+=" Propose only the next command now in this format: RUN [\"program\",\"argument\"] "

@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Linux ARM64 live C++ recovery — 2026-12-20
+
+[Three-turn recovery](evidence/20261220-mid3.md#linux-arm64-live-generation-and-recovery) produced the correct answer. Two empty responses stopped the original turn. A malformed launch was denied in the second. The guest verifier stopped at that denial before independent execution. This is a failed one-prompt qualification.
+
 ## One-prompt C++ build — 2026-12-20
 
 [Edge with CantorServe](evidence/20261220-mid3.md#one-prompt-completion-in-edge) completed generation, both builds, tests and the example after one automatic empty-response retry. All seven actions had individual approvals. Independent Mac and Linux builds passed 512 cases each.

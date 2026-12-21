@@ -674,6 +674,25 @@ public:
         command_requested_=command_requested_||verify_build_;
         direct_invocation_=task.starts_with("run ./");
         no_argument_program_=literal_no_argument_program(question,command_instruction(prompt).substr(0,question.size()));
+        // A build followed by a separate "Run ./tests and ./app 1" sentence
+        // still needs its compiler. Constrain only the bare first invocation,
+        // without switching the whole turn to the launch-only tool set.
+        if(no_argument_program_.empty() && requested_.empty() && question.size()<=4096){
+            const auto start=question.find("run ./");
+            if(start!=question.npos && start>=2 && question.substr(start-2,2)==". " &&
+               question.find("run ./",start+1)==question.npos){
+                const auto sentence=question.substr(start,question.find(". ",start)-start);
+                const auto original=command_instruction(prompt).substr(start,sentence.size());
+                bool ignored=false;
+                const auto launches=launch_scope(sentence,original,ignored);
+                if(launches.size()>=2 && launches.front().arguments.empty()){
+                    const auto& exe=launches.front().executable;
+                    const auto name=sentence.substr(4,exe.size());
+                    if(question.find(name)==start+4 && question.find(name,start+4+name.size())==question.npos)
+                        no_argument_program_=exe.substr(2);
+                }
+            }
+        }
         test_package_=package_scope(question);
         if(command_instruction(prompt).substr(0,question.size()).find(test_package_)==prompt.npos)test_package_.clear();
         real_example_=question.find("real example")!=question.npos ||
