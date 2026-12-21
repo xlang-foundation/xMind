@@ -46,3 +46,12 @@ node --test views/browser/tests/classic-script.test.cjs
 ```
 
 Input manifests matched for vue2101, links2102 and vue2104. The final script has SHA-256 `f1aaf10ed81d7ba8c981e7d044526c3205babae58ed75fed840ea65c23a64d21`. The Linux application CLI result above predates the renderer-only change. These checks do not establish installed editor or Linux desktop behavior.
+
+## Initial action selection comparison · Mac 2106
+
+Repeat the first remote query and the compiler question above in separate fresh sessions. The initial mixed-tool prompt now omits a sample edit to an unrelated JavaScript file. The post-read edit protocol remains available. Neither prior failure mode was eliminated in this comparison.
+
+* Remote run `125be99ab269421fb4cc5712f50a1c09` had command availability enabled and one model request (1,725 input, 64 output, zero cache). The model gave a normal text answer declining access, with finish reason stop. There were zero tool starts and zero operations. No connection or authentication result exists.
+* Local run `340e8e1771d8482787f1757917dbd3d8` began with an empty stream. The document retry proposed the compiler check, and one approved process ran successfully. The third response accurately reported Apple Clang 21.0.0 and arm64-apple-darwin25.6.0. This verifies local interpretation only.
+
+Input comparisons matched for scope2105 (requested_source_contract on Mac and ARM64 Linux), gcd2106 (Mac application CLI) and vue2108 (external Edge). The Mac binary SHA-256 was `cf56e9bd5e7c90b7b101f06510c6a9fd53c7914a696d8f023c167f548172f57b`. No live Linux or Windows claim.

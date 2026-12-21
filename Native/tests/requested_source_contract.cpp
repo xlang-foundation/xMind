@@ -1351,6 +1351,9 @@ int main() {
             const auto wire=cantorserve::text_actions(task);
             assert(wire.messages.back().content.starts_with(question));
             assert(wire.messages.back().content.find("README.md")==std::string::npos);
+            assert(wire.messages.back().content.find("EDIT example.js")==std::string::npos);
+            assert(wire.messages.back().content.find("ACTION line")!=std::string::npos);
+            assert(task.messages.back().content==question);
             const auto& system=wire.messages.front().content;
             assert(system.find("run_command")!=std::string::npos);
             assert(system.find("read_file")!=std::string::npos);

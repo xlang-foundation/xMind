@@ -5229,6 +5229,16 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "If file contents are needed and reading is permitted, request read_file for the actual path. "
             "For any action return one complete ACTION JSON line using the available tools. "
             "Otherwise answer directly. Never repeat a completed action.";
+    }else if(can_read && can_run && can_edit && !source.recovery_read && !project_mode &&
+             !browser_example && source.unfinished_file.empty() && !source.messages.empty() &&
+             source.messages.back().role==MessageRole::user){
+        // The first step has no current file observation. An example edit
+        // here competes with inspection and can prime an unrelated path.
+        wire.messages.back().content+=
+            "\nChoose the next step for this request only. If you need an observation, print one plain text "
+            "ACTION line in your final answer, using an offered tool and its actual arguments. "
+            "Do not emit a function call. Wait for the result. Read the current file before proposing an "
+            "EDIT block ending with END_EDIT. If no tool is needed, answer directly.";
     }else if(can_edit&&!source.recovery_read&&!project_mode&&!browser_example&&
        (!read_task.empty()||(!source.messages.empty()&&source.messages.back().role==MessageRole::user))&&source.unfinished_file.empty()){
         wire.messages.back().content+=
