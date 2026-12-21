@@ -1054,6 +1054,15 @@
     if(kind==='agent.provider_traffic')return;
     const late=settledRuns.has(scope);
     const replay=late&&scope===terminalSnapshot;
+    // Surface the final sequence rejection even when restoring a settled run.
+    // The earlier correction notice describes a different model request.
+    if(!child&&(!late||replay)&&event.run_id===activityRun&&Number.isSafeInteger(event.seq)&&
+       event.seq>recoverySequence&&kind==='run.failed'&&data.reason==='provider_incomplete_action'&&
+       data.action_error==='invalid_sequence'){
+      recoverySequence=event.seq;pendingActionReason=undefined;
+      recoveryNote.textContent='Invalid action sequence. xMind skipped this proposal.';
+      recoveryNote.hidden=false;
+    }
     if(!child&&(!late||replay)&&Number.isSafeInteger(event.seq)&&event.seq>recoverySequence&&
        (kind==='tool.started'||kind==='operation.awaiting_approval'||kind==='run.completed')){
       recoverySequence=event.seq;

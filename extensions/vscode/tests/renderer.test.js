@@ -3246,7 +3246,7 @@ test('saved turn labels distinguish replies and matched results without trusting
    for(const root of [doc.getElementById('inspector-metrics'),doc.getElementById('history')])
     assert.deepEqual([...root.querySelectorAll('.turn-tool-summary')].map(el=>el.textContent),root.id==='inspector-metrics'?[...expected].reverse():expected);
   };
-  show(turns,['Reply only','1 lookup result','1 lookup result · 1 command result','1 command result']);
+  show(turns,['Direct reply','1 lookup result','1 lookup result · 1 command result','1 command result']);
   history[4].data.tool_call_id='wrong';
   show([{...turns[0],session_id:'other'},turns[1],turns[2],turns[2],{...turns[3],state:'failed'}],[]);
   show([{...turns[0],toolSummary:'PRIVATE',requests:[{},...turns[0].requests]}],[]);
@@ -3266,14 +3266,19 @@ test('saved failures stay visible on their own activity without replaying or tru
   const show=turnMetrics=>r.send({type:'transcript',history,turnMetrics});
   const labels=()=>[...doc.querySelectorAll('#history .turn-activity > summary')].map(el=>el.textContent);
   show(turns);
-  assert.deepEqual(labels(),['Activity · 2 tool results · The final proposal was malformed. xMind skipped it.',
-    'Activity · 1 tool result · The model returned an empty final reply.']);
+  assert.deepEqual(labels(),['Activity · 2 tool results in chat · The final proposal was malformed. xMind skipped it.',
+    'Activity · 1 tool result in chat · The model returned an empty final reply.']);
   assert.equal(doc.querySelector('.turn-stop').textContent,'The model returned an empty or incomplete reply.');
   const before=r.posted.length;
   doc.querySelector('.turn-activity > summary').click();
   show([...turns.slice(0,1),{...turns[1],requests:[fail('empty'),{status:'completed'}]},turns[2]]);
   assert.equal(doc.querySelector('.turn-activity').open,true);
   assert.match(labels()[1],/empty or incomplete reply/);
+  for(const [error,reason] of [['invalid_sequence','Invalid action sequence'],['invalid_block','Invalid action block'],
+       ['invalid_edit','Invalid edit'],['missing_field','Missing action field'],['missing_plan','Missing required plan']]){
+    show([{...turns[0],requests:[{status:'retried',action_error:'empty'},fail(error)]},...turns.slice(1)]);
+    assert.equal(labels()[0],'Activity · 2 tool results in chat · '+reason+'. xMind skipped this proposal.');
+  }
   show([{...turns[0],session_id:'elsewhere'},turns[1],turns[1],{...turns[2],state:'completed'}]);
   assert.deepEqual(labels(),['Activity','Activity']);
   assert.equal(doc.querySelector('.turn-stop'),null);

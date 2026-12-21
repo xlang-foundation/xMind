@@ -520,6 +520,19 @@ test('recovery notice explains a skipped action and stays scoped to the selected
     event(5,'agent.incomplete_action_retry',{action_error:'invalid_action'});
     assert.match(note.textContent,/invalid action format/);
   }
+  for(const state of ['running','failed']){
+    const id='sequence_'+state;
+    send({type:'runs',selected:id,runs:[{id,state}]});
+    const event=(seq,kind,data)=>send({type:'event',event:{seq,run_id:id,kind,data:{...data,text:'PRIVATE'}}});
+    event(1,'agent.invalid_proposal',{shape:'edit_syntax'});
+    event(2,'agent.incomplete_action_retry',{action_error:'invalid_edit'});
+    assert.match(note.textContent,/correction was requested/);
+    event(3,'run.failed',{reason:'provider_incomplete_action',action_error:'invalid_sequence'});
+    assert.match(note.textContent,/Invalid action sequence/);
+    assert.doesNotMatch(note.textContent,/PRIVATE|correction was requested/);
+    event(4,'agent.incomplete_action_retry',{action_error:'empty'});
+    assert.match(note.textContent,/Invalid action sequence/);
+  }
   select('evidence');emit(1,'agent.test_evidence_restored','evidence');
   emit(2,'tool.started','evidence');
   assert.match(note.textContent,/recorded CTest failure/);

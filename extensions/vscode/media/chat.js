@@ -1633,6 +1633,7 @@ function stopExplanation(turn){
     if(last.action_error==='empty')return 'The model returned an empty final reply.';
     if(last.action_error==='invalid_action')return 'The final proposal was malformed. xMind skipped it.';
     if(last.action_error==='output_limit')return 'The model reached its output limit. xMind skipped the incomplete action.';
+    if(retryErrors.has(last.action_error))return retryErrors.get(last.action_error)+'. xMind skipped this proposal.';
   }
   return turnDeadline(turn)?.text||turnStopLabels.get(turn.failure_reason);
 }
@@ -1665,8 +1666,8 @@ function requestBreakdown(turn,sidebar=false){
   summary.append(node('span',prefix+n,'usage-toggle'));
   if(turn.toolSummary){
     const evidence=node('span',turn.toolSummary,'usage-caption turn-tool-summary');
-    evidence.title=turn.toolSummary==='Reply only'?'No tool call was recorded for this turn.':
-      'Counts matched tool results, including errors. Check Activity for outcomes.';
+    evidence.title=turn.toolSummary==='Direct reply'?'No model tool call appears in chat. Activity can include automatic checks.':
+      'Counts tool results in chat, including errors. Activity also shows automatic checks.';
     summary.append(evidence);
   }
   const time=validCount(turn.elapsed_ms)?'Time '+duration(turn.elapsed_ms):'Model '+measuredText(totals.ms,duration);
@@ -1927,7 +1928,7 @@ function savedToolSummary(turn,history,start,end){
     if(request.kind==='reply'){
       if(i!==end+1||answer.seq!==turn.last||request!==turn.requests.at(-1)||
          (calls!=null&&(!Array.isArray(calls)||calls.length))||(!answer.data.content&&!answer.data.refusal))return;
-      if(!results)return 'Reply only';
+      if(!results)return 'Direct reply';
       const label=(n,kind)=>count(n)+' '+kind+' result'+(n===1?'':'s');
       if(commands+lookups!==results)return label(results,'tool');
       return [lookups&&label(lookups,'lookup'),commands&&label(commands,'command')].filter(Boolean).join(' · ');
@@ -1981,7 +1982,7 @@ function renderTranscript(history,records){
          turn.first>0&&item.id==='msg_'+turn.last&&key==='msg_'+turn.first){
         if(activity){
           const n=body.querySelectorAll(':scope > article.message.tool').length;
-          activity.firstElementChild.textContent='Activity · '+(n?n+' tool result'+(n===1?'':'s')+' · ':'')+reason;
+          activity.firstElementChild.textContent='Activity · '+(n?n+' tool result'+(n===1?'':'s')+' in chat · ':'')+reason;
         }else container.append(node('p',reason,'usage-caption turn-stop'));
       }
       const notice=denialNotice(previous,item,turn);
