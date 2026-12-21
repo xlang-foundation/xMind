@@ -1,8 +1,12 @@
 # xMind validation status
 
+## One-prompt C++ build — 2026-12-20
+
+[Edge with CantorServe](evidence/20261220-mid3.md#one-prompt-completion-in-edge) completed generation, both builds, tests and the example after one automatic empty-response retry. All seven actions had individual approvals. Independent Mac and Linux builds passed 512 cases each.
+
 ## Multi-file build handoff — 2026-12-20
 
-[Fresh Edge trial](evidence/20261220-mid3.md#handoff-after-three-saved-files) reached the CLI build on the original prompt. Two empty model responses then prevented the test build. Independent rebuilds passed on both systems. The subsequent compiler handoff still needs a live rerun.
+[Fresh Edge trial](evidence/20261220-mid3.md#handoff-after-three-saved-files) reached the CLI build on the original prompt. Two empty model responses then prevented the test build. Independent rebuilds passed on both systems. The subsequent live rerun is recorded above.
 
 ## Multi-file C++ generation — 2026-12-20
 
