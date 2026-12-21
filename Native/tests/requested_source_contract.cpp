@@ -1728,6 +1728,44 @@ int main() {
                       {MessageRole::user,"Read src/main.ts and explain it."}};
     {
         auto task=history;
+        task.messages.back().content="Check the status of the configured build service.";
+        task.tools.back()={"run_process","Registered programs",
+            R"({"type":"object","properties":{"profile":{"enum":["builder","client"]},"arguments":{"type":"array"}}})"};
+        const auto prompt=task.messages.back().content;
+        for(bool retry:{false,true}){
+            const auto wire=cantorserve::text_actions(task,false,retry);
+            const auto& text=wire.messages.back().content;
+            assert(text.starts_with(prompt));
+            assert(text.find(R"(["builder","client"])")!=text.npos);
+            assert(text.find(R"(ACTION {"tool":"run_process")")!=text.npos);
+            for(auto unrelated:{"README.md","EDIT example.js","run_command","find_program"})
+                assert(text.find(unrelated)==text.npos);
+            auto other=task;
+            other.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["formatter"]},"arguments":{}}})";
+            const auto replaced=cantorserve::text_actions(other,false,retry).messages.back().content;
+            assert(replaced.find("formatter")!=replaced.npos && replaced.find("builder")==replaced.npos);
+            other.tools.pop_back();
+            assert(cantorserve::text_actions(other,false,retry).messages.back().content.find("run_process")==text.npos);
+            other=task;
+            restrict_to_answer(other);
+            assert(cantorserve::text_actions(other,false,retry).messages.back().content.find("run_process")==text.npos);
+        }
+        assert(task.messages.back().content==prompt);
+        ModelCompletion call;
+        call.finish_reason="stop";
+        call.content=R"(ACTION {"tool":"run_process","arguments":{"profile":"client","arguments":["status","a b"]}})";
+        cantorserve::decode_action(call,task,"job");
+        assert(call.tool_calls.size()==1 && call.tool_calls[0].name=="run_process");
+        assert(nlohmann::json::parse(call.tool_calls[0].arguments_json)["arguments"][1]=="a b");
+        task.messages.push_back({MessageRole::assistant,"",call.tool_calls});
+        task.messages.push_back({MessageRole::tool,R"({"exit_code":0,"termination":"exited"})",{},"job"});
+        const auto follow=cantorserve::text_actions(task);
+        assert(follow.messages.back().content.find("exit status")!=std::string::npos);
+        task.messages.back().tool_call_id="unrelated";
+        assert(cantorserve::text_actions(task).messages.back().content.find("exit status")==std::string::npos);
+    }
+    {
+        auto task=history;
         assert(workspace_action_guidance(task).find("user's target platform")!=std::string::npos);
         assert(workspace_action_guidance(task).find("Target macOS")==std::string::npos);
         assert(execution_guidance(task).find("find_program")==std::string::npos);
