@@ -1691,6 +1691,24 @@ int main() {
         task.tools.push_back({"find_program","Locate a local program","{}"});
         assert(execution_guidance(task).find("find_program")!=std::string::npos);
         {
+            auto suite=task;
+            for(bool retry:{false,true}){
+                const auto guidance=[&](std::string prompt){
+                    suite.messages.back().content=std::move(prompt);
+                    return cantorserve::text_actions(suite,false,retry).messages.back().content;
+                };
+                for(const auto& prompt:{"Run the @team/parser tests.", "Run the widget suite. Do not change files."}){
+                    const auto text=guidance(prompt);
+                    assert(text.find("unfiltered suite")!=std::string::npos);
+                    assert(text.find("packages/parser")==std::string::npos);
+                }
+                assert(guidance("Run git status").find("unfiltered suite")==std::string::npos);
+                suite.tools.clear();
+                assert(guidance("Run the widget tests").find("unfiltered suite")==std::string::npos);
+                suite.tools=task.tools;
+            }
+        }
+        {
             auto check=task;
             check.messages.back().content="Please check the service status on my configured build machine.";
             const auto hint=R"(ACTION {"tool":"find_program","arguments":{"executable":"CLIENT"}})";

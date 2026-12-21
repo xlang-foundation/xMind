@@ -2,7 +2,7 @@
 
 ## Scoped package discovery · 2026-12-20
 
-[Feature navigation in the Vue checkout](evidence/20261220-feature-navigation.md) records seven verified read-only steps in Edge and focused macOS and Linux ARM64 checks. The next replay created the requested module and passed 33 independent direct checks. Two malformed actions then stopped the run before the public export, new tests or build verification.
+[Vue shared helper and test scope](evidence/20261220-feature-navigation.md#test-scope-and-execution) passed an assisted multi-turn check in Edge on Mac. xMind generated the helper, export and corrected spec. Its approved Vitest run matched independent verification with 98 tests passing. The consumer, declarations, 33 held-out checks and production builds passed. Earlier empty replies, a denied broad test command and the need for coaching remain documented. The follow-up feature extension and unassisted qualification remain open.
 
 ## Large workspace recovery · 2026-12-20
 

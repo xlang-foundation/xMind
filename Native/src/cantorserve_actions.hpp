@@ -3902,6 +3902,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // instructions can yield the same empty document. Give a direct command
     // request one output format, keeping the original policy and history.
     const bool command_retry=command_prompt && !compound && document_retry;
+    // A package name is not necessarily a test runner's path selector.
+    // Keep the proposal model-authored and preserve explicit argv verbatim.
+    const std::string_view test_scope_hint=command_prompt &&
+        (command_task.find(" test")!=command_task.npos || command_task.find(" suite")!=command_task.npos)
+        ? "Preserve any explicit command exactly. When choosing a test command for a named subset, "
+          "include the runner's selector for that target. Never substitute an unfiltered suite. "
+          "Use a verified package path or a supported package filter. Do not guess paths. "
+        : "";
     const bool can_lookup=can_run && !source.answer_only && !source.recovery_read &&
         std::ranges::any_of(source.tools,[](const auto& tool){return tool.name=="find_program";});
     const std::string_view discovery_hint=can_lookup ?
@@ -5165,6 +5173,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "\nStart the compiler proposal with the literal word RUN followed by a space. "
             "One executable only. Do not chain commands with && or include the test run in the compiler arguments.";
     }else if(command_retry){
+        if(!test_scope_hint.empty()){
+            wire.messages.back().content+='\n';
+            wire.messages.back().content+=test_scope_hint;
+        }
         if(!launcher_hint.empty()){
             wire.messages.back().content+='\n';
             wire.messages.back().content+=launcher_hint;
@@ -5296,6 +5308,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         // source edit. The response still goes through normal tool approval.
         wire.messages.back().content+=
             command_prompt_hint;
+        wire.messages.back().content+=test_scope_hint;
+        if(!test_scope_hint.empty()&&can_read)wire.messages.back().content+=
+            "If the selector is unknown, inspect the workspace when permitted or ask for clarification. ";
         wire.messages.back().content+=launcher_hint;
         wire.messages.back().content+=saved_build_source.empty()
             ? "Example syntax for a different task: RUN [\"./example\",\"two words\"]\n"

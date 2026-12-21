@@ -73,3 +73,100 @@ Requests four and five each returned an ACTION without a tool name. Both were re
 ## Assisted continuation
 
 In the same Edge session on xmind2228 ask “Please finish the isHexColor change. Keep the implementation you just saved, export it publicly from @vue/shared, add unit tests in a new spec, and run the shared test suite. Preserve the other changes.” Run 88b32bec008f469cb753215c3c39b9c1 recovered from a missing tool name, listed packages/shared, and recovered from an empty stream. Approve the single export line in packages/shared/src/index.ts. Operation f319e7cb02b98b0646af88b995865965 added that line. The operator cancelled during request five to switch to remote testing. Only the entry point changed between color2232.before and color2232.after. The new spec, shared suite and public build remain unchecked.
+
+## Public helper verification and assisted test creation
+
+Resume the interrupted conversation on xmind2249 using the same Edge workspace, model and Default permissions. Ask “Please finish the isHexColor task. The helper and its public export are saved. Add a new unit test spec for the public helper, covering valid colors and invalid inputs, then run the shared package tests. Keep existing changes intact.” Run fcfc02281f104a03bfb1268db8230b55 returned two empty replies and saved nothing. The before and after manifests remote2257 matched.
+
+An independent verification attempt (color2258) failed because the check omitted the Vitest setup types, disabled composite without enabling declarations, and tried to emit dependencies outside shared. A combined formats flag also produced only CJS. The corrected check (color2259) included the Vitest augmentations, enabled declarations, wrote only shared outputs, and built each format separately. The source check, declaration emit, declaration bundling, typed consumer, production builds, 33 runtime assertions and 96 baseline tests passed. This was operator verification. The new spec did not exist yet.
+
+Ask “Create packages/shared/__tests__/isHexColor.spec.ts with Vitest tests for the public isHexColor export. It accepts only strings starting with # and exactly three or six hexadecimal digits. Include mixed case, invalid lengths, whitespace, missing # and non-string inputs. Leave all other files alone.” Run 2cd0ce49934c4fdfbc3b7370e8c8c69f created only that file with approval 2db1126c7649bd8bcdc7366092a9fd95. The model then returned two empty replies and the turn failed. The file remained on disk. Independent source checking and 98 tests passed (color2260 and color2261). The spec imported the implementation directly and lacked a case combining both letter cases.
+
+Ask “Edit packages/shared/__tests__/isHexColor.spec.ts to import the helper from the package entry point '../src' instead of the implementation module. Include a valid color with uppercase and lowercase letters together and remove the unnecessary any cast. Make one edit and stop.” Run 818d8315b5fb4c05b6048811f4eb7e4b read the saved spec and proposed three changed lines. After approving d0e2d5db3bda9599d791705e52f0ede4, Edge confirmed exactly one edit and no tests. Only the spec changed in color2262. The original tracked diff still matched after excluding the new export in the entry point.
+
+## Test scope and execution
+
+Ask “Run the @vue/shared test suite once using the locally installed Vitest with caching disabled. Report the actual pass and fail counts. Do not edit files or install anything.” On xmind2249, run eba29ce5a4c84ffe85b496e8508065bf returned an empty stream. The retry proposed npx vitest --run --cache=false without any package selector. Deny operation 69d70f7a298c2448b365d9b187b84284. Edge recorded cancellation with no process. The color2263 input comparison matched.
+
+The command guidance now distinguishes choosing a scoped test invocation from running an explicit command. It does not rewrite arguments or enforce filters. Check the proposed selection before approval. The focused check failed before the change (scope2264), then passed on Mac and Linux ARM64 (scope2265 and final scope2266). The Mac CLI passed gcd2267. Mac binary xmind2267 has SHA-256 34c2542d69a03f3623bdcc3e4bde54c1a7f20ac1472388b18c79db517115ea7a.
+
+Repeat the package test request in the original conversation after restart. Run 6216655412ef42eaa8418f578e4d4d36 proposed `npx vitest run --no-cache packages/shared`. Check the existing Vitest installation and the directory before approval. Operation 781d0c2749724a3052131a4be3f8e70c exited 0 in 1,485 ms. The recorded output, live Activity, final command record and model answer agreed on 98 passed and 0 failed. There were two model requests, 9,812 input tokens, 109 output tokens, zero cached and 3m 24.9s elapsed. The previous denial remained visible. Color2269 inputs matched. This is an assisted multi-turn result, not a pass for the initial feature prompt.
+
+### Independent verification of the initial three- and six-digit behavior
+
+Color2270 reproduced the following checks on the modified benchmark. Only run builds in that benchmark after preserving existing generated artifacts under temp/packages/shared and packages/shared/dist. Check the helper, index, spec and bundled declaration against these SHA-256 values before interpreting results.
+
+```text
+fde8fa50ca64db253cc9005901997f03a45d338cee7a9e492a1e139c0200f939  packages/shared/src/isHexColor.ts
+f36c9493bd4a1bb535165481384b1e9055b35adbcc8f3f0c4b28ad5f9dd4a485  packages/shared/src/index.ts
+9d5946fa7b13e1a9c5de01ff17e0991d419ea0f7ecfb013a4b146ff1944e1c3d  packages/shared/__tests__/isHexColor.spec.ts
+78759b3de1ad8a00643bf12660b9bae679567db65b1a109101004fde31e5b755  packages/shared/dist/shared.d.ts
+```
+
+From the Vue root use Node 26.12.0, TypeScript 6.0.3 and the installed workspace dependencies. The following independent checks type-check the shared package and its tests, regenerate declarations in the existing build tree, check an in-memory consumer and verify the production entry point. No other package declarations are written.
+
+```sh
+set -e
+export PATH="$PWD/node_modules/.bin:$PATH"
+checkTypes(){
+node - "$1" <<'JS'
+const ts=require('typescript'), fs=require('node:fs'),path=require('node:path')
+const mode=process.argv[2],consumer=mode==='consumer',emit=mode==='emit'
+const config=emit?'tsconfig.build.json':'tsconfig.json'
+const file=ts.readConfigFile(config,ts.sys.readFile)
+if(file.error)throw Error(file.error.messageText)
+const parsed=ts.parseJsonConfigFileContent(file.config,ts.sys,process.cwd(),{},path.resolve(config))
+const options={...parsed.options,declaration:true,composite:false,noEmit:!emit}
+const virtual=path.resolve('consumer-check.ts')
+const roots=consumer?[virtual]:parsed.fileNames.filter(f=>/\/packages\/(shared\/|global\.d\.ts$)/.test(f))
+if(mode==='source')roots.push(path.resolve('scripts/setup-vitest.ts'))
+if(!consumer && !roots.some(f=>f.endsWith('/shared/src/isHexColor.ts')))throw Error('missing source')
+const host=ts.createCompilerHost(options)
+if(consumer){
+ options.paths={'@vue/shared':['./packages/shared/dist/shared.d.ts']}
+ const get=host.getSourceFile.bind(host)
+ host.getSourceFile=(f,...a)=>f===virtual?ts.createSourceFile(virtual,`import { isHexColor } from '@vue/shared'
+declare const unknownValue: unknown
+export const ok: boolean = isHexColor(unknownValue)
+// @ts-expect-error the return type must not be any or string
+export const bad: string = isHexColor('#aaa')
+// @ts-expect-error value is required
+isHexColor()
+`,ts.ScriptTarget.Latest,true):get(f,...a)
+}
+const program=ts.createProgram(roots,options,host)
+const errors=parsed.errors.concat(ts.getPreEmitDiagnostics(program))
+if(errors.length){console.error(ts.formatDiagnostics(errors.slice(0,12),host));process.exit(1)}
+if(emit){
+ const output=program.emit(undefined,(name,data)=>{
+ if(path.resolve(name).startsWith(path.resolve('temp/packages')+'/')&&!path.resolve(name).startsWith(path.resolve('temp/packages/shared')+'/'))return
+ if(!path.resolve(name).startsWith(path.resolve('temp/packages/shared/src')+'/')||!name.endsWith('.d.ts'))throw Error(name)
+ fs.writeFileSync(name,data)
+ })
+ if(output.emitSkipped||output.diagnostics.length)throw Error('declaration emit')
+}
+console.log(mode,'passed',roots.length,'roots')
+JS
+}
+checkTypes source
+checkTypes emit
+TARGETS=shared node node_modules/rollup/dist/bin/rollup -c rollup.dts.config.js
+checkTypes consumer
+node scripts/build.js shared -f cjs
+node scripts/build.js shared -f esm-bundler
+NODE_ENV=production ALPHA=no node - <<'JS'
+const {isHexColor:test}=require('./packages/shared')
+const assert=require('node:assert/strict')
+const alpha=process.env.ALPHA==='yes'
+let n=0
+for(const [value,expected] of [['#012',true],['#abc',true],['#B00',true],['#a0FfeD',true],['#ABCDEF',true],['#000000',true],['#0000',alpha],['#aB0F',alpha],['#00F7ff0a',alpha],['#00000000',alpha],['#0aA',true],['#aaa\n',false],['#aaa\r\n',false],['#aaa\u2028',false],['#aaa ',false],[' #aaa',false],['#Ｇ00',false],['#١23',false],['#00000',false],['#fffffff',false],['#123456789',false],['#ggg',false],['#',false],['000',false],['##abc',false],['',false],[null,false],[undefined,false],[123,false],[new String('#abc'),false],[['#abc'],false],[Symbol('#abc'),false],[{toString(){throw new Error('coercion')}},false]]){
+  assert.equal(test(value),expected,'case '+n);n++
+}
+console.log('production consumer checks',n,'alpha enabled',alpha)
+JS
+node node_modules/vitest/vitest.mjs run packages/shared --no-cache
+```
+
+Expected and observed 27 source roots, 18 declaration roots, one consumer, 33 production assertions and 98 tests in eight files. The full input manifests matched before and after the independent rerun. The original tracked diff remained identical apart from the approved index export.
+
+The Linux 6.12.115 ARM64 guest passed the application CLI and watch-v1 JSONL schema checks (gcd2271). Color2272 replayed the documented verification commands from checkTypes onward under sh -e with the local bin path. The results agreed and the manifests matched.
