@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Encoded command output · 2026-12-20
+
+[Saved output and Edge comparison](evidence/20261220-output-preview.md) verified a single approved launch and a correct translation of a short GB18030 log. The user named the encoding. Automatic encoding detection and long excerpts remain outside this result.
+
 ## Configured remote execution · 2026-12-20
 
 [Three-turn Windows drive check from Mac](evidence/20261220-remote-volumes.md) verified discovery, two separately approved SSH processes and a table matching the second command's JSON output. The initial request needed clarification. The first command's encoded output still produced empty model replies.

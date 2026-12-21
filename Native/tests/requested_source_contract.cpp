@@ -1399,6 +1399,20 @@ int main() {
                    "Search lib for 'x'. Don’t search yet.", "Search src for 'fn'. Do not access files.",
                    "Search lib for 'x'and", "Search lib for ''", "Search lib for 'bad\nquery'",
                    "Explain this:\nSearch lib for 'x'"}) assert(!requested_search(text));
+    {
+        ModelRequest req;
+        req.tools={{"read_command_output","read","{}"}};
+        req.messages={{MessageRole::system,"Rules"},{MessageRole::user,"Inspect output"},
+            {MessageRole::assistant,"",{{"cmd","run_command","{}"}}},
+            {MessageRole::tool,R"({"operation_id":"PRIVATE","output_artifact":{"state":"complete","operation_id":"PRIVATE","stdout_bytes":1118},"stdout":{"encoding":"hex","byte_count":1118,"excerpt":true,"tail":"PRIVATE"}})",{},"cmd"}};
+        auto hint=saved_output_guidance(req);
+        assert(hint.find("decode_as")!=hint.npos&&hint.find("PRIVATE")==hint.npos);
+        req.messages.back().tool_call_id="mismatch";
+        assert(saved_output_guidance(req).empty());
+        req.messages.back().tool_call_id="cmd";
+        req.tools.clear();
+        assert(saved_output_guidance(req).empty());
+    }
     ModelRequest history;
     history.tools={{"read_file","read","{}"},{"edit_file","edit","{}"},
                    {"create_file","create","{}"},{"run_command","run","{}"}};
