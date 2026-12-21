@@ -167,7 +167,7 @@ public:
         // already been saved, align the cursor without skipping any checks.
         if(index<steps.size()&&steps[index-1]=="design"&&steps[index]=="edit"&&batch.phase()=="edit")
             ++index;
-        if(index>=steps.size()||batch.phase().empty()||steps[index-1]!=batch.phase())return nullptr;
+        if(index>=steps.size()||batch.phase().empty()||steps[index-1]!=std::string(batch.phase()))return nullptr;
         review_observed_=steps[index]=="review"&&index+1<steps.size()&&steps[index+1]=="report";
         current_["current"]=index+1;
         current_["revision"]=++revision_;
