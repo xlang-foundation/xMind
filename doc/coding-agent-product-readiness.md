@@ -12,6 +12,8 @@ The local C++ backend owns sessions, model calls, context, tool policy, executio
 
 CantorServe at https://serve.cantorai.com/ is the project default on every OS. Show provider and model names, discover authorized capabilities, and preserve existing choices. Never silently switch providers, models, workspaces or access modes. Keep credentials encrypted in the backend and out of prompts, browser storage, logs, screenshots and exports. A normal restart must reconnect without repeated credential prompts.
 
+Use examples to reproduce defects. Fix the underlying capability, policy, execution or reporting behavior across tasks. Keep benchmark identifiers, host names, expected answers and task-specific command sequences out of production logic and model instructions. Demonstrate the fix with a changed input and a case where the action must remain unavailable.
+
 ## Required workflows and acceptance gates
 
 The [Mac and Linux evidence index](evidence/20261220-platform-gates.md) lists focused results and the missing release checks for each gate.
@@ -192,6 +194,14 @@ Repeat the [Edge prompt recovery exercise](evidence/20261215-edge-prompt-recover
 - Honor explicit no-tools turns through retries. Verify zero automatic reads, tool calls or approvals, then verify a requested read works in the next turn. Keep prior receipts and compare input usage and first-token time. See the [Mac no-tools check](evidence/20261215-no-tools.md).
 - Capture the effective call, idle, process and run limits for every attempt. Preserve existing benchmark budgets for comparable runs. A changed policy requires a separately labeled test. Handle short answers concisely and split long work into independently validated steps. Execute only complete, schema-valid and authorized actions.
 - Fault tests must include a healthy slow stream, a stalled stream, malformed and empty replies, a truncated file, HTTP 429 and 503, duplicate events, reload during approval, [disconnect after a write](evidence/20261220-crash-after-write.md) and a [crash during a command](evidence/20261220-command-restart.md). Use controlled peers for deterministic faults and prove recovery separately with live CantorServe.
+
+### Remote commands · R4, R5, R7
+
+Start from an ordinary request for information on an authorized host. Let the agent choose an available client. Show the destination, account when known, and exact remote command for review. Distinguish the local client exit from evidence returned by the remote computer. A version probe, model refusal or turn with no command cannot pass. Compare the result with an independent observation on the same host.
+
+Test a configured host and password authentication separately. Collect a password through a dedicated local masked prompt bound to the approved destination and operation. Keep it out of the model conversation, command arguments, environment, files, activity, persisted history and exports. Test with a disposable credential and inspect all of those surfaces. A warning in the composer covers only some accidental pastes.
+
+Exercise a changed host key, wrong password, unavailable host, approval denial, cancellation and reconnect after dispatch. Preserve host verification. Never repeat an uncertain remote action automatically. Treat remote output as untrusted data. Verify the same boundaries through the browser, CLI and editor.
 
 ## MCP, browser and computer use
 

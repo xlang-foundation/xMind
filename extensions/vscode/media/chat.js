@@ -4243,6 +4243,14 @@ function updatePromptFiles(files,revision){
   showPromptFiles();
 }
 function showPromptFiles(){const list=byId('prompt-files');list.replaceChildren();list.hidden=!promptFiles.length;for(const file of promptFiles){const item=node('span',file.path,'prompt-file');const remove=node('button','×');remove.type='button';remove.title='Remove '+file.path;remove.setAttribute('aria-label','Remove '+file.path);remove.onclick=()=>{promptFiles=promptFiles.filter(value=>value!==file);showPromptFiles();api.postMessage({type:'prompt-files-change',files:promptFiles});};item.append(remove);list.append(item);}}
+// Catch common pasted logins before handing a draft to either host.
+// Keep receipt checks available for submissions made by earlier versions.
+function hasInlineLogin(text){
+  if(/:\/\/[^\s/@:]+:[^\s/@]+@/u.test(text))return true;
+  if(!/(?:\b(?:user(?:name)?|login|connect|host|server)\b|用户|账号|登录|连接|服务器|(?:\d{1,3}\.){3}\d{1,3})/iu.test(text))return false;
+  return /(?:\b(?:password|passwd|pwd)\s*(?:[:=：]|\bis\b)\s*|密码\s*[是为:=：]\s*)[^\s，。；,;:：=]/iu.test(text) ||
+    /密码\s*[a-z0-9_!@#$%^&*+-]/iu.test(text);
+}
 function send(){
   if(pendingCreation||switchingWorkspace())return;
   const prompt=byId('prompt'),target=panelTarget(prompt.value);
@@ -4296,6 +4304,10 @@ function send(){
     submitPrompt(prompt.value,receipt);
   }else if(!byId('workflow').value&&needsModelSelection()){byId('status').textContent='Choose a model in the sidebar footer before sending. Your prompt is kept.';byId(byId('model').disabled?'footer-provider':'model').focus();}}
 function submitPrompt(text,receipt){
+    if(!receipt&&hasInlineLogin(text)){
+      submissionNotice.textContent='Possible password. This draft stayed here. Remove the password before sending to the model. Use a configured connection or enter the password at an interactive terminal prompt.';
+      submissionNotice.hidden=false;rejectedDraft=true;byId('prompt').focus();return;
+    }
     const {checkRun,checkQueue,files:originalFiles,restored}=receipt??{};
     const ticket=globalThis.crypto?.randomUUID?.()||String(Date.now())+'-'+Math.random();
     submissionNotice.hidden=true;rejectedDraft=false;

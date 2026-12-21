@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Remote execution · 2026-12-20
+
+[Remote command selection](evidence/20261220-remote-command.md) failed in Edge with command access available. The sole proposal targeted the local machine and was denied. Focused Mac and Linux ARM64 CLI checks passed.
+
 ## Linux ARM64 live C++ recovery — 2026-12-20
 
 [Three-turn recovery](evidence/20261220-mid3.md#linux-arm64-live-generation-and-recovery) produced the correct answer. Two empty responses stopped the original turn. A malformed launch was denied in the second. The guest verifier stopped at that denial before independent execution. This is a failed one-prompt qualification.

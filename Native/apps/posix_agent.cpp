@@ -875,7 +875,9 @@ class PosixAgent final : public RunExecutor {
                     "Start, check, restart or stop a project web server in this session. Start requires executable, literal arguments binding 127.0.0.1, port, and optional URL path. Status can also verify an optional path starting with /. Restart and stop require only action and port. Return the verified URL as a clickable Markdown link when ready.",
                     R"({"type":"object","properties":{"action":{"enum":["start","status","restart","stop"],"type":"string"},"port":{"type":"integer","minimum":1024,"maximum":65535},"executable":{"type":"string"},"arguments":{"type":"array","items":{"type":"string"}},"path":{"type":"string"}},"required":["action","port"],"additionalProperties":false})"});
                 if (commands_) request.tools.push_back({"run_command",
-                    "Run a foreground program in the workspace after approval. Use a program name, ./local-binary or absolute path and literal arguments. Inspect exit code and output.",
+                    "Run a foreground program from the workspace after approval. Installed clients can query user-authorized remote systems using existing configuration. "
+                    "Use a program name, ./local-binary or absolute path and literal arguments. No interactive input. Never put credentials in arguments or disable host verification. "
+                    "Inspect exit code and output before reporting results.",
                     R"({"type":"object","properties":{"executable":{"type":"string"},"arguments":{"type":"array","items":{"type":"string"},"maxItems":64}},"required":["executable","arguments"],"additionalProperties":false})"});
                 request.messages.push_back({MessageRole::system,
                     "You are xMind's workspace coding agent. Read source before proposing small exact edits. "
@@ -1443,6 +1445,24 @@ class PosixAgent final : public RunExecutor {
                     diagnostic_lookup.project(request);
                 }
                 browser_reads.restrict_tools(request);
+                // Describe only capabilities left after turn policy and tool selection.
+                const auto command_available=[&]{
+                    return !request.answer_only && !request.recovery_read &&
+                        std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_command";});
+                };
+                if(command_available() && !request.messages.empty() &&
+                   request.messages.front().role==MessageRole::system && request.messages.back().role==MessageRole::user){
+                    request.messages.front().content+=
+#if defined(__APPLE__)
+                        "\nExecution host: macOS. "
+#else
+                        "\nExecution host: Linux. "
+#endif
+                        "You can propose a local program with run_command. For a requested live check, use an "
+                        "available tool within the user's scope. Base capability claims on the tools offered here "
+                        "and observed results. If a prerequisite is unknown, ask for it. Do not assume that an "
+                        "untested resource is unreachable. Never probe unrelated systems or access credentials.";
+                }
                 enum class Dispatch { accepted,rebuild,answer,smaller_context };
                 ChatProviderConfig provider;
                 std::string attempt;
@@ -1484,6 +1504,7 @@ class PosixAgent final : public RunExecutor {
                         Json call_limits={
                             {"attempt_id",attempt},{"deadline_ms",provider.deadline.count()},
                             {"response_format",document?"json":"stream"},
+                            {"command_available",command_available()},
                             {"idle_ms",provider.idle_timeout.count()},
                             {"run_ms",std::chrono::duration_cast<std::chrono::milliseconds>(run_timeout).count()},
                             {"remaining_ms",std::chrono::duration_cast<std::chrono::milliseconds>(deadline-started).count()}};

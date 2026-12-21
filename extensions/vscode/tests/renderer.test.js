@@ -4317,6 +4317,24 @@ test('missing queue keeps the prompt and explains how to reconnect',()=>{
  }finally{win.close();}
 });
 
+for(const queued of [false,true])test('Login credentials stay out of '+(queued?'Queue':'Send')+' and the corrected draft can be submitted',()=>{
+ const r=renderer(),win=r.dom.window,doc=win.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
+ const notice=doc.getElementById('submission-notice');
+ try{
+  r.send({type:'sessions',sessions:[{id:'s',title:'Session'}],selected:'s'});
+  r.send({type:'capabilities',execution:true,models:[{id:'fixture'}],model:'fixture'});
+  if(queued)r.send({type:'runs',selected:'a',runs:[{id:'a',state:'running'}],busy:true});
+  for(const text of ['example\n用户demo密码Fixture-123，可以ssh connect','Connect to demo password: Fixture-123',
+     'ssh://demo:Fixture-123@example','https://demo:Fixture-123@example','服务器 密码：Fixture-123']){
+   prompt.value=text;prompt.dispatchEvent(new win.Event('input'));button.click();
+   assert.equal(prompt.value,text);assert.equal(notice.hidden,false);assert.match(notice.textContent,/Possible password/);
+   assert.doesNotMatch(notice.textContent,/Fixture-123/);assert.doesNotMatch(JSON.stringify(r.posted),/Fixture-123/);
+  }
+  prompt.value='Use SSH alias example without a password. 不使用密码登录';prompt.dispatchEvent(new win.Event('input'));
+  assert.ok(notice.hidden);button.click();assert.equal(r.posted.at(-1).type,'send');
+  assert.equal(r.posted.at(-1).prompt,prompt.value);
+ }finally{win.close();}
+});
 for(const queued of [false,true])test('undo after a lost '+(queued?'Queue':'Send')+' acknowledgement checks the original ID without replacing a newer draft',()=>{
  const r=renderer(),win=r.dom.window,doc=win.document,prompt=doc.getElementById('prompt'),button=doc.getElementById('send');
  const edit=text=>{prompt.value=text;prompt.dispatchEvent(new win.Event('input'));};
