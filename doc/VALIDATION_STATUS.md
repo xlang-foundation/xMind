@@ -1,5 +1,9 @@
 # xMind validation status
 
+## Command selection and restored history · 2026-12-20
+
+[Three-turn Edge comparison](evidence/20261220-tool-selection.md) verified local compiler discovery, a no-tools follow-up and resumed file access. Vue package version rendering was fixed and checked after restart. The remote query still failed.
+
 ## Remote execution · 2026-12-20
 
 [Remote command selection](evidence/20261220-remote-command.md) failed in Edge with command access available. The sole proposal targeted the local machine and was denied. Focused Mac and Linux ARM64 CLI checks passed.

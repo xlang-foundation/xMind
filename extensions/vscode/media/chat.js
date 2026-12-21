@@ -801,6 +801,10 @@ function markdown(el,text){
         // GFM includes the closing citation bracket in bare link targets.
         // Return a shorter token so the bracket remains visible as prose.
         const token=super.url(src);
+        // GFM mistakes package versions for email addresses. Consume the
+        // complete match so the inline lexer cannot link a shorter suffix.
+        if(token?.href?.startsWith('mailto:')&&/@v?\d+(?:\.\d+)+(?:-[\w.-]+)?$/i.test(token.raw))
+          return {type:'text',raw:token.raw,text:token.raw};
         if(token&&/^https?:\/\//i.test(token.raw)){
           const close=token.raw.indexOf('】');
           if(close>0)return super.url(token.raw.slice(0,close));

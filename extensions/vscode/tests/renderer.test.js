@@ -2288,6 +2288,25 @@ test('streaming and saved answers keep double underscores in bare paths',()=>{
     check('#history');
   }finally{r.dom.window.close();}
 });
+test('streaming and restored Markdown distinguish package versions from email addresses',()=>{
+  const r=renderer({batchFrames:true}),doc=r.dom.window.document;
+  try{
+    const content='**tool@12.21.0** @scope/pkg@2.4.1-rc.3 and dev@example.org [contact](mailto:dev@example.org)';
+    for(const text of [content.slice(0,10),content.slice(10)]){
+      r.send({type:'event',event:{kind:'model.text',data:{text}}});r.paint();
+    }
+    function check(selector){
+      const body=doc.querySelector(selector+' .message-body');
+      assert.equal(body.querySelector('strong').textContent,'tool@12.21.0');
+      assert.ok(body.textContent.includes('@scope/pkg@2.4.1-rc.3'));
+      assert.deepEqual([...body.querySelectorAll('a')].map(a=>a.getAttribute('href')),
+        ['mailto:dev@example.org','mailto:dev@example.org']);
+    }
+    check('#live');
+    r.send({type:'history',history:[{role:'assistant',data:{content}}]});
+    check('#history');
+  }finally{r.dom.window.close();}
+});
 test('streaming and restored Markdown preserve generic types and inert HTML source',()=>{
   const r=renderer({batchFrames:true}),doc=r.dom.window.document;
   try{
