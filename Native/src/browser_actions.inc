@@ -192,8 +192,9 @@ static Json accessibility(Cdp &b, bool pdf) {
 }
 static void ensure_browser_link(Connection &c) {
   if (!c.live) {
-    auto link = std::make_shared<Cdp>(c.endpoint);
-    attach(*link, c);
+    auto link = c.approved ? c.approved : std::make_shared<Cdp>(c.endpoint);
+    if (!c.approved) attach(*link, c);
+    else check_target(*link, c.target);
     link->enable();
     if (c.managed)
       link->call("Emulation.setFocusEmulationEnabled", {{"enabled", true}});

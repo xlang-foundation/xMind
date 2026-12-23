@@ -10,12 +10,14 @@ struct Cdp {
   Json console = Json::array(), network = Json::array(),
        downloads = Json::array(), dialog = nullptr;
   bool enabled = false;
-  explicit Cdp(const std::string &url) : socket(url) {
-    socket.set_connection_timeout(2);
-    socket.set_read_timeout(5);
+  explicit Cdp(const std::string &url, bool approval = false) : socket(url) {
+    socket.set_connection_timeout(approval ? 18 : 2);
+    socket.set_read_timeout(approval ? 18 : 5);
     socket.set_write_timeout(3);
     require(bool(socket.connect()),
-            "Browser disconnected. Reconnect in Settings.");
+            approval ? "Approve the connection in the browser, then try again." :
+                       "Browser disconnected. Reconnect in Settings.");
+    if (approval) socket.set_read_timeout(5);
   }
   static void push(Json &list, Json value) {
     if (list.size() >= 40)

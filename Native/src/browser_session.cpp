@@ -38,6 +38,9 @@ struct Connection {
   fs::path download_path;
   std::string image, ticket;
   std::shared_ptr<Cdp> live;
+  // Keep the user-approved socket for this binding only. Opening a fresh
+  // connection for every probe would require repeated browser prompts.
+  std::shared_ptr<Cdp> approved;
   int port = 0;
   bool managed = false, headless = false;
 };
@@ -51,7 +54,7 @@ void require(bool ok, const char *msg) {
   if (!ok)
     throw std::runtime_error(msg);
 }
-std::string endpoint(int port) {
+std::string endpoint(int port, bool *permission_mode = nullptr) {
   require(port >= 1024 && port <= 65535,
           "Enter a local debugging port between 1024 and 65535.");
   httplib::Client client("127.0.0.1", port);
@@ -59,6 +62,28 @@ std::string endpoint(int port) {
   client.set_read_timeout(3);
   client.set_payload_max_length(65536);
   auto res = client.Get("/json/version");
+#ifdef _WIN32
+  // The inspect page can publish only a browser WebSocket. Consult the
+  // browser's rendezvous file solely on explicit Existing browser discovery.
+  if (permission_mode && (!res || res->status == 404 || res->status == 403)) {
+    wchar_t root[MAX_PATH]{};
+    if (SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, root) == S_OK) {
+      for (auto product : {L"Microsoft/Edge", L"Google/Chrome"}) {
+        auto file = fs::path(root) / product / L"User Data/DevToolsActivePort";
+        std::error_code ec;
+        if (!fs::is_regular_file(fs::symlink_status(file, ec)) ||
+            fs::file_size(file, ec) > 256 || ec) continue;
+        std::ifstream input(file);
+        std::string number, route, extra;
+        if (!(input >> number >> route) || number != std::to_string(port) ||
+            (input >> extra) ||
+            !std::regex_match(route, std::regex("/devtools/browser/[a-zA-Z0-9-]{1,80}"))) continue;
+        *permission_mode = true;
+        return "ws://127.0.0.1:" + number + route;
+      }
+    }
+  }
+#endif
   require(
       res && res->status == 200,
       "No debugging endpoint. Check the local port and browser permissions.");
@@ -318,8 +343,8 @@ Json browser_settings(const Json &args) {
     auto result = describe(active);
     try {
       if (!active.id.empty()) {
-        Cdp browser(active.endpoint);
-        result["tabs"] = tabs(browser);
+        auto link = active.approved ? active.approved : std::make_shared<Cdp>(active.endpoint);
+        result["tabs"] = tabs(*link);
         const auto &pages = result.at("tabs");
         if (!active.target.empty() &&
             std::none_of(pages.begin(), pages.end(), [&](const Json &tab) {
@@ -345,6 +370,7 @@ Json browser_settings(const Json &args) {
     c.id = nonce();
     c.owner = owner;
     c.vision = args.value("vision", false);
+    bool permission_mode = false;
     c.managed = op == "launch";
     c.headless = c.managed && args.value("headless", false);
     if (c.managed)
@@ -352,12 +378,14 @@ Json browser_settings(const Json &args) {
              args.value("remember", false));
     else {
       c.port = args.at("port").get<int>();
-      c.endpoint = endpoint(c.port);
+      c.endpoint = endpoint(c.port, &permission_mode);
     }
     for (auto &[session, other] : connections)
       require(c.endpoint != other.endpoint,
               "This browser is already shared with another session.");
-    Cdp browser(c.endpoint);
+    auto link = std::make_shared<Cdp>(c.endpoint, permission_mode);
+    if (permission_mode) c.approved = link;
+    auto &browser = *link;
     auto initial = c.managed ? tabs(browser) : Json::array();
     if (c.managed && initial.size() == 1 &&
         initial[0]["title"] == "about:blank")
@@ -406,8 +434,17 @@ Json browser_settings(const Json &args) {
     connections.erase(found);
     return {{"connected", false}};
   }
-  Cdp browser(active.endpoint);
+  auto link = active.approved ? active.approved : std::make_shared<Cdp>(active.endpoint);
+  auto &browser = *link;
   if (op == "select") {
+    if (active.approved && !browser.session.empty()) {
+      revoke_target(active);
+      browser.call("Target.detachFromTarget", {{"sessionId", browser.session}});
+      browser.session.clear();
+      browser.enabled = false;
+      browser.console = browser.network = browser.downloads = Json::array();
+      browser.dialog = nullptr;
+    }
     auto c = active;
     c.target = args.at("target").get<std::string>();
     c.navigation_origin.clear(); c.citation_candidate.clear();
@@ -422,7 +459,8 @@ Json browser_settings(const Json &args) {
     return result;
   }
   require(op == "preview" && !active.target.empty(), "Select a tab first.");
-  attach(browser, active);
+  if (!active.approved) attach(browser, active);
+  else check_target(browser, active.target);
   auto image =
       browser
           .call("Page.captureScreenshot", {{"format", "jpeg"}, {"quality", 55}})
@@ -445,7 +483,17 @@ std::string live_browser_binding(const std::string &session) {
     return {};
   const auto id = it->second.id, target = it->second.target,
              address = it->second.endpoint;
-  // Never hold the shared session lock during a liveness check. A late
+  if (it->second.approved) {
+    // Serialize access to this existing socket just like a tool operation.
+    try {
+      check_target(*it->second.approved, target, true);
+      return id;
+    } catch (...) {
+      revoke_target(it->second);
+      return {};
+    }
+  }
+  // Never hold the shared session lock while opening a new socket. A late
   // response must not invalidate a new selection or authorize its use.
   lock.unlock();
   bool alive = false;
