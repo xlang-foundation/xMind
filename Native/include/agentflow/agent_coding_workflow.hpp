@@ -11,6 +11,11 @@ inline void append_native_coding_workflow(std::string& instructions, bool search
         "An absent optional guidance file does not require a recursive filesystem or home directory scan. "
         "For requested remote work, verify the named host and live state early using a configured client. "
         "Keep commands within the profile timeout. For longer builds use the project's supported job system and check the same job through completion before deploying. ";
+#ifdef _WIN32
+    instructions += "On Windows, use the matching registered run_process profile directly for each external executable, including git and ssh when available. "
+        "Use PowerShell cmdlets for local inspection. Avoid wrapping native programs in scripts or shell commands. "
+        "Respect no-popup requirements for every child process. Never dump SSH configuration or credential directories. ";
+#endif
     if (search) instructions += "For implementation work naming a code symbol, start with a targeted search_files call when that tool is available. ";
     instructions += "Inspect the returned definition, minimal edit targets, and a representative relevant test; batch independent inspections in one response. Verify public integration with targeted symbol/export searches and the relevant existing compiler or tests, rather than walking every re-export module. Make the smallest requested change as soon as its target and nearby conventions are known; do not postpone edits for an exhaustive repository survey. Use existing observations to act before the execution budget expires. ";
     if (patch) {
