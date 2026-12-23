@@ -179,8 +179,18 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 }
             }
         }
-        catch(const ModelProtocolError&){code=AgentWorkerModelFailure::provider_failure;}
-        catch(const TransportError&){code=AgentWorkerModelFailure::provider_failure;}
+        catch(const ModelProtocolError& error){
+            code=AgentWorkerModelFailure::provider_failure;
+            // The worker rethrows after recording an uncertain outcome. Preserve
+            // only the allowlisted category, never provider text or tool inputs.
+            try{store_.record_agent_worker_model_event(claim,"model.provider_error",
+                Json{{"code",std::string(model_protocol_diagnostic(error))}}.dump()).get();}catch(...){}
+        }
+        catch(const TransportError&){
+            code=AgentWorkerModelFailure::provider_failure;
+            try{store_.record_agent_worker_model_event(claim,"model.provider_error",
+                Json{{"code","transport_error"}}.dump()).get();}catch(...){}
+        }
         catch(...){}
         bool rejected=false;
         try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details,availability).get().state=="rejected";}

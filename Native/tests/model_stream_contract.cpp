@@ -36,6 +36,7 @@ int main() {
         require(model_protocol_diagnostic(ModelProtocolError("Unexpected action fields"))=="chat_action_fields_invalid","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Unknown or ambiguous action field"))=="chat_action_field_ambiguous","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Unexpected argument vector"))=="chat_action_arguments_invalid","Missing text action diagnostic");
+        require(model_protocol_diagnostic(ModelProtocolError("Invalid DeepSeek usage"))=="deepseek_usage_invalid","Missing DeepSeek usage diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("private fixture validation detail"))=="model_response_invalid","Unclassified response failures must use a stable content-free diagnostic");
         {
             bool completed=false,rejected=false;
