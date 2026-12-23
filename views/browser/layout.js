@@ -547,6 +547,11 @@
     else parts.push(stalled&&!commandActive?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
     clockLine.textContent=parts.join(' · ');
     for(const row of active){
+      if(row.operationPhase==='uncertain'){
+        row.duration.textContent=row.receipt?.reconciled?'Reviewed':'Outcome unknown · Check before retrying';
+        row.card.dataset.stalled='false';
+        continue;
+      }
       const silent=time-(executingCommand(row)?row.commandUpdate??row.executingSince??row.updated:row.updated);
       row.card.dataset.stalled=String(silent>=15000);
       if(executingCommand(row)&&(row.executingSince||row.executionObserved||row.commandLimit||row.progressLabel)){
@@ -850,7 +855,7 @@
     // A local Stop request suspends motion even while the backend still reports running.
     liveActivity.dataset.motion=busy&&!notice&&!stoppingRun&&activityPhase==='running'&&
       !activityApprovals&&!pendingMcpOperations.size?'active':'off';
-    const working=activeCount>1?'Working · '+activeCount:executing&&executingCommand(executing)?'Running command':'Working…';
+    const working=activeCount===1&&executing.operationPhase==='uncertain'?'Outcome unknown · Review required':activeCount>1?'Working · '+activeCount:executing&&executingCommand(executing)?'Running command':'Working…';
     const label=notice?(stoppingRun?'Cancellation unconfirmed · ':'')+notice:stoppingRun?'Cancelling…':activityApprovals?'Waiting for approval · '+activityApprovals:pendingMcpOperations.size?'Waiting for input · '+pendingMcpOperations.size:activityPhase==='paused'?'Paused':executing?working:activityStage||(activityPhase==='running'?'Working…':activityPhase==='queued'?'Starting…':activityPhase==='paused'?'Paused':activityPhase==='completed'?'Completed':activityPhase==='failed'?'Run failed':activityPhase==='cancelled'?'Cancelled':'Ready');
     if(nowText.textContent!==label)nowText.textContent=label;now.dataset.state=notice||activityApprovals||pendingMcpOperations.size||activityPhase==='paused'?'waiting':busy?'running':activityPhase==='failed'?'failed':'idle';
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||!!activityStage||activityRows.size>0;finished.hidden=finishedList.children.length===0&&!archive.length;
@@ -903,6 +908,48 @@
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'find_program':'Program lookup','read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
+  // Describe observable actions locally. Never echo command bodies, option
+  // values, search terms, patch text, or arbitrary MCP arguments.
+  function activityPurpose(name,args){
+    const actions={read_file:'Read file',list_files:'List directory',search_files:'Search file contents',
+      create_file:'Create file',replace_file:'Replace file',patch_file:'Apply patch',edit_file:'Edit file',
+      delete_file:'Delete file',find_program:'Locate executable',wait_process:'Wait for process',
+      stop_process:'Stop process',run_validation:'Run validation',browser_check:'Check browser state',
+      browser_use:'Interact with browser',desktop_use:'Interact with desktop',download:'Download file'};
+    if(/^mcp_[0-9a-f]{48}$/.test(name))return 'Call external tool';
+    if(!['run_process','run_command'].includes(name))return Object.hasOwn(actions,name)?actions[name]:toolLabel(name);
+    const profile=cleanTarget(args.profile||args.profile_id||args.executable).split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/,'');
+    const argv=Array.isArray(args.arguments)&&args.arguments.every(x=>typeof x==='string')?args.arguments:[];
+    if(profile==='scp'||profile==='sftp')return 'Transfer files';
+    let prefix='',command=[profile,...argv].join(' ');
+    if(profile==='ssh'){
+      let i=0;
+      while(i<argv.length&&argv[i].startsWith('-')){
+        const option=argv[i++];
+        if(option==='--')break;
+        if(/^-[BbcDEeFIiJLlmOopQRSWw]$/.test(option))i++;
+        else if(!/^-(?:[46AaCfGgKkMNnqsTtVvXxYy]+|[BbcDEeFIiJLlmOopQRSWw].+)$/.test(option))return 'Remote command';
+      }
+      const host=(argv[i]||'').split('@').pop();
+      if(!/^[a-z0-9][a-z0-9._-]{0,95}$/i.test(host))return 'Remote command';
+      prefix=host+' · ';
+      command=argv.slice(i+1).join(' ');
+    }
+    const categories=[
+      [/\bsystemctl\b[^;&|\n]*\b(restart|start|stop|enable|disable|reload)\b/i,'Change service state'],
+      [/\b(ctest|pytest|unittest|npm test)\b/i,'Run tests'],
+      [/\b(cmake|ninja|make|msbuild|dotnet build)\b/i,'Build or configure project'],
+      [/\b(scp|rsync|sftp)\b/i,'Transfer files'],
+      [/\b(git)\s+(status|diff|log|show|branch)\b/i,'Inspect repository'],
+      [/\b(journalctl|tail)\b/i,'Read logs or file output'],
+      [/\bsystemctl\b/i,'Inspect service'],
+      [/\b(nvidia-smi|lscpu|df|free|uptime|lsblk)\b/i,'Check system resources'],
+      [/\b(grep|rg|find)\b/i,'Search files'],
+      [/\b(cat|head|ls|stat|dir|type)\b/i,'Inspect files']
+    ];
+    const labels=categories.filter(([pattern])=>pattern.test(command)).slice(0,2).map(([,label])=>label);
+    return prefix+(labels.join(' · ')||(prefix?'Remote command':args.background?'Start background process':'Run command'));
+  }
   const resourceLabel=args=>{
     if(args.port && Number.isInteger(args.port))return 'localhost:'+args.port;
     if(args.url||args.uri){try{const u=new URL(args.url||args.uri);return /^https?:$/.test(u.protocol)?u.origin:'';}catch{return '';}}
@@ -954,12 +1001,14 @@
     label.append(make('strong',data.name==='search_files'&&target==='.'?'Workspace':target));
     if(resource&&resource!==target&&!isMcp)label.append(make('small',resource));
     if(action&&!browser)label.append(make('small',action));
+    const purpose=activityPurpose(data.name,args);
+    if(purpose&&purpose!==target)label.append(make('small',purpose,'activity-purpose'));
     label.append(duration);
     dot.setAttribute('aria-hidden','true');
     const paths=icons[kind];
     dot.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[0]+'"/><path d="'+paths[1]+'"/></svg>';
     card.dataset.kind=kind;output.hidden=true;summary.append(dot,label,stateLabel);card.append(summary,output,detail);
-    const row={scope,name:data.name,isMcp,args,card,summary,detail,output,stateLabel,kind,duration,
+    const row={scope,name:data.name,callId:data.call_id,activityId:typeof data.activity_id==="string"?data.activity_id:"",isMcp,args,card,summary,detail,output,stateLabel,kind,duration,
       started:Date.now(),updated:Date.now(),boundId:data.operation_id,operationId:data.operation_id,
       label:toolLabel(data.name),resource,state:'running',tail:''};
     summary.addEventListener('click',event=>{
@@ -1105,6 +1154,7 @@
       receipt:saved.receipt,check:saved.check});
     row.card.dataset.state=saved.state;
     row.summary.querySelector('strong').textContent=saved.title;
+    row.summary.querySelector('.activity-purpose')?.remove();
     for(const text of saved.fixed)row.duration.before(make('small',text));
     row.duration.textContent=saved.elapsed||'';
     row.detail.textContent=saved.detail;
@@ -1238,6 +1288,20 @@
       finishedAttempt=kind==='budget.model_call.finished'?liveAttempt:undefined;
       awaitingSince=liveAttempt=formatAttempt=undefined;
       activityStage='';syncActivity();return;
+    }
+    if(kind==='worker.process.effect_claimed'){
+      // The backend creates an operation after tool.started. Model call IDs
+      // may repeat in later attempts, even inside the same run.
+      if(![data.attempt_id,data.call_id,data.operation_id].every(v=>typeof v==='string'&&v))return;
+      const prefix=scope+':'+data.attempt_id+':';
+      const matches=[...activityRows.values()].filter(row=>row.scope===scope&&row.name==='run_process'&&
+        row.callId===data.call_id&&row.activityId?.startsWith(prefix)&&/^\d+$/.test(row.activityId.slice(prefix.length)));
+      if(matches.length!==1)return;
+      const row=matches[0];
+      if(row.boundId||(row.operationId&&row.operationId!==data.operation_id))return;
+      row.boundId=row.operationId=data.operation_id;
+      syncActivity();
+      return;
     }
     if(kind.startsWith('operation.')&&data.operation_id){
       const row=[...activityRows.values()].find(item=>item.scope===scope&&item.boundId===data.operation_id);

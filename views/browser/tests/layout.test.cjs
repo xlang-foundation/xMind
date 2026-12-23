@@ -1764,3 +1764,30 @@ test('Activity keeps the last finished command visible while waiting for the mod
   select('next');assert.equal(result.textContent,'');
  }finally{win.close();}
 });
+
+test('worker process binds only its own attempt and shows safe local summaries',()=>{
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+    win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+    const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+    let seq=0;
+    const event=(kind,data)=>send({type:'event',event:{run_id:'root',seq:++seq,kind,data}});
+    send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+    event('tool.started',{activity_id:'root:first:0',call_id:'call',name:'run_process',
+      arguments:{profile:'ssh',arguments:['-T','-oBatchMode=yes','-i','PRIVATE','-p','22','user@node-12','grep PRIVATE config; systemctl --user show service']}});
+    const card=doc.querySelector('.activity-item');
+    assert.match(card.textContent,/node-12 · Inspect service · Search files/);
+    assert.doesNotMatch(card.textContent,/PRIVATE|user@|BatchMode/);
+    const binding={call_id:'call',operation_id:'op'};
+    event('operation.executing',{operation_id:'op',tool:'run_process'});
+    event('worker.process.effect_claimed',{...binding,attempt_id:'other'});
+    event('operation.uncertain',{operation_id:'op',tool:'run_process'});
+    assert.doesNotMatch(card.textContent,/Uncertain/);
+    event('worker.process.effect_claimed',{...binding,attempt_id:'first'});
+    assert.match(card.textContent,/Uncertain/);
+    assert.match(card.textContent,/Check before retrying/);
+    event('tool.started',{activity_id:'root:second:0',name:'edit_file',arguments:{path:'main.cpp',content:'PRIVATE'}});
+    assert.match(doc.querySelectorAll('.activity-item')[1].textContent,/Edit file/);
+    assert.doesNotMatch(doc.querySelectorAll('.activity-item')[1].textContent,/PRIVATE/);
+  }finally{win.close();}
+});

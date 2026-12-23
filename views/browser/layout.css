@@ -352,3 +352,5 @@ body select option:disabled{color:#9ea9ba}
 #session-filter{box-sizing:border-box;flex:1 1 100px;min-width:0;max-width:100%;padding:5px 7px;font:inherit;font-size:12px;border-radius:5px;border:1px solid var(--vscode-panel-border);background:var(--vscode-input-background,#232a35);color:var(--vscode-input-foreground,#e2e6ed)}
 #running-sessions{padding:4px 7px;border:1px solid var(--vscode-panel-border);border-radius:5px;font-size:12px;color:var(--vscode-foreground)}
 #running-sessions[aria-pressed=true]{color:var(--vscode-textLink-foreground,#8eafff);border-color:currentColor;background:#243852}
+
+.activity-item .activity-tool-label small.activity-purpose{white-space:normal;overflow-wrap:anywhere;color:inherit;font-family:inherit}

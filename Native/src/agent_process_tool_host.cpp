@@ -68,7 +68,20 @@ public:
                 if(binding!=profiles.end()&&detail::repeats_powershell_command_option(*binding,arguments->front().get_ref<const std::string&>()))
                     return {false,detail::process_redundant_command_option_json};
             }
-            if(owner_.before_effect)guidance.before_effect=[check=owner_.before_effect,call](const std::string& operation,std::stop_token token){check(call,operation,token);};
+            // Never start a foreground command whose requested window cannot
+            // fit before owner cancellation. Approval may consume that window.
+            const auto timeout=args.find("timeout_ms");
+            const bool foreground=!args.contains("background")||args.at("background")==false;
+            const auto required=foreground&&timeout!=args.end()&&timeout->is_number_integer()&&*timeout>0&&*timeout<=INT32_MAX
+                ?std::chrono::milliseconds(timeout->get<std::int64_t>()) : std::chrono::milliseconds::zero();
+            const auto fits=[deadline=owner_.deadline,required]{
+                return deadline-std::chrono::steady_clock::now()>required+std::chrono::seconds(1);
+            };
+            if(!fits())return {false,R"({"error":{"code":"insufficient_run_time","message":"No command was dispatched. The remaining run time cannot accommodate this command. Report unfinished work."}})"};
+            guidance.before_effect=[check=owner_.before_effect,call,fits](const std::string& operation,std::stop_token token){
+                if(!fits())throw ProcessBeforeDispatchError("Insufficient run time after approval");
+                if(check)check(call,operation,token);
+            };
             const auto command_key=context_digest(Json{{"folder_id",call.folder_id},{"arguments",args}}.dump());
             {std::lock_guard lock(calls_mutex_);if(denied_commands_.contains(command_key))return command_denied();}
             AgentProcessInvocation invocation;invocation.operation_id=operation_id();invocation.run_id=owner_.run_id;invocation.workspace_id=workspace_id_;invocation.workspace_revision=revision_;invocation.folder_id=call.folder_id;invocation.arguments_json=call.arguments_json;invocation.allow_background=owner_.allow_background;invocation.background_cancel=owner_.background_cancel;
