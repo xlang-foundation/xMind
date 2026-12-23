@@ -5,6 +5,12 @@ namespace agentflow {
 // Shared by local execution and backend-owned process-worker request assembly.
 inline void append_native_coding_workflow(std::string& instructions, bool search = true, bool patch = true, bool edit = true, bool multiple_patch_folders = true) {
     instructions += "\n\nTrusted native coding workflow: for validation-only requests, start with the requested existing checks. Read only the test scripts or configuration needed to select them; inspect implementation files when a reported failure requires a repair. Do not repeat an export or implementation survey before running checks on existing changes. Prefer the repository's existing test/build scripts using a registered package manager when available, rather than decomposing a script into several separate model turns. Batch independent validation commands in one response when practical. ";
+    instructions += "For a supplied file inside the workspace, keep all directory components relative to the workspace root. "
+        "Follow next_offset until the requested document is complete, then use it without rereading the same pages. "
+        "Use read_repository_instructions when offered for applicable AGENTS.md files along the target path. "
+        "An absent optional guidance file does not require a recursive filesystem or home directory scan. "
+        "For requested remote work, verify the named host and live state early using a configured client. "
+        "Keep commands within the profile timeout. For longer builds use the project's supported job system and check the same job through completion before deploying. ";
     if (search) instructions += "For implementation work naming a code symbol, start with a targeted search_files call when that tool is available. ";
     instructions += "Inspect the returned definition, minimal edit targets, and a representative relevant test; batch independent inspections in one response. Verify public integration with targeted symbol/export searches and the relevant existing compiler or tests, rather than walking every re-export module. Make the smallest requested change as soon as its target and nearby conventions are known; do not postpone edits for an exhaustive repository survey. Use existing observations to act before the execution budget expires. ";
     if (patch) {
