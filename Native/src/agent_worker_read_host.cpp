@@ -1,4 +1,5 @@
 #include "agentflow/agent_worker_read_host.hpp"
+#include "agentflow/invalid_tool_arguments.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/repository_instruction_context.hpp"
 #include "agentflow/permission_waiter.hpp"
@@ -31,6 +32,12 @@ AgentReadToolResult AgentWorkerReadHost::invoke(const AgentWorkspaceInvocation& 
     catch(const AgentPermissionDenied&){result={false,R"({"error":{"code":"agent_permission_denied","message":"The selected agent permission rules denied this resource; the tool was not dispatched"}})"};}
     catch(const PermissionDenied&){result={false,R"({"error":{"code":"permission_denied","message":"Controller denied this operation; the requested effect was not dispatched"}})"};}
     catch(const ToolAccessDenied&){result={false,R"({"error":{"code":"access_denied","message":"Workspace policy denied this operation"}})"};}
+    catch(const std::invalid_argument&){
+        // Return recoverable schema feedback for a claimed read. Keep ownership,
+        // policy, cancellation and unexpected backend failures on their own paths.
+        const auto tools=owner_.workspace_members?owner_.workspace_members->definitions():WorkspaceTools::definitions();
+        result={false,invalid_tool_arguments({call.call_id,call.tool_name,call.arguments_json},tools).dump()};
+    }
     catch(const ToolFileError&){result={false,R"({"error":{"code":"file_error","message":"The workspace read could not be completed. Check that the requested path exists and has the expected type and supported contents."}})"};}
     catch(...){const auto original=std::current_exception();save({false,R"({"error":{"code":"worker_read_failed","message":"The backend read did not return a result."}})"});std::rethrow_exception(original);}
     save(result);

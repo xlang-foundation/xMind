@@ -1,4 +1,5 @@
 #include "agentflow/model_stream.hpp"
+#include "agentflow/invalid_tool_arguments.hpp"
 #include "nlohmann/json.hpp"
 #include <iostream>
 
@@ -52,6 +53,12 @@ int main() {
             for(const auto& invalid:Json::array({-1,8,0.5,"private",nullptr}))
                 rejects([&]{parse_usage({{"safety_tokens",invalid}});});
             rejects([&]{parse_usage({{"unknown_private_field",0}});});
+        }
+        {
+            const ModelToolCall call{"id","lookup",R"({"wrong":"private"})"};
+            const auto reported=invalid_tool_arguments(call,{{"lookup","",R"({"required":["query"]})"}});
+            require(reported.at("error").at("missing_required")==nlohmann::json::array({"query"}),"Recoverable missing field");
+            require(reported.dump().find("private")==std::string::npos,"Do not echo private arguments");
         }
         require(model_protocol_diagnostic(ModelProtocolError("Invalid DeepSeek usage"))=="deepseek_usage_invalid","Missing DeepSeek usage diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("private fixture validation detail"))=="model_response_invalid","Unclassified response failures must use a stable content-free diagnostic");
