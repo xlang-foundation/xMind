@@ -172,6 +172,7 @@ int main(int argc,char** argv) {
    <option disabled>Disabled</option><option hidden>Hidden</option>
    <option>Duplicate</option><option>Duplicate</option>
  </select>
+ <select multiple aria-label="Choices"><option selected>First</option><option selected>Second</option><option disabled>Unavailable</option></select>
  <input placeholder="Query" onkeydown="if(event.key==='Enter')document.querySelector('h1').textContent=this.value">
  <button onclick="this.before(document.createElement('button'));document.querySelector('p').textContent='clicked'">Insert</button>
  <button onmouseenter="document.querySelector('p').textContent='hovered'">Hover</button>
@@ -411,6 +412,26 @@ int main(int argc,char** argv) {
         selected = control.at("selected") == "Female" &&
                    control.at("options") == Json::array({"All", "Female", "Duplicate", "Duplicate"});
     check(selected, "fresh dropdown snapshot");
+    auto multi = at("Choices");
+    auto list_error = [&](std::string op) {
+      auto args=multi;
+      args["action"]=op;
+      return browser_action(browser_binding("one"),args).contains("error");
+    };
+    check(list_error("click"), "ambiguous list click");
+    multi["text"]="Unavailable";
+    check(list_error("select"), "disabled list item");
+    multi["text"]="Second";
+    check(action("select",multi).at("matches")==true, "replace selection");
+    multi["text"]="First";
+    check(list_error("select"), "stale list selection");
+    s=action("snapshot");
+    bool found_list=false;
+    for(const auto &control:s.at("controls"))
+      if(control.at("label")=="Choices")
+        found_list=control.at("selected")==Json::array({"Second"}) &&
+                   control.at("options")==Json::array({"First","Second"});
+    check(found_list,"multi-select snapshot");
     auto diverted = browser_action(browser_binding("one"),
         {{"action","type"},{"index",idx("Redirect")},{"text","test input"}});
     auto diverted_key = browser_action(browser_binding("one"),

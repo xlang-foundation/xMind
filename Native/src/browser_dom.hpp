@@ -113,11 +113,15 @@ inline constexpr char browser_dom[]=R"JS(
            if(e.placeholder)control.placeholder=e.placeholder.slice(0,140);
            if(!control.label&&!control.placeholder)control.hint=(e.title||e.name||e.id||'').slice(0,140);
          }
-         if(e.tagName==='SELECT'&&!e.multiple&&!sensitive(e)){
+         if(e.tagName==='SELECT'&&!sensitive(e)){
            const options=choices(e).slice(0,50).map(o=>({o,text:o.label.trim(),value:o.value}));
            state.nodes.get(control.index).options=options;
            control.options=options.map(o=>o.text.slice(0,140));
-           control.selected=options.find(o=>o.o.selected)?.text.slice(0,140);
+           if(e.multiple){
+             const selected=[...e.selectedOptions];
+             state.nodes.get(index).selection=selected;
+             control.selected=options.filter(o=>o.o.selected).map(o=>o.text.slice(0,140));
+           }else control.selected=options.find(o=>o.o.selected)?.text.slice(0,140);
          }
          controls.push(control);
        }
@@ -161,6 +165,8 @@ inline constexpr char browser_dom[]=R"JS(
    if(matches)saved.draft=a.text;
    return {matches};
  }
+ if(a.action==='click'&&e.tagName==='SELECT'&&e.multiple)
+   return {error:'Use select with one exact option label to replace the selection.'};
  if(!a.verify&&a.action!=='drag')e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
  if(['key','type','enter'].includes(a.action)){
    if(a.verify){
@@ -207,16 +213,25 @@ inline constexpr char browser_dom[]=R"JS(
    if(win.document.elementFromPoint(x,y)!==frame)return {error:'Frame is covered.'};
  }
  if(a.action==='select'){
-   if(!saved.options||e.multiple||e.matches(':disabled'))return {error:'Choose a single-selection dropdown.'};
+   if(!saved.options||e.matches(':disabled'))return {error:'Choose an enabled selection list.'};
+   // Selecting a single exact label replaces the selection. Never clear
+   // unobserved, disabled or subsequently changed selections.
+   if(e.multiple){
+     const selected=[...e.selectedOptions];
+     if(selected.length!==saved.selection?.length||selected.some((o,i)=>
+       saved.selection[i]!==o||!choices(e).includes(o)||!saved.options.some(item=>
+         item.o===o&&item.value===o.value&&item.text===o.label.trim()&&item.text.length<=140)))
+       return {error:'Selection changed or contains unavailable options. Read a new snapshot.'};
+   }
    const matches=choices(e).filter(o=>o.label.trim()===a.text);
    const option=matches[0];
    if(matches.length!==1||!saved.options.some(item=>item.o===option&&item.text===a.text&&item.value===option.value))
      return {error:'Option missing, ambiguous or changed. Read a new snapshot.'};
-   if(!option.selected){
+   if(!option.selected||e.selectedOptions.length!==1){
      e.selectedIndex=option.index;
      for(const name of ['input','change'])e.dispatchEvent(new Event(name,{bubbles:true}));
    }
-   return {matches:e.isConnected&&e.selectedOptions[0]===option,next:'snapshot'};
+   return {matches:e.isConnected&&e.selectedOptions.length===1&&e.selectedOptions[0]===option,next:'snapshot'};
  }
  const search=!!(e.href&&(bing||google));
  if(search&&a.action==='click'&&a.verify)e.target='_self';
