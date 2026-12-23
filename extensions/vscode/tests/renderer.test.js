@@ -6661,3 +6661,23 @@ test('saved model discovery honours Retry-After without locking drafts or sendin
   assert.equal(notice.hidden,true);
  }finally{r.dom.window.close();}
 });
+
+test('unavailable tool diagnostics are scoped to the current request',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='1'.repeat(32);
+ try{
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  let seq=0;
+  const event=(kind,data)=>r.send({type:'event',event:{run_id,seq:++seq,kind,data}});
+  const binding={attempt_id:'2'.repeat(32),generation:'3'.repeat(32)};
+  event('budget.model_call.started',binding);
+  event('worker.model.dispatching',binding);
+  event('model.provider_error',{code:'chat_action_unavailable'});
+  event('budget.model_call.interrupted',binding);
+  event('run.failed',{reason:'provider_failure'});
+  const card=doc.getElementById('run-failure');
+  assert.match(card.textContent,/The model requested an unavailable action/);
+  event('budget.model_call.started',{attempt_id:'4'.repeat(32)});
+  event('run.failed',{reason:'provider_failure'});
+  assert.doesNotMatch(card.textContent,/The model requested an unavailable action/);
+ }finally{r.dom.window.close();}
+});

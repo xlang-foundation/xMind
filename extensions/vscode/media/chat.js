@@ -716,6 +716,13 @@ function appendRunActivity(event){
     // Keep the binding even when a new response clears the failure. A
     // delayed worker event must not supply another attempt's explanation.
     const current=!previous?.seq||!seq||seq>previous.seq;
+    // Protocol events have no worker binding. Associate them only with
+    // the active request in this run's ordered event stream.
+    const unavailable=event.kind==='model.provider_error'&&detail?.code==='chat_action_unavailable'&&
+      seq&&previous?.seq&&previous.attempt&&!previous.closed&&
+      (detail.attempt_id===undefined||attempt===previous.attempt)&&
+      (detail.generation===undefined||detail.generation===previous.generation);
+    if(unavailable)fact={providerErrorCode:detail.code};
     const matches=(!previous?.attempt||attempt===previous.attempt)&&
       (!previous?.generation||detail?.generation===previous.generation);
     const finished=event.kind==='budget.model_call.finished';
@@ -724,9 +731,9 @@ function appendRunActivity(event){
       const end=detail.at_ms;
       const timed=finished&&seq&&previous.startedMs!==undefined&&previous.responseSeq<seq&&detail.was_started===true&&
         Number.isSafeInteger(end)&&end>=previous.startedMs&&end<=253402300799999;
-      modelRequestFacts.set(event.run_id,{...previous,seq,startedMs:undefined,
+      modelRequestFacts.set(event.run_id,{...previous,seq,closed:true,startedMs:undefined,
         timing:timed?{end,elapsed:end-previous.startedMs}:undefined});
-    }else if(current&&(started||dispatch||event.kind==='model.http_response'||(fact&&matches))){
+    }else if(current&&(started||dispatch||event.kind==='model.http_response'||unavailable||(fact&&matches))){
       const binding=started?{attempt}:dispatch?{attempt,generation:workerBinding?detail.generation:undefined}:
         {attempt:previous?.attempt,generation:previous?.generation};
       modelRequestFacts.delete(event.run_id);
@@ -2716,6 +2723,7 @@ function browserDispatchMessage(){
   return turnStopLabels.get('browser_dispatch_blocked')+' Check earlier actions in Activity and confirm the tab in Settings → Browser use before retrying.';
 }
 function failureSummary(data,timing){
+  if(data?.protocol_error_code==='chat_action_unavailable')return 'Requested tool unavailable';
   const status=data?.status;
   if(data?.reason==='provider_http_error'&&Number.isInteger(status)&&status>=400&&status<=599){
     const label=providerHttpLabel(status,data.provider_error_code)||
@@ -2753,6 +2761,8 @@ function runFailure(data,runId,seq){
   }
   showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);
+  if(data?.reason==='provider_failure'&&observed?.providerErrorCode==='chat_action_unavailable'&&seq>observed.seq)
+    data={reason:'model_protocol_error',protocol_error_code:observed.providerErrorCode};
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
   const status=data?.status;
@@ -2905,6 +2915,14 @@ function runFailure(data,runId,seq){
   if((data?.reason==='provider_failure'&&observed?.providerErrorCode==='unsupported_capability')||
     (data?.reason==='provider_http_error'&&status===501&&data.provider_error_code==='unsupported_capability'))
     card.append(node('p','The model provider rejected a capability required for this run.'));
+  if(protocolFailure&&data.protocol_error_code==='chat_action_unavailable'&&document.querySelector('.browser-use')){
+    const connect=node('button','Browser connections');connect.type='button';
+    connect.onclick=()=>{
+      const panel=document.querySelector('.browser-use');
+      openSettings(panel);panel.open=true;panel.scrollIntoView({block:'nearest'});
+    };
+    card.append(connect);
+  }
   if(protocolFailure&&protocolDiagnosticCodes.has(data.protocol_error_code)){
     const detail=node('details');detail.append(node('summary','Recorded model protocol diagnostic'),node('pre',data.protocol_error_code));card.append(detail);
   }

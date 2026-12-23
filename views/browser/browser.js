@@ -1279,6 +1279,7 @@ else {
     <p>Share one tab with this session. Page text can be sent to your model provider and saved in history. Use test data only.</p>
     <fieldset>
       <div data-setup>
+        <p>To share a tab you already have open, choose Existing browser, then Find tabs. Choose the tab to share with this session. A managed browser has its own sign-in.</p>
         <label><input type="checkbox" name="vision"> Allow approved screenshots to go to a vision-capable chat model</label>
         <label>Search engine <select name="engine"><option value="google">Google</option><option value="bing">Bing</option></select></label>
         <label>Browser mode <select name="mode"><option value="launch">Managed browser</option><option value="discover">Existing browser</option></select></label>
