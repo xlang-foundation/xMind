@@ -278,7 +278,22 @@ struct ChatCompletionStream::Impl {
         }
         Json pending_usage=nullptr;
         if(dialect==ChatDialect::deepseek&&object.contains("usage")&&!object["usage"].is_null()){
-            pending_usage=deepseek_usage(object["usage"]);
+            try{pending_usage=deepseek_usage(object["usage"]);}catch(const ModelProtocolError&){
+                Json shape=Json::object();
+                auto describe=[](const Json& v)->Json{
+                    return v.is_number_integer() ? v : Json(v.type_name());
+                };
+                for(const auto& [key,val]:object["usage"].items()){
+                    if(key.size()>48||key.find_first_not_of("abcdefghijklmnopqrstuvwxyz_")!=std::string::npos)continue;
+                    if(!val.is_object())shape[key]=describe(val);
+                    else for(const auto& [k,v]:val.items()){
+                        if(k.size()<=48&&k.find_first_not_of("abcdefghijklmnopqrstuvwxyz_")==std::string::npos)
+                            shape[key][k]=describe(v);
+                    }
+                }
+                if(shape.dump().size()<1024)emit("model.usage_shape",shape);
+                throw;
+            }
         }else if(object.contains("usage") && !object["usage"].is_null()) {
             if(!object["usage"].is_object()) throw ModelProtocolError("Invalid model usage");
             for(const auto* key:{"prompt_tokens","completion_tokens","total_tokens"}) {
