@@ -117,6 +117,15 @@ std::vector<wchar_t> environment(const ProcessConfiguration& config) {
         if(length>=buffer.size())throw ProcessBeforeDispatchError("Inherited process environment value exceeds limits");
         entries[name]=std::wstring(buffer.data(),length);
     }
+    // A GUI launcher can inherit a partial PATHEXT (e.g. just .CPL).
+    // Keep existing search order but make native executables usable by PowerShell.
+    auto& extensions=entries[L"PATHEXT"];
+    auto normalized=L";"+extensions+L";";
+    for(auto& c:normalized)if(c>=L'a'&&c<=L'z')c-=L'a'-L'A';
+    if(normalized.find(L";.EXE;")==std::wstring::npos){
+        if(!extensions.empty()&&extensions.back()!=L';')extensions.push_back(L';');
+        extensions+=L".EXE";
+    }
     if(config.environment.size()>64)throw std::invalid_argument("Process environment exceeds limits");
     for(const auto& [key,value]:config.environment) {
         const auto name=wide(key);if(name.empty() || name.size()>256 || name.find(L'=')!=std::wstring::npos)throw std::invalid_argument("Invalid process environment name");
