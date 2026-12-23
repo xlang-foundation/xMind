@@ -1769,3 +1769,62 @@ for(const owned of [false,true])test('browser drains a failure first visible in 
   assert.equal(posted.filter(m=>m.type==='event'&&m.event.kind==='run.failed').length,1);
  }finally{view.dispose();}
 });
+
+test('selection recovers once from expired history without replaying work or reviving stale selections',async()=>{
+ for(const mode of ['recover','missing','repeat','switch','forbidden']){
+  let reads=0,recoveries=0,models=0;
+  const posted=[],sessions=[{id:'saved'}],client={
+   runs:async()=>[],sessions:async()=>sessions,
+   sessionModel:async()=>{models++;return {};},
+   recoverHistoryConnection:async()=>{recoveries++;if(mode==='switch')view.stop();return mode!=='missing';}
+  };
+  const view=new BrowserController(client,x=>posted.push(x));
+  try{
+   view.health={provider_profile_admission:false,session_model_selection:true};
+   view.refreshSessionPermissions=view.readSkills=view.readAgentSelection=view.refreshInbox=async()=>{};
+   view.historyPager.select=async()=>{
+    if(++reads===1||mode==='repeat')throw Object.assign(Error('missing'),{status:mode==='forbidden'?403:404});
+    return {history:[{id:'msg_1'}]};
+   };
+   const selection=view.select('saved',undefined,{sessions});
+   if(mode==='recover'||mode==='switch')await selection;
+   else await assert.rejects(selection,/missing/);
+   assert.equal(recoveries,mode==='forbidden'?0:1);
+   assert.equal(reads,mode==='recover'||mode==='repeat'?2:1);
+   assert.equal(models,reads);
+   assert.equal(posted.filter(m=>m.type==='history').length,mode==='recover'?1:0);
+  }finally{view.dispose();}
+ }
+});
+
+test('idle browser renews a retired binding on the scheduled permission read without submitting work',async()=>{
+ const old='1'.repeat(32),fresh='2'.repeat(32),posted=[];
+ let active=old,opens=0,reads=0;
+ const identity={connection_id:'local',profile_revision:1,server_id:'local-'+'a'.repeat(64),backend_generation:'generation',protocol_version:1,kind:'local'};
+ const client=new BrowserSessionClient('http://127.0.0.1:8765',{fetchImpl:async(url,init)=>{
+  const path=new URL(url).pathname,reply=(data,status=200)=>({ok:status===200,status,json:async()=>data});
+  if(path==='/v1/health')return reply({local_connection_admission:1,local_connection_workspace:1,local_connection_permission_catalog:1});
+  if(path==='/v1/connections')return reply({revision:1,active_id:'local',profiles:[{id:'local',name:'Local',kind:'local',origin:'',revision:1,status:'connected',command_routing:true,authenticated:true}]});
+  if(path==='/v1/connection-bindings'){opens++;return reply({binding_id:active,identity});}
+  if(init.method==='DELETE')return reply({closed:true});
+  assert.equal(init.method,'GET');
+  if(path.includes(old)&&active===fresh)return reply({detail:'Resource not found'},404);
+  assert.equal(path,'/v1/connection-bindings/'+active+'/sessions/saved/permissions');
+  reads++;
+  return reply({binding:identity,session_id:'saved',requests:[]});
+ }});
+ await client.health();
+ const view=new BrowserController(client,msg=>posted.push(msg));
+ try{
+  view.session='saved';
+  await view.refreshSessionPermissions();
+  active=fresh;
+  const schedule=global.setTimeout;
+  let tick;
+  try{global.setTimeout=callback=>{tick=callback;};view.schedulePermissionRefresh();}
+  finally{global.setTimeout=schedule;}
+  await tick();
+  assert.equal(opens,2);assert.equal(reads,2);
+  assert(!posted.some(m=>m.type==='error'));
+ }finally{view.dispose();}
+});

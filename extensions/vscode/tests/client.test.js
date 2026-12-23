@@ -1455,3 +1455,35 @@ test('a legacy DELETE response cannot stand in for a verified cancellation recei
  const client=new BackendClient('http://localhost:8765',()=>token,async()=>Response.json({...item,state:'cancelled'}));
  assert.equal(await client.cancelSessionInput('saved','entry',item),undefined);
 });
+
+test('history recovery validates the expired handle, shares renewal and pins local identity',async()=>{
+ for(const mode of ['expired','live','foreign']){
+  const {client,handle,identity}=capturedAdmissionFixture(),base=client.fetch,next='2'.repeat(32);
+  let opens=0,probes=0,reads=0,closed=0;
+  const renewed={...identity,backend_generation:'new-generation',...(mode==='foreign'?{server_id:'local-'+'c'.repeat(64)}:{})};
+  client.fetch=async(url,options)=>{
+   const path=new URL(url).pathname,reply=(data,status=200)=>({ok:status===200,status,json:async()=>data});
+   if(path==='/v1/health')return reply({local_connection_admission:1,local_connection_history:1,local_connection_workspace:1});
+   if(path==='/v1/connection-bindings'&&++opens>1)return reply({binding_id:next,identity:renewed});
+   if(path.endsWith('/workspace')){probes++;return mode==='live'?reply({binding:identity,workspace:{}}):reply({},404);}
+   if(path.endsWith('/messages')){
+    reads++;
+    return path.includes(handle)?reply({},404):reply({binding:renewed,session_id:'saved',messages:[],has_more:false,next_before:null});
+   }
+   if(path.endsWith(next)&&options.method==='DELETE'){closed++;return reply({closed:true});}
+   return base(url,options);
+  };
+  await client.health();
+  await assert.rejects(client.historyPage('saved'),{status:404});
+  if(mode==='foreign'){
+   await assert.rejects(client.recoverHistoryConnection(),/connection changed/);
+   assert.equal(closed,1);
+  }else{
+   const ok=mode==='expired';
+   assert.deepEqual(await Promise.all([client.recoverHistoryConnection(),client.recoverHistoryConnection()]),[ok,ok]);
+   if(ok)assert.deepEqual((await client.historyPage('saved')).messages,[]);
+  }
+  assert.equal(opens,mode==='live'?1:2);assert.equal(probes,1);assert.equal(reads,mode==='expired'?2:1);
+  await client.closeConnection();
+ }
+});

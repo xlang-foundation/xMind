@@ -184,8 +184,26 @@ class BrowserController {
       // Observe independent metadata together, retaining failures until their
       // generation is checked. History can still render before metadata arrives.
       const observe=read=>Promise.resolve().then(read).then(value=>({value}),error=>({error})),previousProfile=this.profileController?.state,modelEnabled=this.health?.session_model_selection===true&&typeof this.client.sessionModel==='function';
-      const profileRead=observe(()=>!profilesObserved&&(this.health?.provider_profile_admission!==false||this.health?.graph_provider_profile_admission===true)?this.profileController?.refresh():undefined),modelRead=observe(()=>modelEnabled?this.client.sessionModel(id):undefined),permissionRead=observe(()=>this.refreshSessionPermissions(version));
-      const [history,runs]=await Promise.all([this.historyPager.select(id),this.client.runs(id)]);if(!this.current(version))return;this.post({type:'history',...history,...(inspect?{loadingRun:true}:{})});
+      // Only repeat the read phase. Never replay a model change, prompt or approval.
+      let history,runs,profileRead,modelRead,permissionRead;
+      for(let attempt=0;;attempt++){
+        profileRead=observe(()=>!profilesObserved&&(this.health?.provider_profile_admission!==false||this.health?.graph_provider_profile_admission===true)?this.profileController?.refresh():undefined);
+        modelRead=observe(()=>modelEnabled?this.client.sessionModel(id):undefined);
+        permissionRead=observe(()=>this.refreshSessionPermissions(version));
+        try{
+          [history,runs]=await Promise.all([this.historyPager.select(id),this.client.runs(id)]);
+          break;
+        }catch(error){
+          if(!this.current(version))return;
+          if(attempt||error.status!==404||!this.client.recoverHistoryConnection)throw error;
+          await Promise.all([profileRead,modelRead,permissionRead]);
+          if(!this.current(version))return;
+          if(!await this.client.recoverHistoryConnection())throw error;
+          if(!this.current(version))return;
+        }
+      }
+      if(!this.current(version))return;
+      this.post({type:'history',...history,...(inspect?{loadingRun:true}:{})});
       const profile=await profileRead;if(!this.current(version))return;if(Object.hasOwn(profile,'error'))throw profile.error;
       if(previousProfile&&(previousProfile.revision!==this.profileController.state?.revision||previousProfile.active!==this.profileController.state?.active))await this.refreshCapabilities();
       if(!this.current(version))return;let active=this.profileController?.state?.profiles?.find(profile=>profile.id===this.profileController.state.active);if(active?.model)this.model=active.model;const retainedCatalogue=this.showSelectedModel();
@@ -364,7 +382,14 @@ class BrowserController {
     this.permissionTimer=setTimeout(async()=>{
       this.permissionTimer=undefined;
       if(!this.current(version)||!this.session)return;
-      await this.observeRefresh('permissions',version,()=>this.refreshSessionPermissions(version));
+      await this.observeRefresh('permissions',version,async()=>{
+        try{await this.refreshSessionPermissions(version);}
+        catch(error){
+          if(!this.current(version))return;
+          if(error.status!==404||!await this.client.recoverHistoryConnection?.())throw error;
+          if(this.current(version))await this.refreshSessionPermissions(version);
+        }
+      });
       if(this.current(version))this.schedulePermissionRefresh(version);
     },2500);
   }

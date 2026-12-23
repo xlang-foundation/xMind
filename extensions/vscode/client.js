@@ -357,16 +357,50 @@ class BackendClient {
   }
   async #captureConnection(){
     if(this.#connectionClosed)throw new Error('This connection context was closed. Reconnect before admitting new work.');
-    if(!this.#connectionCapture){const origin=this.baseUrl;this.#connectionCapture=(async()=>{
-      const catalog=await this.connectionProfiles(),profile=catalog.profiles.find(p=>p.id===catalog.active_id);
-      if(!profile||profile.kind!=='local'||!profile.authenticated||!profile.command_routing)throw new Error('The selected connection is unavailable. No Local fallback was attempted.');
-      if(this.#connectionClosed||this.baseUrl!==origin)throw new Error('The connection changed before capture.');
-      const value=await this.request('/v1/connection-bindings',{id:profile.id,expected_profile_revision:profile.revision});exactFields(value,['binding_id','identity']);
-      if(typeof value.binding_id!=='string'||!/^[a-f0-9]{32}$/.test(value.binding_id))throw new Error('Invalid native connection handle.');validateConnectionBindingIdentity(value.identity);
-      if(value.identity.connection_id!==profile.id||value.identity.profile_revision!==profile.revision)throw new Error('Native connection capture differs from the selected profile.');
-      return Object.freeze({id:value.binding_id,origin,identity:Object.freeze({...value.identity})});
-    })();}
+    if(!this.#connectionCapture){
+      const pending=this.#openConnection(this.baseUrl);
+      this.#connectionCapture=pending;
+      pending.catch(()=>{if(this.#connectionCapture===pending)this.#connectionCapture=undefined;});
+    }
     return this.#connectionCapture;
+  }
+  async #openConnection(origin){
+    const catalog=await this.connectionProfiles(),profile=catalog.profiles.find(p=>p.id===catalog.active_id);
+    if(!profile||profile.kind!=='local'||!profile.authenticated||!profile.command_routing)throw new Error('The selected connection is unavailable. No Local fallback was attempted.');
+    if(this.#connectionClosed||this.baseUrl!==origin)throw new Error('The connection changed before capture.');
+    const value=await this.request('/v1/connection-bindings',{id:profile.id,expected_profile_revision:profile.revision});exactFields(value,['binding_id','identity']);
+    if(typeof value.binding_id!=='string'||!/^[a-f0-9]{32}$/.test(value.binding_id))throw new Error('Invalid native connection handle.');validateConnectionBindingIdentity(value.identity);
+    if(value.identity.connection_id!==profile.id||value.identity.profile_revision!==profile.revision)throw new Error('Native connection capture differs from the selected profile.');
+    return Object.freeze({id:value.binding_id,origin,identity:Object.freeze({...value.identity})});
+  }
+  #historyRecovery;
+  async recoverHistoryConnection(){
+    if(!this.#connectionWorkspaceSupported||!this.#connectionCapture||this.#connectionClosed)return false;
+    if(this.#historyRecovery)return this.#historyRecovery;
+    const previous=this.#connectionCapture,guard=this.#workspaceGuard,prefix=this.#workspacePrefix;
+    const recovery=(async()=>{
+      const old=await previous;
+      const current=()=>!this.#connectionClosed&&this.#connectionCapture===previous&&this.baseUrl===old.origin&&
+        this.#workspaceGuard===guard&&this.#workspacePrefix===prefix;
+      if(!current())return false;
+      // A missing session also returns 404. Only renew a missing handle.
+      try{await this.#workspaceRead();return false;}
+      catch(error){if(error.status!==404)throw error;}
+      if(!current())return false;
+      const next=await this.#openConnection(old.origin);
+      // A restarted backend can change generation, never the selected server or profile.
+      const same=Object.keys(old.identity).every(key=>key==='backend_generation'||next.identity[key]===old.identity[key]);
+      if(!current()||!same){
+        if(this.baseUrl===old.origin&&this.#workspacePrefix===prefix&&this.#workspaceGuard===guard)
+          await this.request('/v1/connection-bindings/'+next.id,undefined,15000,'DELETE').catch(()=>{});
+        if(!same)throw new Error('The selected connection changed. Reconnect before loading history.');
+        return false;
+      }
+      this.#connectionCapture=Promise.resolve(next);
+      return true;
+    })();
+    this.#historyRecovery=recovery;
+    try{return await recovery;}finally{this.#historyRecovery=undefined;}
   }
   #turnStore;
   #pendingSubmissions=new Set();
