@@ -69,14 +69,17 @@ struct State {
     bool closed=false,request_sent=false;
     void prepare() {std::lock_guard lock(mutex);status=0;size=0;}
     DWORD wait(DWORD expected,Clock::time_point deadline,std::stop_token cancel,
-               const std::function<bool()>& first_output_expired={}) {
+               const std::function<bool()>& first_output_expired={},
+               Clock::time_point idle_deadline=Clock::time_point::max()) {
         std::unique_lock lock(mutex);
-        const auto ready=wait_for_provider_event(changed,lock,cancel,deadline,first_output_expired,
+        const auto ready=wait_for_provider_event(changed,lock,cancel,std::min(deadline,idle_deadline),first_output_expired,
             [&]{return status==expected || error!=0;});
         if(cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
         // WinHTTP can send the request while SENDREQUEST_COMPLETE is still pending.
         const auto phase=expected==WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE&&request_sent
             ? TransportTimeoutPhase::response_headers : wait_phase(expected);
+        if(!ready && idle_deadline<deadline && Clock::now()>=idle_deadline)
+            throw TransportTimeout("Provider response idle timeout",{TransportTimeoutSource::native_operation,phase});
         if(!ready) throw TransportTimeout("Provider request deadline exceeded",{TransportTimeoutSource::deadline,phase});
         if(error==ERROR_WINHTTP_TIMEOUT) throw TransportTimeout("Provider request timed out",{TransportTimeoutSource::native_operation,phase});
         if(error) throw TransportError("Native provider request failed (code "+std::to_string(error)+")");
@@ -405,10 +408,13 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     for(;;) {
         if(cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
         state.prepare();checked(WinHttpQueryDataAvailable(request.value,nullptr),TransportTimeoutPhase::response_body);
-        const auto available=state.wait(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE,deadline,cancel,input.first_output_expired);if(!available) break;
+        // WinHTTP may leave QueryDataAvailable pending after a partial body.
+        // Share one idle window across the query and read until bytes arrive.
+        const auto idle_deadline=Clock::now()+input.idle_timeout;
+        const auto available=state.wait(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE,deadline,cancel,input.first_output_expired,idle_deadline);if(!available) break;
         if(mcp && status==202)throw TransportError("MCP notification acknowledgement must have an empty body");
         state.prepare();checked(WinHttpReadData(request.value,buffer.data(),static_cast<DWORD>(std::min<std::size_t>(available,buffer.size())),nullptr),TransportTimeoutPhase::response_body);
-        const auto read=state.wait(WINHTTP_CALLBACK_STATUS_READ_COMPLETE,deadline,cancel,input.first_output_expired);if(!read) break;
+        const auto read=state.wait(WINHTTP_CALLBACK_STATUS_READ_COMPLETE,deadline,cancel,input.first_output_expired,idle_deadline);if(!read) break;
         if(read>buffer.size() || read>limit-received) throw TransportError("Provider response exceeds configured limit");
         received+=read;
         if(!mcp&&input.observe_body_activity)input.observe_body_activity();

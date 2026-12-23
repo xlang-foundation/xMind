@@ -7,11 +7,10 @@
 
 namespace agentflow {
 inline constexpr char cantorserve_chat_endpoint[]="https://serve.cantorai.com/v1/chat/completions";
-// Both the built-in route and a saved compatible route can reach this service.
-// The worker still caps each call by the remaining run time and enforces idle timeout.
+// All server model routes share one per-request ceiling. The worker still
+// clips it to the remaining run budget and enforces the separate idle timeout.
 inline void apply_server_provider_timing(ChatProviderConfig& provider) {
-    if(provider.wire==ProviderWire::chat_completions && provider.endpoint==cantorserve_chat_endpoint)
-        provider.deadline=std::chrono::seconds(360);
+    provider.deadline=std::chrono::seconds(360);
 }
 
 inline std::chrono::milliseconds provider_call_budget(std::chrono::milliseconds configured,

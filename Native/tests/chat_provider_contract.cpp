@@ -49,13 +49,14 @@ int main(int argc,char** argv) {
             require(slow.deadline==360s && slow.idle_timeout==60s,"CantorServe call or idle limit changed");
             const auto now=std::chrono::steady_clock::now();
             require(provider_call_budget(slow.deadline,now+180s,now)==180s,"Call exceeded remaining run budget");
-            ChatProviderConfig other{"https://example.org/v1/chat/completions","model"};
-            apply_server_provider_timing(other);
-            require(other.deadline==120s,"Unrelated provider deadline changed");
-            other.endpoint=cantorserve_chat_endpoint;
-            other.wire=ProviderWire::responses;
-            apply_server_provider_timing(other);
-            require(other.deadline==120s,"Unrelated wire deadline changed");
+            for(auto wire:{ProviderWire::chat_completions,ProviderWire::responses,
+                           ProviderWire::anthropic_messages,ProviderWire::gemini_generate_content}){
+                ChatProviderConfig other{"https://example.org/v1/chat","model"};
+                other.wire=wire;
+                apply_server_provider_timing(other);
+                require(other.deadline==360s && other.idle_timeout==60s,"Server provider timing differs by route");
+                require(provider_call_budget(other.deadline,now+600s,now)==360s,"Call exceeded provider deadline");
+            }
         }
         {
             using Clock=std::chrono::steady_clock;
