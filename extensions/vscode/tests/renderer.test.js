@@ -3080,6 +3080,22 @@ test('a worker capability rejection stays with the same run and model attempt',(
   }finally{r.dom.window.close();}
 });
 
+test('model timeout review guidance follows matching operation snapshots',()=>{
+ const r=renderer(),doc=r.dom.window.document,run_id='1'.repeat(32);
+ try{
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  r.send({type:'event',event:{run_id,kind:'worker.model.request_timeout',data:{
+   attempt_id:'2'.repeat(32),generation:'3'.repeat(32),phase:'request_send',source:'native_operation'}}});
+  r.send({type:'event',event:{run_id,kind:'run.failed',data:{reason:'deadline'}}});
+  const card=doc.getElementById('run-failure');
+  const cmd={...processProposalFixture(),run_id,state:'succeeded',result_json:JSON.stringify(processOutcomeFixture())};
+  r.send({type:'operations',operations:[{...cmd,run_id:'another'}]});
+  assert.doesNotMatch(card.textContent,/Review the recorded/);
+  r.send({type:'operations',operations:[cmd]});
+  assert.match(card.textContent,/Review the recorded actions/);
+ }finally{r.dom.window.close();}
+});
+
 test('recorded worker request timeouts explain live and restored deadline failures',()=>{
  const phases=[
   ['request_send','The model request timed out while xMind was sending it.'],
@@ -3103,7 +3119,7 @@ test('recorded worker request timeouts explain live and restored deadline failur
    r.send({type:'transcript',history});
    assert.equal(card.hidden,false);
    assert.ok(card.textContent.includes(message),message);
-   assert.doesNotMatch(card.textContent,/A time limit was reached|[23]{32}|native_operation|request_send|response_headers|response_body/);
+   assert.doesNotMatch(card.textContent,/Review the recorded|A time limit was reached|[23]{32}|native_operation|request_send|response_headers|response_body/);
    assert.equal(doc.getElementById('prompt').value,'Keep my unsent follow-up');
    assert.equal(doc.querySelector('#history .assistant'),null);
    assert.equal(r.posted.length,initialPosts);

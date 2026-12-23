@@ -2582,6 +2582,8 @@ function syncFailedActions(){
   }
   failedActionList.replaceChildren();failedActionList.hidden=!actions.length;
   if(!actions.length){syncFollowUp();return;}
+  if(failedActionList.dataset.requestTimeout==='true')
+    failedActionList.append(node('p','Review the recorded actions before sending a follow-up prompt for the remaining work.'));
   failedActionList.append(node('strong','Recorded actions in this run'));
   const summary=recoverySummary(actions);
   failedActionList.append(node('p',summary));
@@ -2841,7 +2843,7 @@ function runFailure(data,runId,seq){
     :data?.reason==='model_turn_limit'
     ?'This run reached its model turn limit. Completed edits and command results remain saved. Review the recorded outcomes, then send a follow-up prompt for the remaining work.'
     :data?.reason==='deadline'
-    ?(observed?.requestTimeoutMessage??'A time limit was reached before this run completed.')+' Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
+    ?(observed?.requestTimeoutMessage??'A time limit was reached before this run completed. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.')
     :data?.reason==='agent_timeout'
     ?'This run reached its time limit before completing. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
     :data?.reason==='dispatch_error'
@@ -2941,6 +2943,7 @@ function runFailure(data,runId,seq){
   failedActionList=node('section');failedActionList.hidden=true;
   // Drafting is local. The user reviews confirmed actions before choosing
   // whether to send. Preserve the normal auth, policy and quota guidance.
+  failedActionList.dataset.requestTimeout=String(data?.reason==='deadline'&&!!observed?.requestTimeoutMessage);
   failedActionList.dataset.restart=String(data?.reason==='server_restart');
   failedActionList.dataset.emptyReply=String(data?.reason==='provider_incomplete_action'&&data.action_error==='empty');
   failedActionList.dataset.followUp=String(

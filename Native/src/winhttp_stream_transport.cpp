@@ -227,7 +227,12 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     const auto deadline=Clock::now()+input.deadline;
     const auto parsed=endpoint(input.url);
     Handle session(WinHttpOpen(L"xMind/0.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,WINHTTP_FLAG_ASYNC));
-    checked(WinHttpSetTimeouts(session.value,10000,10000,10000,static_cast<int>(input.idle_timeout.count())));
+    // Let streaming and JSON model uploads use their bounded request budget.
+    // The absolute deadline still covers setup, upload and response together.
+    const bool model_post=(kind==TransferKind::event_post||kind==TransferKind::json_post)
+        && !input.remote_binding && input.protocol!=ProviderHttpProtocol::a2a_jsonrpc;
+    const int send_timeout=model_post?static_cast<int>(input.deadline.count()):10000;
+    checked(WinHttpSetTimeouts(session.value,10000,10000,send_timeout,static_cast<int>(input.idle_timeout.count())));
     Handle connection(WinHttpConnect(session.value,parsed.host.c_str(),parsed.port,0));
     WipedHeaders headers;
     const auto json=kind!=TransferKind::event_post;
