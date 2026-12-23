@@ -3,6 +3,7 @@
 #include "agentflow/agent_worker_supervisor.hpp"
 #include "agentflow/agent_backend_runtime.hpp"
 #include "agentflow/mcp_tool_registry.hpp"
+#include "browser_peer.hpp"
 #include "agentflow/a2a_tool_registry.hpp"
 #include "agentflow/language_server_tools.hpp"
 #include "agentflow/create_executor.hpp"
@@ -34,12 +35,25 @@ class RemoteRunTools {
     PersistenceService& store_;
     std::shared_ptr<AgentBackendRuntime> runtime_;
     std::vector<std::shared_ptr<AgentMcpPeer>> peers_;
+    std::unique_ptr<BrowserPeer> browser_;
+    std::unique_ptr<McpToolRegistry> browser_registry_;
     std::map<std::string,McpToolRegistry*> mcp_;
     std::unique_ptr<A2aAgentToolRegistry> a2a_;
     std::vector<ModelToolDefinition> definitions_;
 public:
-    RemoteRunTools(PersistenceService& store,const AgentSettings& settings,const std::string& run,WorkspaceToolSet& members,Clock::time_point deadline,std::stop_token cancel):store_(store),runtime_(make_persistence_agent_backend_runtime(store)){
+    RemoteRunTools(PersistenceService& store,const AgentSettings& settings,const std::string& run,WorkspaceToolSet& members,Clock::time_point deadline,std::stop_token cancel,const std::string& browser):store_(store),runtime_(make_persistence_agent_backend_runtime(store)){
         auto& primary=members.folder_tools(0);
+        if(!browser.empty()){
+            const auto session=store_.run(run).get().session_id;
+            if(live_browser_binding(session)!=browser)throw ToolAccessDenied("Browser selection changed before discovery");
+            browser_=std::make_unique<BrowserPeer>(browser,session);
+            browser_registry_=std::make_unique<McpToolRegistry>(*browser_,store_,primary,
+                "browser-"+browser,1,deadline,cancel,nullptr,nullptr,members.folders());
+            auto definition=browser_registry_->definitions().at(0);
+            definition.description=std::string("browser_use: ")+browser_help;
+            mcp_.emplace(definition.name,browser_registry_.get());
+            definitions_.push_back(std::move(definition));
+        }
         for(const auto& server:settings.mcp_servers){if(!server.enabled)continue;
             store_.append_event(run,"mcp.connecting",Json{{"server_id",server.id},{"config_revision",server.revision}}.dump()).get();
             auto peer=runtime_->connect_mcp(server,deadline,cancel);peer->discover(primary,members.folders());
@@ -54,6 +68,7 @@ public:
     const std::vector<ModelToolDefinition>& definitions()const noexcept{return definitions_;}
     std::string approval_bindings(const std::vector<ModelToolDefinition>& offered)const{
         Json result=Json::array();auto append=[&](const std::string& encoded){const auto bindings=Json::parse(encoded);if(!bindings.is_array())throw DynamicPlanUnavailable("Invalid native approval bindings");for(const auto& binding:bindings)if(std::any_of(offered.begin(),offered.end(),[&](const auto& tool){return tool.name==binding.at("alias").get<std::string>();}))result.push_back(binding);};
+        if(browser_registry_)append(browser_registry_->approval_bindings_json());
         for(const auto& peer:peers_)append(peer->approval_bindings_json());if(a2a_)append(a2a_->approval_bindings_json());return result.dump();
     }
     McpToolRegistry* mcp(const std::string& alias)const{const auto found=mcp_.find(alias);return found==mcp_.end()?nullptr:found->second;}
@@ -239,8 +254,12 @@ public:
         }
         if(policy.instructions.size()+policy.instruction_suffix.size()>65536)throw std::invalid_argument("Worker instructions exceed limits");
         std::unique_ptr<RemoteRunTools> remote_tools;
-        if(coding_&&(settings_.a2a_enabled||!settings_.mcp_servers.empty())){
-            remote_tools=std::make_unique<RemoteRunTools>(store_,settings_,request.run_id,members,deadline,cancel);
+        // Capture only the session owner's explicitly selected browser.
+        // Child workers do not inherit interactive access.
+        const auto browser=coding_&&admitted.parent_id.empty()&&!request.agent_tools&&!settings_.tool_allowlist
+            ?live_browser_binding(admitted.session_id):std::string{};
+        if(coding_&&(!browser.empty()||settings_.a2a_enabled||!settings_.mcp_servers.empty())){
+            remote_tools=std::make_unique<RemoteRunTools>(store_,settings_,request.run_id,members,deadline,cancel,browser);
             const auto allowed=request.agent_tools?request.agent_tools:settings_.tool_allowlist;
             for(const auto& definition:remote_tools->definitions()){
                 if(allowed&&std::find(allowed->begin(),allowed->end(),definition.name)==allowed->end())continue;
@@ -301,7 +320,7 @@ public:
             context.mcp_registry=[&](const std::string& name){return remote_tools->mcp(name);};context.a2a_registry=[&](const std::string& name){return remote_tools->a2a(name);};
             context.refresh_catalogue=[&](std::stop_token stop){
                 if(stop.stop_requested()||cancel.stop_requested())throw ToolCancelled("Worker remote discovery cancelled");
-                auto next=std::make_unique<RemoteRunTools>(store_,settings_,request.run_id,members,deadline,cancel);std::vector<ModelToolDefinition> definitions;const auto allowed=request.agent_tools?request.agent_tools:settings_.tool_allowlist;
+                auto next=std::make_unique<RemoteRunTools>(store_,settings_,request.run_id,members,deadline,cancel,browser);std::vector<ModelToolDefinition> definitions;const auto allowed=request.agent_tools?request.agent_tools:settings_.tool_allowlist;
                 for(const auto& tool:next->definitions())if(!allowed||std::find(allowed->begin(),allowed->end(),tool.name)!=allowed->end())definitions.push_back(tool);
                 if(allowed)for(const auto& name:*allowed)if(is_agent_remote_tool(name)&&!callable_tool(name)&&std::none_of(definitions.begin(),definitions.end(),[&](const auto& tool){return tool.name==name;}))throw Conflict("Selected remote tool disappeared during discovery");
                 if(stop.stop_requested()||cancel.stop_requested())throw ToolCancelled("Worker remote discovery cancelled");next->observe(request.run_id);remote_tools=std::move(next);return definitions;

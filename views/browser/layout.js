@@ -682,7 +682,10 @@
     const matches=row.boundId?(bound?[bound]:[]):[...operationStates.values()].filter(item=>item.run===row.scope&&(row.isMcp?item.tool==='mcp_tool'&&item.alias===row.name:item.tool===(row.name==='edit_file'?'replace_file':row.name)&&item.path===row.args.path&&(!row.args.folder_id||item.folder===row.args.folder_id)&&(!item.profile||!row.args.profile||item.profile===row.args.profile))),prepared=matches.filter(item=>['awaiting_approval','executing','prepared'].includes(item.state)).at(-1),binding=matches.at(-1);
     if(row.isMcp){
       const peer=binding?.tool==='mcp_tool'&&binding.alias===row.name?binding:undefined;
-      row.card.querySelector('strong').textContent=peer?.peerTool?
+      // Show only the fixed action label after binding the exact browser
+      // operation. Never infer one from model arguments or a repeated alias.
+      const action=row.boundId&&peer?.browserAction;
+      row.card.querySelector('strong').textContent=action?'Browser · '+action:peer?.peerTool?
         peer.peerTool+(peer.server?' · '+peer.server:''):'MCP tool';
     }
     if(row.boundId&&row.name==='browser_use'&&row.args.action==='navigate'&&binding?.origin&&!row.resource){
@@ -1289,12 +1292,13 @@
       awaitingSince=liveAttempt=formatAttempt=undefined;
       activityStage='';syncActivity();return;
     }
-    if(kind==='worker.process.effect_claimed'){
+    if(kind==='worker.process.effect_claimed'||kind==='worker.remote.effect_claimed'){
       // The backend creates an operation after tool.started. Model call IDs
       // may repeat in later attempts, even inside the same run.
       if(![data.attempt_id,data.call_id,data.operation_id].every(v=>typeof v==='string'&&v))return;
       const prefix=scope+':'+data.attempt_id+':';
-      const matches=[...activityRows.values()].filter(row=>row.scope===scope&&row.name==='run_process'&&
+      const matches=[...activityRows.values()].filter(row=>row.scope===scope&&
+        (kind==='worker.process.effect_claimed'?row.name==='run_process':row.isMcp)&&
         row.callId===data.call_id&&row.activityId?.startsWith(prefix)&&/^\d+$/.test(row.activityId.slice(prefix.length)));
       if(matches.length!==1)return;
       const row=matches[0];
@@ -1476,8 +1480,9 @@
         old.commandLimit=commandLimit;reconcileEarlier(key);continue;
       }
       const browser=item.tool==='mcp_tool'&&args.peer_tool==='browser_use'?parseArguments(args.arguments_json):null;
+      const browserAction=/^browser-\d+-\d+-\d+$/.test(args.server_config_id||'')?browserActions.get(browser?.action):undefined;
       const origin=browser?.action==='navigate'?resourceLabel({url:browser.url}):'';
-      operationStates.set(key,{id:item.id,receipt,reviewable:!!receipt,fileReview,check,commandLimit,origin,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});
+      operationStates.set(key,{id:item.id,receipt,reviewable:!!receipt,fileReview,check,commandLimit,origin,browserAction,alias:args.alias,peerTool:peerIdentifier(args.peer_tool||args.peer_name),server:peerIdentifier(args.server_config_id),run:item.run_id,tool:item.tool,path:args.path,folder:args.folder_id,profile:args.profile||args.profile_id,state:item.state});
       reconcileEarlier(key);
     }
     // Earlier rows keep their outcome even if the operation leaves the snapshot.

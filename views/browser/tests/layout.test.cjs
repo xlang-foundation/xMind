@@ -1791,3 +1791,22 @@ test('worker process binds only its own attempt and shows safe local summaries',
     assert.doesNotMatch(doc.querySelectorAll('.activity-item')[1].textContent,/PRIVATE/);
   }finally{win.close();}
 });
+
+test('browser peer activity uses the exact worker claim and hides page input',()=>{
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+    win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+    const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+    const alias='mcp_'+'a'.repeat(48);
+    send({type:'runs',selected:'root',runs:[{id:'root',state:'running'}]});
+    send({type:'event',event:{run_id:'root',seq:1,kind:'tool.started',data:{activity_id:'root:attempt:0',call_id:'call',name:alias}}});
+    const op=(id,action)=>({id,run_id:'root',tool:'mcp_tool',state:'executing',arguments_json:JSON.stringify({
+      alias,peer_tool:'browser_use',server_config_id:'browser-1-2-3',arguments_json:JSON.stringify({action,text:'PRIVATE'})})});
+    send({type:'operations',operations:[op('a','type'),op('b','click')]});
+    const row=doc.querySelector('.activity-item');
+    assert.doesNotMatch(row.textContent,/Fill field|Click control|PRIVATE/);
+    send({type:'event',event:{run_id:'root',seq:2,kind:'worker.remote.effect_claimed',data:{attempt_id:'attempt',call_id:'call',operation_id:'a'}}});
+    assert.match(row.textContent,/Browser · Fill field/);
+    assert.doesNotMatch(row.outerHTML,/Click control|PRIVATE/);
+  }finally{win.close();}
+});

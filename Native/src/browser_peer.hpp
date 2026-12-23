@@ -6,13 +6,15 @@ class BrowserPeer final : public McpToolClient {
   using Json = nlohmann::json;
   std::string binding_;
   std::string successor_;
+  std::string session_;
   unsigned sequence_ = 0;
   McpServerDescription description_{
       McpWireEra::legacy, "2025-11-25", R"({"tools":{}})",
       R"({"name":"xmind-browser","version":"1"})", ""};
 
 public:
-  explicit BrowserPeer(std::string binding) : binding_(std::move(binding)) {}
+  explicit BrowserPeer(std::string binding, std::string session = {})
+      : binding_(std::move(binding)), session_(std::move(session)) {}
   const std::string &successor() const { return successor_; }
   bool ready() const override { return !binding_.empty(); }
   const McpServerDescription &server() const override { return description_; }
@@ -37,7 +39,13 @@ private:
       throw McpDispatchFailure(false, id);
     Json observation;
     try {
+      // The worker reuses this peer across calls. Only a successful managed
+      // tab operation can rotate its binding, never a selection in Settings.
+      if (!session_.empty() && live_browser_binding(session_) != binding_)
+        throw BrowserNotDispatched("Browser changed");
       observation = browser_action(binding_, args, &successor_);
+      if (!session_.empty() && !successor_.empty())
+        binding_ = successor_;
     } catch (const BrowserNotDispatched &) {
       throw McpDispatchFailure(false, id);
     }

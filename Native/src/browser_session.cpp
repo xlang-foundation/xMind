@@ -13,6 +13,7 @@
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
+#include <shlobj.h>
 #else
 #include <spawn.h>
 #include <sys/wait.h>
@@ -77,16 +78,19 @@ void launch(Connection &c, bool edge, bool headless, bool remember) {
   require(home, "Missing local app data.");
   fs::path base = fs::path(home) / "xMind";
   fs::path exe;
-  for (auto key : {L"ProgramFiles", L"ProgramFiles(x86)"})
-    if (auto p = _wgetenv(key)) {
-      auto candidate =
-          fs::path(p) / (edge ? "Microsoft/Edge/Application/msedge.exe"
-                              : "Google/Chrome/Application/chrome.exe");
-      if (fs::is_regular_file(candidate)) {
-        exe = candidate;
-        break;
-      }
+  // Managed backends may have a minimal environment. Resolve installation
+  // directories through Windows even when ProgramFiles variables are absent.
+  for (const int folder : {CSIDL_PROGRAM_FILES, CSIDL_PROGRAM_FILESX86}) {
+    wchar_t root[MAX_PATH]{};
+    if (SHGetFolderPathW(nullptr, folder, nullptr, SHGFP_TYPE_CURRENT, root) != S_OK)
+      continue;
+    auto candidate = fs::path(root) / (edge ? L"Microsoft/Edge/Application/msedge.exe"
+                                           : L"Google/Chrome/Application/chrome.exe");
+    if (fs::is_regular_file(candidate)) {
+      exe = candidate.make_preferred();
+      break;
     }
+  }
 #else
   auto home = getenv("HOME");
   require(home, "Missing home directory.");
@@ -137,6 +141,10 @@ void launch(Connection &c, bool edge, bool headless, bool remember) {
              (headless ? L" --headless=new" : L"") + L" about:blank";
   STARTUPINFOW si{};
   si.cb = sizeof(si);
+  if (headless) {
+    si.dwFlags |= STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+  }
   PROCESS_INFORMATION pi{};
   std::wstring env;
   for (auto key :
@@ -147,7 +155,7 @@ void launch(Connection &c, bool edge, bool headless, bool remember) {
     }
   env.push_back(0);
   require(CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE,
-                         CREATE_UNICODE_ENVIRONMENT, env.data(),
+                         CREATE_UNICODE_ENVIRONMENT | (headless ? CREATE_NO_WINDOW : 0), env.data(),
                          exe.parent_path().c_str(), &si, &pi),
           "Browser launch failed.");
   CloseHandle(pi.hThread);
