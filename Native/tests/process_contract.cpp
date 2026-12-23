@@ -33,7 +33,7 @@ int main(int argc,char** argv) {
             stage="managed-host-initialization";
             require(SetEnvironmentVariableW(L"PATHEXT",L".CPL")!=0,"Partial PATHEXT fixture");
             const auto shell=std::filesystem::path(std::wstring(windows_directory,windows_length))/L"System32"/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
-            ProcessConfiguration managed{utf8(shell),utf8(directory),ForegroundProcess::directory_identity(utf8(directory)),{"-NoLogo","-NoProfile","-NonInteractive","-Command","if (($env:PATHEXT -split ';') -notcontains '.EXE' -or ($env:PATHEXT -split ';') -notcontains '.CPL') { exit 9 }; [Console]::Out.WriteLine('xmind-managed-host-ready')"},{},10s,65536};
+            ProcessConfiguration managed{utf8(shell),utf8(directory),ForegroundProcess::directory_identity(utf8(directory)),{"-NoLogo","-NoProfile","-NonInteractive","-Command","if (![Environment]::CommandLine.Contains(' -NoLogo -NoProfile -NonInteractive -Command ')) { exit 8 }; if (($env:PATHEXT -split ';') -notcontains '.EXE' -or ($env:PATHEXT -split ';') -notcontains '.CPL') { exit 9 }; [Console]::Out.WriteLine('xmind-managed-host-ready')"},{},10s,65536};
             managed.executable_id=ForegroundProcess::executable_identity(managed.executable);
             const auto result=ForegroundProcess::run(managed);
             if(result.exit_code!=0)throw std::runtime_error("Managed host initialization failed (exit "+std::to_string(result.exit_code)+"): "+result.stderr_bytes);

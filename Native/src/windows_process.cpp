@@ -33,6 +33,10 @@ std::wstring wide(const std::string& value) {
     std::wstring result(size,L'\0');MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),result.data(),size);return result;
 }
 std::wstring quote(const std::wstring& value) {
+    // Some Windows tools parse switches directly from the raw command line.
+    // Keep plain words and switches bare, but quote shell metacharacters and paths.
+    if(!value.empty() && value.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::wstring::npos)
+        return value;
     std::wstring result=L"\"";std::size_t slashes=0;
     for(wchar_t c:value){if(c==L'\\'){++slashes;continue;}result.append(c==L'\"'?slashes*2+1:slashes,L'\\');slashes=0;result.push_back(c);}
     result.append(slashes*2,L'\\');result.push_back(L'\"');return result;
