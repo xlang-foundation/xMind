@@ -36,6 +36,23 @@ int main() {
         require(model_protocol_diagnostic(ModelProtocolError("Unexpected action fields"))=="chat_action_fields_invalid","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Unknown or ambiguous action field"))=="chat_action_field_ambiguous","Missing text action diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("Unexpected argument vector"))=="chat_action_arguments_invalid","Missing text action diagnostic");
+        {
+            using Json=nlohmann::json;
+            const auto parse_usage=[](const Json& details){
+                Json chunk=Json::parse(R"({"id":"fixture","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":7,"total_tokens":27}})");
+                chunk["usage"]["completion_tokens_details"]=details;
+                ChatCompletionStream stream([](const auto&){},ChatDialect::deepseek,"test");
+                stream.feed(framed(chunk.dump()));
+                return Json::parse(stream.finish().usage_json);
+            };
+            for(int safety:{0,2}){
+                Json details={{"reasoning_tokens",3},{"safety_tokens",safety}};
+                require(parse_usage(details).at("completion_tokens_details")==details,"DeepSeek token details must survive");
+            }
+            for(const auto& invalid:Json::array({-1,8,0.5,"private",nullptr}))
+                rejects([&]{parse_usage({{"safety_tokens",invalid}});});
+            rejects([&]{parse_usage({{"unknown_private_field",0}});});
+        }
         require(model_protocol_diagnostic(ModelProtocolError("Invalid DeepSeek usage"))=="deepseek_usage_invalid","Missing DeepSeek usage diagnostic");
         require(model_protocol_diagnostic(ModelProtocolError("private fixture validation detail"))=="model_response_invalid","Unclassified response failures must use a stable content-free diagnostic");
         {
