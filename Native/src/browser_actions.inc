@@ -385,6 +385,7 @@ static Json operate(Connection &c, const Json &args) {
                       "maxTouchPoints})");
   }
   if (op == "scroll") {
+    if (c.approved) return b.dom(args);
     auto before = b.evaluate("scrollY");
     b.call("Input.dispatchMouseEvent", {{"type", "mouseWheel"},
                                         {"x", 30},
@@ -426,7 +427,10 @@ static Json operate(Connection &c, const Json &args) {
       return problem("Choose a file in Settings before approving upload.");
     input["file"] = std::exchange(c.upload, Json(nullptr));
   }
+  if (op == "click" && c.approved)
+    input["activateButton"] = true;
   auto point = b.dom(input);
+  if (point.contains("dispatched")) return point;
   if (point.contains("error") || op == "upload" || op == "select")
     return point;
   // Focus and pointer movement can run page handlers. Reobserve without

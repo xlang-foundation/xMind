@@ -23,7 +23,7 @@ inline constexpr auto browser_help =
     "accessibility for screen reader roles and accessible names (empty means unnamed, "
     "snapshot form labels are separate from placeholders, hints and options), "
     "click/hover/enter(index), type/key(index,text), drag(index,to), "
-    "select(index,text) by exact visible dropdown option label, "
+    "select(index,text) replaces a single or multiple selection with one exact visible option label, "
     "scroll(delta pixels), wait(text), "
     "back/forward/reload, tabs/new_tab/switch_tab(tab)/close_tab (managed "
     "only), "

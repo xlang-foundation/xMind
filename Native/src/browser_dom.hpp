@@ -60,6 +60,11 @@ inline constexpr char browser_dom[]=R"JS(
  const bing=/(^|\.)bing\.com$/.test(location.hostname)&&location.pathname==='/search';
  const google=/^(www\.)?google\.com$/.test(location.hostname)&&location.pathname==='/search';
  const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:excerpt(firstVisible('h1'),200)});
+ if(a.action==='scroll'){
+   const from=window.scrollY;
+   window.scrollBy({top:a.delta,behavior:'instant'});
+   return {from,to:window.scrollY};
+ }
  if(a.action==='wait')return {found:document.body?.innerText.includes(a.text)||false};
  let state=root.__xmindNodes;
  if(!state||state.scope!==a.controlScope){
@@ -110,6 +115,8 @@ inline constexpr char browser_dom[]=R"JS(
          const index=register(e);
          const control={index,kind:e.type||e.tagName,label:state.nodes.get(index).label};
          if(field(e)){
+           if(e.type==='number'&&!sensitive(e)&&e.value.length<=24&&Number.isFinite(e.valueAsNumber))
+             control.number=e.valueAsNumber;
            if(e.placeholder)control.placeholder=e.placeholder.slice(0,140);
            if(!control.label&&!control.placeholder)control.hint=(e.title||e.name||e.id||'').slice(0,140);
          }
@@ -232,6 +239,15 @@ inline constexpr char browser_dom[]=R"JS(
      for(const name of ['input','change'])e.dispatchEvent(new Event(name,{bubbles:true}));
    }
    return {matches:e.isConnected&&e.selectedOptions.length===1&&e.selectedOptions[0]===option,next:'snapshot'};
+ }
+ // A shared tab can be backgrounded. Activate a native button once in
+ // this isolated world after rechecking its identity and hit target. Do
+ // not fall back to another input method after dispatch.
+ if(a.action==='click'&&a.activateButton&&e.matches('button,input[type=submit],input[type=button]')){
+   if(!shown(e)||identity(e)!==saved.identity||label(e)!==saved.label||sensitive(e))
+     return {error:'Button changed. Read a new snapshot.'};
+   e.click();
+   return {dispatched:'click',next:'snapshot'};
  }
  const search=!!(e.href&&(bing||google));
  if(search&&a.action==='click'&&a.verify)e.target='_self';
