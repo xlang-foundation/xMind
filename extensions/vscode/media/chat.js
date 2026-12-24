@@ -3486,6 +3486,17 @@ function operations(items){
           'I reviewed this tool error and accept possible external side effects.','Resolve recorded MCP error');
       }else{
         section.append(node('p','No verified tool error was recorded. The tool may have changed external data. Check the target before retrying.','inspection-note'));
+        let plan;
+        try{plan=JSON.parse(item.arguments_json);}catch{}
+        if(document.querySelector('.browser-use')&&receipt?.reason==='unexpected_mcp_dispatch_failure'&&
+           plan?.peer_tool==='browser_use'&&/^browser-[0-9-]+$/.test(plan.server_config_id)){
+          section.append(node('p','Use Browser connections to preview the tab and check for changes. Recording a review keeps this run failed and does not repeat the action.','inspection-note'));
+          const preview=node('button','Browser connections');preview.type='button';
+          preview.onclick=()=>{const panel=document.querySelector('.browser-use');openSettings(panel);panel.open=true;};
+          section.append(preview);
+          addEffectReview(section,item,'review-browser-dispatch','Browser review note',
+            'I reviewed the browser action and accept possible side effects.','Record browser review');
+        }
         if(receipt?.reason==='mcp_dispatch_outcome_unknown'&&typeof receipt.request_id==='string'&&/^xmind-[0-9a-f]{32}-[1-9][0-9]{0,15}$/.test(receipt.request_id)){
           const lookup=node('p','Look up this request ID in the MCP server logs. xMind will not retry it automatically. ','inspection-note');
           lookup.append(node('code',receipt.request_id,'mcp-request-id'));

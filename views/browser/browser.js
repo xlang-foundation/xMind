@@ -945,7 +945,7 @@ class BrowserController {
 
     if(message.type==='copy')return copyToClipboard(message,this.copy,receipt=>{if(!this.disposed)this.post(receipt);});
     if(message.type==='openLink'){const url=new URL(message.url);if(!['http:','https:'].includes(url.protocol))throw new Error('Only HTTP/HTTPS links are supported');this.link(url.href);return;}
-    if(['decide','check-decision','review','inspect-edit','restore-operation','inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task','process-output','reconcile-process','reconcile-mcp-error','reconcile-worker'].includes(message.type)){const observed=this.operations.get(message.id),sessionPermission=this.sessionPermissionRequests.get(message.id);if(!observed||observed.run_id!==this.runId&&!this.children.has(observed.run_id)&&!(sessionPermission&&['decide','check-decision','review'].includes(message.type)))throw new Error('Select an observed operation');const current=await this.client.operation(message.id,{session_id:this.session,run_id:observed.run_id});if(!this.current(version))return;
+    if(['decide','check-decision','review','inspect-edit','restore-operation','inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task','process-output','reconcile-process','reconcile-mcp-error','review-browser-dispatch','reconcile-worker'].includes(message.type)){const observed=this.operations.get(message.id),sessionPermission=this.sessionPermissionRequests.get(message.id);if(!observed||observed.run_id!==this.runId&&!this.children.has(observed.run_id)&&!(sessionPermission&&['decide','check-decision','review'].includes(message.type)))throw new Error('Select an observed operation');const current=await this.client.operation(message.id,{session_id:this.session,run_id:observed.run_id});if(!this.current(version))return;
       if(message.type==='check-decision'){
         if(!ApprovalHistory.sameProposal(observed,current,this.workspaceId)||
            !Number.isSafeInteger(current.expires_unix_ms)||Date.now()>=current.expires_unix_ms){
@@ -971,6 +971,19 @@ class BrowserController {
         if(result?.id!==current.id||result.run_id!==current.run_id||result.state!=='failed'||
            JSON.parse(result.result_json)?.reconciliation?.kind!=='retired_xlang_worker')
           throw new Error('The native host did not confirm worker review.');
+        await this.poll();
+        return;
+      }
+      if(message.type==='review-browser-dispatch'){
+        if(current.state!=='uncertain'||current.tool!=='mcp_tool'||current.run_id!==observed.run_id||
+           current.arguments_json!==observed.arguments_json||JSON.parse(current.arguments_json)?.peer_tool!=='browser_use'||
+           JSON.parse(current.result_json)?.reason!=='unexpected_mcp_dispatch_failure')
+          throw new Error('Select an interrupted browser action.');
+        const result=await this.client.reviewBrowserDispatch(current.id,message.note,current.run_id);
+        if(!this.current(version))return;
+        if(result?.id!==current.id||result.run_id!==current.run_id||result.state!=='failed'||
+           JSON.parse(result.result_json)?.reconciliation?.kind!=='reviewed_browser_dispatch')
+          throw new Error('The backend did not confirm the browser review.');
         await this.poll();
         return;
       }
@@ -1305,13 +1318,14 @@ else {
         <div class="browser-actions">
           <button type="button" data-action="select">Use selected tab</button>
           <button type="button" data-action="preview">Preview tab</button>
+          <button type="button" data-action="preview_text" hidden>Preview text</button>
           <button type="button" data-action="detach">Leave open and detach</button>
           <button type="button" data-action="disconnect">Disconnect</button>
         </div>
       </div>
       <button type="button" data-action="status">Refresh browser status</button>
     </fieldset>
-    <p role="status"></p><img hidden alt="Connected browser tab preview">`;
+    <p role="status"></p><pre hidden data-preview-text></pre><img hidden alt="Connected browser tab preview">`;
   element('connection-settings').append(browserPanel);
   const part=selector=>browserPanel.querySelector(selector), input=name=>part('[name="'+name+'"]');
   input('mode').onchange=()=>{
@@ -1319,7 +1333,12 @@ else {
     part('[data-existing]').hidden=input('mode').value==='launch';
   };
   let binding,browserRequest=0;
+  function clearTextPreview(){
+    const preview=part('[data-preview-text]');
+    preview.hidden=true;preview.textContent='';
+  }
   function resetBrowserPanel(){
+    clearTextPreview();
     ++browserRequest;
     binding=undefined;
     input('upload').value='';
@@ -1336,7 +1355,7 @@ else {
     const status=part('[role=status]'),image=part('img'),session=controller?.session;
     const client=activeWorkspaceClient,request=++browserRequest;
     const current=()=>request===browserRequest&&controller?.session===session&&activeWorkspaceClient===client;
-    image.hidden=true;image.removeAttribute('src');
+    clearTextPreview();image.hidden=true;image.removeAttribute('src');
     if(!session){status.textContent='Select a session first.';return;}
     status.textContent='Connecting…';part('fieldset').disabled=true;
     try{
@@ -1360,6 +1379,12 @@ else {
       if(!current())return;
       if(result.error)throw new Error(result.error);
       if(result.staged){binding=result.binding;input('upload').value='';status.textContent='Staged for one approved upload · '+result.staged;return;}
+      if(typeof result.preview_text==='string'){
+        const preview=part('[data-preview-text]');
+        preview.textContent=[...(result.selected||[]).map(row=>row.label+' · '+JSON.stringify(row.selected)),result.preview_text].join('\n');
+        preview.hidden=false;status.textContent='Local preview · Not sent to the model';
+        return;
+      }
       if(result.image){
         image.src='data:image/jpeg;base64,'+result.image;image.hidden=false;
         status.textContent='Preview · '+(result.title||'Blank tab');return;
@@ -1374,7 +1399,7 @@ else {
       if(result.port)input('port').value=result.port;
       input('target').replaceChildren(...(result.tabs||[]).map(tab=>new Option(tab.title||'Blank tab',tab.id,false,tab.id===result.target)));
       part('[data-action="select"]').disabled=!input('target').value;
-      part('[data-action="preview"]').hidden=!result.connected||result.offline;
+      part('[data-action="preview_text"]').hidden=part('[data-action="preview"]').hidden=!result.connected||result.offline;
       part('[data-action="detach"]').hidden=!result.managed||result.headless;
       part('[data-action="disconnect"]').textContent=result.managed?'Close managed browser':'Disconnect';
       status.textContent=result.busy?'Another session has the browser. Disconnect it there first.':

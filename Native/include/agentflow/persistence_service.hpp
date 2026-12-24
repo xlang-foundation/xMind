@@ -275,7 +275,7 @@ public:
     std::future<McpInputRequest> retire_mcp_input_request(std::string id,std::string reason);
     std::future<Operation> reconcile_interrupted_process(std::string id,std::string actor,std::string note);
     std::future<Operation> reconcile_retired_xlang_worker(std::string id,std::string actor,std::string note);
-    std::future<Operation> reconcile_acknowledged_mcp_error(std::string id,std::string actor,std::string note);
+    std::future<Operation> reconcile_acknowledged_mcp_error(std::string id,std::string actor,std::string note,bool browser_review=false);
     std::future<CredentialMetadata> put_credential(std::string scope,std::string id,
         std::string purpose,std::string label,SecretBytes secret,std::int64_t expected_revision);
     std::future<std::vector<CredentialMetadata>> credentials(std::string scope);

@@ -1345,6 +1345,7 @@ class BackendClient {
   reconcileWorker(id,note,runId) { return this.#reconcile(id,note,runId,'xlang3_tool'); }
   reconcileProcess(id,note,runId) { return this.#reconcile(id,note,runId,'run_process'); }
   reconcileMcpError(id,note,runId) { return this.#reconcile(id,note,runId,'mcp_tool'); }
+  reviewBrowserDispatch(id,note,runId) { return this.#reconcile(id,note,runId,'browser_use'); }
   #reconcile(id,note,runId,tool) {
     executionIdentity(id);executionIdentity(runId);
     const bytes=typeof note==='string'?new TextEncoder().encode(note).length:0;
@@ -1355,11 +1356,12 @@ class BackendClient {
       let receipt;
       try{receipt=JSON.parse(result.result_json);}catch{}
       const audit=receipt?.reconciliation;
-      const mcp=tool==='mcp_tool';
-      if(result?.id!==id||result.run_id!==runId||result.tool!==tool||result.state!=='failed'||
+      const mcp=tool==='mcp_tool',browser=tool==='browser_use';
+      if(result?.id!==id||result.run_id!==runId||result.tool!==(browser?'mcp_tool':tool)||result.state!=='failed'||
          audit?.actor!=='local-owner'||audit.note!==note||audit.acknowledges_possible_side_effects!==true||
          !Number.isSafeInteger(audit.reconciled_unix_ms)||audit.reconciled_unix_ms<1||
-         (tool==='xlang3_tool'?(audit.kind!=='retired_xlang_worker'||receipt.reason!=='trusted_callable_effect_uncertain'||
+         (browser?(audit.kind!=='reviewed_browser_dispatch'||receipt.reason!=='unexpected_mcp_dispatch_failure'):
+           tool==='xlang3_tool'?(audit.kind!=='retired_xlang_worker'||receipt.reason!=='trusted_callable_effect_uncertain'||
            receipt.worker_group_retired!==true||receipt.operation_id!==id):mcp?(audit.kind!=='acknowledged_mcp_error'||receipt.reason!=='mcp_peer_reported_tool_error'):
            (receipt.process_tree_retired!==true||receipt.output_artifact?.operation_id!==id||
             receipt.output_artifact.state!=='complete')))

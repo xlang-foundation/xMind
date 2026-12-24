@@ -221,6 +221,22 @@ int main(int argc,char** argv) {
                 if(name!="active")store.transition(name,RunState::running,RunState::failed);
             }
             const std::string note="Reviewed saved browser startup error and external effects.";
+            start(store,"interrupted");
+            OperationSpec interrupted{"interrupted","workspace-interrupted","mcp_tool",
+                Json{{"peer_tool","browser_use"},{"server_config_id","browser-1-2-3"}}.dump(),{"mcp-server:browser-1-2-3"}};
+            store.request_operation("interrupted",interrupted,expiry());
+            store.decide_operation("interrupted",OperationDecision::allow,"controller");
+            store.claim_operation("interrupted",interrupted);
+            store.finish_operation("interrupted",OperationState::uncertain,R"({"reason":"unexpected_mcp_dispatch_failure"})");
+            auto review=[&]{return store.reconcile_acknowledged_mcp_error("interrupted","local-owner",note,true);};
+            rejects<Conflict>(review);
+            store.transition("interrupted",RunState::running,RunState::failed);
+            rejects<Conflict>([&]{store.reconcile_acknowledged_mcp_error("interrupted","local-owner",note);});
+            rejects<Conflict>([&]{store.reconcile_acknowledged_mcp_error("unknown","local-owner",note,true);});
+            const auto reviewed=review();
+            require(reviewed.state==OperationState::failed && Json::parse(reviewed.result_json)["reconciliation"]["kind"]=="reviewed_browser_dispatch" &&
+                    store.run("interrupted").state==RunState::failed,"Browser review must preserve failure");
+            rejects<Conflict>(review);
             for(const std::string name:{"active","unknown","wrong-id","success","non-mcp"})rejects<Conflict>([&]{store.reconcile_acknowledged_mcp_error(name,"controller",note);});
             rejects<std::invalid_argument>([&]{store.reconcile_acknowledged_mcp_error("recorded","controller","short");});
             start(store,"next");OperationSpec next{"next","workspace-recorded","mcp_tool",R"({"server_config_id":"peer-recorded"})",{"mcp-server:peer-recorded"}};rejects<WorkspaceEffectUncertain>([&]{store.request_operation("next",next,expiry());});

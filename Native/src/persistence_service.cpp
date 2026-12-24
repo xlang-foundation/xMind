@@ -551,8 +551,8 @@ std::future<Operation> PersistenceService::reconcile_interrupted_process(std::st
 std::future<Operation> PersistenceService::reconcile_retired_xlang_worker(std::string id,std::string actor,std::string note) {
     return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_retired_xlang_worker(id,actor,note);});
 }
-std::future<Operation> PersistenceService::reconcile_acknowledged_mcp_error(std::string id,std::string actor,std::string note) {
-    return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_acknowledged_mcp_error(id,actor,note);});
+std::future<Operation> PersistenceService::reconcile_acknowledged_mcp_error(std::string id,std::string actor,std::string note,bool browser_review) {
+    return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note),browser_review](Repository& repository){return repository.reconcile_acknowledged_mcp_error(id,actor,note,browser_review);});
 }
 std::future<std::vector<CredentialMetadata>> PersistenceService::credentials(std::string scope) {
     return impl_->observe([scope=std::move(scope)](Repository& repository){return repository.credentials(scope);});

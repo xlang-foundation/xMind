@@ -2067,7 +2067,8 @@ struct HttpServer::Impl {
             // Untyped requests include the legacy reconcile-process command.
             // They must never acknowledge an MCP tool error.
             const auto expected=value.contains("expected_tool")?string_field(value,"expected_tool",32):"run_process";
-            if(expected!=observed.spec.tool)
+            const bool browser_review=expected=="browser_use" && observed.spec.tool=="mcp_tool" && value.contains("expected_run_id");
+            if(!browser_review && expected!=observed.spec.tool)
                 throw Conflict("Operation does not match the requested recovery tool");
             if(value.contains("expected_run_id")&&string_field(value,"expected_run_id",128)!=observed.spec.run_id)
                 throw Conflict("Operation does not belong to the reviewed run");
@@ -2075,7 +2076,7 @@ struct HttpServer::Impl {
                 reply(response,encode(persistence.reconcile_retired_xlang_worker(id,"local-owner",note).get()));
                 return;
             }
-            reply(response,encode(observed.spec.tool=="mcp_tool"?persistence.reconcile_acknowledged_mcp_error(id,"local-owner",note).get():persistence.reconcile_interrupted_process(id,"local-owner",note).get()));
+            reply(response,encode(observed.spec.tool=="mcp_tool"?persistence.reconcile_acknowledged_mcp_error(id,"local-owner",note,browser_review).get():persistence.reconcile_interrupted_process(id,"local-owner",note).get()));
         }));
         server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/decision)",guarded([this](const Request& request,Response& response) {
             const auto value=body(request,{"decision"});const auto decision=string_field(value,"decision",8);

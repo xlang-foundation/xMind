@@ -5063,7 +5063,7 @@ Operation Repository::reconcile_retired_xlang_worker(const std::string& id,const
     transaction.commit();
     return result;
 }
-Operation Repository::reconcile_acknowledged_mcp_error(const std::string& id,const std::string& actor,const std::string& note) {
+Operation Repository::reconcile_acknowledged_mcp_error(const std::string& id,const std::string& actor,const std::string& note,bool browser_review) {
     identifier(actor);if(actor.size()>4096)throw std::invalid_argument("Controller identity exceeds its limit");
     if(note.size()<16||note.size()>1024||note.find_first_of("\r\n")!=std::string::npos||note.find('\0')!=std::string::npos)throw std::invalid_argument("Reconciliation note must be 16 to 1,024 characters on one line");
     try{(void)Json(actor).dump();(void)Json(note).dump();}catch(const Json::exception&){throw std::invalid_argument("Invalid reconciliation audit text");}
@@ -5071,12 +5071,28 @@ Operation Repository::reconcile_acknowledged_mcp_error(const std::string& id,con
     if(result.state!=OperationState::uncertain||result.spec.tool!="mcp_tool")throw Conflict("Only an uncertain MCP tool error can be reconciled here");
     auto owner=run(result.spec.run_id);std::set<std::string> owners;
     for(;;){if(!owners.insert(owner.id).second||owners.size()>64)throw Conflict("Invalid MCP owner ancestry");if(owner.state!=RunState::failed&&owner.state!=RunState::cancelled)throw Conflict("An active MCP owner cannot be reconciled");if(owner.parent_id.empty())break;owner=run(owner.parent_id);}
-    Json receipt,envelope;try{receipt=Json::parse(result.result_json);if(!receipt.is_object()||receipt.value("reason",std::string{})!="mcp_peer_reported_tool_error"||!receipt.contains("request_id")||!receipt["request_id"].is_string()||receipt["request_id"].get_ref<const std::string&>().empty()||!receipt.contains("response_json")||!receipt["response_json"].is_string())throw Conflict("MCP error has no recorded reply");envelope=Json::parse(receipt["response_json"].get<std::string>());}catch(const Json::exception&){throw Conflict("Saved MCP reply is invalid");}
+    Json receipt,envelope;
+    const std::string kind=browser_review?"reviewed_browser_dispatch":"acknowledged_mcp_error";
+    if(browser_review){
+        // A missing reply cannot prove success or failure. Only an explicit
+        // owner review of an internal browser action can release this hold.
+        receipt=Json::parse(result.result_json,nullptr,false);
+        const auto plan=Json::parse(result.spec.arguments_json,nullptr,false);
+        if(actor!="local-owner"||receipt!=Json{{"reason","unexpected_mcp_dispatch_failure"}}||
+           !plan.is_object()||plan.value("peer_tool",std::string{})!="browser_use")
+            throw Conflict("Not an interrupted browser action");
+        const auto server=plan.value("server_config_id",std::string{});
+        if(!server.starts_with("browser-")||server.size()<=8||server.find_first_not_of("0123456789-",8)!=std::string::npos||
+           result.spec.resources!=std::vector<std::string>{"mcp-server:"+server})
+            throw Conflict("Browser binding does not match the recorded operation");
+    }else{
+    try{receipt=Json::parse(result.result_json);if(!receipt.is_object()||receipt.value("reason",std::string{})!="mcp_peer_reported_tool_error"||!receipt.contains("request_id")||!receipt["request_id"].is_string()||receipt["request_id"].get_ref<const std::string&>().empty()||!receipt.contains("response_json")||!receipt["response_json"].is_string())throw Conflict("MCP error has no recorded reply");envelope=Json::parse(receipt["response_json"].get<std::string>());}catch(const Json::exception&){throw Conflict("Saved MCP reply is invalid");}
     if(!envelope.is_object()||envelope.value("jsonrpc",std::string{})!="2.0"||!envelope.contains("id")||envelope["id"]!=receipt["request_id"]||envelope.contains("error")||!envelope.contains("result")||!envelope["result"].is_object()||!envelope["result"].contains("isError")||envelope["result"]["isError"]!=true||!envelope["result"].contains("content")||!envelope["result"]["content"].is_array())throw Conflict("MCP reply does not prove a correlated tool error");
-    const auto timestamp=now_ms();receipt["reconciliation"]={{"actor",actor},{"note",note},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true},{"kind","acknowledged_mcp_error"}};
+    }
+    const auto timestamp=now_ms();receipt["reconciliation"]={{"actor",actor},{"note",note},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true},{"kind",kind}};
     const auto encoded=receipt.dump();if(encoded.size()>1024*1024)throw DatabaseError("Reconciled MCP receipt exceeds its limit");
     changed_one(db.execute("UPDATE operations SET state='failed',result=? WHERE id=? AND state='uncertain'",{encoded,id}));result.state=OperationState::failed;result.result_json=encoded;impl_->operation_state_event(result);
-    impl_->event(result.spec.run_id,"operation.reconciled",Json{{"operation_id",id},{"tool",result.spec.tool},{"actor",actor},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true},{"kind","acknowledged_mcp_error"}}.dump());
+    impl_->event(result.spec.run_id,"operation.reconciled",Json{{"operation_id",id},{"tool",result.spec.tool},{"actor",actor},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true},{"kind",kind}}.dump());
     transaction.commit();return result;
 }
 void Repository::record_removal_rollback(const std::string& id,const std::string& workspace){

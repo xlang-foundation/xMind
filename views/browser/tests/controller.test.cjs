@@ -1828,3 +1828,24 @@ test('idle browser renews a retired binding on the scheduled permission read wit
   assert(!posted.some(m=>m.type==='error'));
  }finally{view.dispose();}
 });
+
+test('browser dispatch review checks the observed action and requires a failed audited result',async()=>{
+ const operation={id:'op',run_id:'run',workspace_id:'workspace',tool:'mcp_tool',state:'uncertain',
+   arguments_json:JSON.stringify({peer_tool:'browser_use',server_config_id:'browser-1-2-3'}),
+   result_json:JSON.stringify({reason:'unexpected_mcp_dispatch_failure'})};
+ const calls=[],message={type:'review-browser-dispatch',id:'op',note:'Reviewed the shared browser tab.'};
+ let current=operation,polls=0,kind='wrong';
+ const view=new BrowserController({operation:async()=>current,reviewBrowserDispatch:async(...args)=>{
+   calls.push(args);
+   return {...operation,state:'failed',result_json:JSON.stringify({reconciliation:{kind}})};
+ }},()=>{});
+ view.runId='run';view.runs=[{id:'run',state:'failed'}];view.operations.set('op',operation);
+ view.poll=async()=>{polls++;};
+ try{
+   current={...operation,arguments_json:'{}'};
+   await view.handle(message);assert.equal(calls.length,0);
+   current=operation;await view.handle(message);assert.equal(polls,0);
+   kind='reviewed_browser_dispatch';await view.handle(message);assert.equal(polls,1);
+   assert.deepEqual(calls.at(-1),['op',message.note,'run']);
+ }finally{view.dispose();}
+});

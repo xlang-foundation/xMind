@@ -458,9 +458,23 @@ Json browser_settings(const Json &args) {
     active = c;
     return result;
   }
-  require(op == "preview" && !active.target.empty(), "Select a tab first.");
+  require((op == "preview" || op == "preview_text") && !active.target.empty(), "Select a tab first.");
   if (!active.approved) attach(browser, active);
   else check_target(browser, active.target);
+  if (op == "preview_text") {
+    // Local preview uses an independent isolated world, so it cannot replace
+    // the agent's control references or approve a pending action.
+    auto frame = browser.call("Page.getFrameTree").at("frameTree").at("frame").at("id");
+    auto context = browser.call("Page.createIsolatedWorld",
+        {{"frameId", frame}, {"worldName", "xmind-local-preview"}}).at("executionContextId").get<int>();
+    auto page = browser.evaluate(std::string(browser_dom) +
+        R"(({"action":"snapshot","start":0,"controlScope":"preview"}))", context);
+    Json selected = Json::array();
+    for (const auto &control : page.value("controls", Json::array()))
+      if (control.contains("selected"))
+        selected.push_back({{"label",control.at("label")},{"selected",control.at("selected")}});
+    return {{"preview_text",page.value("text","")},{"selected",selected}};
+  }
   auto image =
       browser
           .call("Page.captureScreenshot", {{"format", "jpeg"}, {"quality", 55}})

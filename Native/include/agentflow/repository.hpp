@@ -282,7 +282,7 @@ public:
     // Operator acknowledgment of an intact, correlated MCP error reply only.
     // Lost replies and other unknown effects remain quarantined; never replay.
     Operation reconcile_retired_xlang_worker(const std::string& id,const std::string& actor,const std::string& note);
-    Operation reconcile_acknowledged_mcp_error(const std::string& id,const std::string& actor,const std::string& note);
+    Operation reconcile_acknowledged_mcp_error(const std::string& id,const std::string& actor,const std::string& note,bool browser_review=false);
     // Backend-internal operations. Service must authorize scope before calling.
     // expected_revision=0 creates; positive revisions rotate with stale-write rejection.
     // Deleted identities are retired permanently to prevent stale-reference reuse.
