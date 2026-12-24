@@ -24,3 +24,14 @@ test('shared tab activation checks the observed button and dispatches once witho
   assert.equal(run({action:'scroll',delta:120}).to,120);
  }finally{w.close();}
 });
+
+test('snapshot includes bounded visible results beyond the primary landmark',()=>{
+ const {window:w}=new JSDOM('<main>Page</main><div id="host"></div><table><tr><td>Ready</td></tr></table><output aria-hidden="true">private</output>',{runScripts:'outside-only'});
+ try{
+  w.Element.prototype.getClientRects=w.Range.prototype.getClientRects=()=>[{}];
+  w.document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<div role="status">Completed</div><pre>'+ 'x'.repeat(5000)+'</pre>';
+  const page=w.eval(source)({action:'snapshot',start:0});
+  assert.match(page.text,/Ready/);assert.match(page.text,/Completed/);
+  assert.doesNotMatch(page.text,/private/);assert.ok(page.text.length<2050);
+ }finally{w.close();}
+});

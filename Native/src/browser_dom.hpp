@@ -139,7 +139,25 @@ inline constexpr char browser_dom[]=R"JS(
    const citation=a.citationCandidate && location.href===a.citationCandidate &&
      document.querySelector('link[rel~="canonical"]')?.href===location.href
        ? {citation:location.href} : {};
-   return {...page(),...citation,controls,frames,next,text:excerpt(main,3600),embedded:extra,
+   // A dashboard can render its results outside its primary landmark,
+   // including inside an open shadow tree. Keep the preview and the
+   // model observation on the same bounded, visible text.
+   let text=excerpt(main,3600),remaining=2000;
+   const regions=(scope,depth)=>{
+     if(depth>5||remaining<=0)return;
+     for(const region of scope.querySelectorAll('table,[role=table],[role=grid],[role=status],[role=alert],[aria-live],output,pre')){
+       if(remaining<=0)break;
+       if(!visibleRoot(region)||region.closest('[contenteditable],textarea,select,[aria-hidden=true]'))continue;
+       const part=renderedText(region,Math.min(900,remaining));
+       if(!part||text.includes(part))continue;
+       text+='\n'+part;
+       remaining-=part.length+1;
+     }
+     for(const host of Array.from(scope.querySelectorAll('*')).slice(0,512))
+       if(host.shadowRoot&&visibleRoot(host))regions(host.shadowRoot,depth+1);
+   };
+   regions(document,0);
+   return {...page(),...citation,controls,frames,next,text,embedded:extra,
      code:Array.from(main?.querySelectorAll('pre')||[]).filter(visibleRoot).slice(0,3).map(p=>excerpt(p,500)).filter(Boolean)};
  }
  const saved=state.nodes.get(a.index),e=saved?.e;
