@@ -48,7 +48,26 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel,Exchange mode){
     const bool text_mode=mode!=Exchange::native_stream;
     const auto scoped=text_mode?no_change_turn(original):std::nullopt;
-    const auto& request=scoped?*scoped:original;
+    const auto& base=scoped?*scoped:original;
+    // Reuse the bounded directory, source selection and literal edit protocol
+    // for registered process profiles. A plan revision is unavailable until
+    // a plan exists. Do not let the hidden tool suppress repair discovery.
+    std::optional<ModelRequest> process_request;
+    if(text_mode&&!base.messages.empty()&&std::ranges::any_of(base.tools,[](const auto& t){return t.name=="run_process";})){
+        const auto user=std::find_if(base.messages.rbegin(),base.messages.rend(),[](const auto& m){return m.role==MessageRole::user;});
+        if(user!=base.messages.rend()){
+            auto task=folded_prompt(user->content);
+            for(auto& c:task)if(c>='A'&&c<='Z')c+='a'-'A';
+            if((task.find("fix ")!=task.npos||task.find("repair ")!=task.npos)&&task.find("test")!=task.npos&&
+               task.find("remote")==task.npos&&task.find("ssh")==task.npos&&task.find("browser")==task.npos&&
+               task.find("first run")==task.npos&&task.find("first read")==task.npos&&task.find("do not")==task.npos){
+                process_request=base;
+                if(config.omit_plan_revision)
+                    std::erase_if(process_request->tools,[](const auto& t){return t.name=="revise_plan";});
+            }
+        }
+    }
+    const auto& request=process_request?*process_request:base;
     std::optional<ModelRequest> inspection;
     std::optional<RepairPages> pages;
     std::optional<NavigationChoices> navigation;
@@ -57,14 +76,15 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         inspection=request;
         navigation=focus_navigation(*inspection);
         if(!navigation)navigation=focus_diagnostic_search(*inspection);
-        if(!navigation)inspection.reset();
+        if(!navigation&&!(process_request&&focus_repair_discovery(*inspection)))inspection.reset();
     }
     if(mode==Exchange::text_stream&&!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
         inspection=request;
         pages=focus_repair_pages(*inspection,RepairIntent::test_first);
+        if(!pages&&process_request){inspection=request;pages=focus_repair_pages(*inspection,RepairIntent::inspect);}
         if(!pages)inspection.reset();
     }
-    if(mode==Exchange::text_document&&!navigation){
+    if(mode==Exchange::text_document&&!navigation&&!inspection){
         inspection=request;
         pages=focus_repair_pages(*inspection);
         if(!pages&&!focus_repair_discovery(*inspection))inspection.reset();
@@ -134,7 +154,6 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             bearer,8*1024*1024,cancel);
         sink({"model.http_first_body","{}"});
         result=cantorserve::document_reply(reply,sink);
-        if(inspection&&!navigation&&!pages&&listed.empty())discovery_proposal(result,request.messages.back().content);
         if(!result.refusal.empty())sink({"model.refusal",nlohmann::json{{"text",result.refusal}}.dump()});
     }else{
         std::string empty_shape,usage_json="null";
@@ -196,6 +215,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         try{
             if(display.echoed_command(result))
                 throw cantorserve::InvalidProposal(cantorserve::InvalidProposal::Shape::command_sequence,true);
+            if(inspection&&!navigation&&!pages&&listed.empty()&&!manifest)discovery_proposal(result,request.messages.back().content);
             if(pages)repair_page_proposal(result,*pages,id.str());
             if(navigation)navigation->select(result,id.str());
             else if(!listed.empty()&&(mode==Exchange::text_document||(compiler_read&&mode==Exchange::text_followup)))single_listed_read(result,listed,id.str(),compiler_read);
