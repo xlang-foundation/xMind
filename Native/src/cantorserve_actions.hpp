@@ -1520,6 +1520,21 @@ inline std::optional<Json> append_test_page(const ModelRequest& source){
 
 // A directory must be grounded in the original user message. Do not treat
 // the synthetic prompt, prior tool output or a partial path as authorization.
+// Only an explicit PROCESS line is a command. Preserve each argv element
+// verbatim and leave profile, schema, guidance and approval checks in place.
+inline void process_proposal(ModelCompletion& result,const Json& profiles){
+    if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty()||
+       !result.content.starts_with("PROCESS "))return;
+    const auto argv=Json::parse(std::string_view(result.content).substr(8),nullptr,false);
+    if(!argv.is_array()||argv.size()<2||argv.size()>65||
+       !std::ranges::all_of(argv,[](const auto& s){return s.is_string()&&s.template get_ref<const std::string&>().find('\0')==std::string::npos;})||
+       !profiles.is_array()||std::find(profiles.begin(),profiles.end(),argv.front())==profiles.end())
+        throw IncompleteAction("Invalid action line");
+    auto args=argv;
+    args.erase(args.begin());
+    result.content="ACTION "+Json{{"tool","run_process"},{"arguments",{{"profile",argv.front()},{"arguments",args}}}}.dump();
+}
+
 inline void discovery_proposal(ModelCompletion& result,std::string_view task){
     if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty())return;
     std::string_view text=result.content;
@@ -5820,15 +5835,6 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         if(prior.role==MessageRole::assistant&&prior.tool_calls.size()==1&&
            prior.tool_calls.front().id==receipt.tool_call_id&&!receipt.tool_call_id.empty()){
             const auto& call=prior.tool_calls.front();
-            if(call.name=="edit_file"&&confirmed_write(call.arguments_json,receipt.content)&&intent.find("test")!=intent.npos){
-                wire.messages.back().content+=
-                    "\nThe edit was saved. If ready for the requested verification, write one proposed command "
-                    "as plain text for review. Select a registered profile and separate literal arguments. "
-                    "Use the actual test entry point from observed project files. The default directory is the workspace root. "
-                    "Format: ACTION {\"tool\":\"run_process\",\"arguments\":{\"profile\":\"PROFILE\",\"arguments\":[\"ARG\"]}}. "
-                    "If more inspection is needed, propose that first. Never claim a test result before it runs.";
-                return wire;
-            }
             if(call.name=="run_process"){
                 wire.messages.back().content+="\nCheck the actual exit status and output. If the requested work is complete, "
                     "report the change and test results now in ordinary prose. Do not repeat completed checks.";

@@ -1,4 +1,5 @@
 #include "agentflow/agent_coding_workflow.hpp"
+#include "../src/cantorserve_actions.hpp"
 #include "agentflow/agent_definitions.hpp"
 #include "agentflow/context_records.hpp"
 #include "agentflow/agent_worker_read_executor.hpp"
@@ -25,6 +26,19 @@ using Json=nlohmann::json;
 namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void coding_workflow_contract(){
+    {
+        const auto programs=Json::array({"runner"});
+        ModelCompletion proposal{R"(PROCESS ["runner","a b","--check"])","","stop"};
+        cantorserve::process_proposal(proposal,programs);
+        require(proposal.content.starts_with("ACTION ")&&Json::parse(proposal.content.substr(7)).at("arguments")==
+            Json{{"profile","runner"},{"arguments",Json::array({"a b","--check"})}},"Preserve exact program arguments");
+        for(auto text:{R"(PROCESS ["other","test"])",R"(PROCESS ["runner",{}])",R"(PROCESS ["runner","x"] and run)"}){
+            ModelCompletion invalid{text,"","stop"};
+            bool rejected=false;
+            try{cantorserve::process_proposal(invalid,programs);}catch(const ModelProtocolError&){rejected=true;}
+            require(rejected,"Reject ambiguous verification commands");
+        }
+    }
     const auto check=[&](bool search,bool patch,bool edit){
         std::string instructions;
         append_native_coding_workflow(instructions,search,patch,edit);
