@@ -33,6 +33,7 @@ int main(int argc,char** argv) {
         {
             stage="managed-host-initialization";
             require(SetEnvironmentVariableW(L"PATHEXT",L".CPL")!=0,"Partial PATHEXT fixture");
+            require(SetEnvironmentVariableW(L"MSBUILDDISABLENODEREUSE",L"0")!=0,"Parent build environment fixture");
             const auto shell=std::filesystem::path(std::wstring(windows_directory,windows_length))/L"System32"/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
             ProcessConfiguration managed{utf8(shell),utf8(directory),ForegroundProcess::directory_identity(utf8(directory)),{"-NoLogo","-NoProfile","-NonInteractive","-Command","if (![Environment]::CommandLine.Contains(' -NoLogo -NoProfile -NonInteractive -Command ')) { exit 8 }; if ($env:PATHEXT -cne '.CPL;.EXE;.COM') { exit 9 }; [Console]::Out.WriteLine('xmind-managed-host-ready')"},{},10s,65536};
             managed.executable_id=ForegroundProcess::executable_identity(managed.executable);
@@ -53,6 +54,7 @@ int main(int argc,char** argv) {
             require(j["configured"]=="configured actual fixture" && j["inherited"]==false,"Child environment must be explicit and exclude backend secrets");
             require(j["systemDrive"]==expected_drive,"Native children must receive the actual OS SystemDrive, independently of an untrusted parent value");
             require(j["os"]=="Windows_NT","Native child must see Windows path semantics");
+            require(j["disableNodeReuse"]=="1","Owned builds must not leave pooled MSBuild workers");
             wchar_t account[32768]{};DWORD count=static_cast<DWORD>(std::size(account));
             require(GetUserNameW(account,&count)&&count>1&&j["username"]==utf8(std::filesystem::path(account)),
                     "Managed child username must match its Windows account");
@@ -60,6 +62,12 @@ int main(int argc,char** argv) {
             require(j["publishedDirectory"]=="published child directory","An owned process must be able to publish its own child directory by rename");
             require(result.stderr_bytes=="stderr 🌍" && observed_out==result.stdout_bytes && observed_err==result.stderr_bytes,"Both channels and observer bytes must survive exactly");
             require(result.stdout_count==result.stdout_bytes.size() && result.stderr_count==result.stderr_bytes.size() && !result.truncated,"Byte counts cannot be fabricated");
+            auto custom=config(argv,"normal",directory/"override.txt");
+            custom.environment.emplace_back("MsBuildDisableNodeReuse","0");
+            const auto overridden=ForegroundProcess::run(custom);
+            require(overridden.termination==ProcessTermination::exited && overridden.exit_code==0 &&
+                    nlohmann::json::parse(overridden.stdout_bytes)["disableNodeReuse"]=="0",
+                    "An explicit build environment must take precedence independent of case");
             if(environment_only){std::cout<<"Windows child environment and output checks passed.\n";return 0;}
         }
         {

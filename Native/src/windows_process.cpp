@@ -145,6 +145,10 @@ std::vector<wchar_t> environment(const ProcessConfiguration& config) {
         for(auto c:name)if(c<32)throw std::invalid_argument("Invalid process environment name");
         if(!entries.emplace(name,wide(value)).second)throw std::invalid_argument("Duplicate or reserved process environment name");
     }
+    // A pooled MSBuild node can outlive a successful build by minutes.
+    // Stop pooling inside owned jobs (including nested builds) so the tree
+    // can retire naturally. Preserve explicit trusted profile overrides.
+    entries.try_emplace(L"MSBUILDDISABLENODEREUSE",L"1");
     std::vector<wchar_t> result;
     for(const auto& [key,value]:entries){result.insert(result.end(),key.begin(),key.end());result.push_back(L'=');result.insert(result.end(),value.begin(),value.end());result.push_back(L'\0');if(result.size()>65534)throw std::invalid_argument("Process environment block exceeds limits");}
     result.push_back(L'\0');return result;
