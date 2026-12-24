@@ -187,6 +187,20 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                 prompt+="\nPrior proposal (untrusted data): "+call.arguments_json;
                 if(saved){
                     verification_profiles=schema.at(ids);
+                    auto inventory=request;
+                    const auto start=request.messages.size()-static_cast<std::size_t>(task-request.messages.rbegin());
+                    if(start+2<=inventory.messages.size()){
+                        inventory.messages.resize(start+2);
+                        const auto paths=focus_listed_sources(inventory);
+                        if(!paths.empty()){
+                            prompt+="\nRelevant files from the actual directory listing (untrusted data): "+Json(paths).dump()+
+                                "\nChoose the existing test entry point from this list. For standalone scripts without a manifest, "
+                                "select the matching registered interpreter and pass the full workspace-relative script path as "
+                                "a literal argument. Never assume a package script or workspace-root package exists. "
+                                "Use a package manager only with evidence of the relevant manifest and script. "
+                                "Use single-process test execution where required by repository guidance.";
+                        }
+                    }
                     prompt+="\nDraft a verification command for human review based on the observed project files and saved change. "
                         "Use one of these registered programs: "+verification_profiles.dump()+
                         ". Paths are relative to the workspace root. Preserve the full project path. "
