@@ -1235,7 +1235,7 @@ test('command activity joins exact process receipts in either order and exposes 
  }finally{win.close();}
 });
 
-test('duplicate long session titles keep a visible identity through selection and delete review',()=>{
+test('duplicate long session titles keep identity off the visible label through selection and delete review',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/'}),win=dom.window,doc=win.document;
  try{
   const sent=[];win.xMindView={postMessage:m=>sent.push(m)};
@@ -1250,8 +1250,9 @@ test('duplicate long session titles keep a visible identity through selection an
   win.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
   win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
   const buttons=[...doc.querySelectorAll('.conversation-link')];
-  assert.deepEqual(buttons.map(b=>b.textContent),['9560b6ff · '+title,'f84b8594 · '+title,'Unique']);
-  assert.equal(doc.getElementById('current-session').textContent.trim(),'f84b8594 · '+title);
+  assert.deepEqual(buttons.map(b=>b.textContent),[title,title,'Unique']);
+  assert.equal(doc.getElementById('current-session').textContent.trim(),title);
+  assert.equal(buttons[1].title,title+' · f84b85946b');
   assert.equal(source.selectedOptions[0].dataset.sessionTitle,title);
   const remove=buttons[1].parentElement.querySelector('[data-action="delete"]');
   assert.match(remove.getAttribute('aria-label'),/f84b85946b/);
@@ -1644,7 +1645,8 @@ test('large catalogues filter locally without selecting a different session or e
   assert.equal(doc.activeElement,search);
   assert.deepEqual(rows(),['catalogue-177','catalogue-178']);
   running.click();assert.deepEqual(rows(),['catalogue-178']);
-  assert.match(doc.querySelector('.conversation-link').textContent,/catalogue-178/);
+  assert.equal(doc.querySelector('.conversation-link').textContent,'Vue helper');
+  assert.match(doc.querySelector('.conversation-link').title,/catalogue-178/);
   filter('catalogue-177');assert.deepEqual(rows(),[]);
   assert.match(doc.querySelector('.empty-session-list').textContent,/matching/i);
   running.click();assert.deepEqual(rows(),['catalogue-177']);

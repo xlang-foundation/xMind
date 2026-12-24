@@ -336,10 +336,10 @@
           // original title for rename comparisons and persisted history.
           if(button.title==='CLI session'||titles.get(button.title)>1){
             const prefix=session.value.slice(0,8),tag=prefixes.get(prefix)>1?session.value:prefix;
-            // Put the identifier before a long generated title so ellipsis cannot hide it.
-            button.textContent=button.title==='CLI session'?button.textContent+' · '+tag:tag+' · '+button.textContent;
+            // Keep duplicate IDs in hover text and action reviews, outside the title.
+            if(button.title==='CLI session')button.textContent+=' · '+tag;
             button.title+=' · '+session.value;
-            if(current){sessionLabel.textContent=tag+' · '+sessionLabel.textContent;sessionContext.title=button.title;}
+            if(current)sessionContext.title=button.title;
           }
           toolbar.setAttribute('role','toolbar');toolbar.setAttribute('aria-label','Session actions for '+button.title);
           for(const [action,label]of [['rename','Rename'],[workspaceArchived.has(session.value)?'restore':'archive',workspaceArchived.has(session.value)?'Restore':'Archive'],['delete','Delete']]){

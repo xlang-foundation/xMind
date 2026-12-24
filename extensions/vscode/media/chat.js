@@ -95,7 +95,7 @@ function tickCallClock(now){
   if(limits){
     if(!currentCall.output&&limits.first_output_ms)fields.push('First output limit '+limits.first_output_ms/1000+'s');
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
-    fields.push('About '+Math.max(0,Math.ceil((limits.remaining_ms-elapsed)/1000))+'s left in turn');
+    if(turnConnection.hidden&&!cancellingRun)fields.push('Turn remaining ≈ '+Math.max(0,Math.ceil((limits.remaining_ms-elapsed)/1000))+'s');
     if(turnLimited(limits))fields.push('Limited by remaining turn time');
     // A transport heartbeat does not move either deadline. Never estimate
     // network idle time from sampled traffic or a disconnected event feed.
@@ -5229,9 +5229,10 @@ window.addEventListener('message',event=>{
     const option=node('option',session.active?'● Running · '+session.title:session.title);
     if(byId('editor-metrics')&&(session.title==='CLI session'||titles.get(session.title)>1)){
       const prefix=session.id.slice(0,8),tag=prefixes.get(prefix)>1?session.id:prefix;
-      option.textContent=session.title==='CLI session'?option.textContent+' · '+tag:tag+' · '+option.textContent;
+      if(session.title==='CLI session')option.textContent+=' · '+tag;
+      else option.title=session.title+' · '+session.id;
     }
-    option.value=session.id;option.dataset.sessionId=session.id;option.dataset.sessionTitle=session.title;option.dataset.sessionActive=session.active?'true':'false';option.title=session.active?'A run is active in this conversation':session.title;option.selected=session.id===m.selected;byId('sessions').append(option);}if(priorSession!==m.selected){accessState=undefined;accessPending=false;refreshAccess();}if(accessAvailable&&m.selected)api.postMessage({type:'access-load',session:m.selected});forkPending=false;deletePending=false;refreshRename();refreshForkControls();refreshDeleteControls();}
+    option.value=session.id;option.dataset.sessionId=session.id;option.dataset.sessionTitle=session.title;option.dataset.sessionActive=session.active?'true':'false';if(!option.title)option.title=session.active?'A run is active in this conversation':session.title;option.selected=session.id===m.selected;byId('sessions').append(option);}if(priorSession!==m.selected){accessState=undefined;accessPending=false;refreshAccess();}if(accessAvailable&&m.selected)api.postMessage({type:'access-load',session:m.selected});forkPending=false;deletePending=false;refreshRename();refreshForkControls();refreshDeleteControls();}
   else if(m.type==='session-exported'){if(!m.archive||m.archive.format!=='xmind.session'){byId('status').textContent='The backend returned an invalid session archive.';return;}const blob=new Blob([JSON.stringify(m.archive,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),link=node('a');link.href=url;link.download='xmind-session-'+byId('sessions').value+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),0);byId('status').textContent='Conversation archive downloaded.';}
   else if(m.type==='session-imported'){byId('status').textContent='Imported conversation · '+m.title;}
   else if(m.type==='session-transfer-error'){byId('status').textContent='Session transfer failed · '+m.text;}

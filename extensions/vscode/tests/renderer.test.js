@@ -4141,10 +4141,10 @@ test('live model clock uses only matching backend times, never infers a timeout 
   event(5,'agent.model_call_limits',{...limits,deadline_ms:32000});
   assert.equal(clock.textContent,'Model call 20s');
   event(6,'agent.model_call_limits',{...limits,first_output_ms:21000});
-  assert.equal(clock.textContent,'Model call 20s · First output limit 21s · Call limit 30s · Network idle limit 10s');
+  assert.equal(clock.textContent,'Model call 20s · First output limit 21s · Call limit 30s · Network idle limit 10s · Turn remaining ≈ 11s');
   now+=1000;tick();assert.match(clock.textContent,/Waiting for backend status/);
   event(7,'model.reasoning',{text:'SECRET'});
-  assert.equal(clock.textContent,'Model call 21s · Call limit 30s · Network idle limit 10s');
+  assert.equal(clock.textContent,'Model call 21s · Call limit 30s · Network idle limit 10s · Turn remaining ≈ 10s');
   event(8,'budget.model_call.finished',{attempt_id:next});
   event(9,'budget.model_call.finished',{attempt_id:first},'other');
   now+=10000;run('a');tick();
@@ -4160,7 +4160,7 @@ test('live model clock uses only matching backend times, never infers a timeout 
   event(12,'agent.model_call_limits',{...limits,attempt_id:next,response_format:'json'});
   assert.equal(phase(),'Waiting for complete reply…');
   event(13,'model.http_response',{status:200});assert.equal(phase(),'Receiving complete reply…');
-  assert.equal(clock.textContent,'Model call 0s · Call limit 30s · Network idle limit 10s');
+  assert.equal(clock.textContent,'Model call 0s · Call limit 30s · Network idle limit 10s · Turn remaining ≈ 31s');
   now+=9999;tick();assert.doesNotMatch(clock.textContent,/between updates/);
   now+=1;tick();assert.match(clock.textContent,/Network traffic can continue between updates/);
   assert.equal(phase(),'Receiving complete reply…');
@@ -5251,7 +5251,7 @@ test('Check queue keeps its identity across sessions and idle, then releases the
  }finally{r.dom.window.close();}
 });
 
-test('duplicate editor titles use visible IDs and preserve selection and original names',()=>{
+test('duplicate editor titles use hover IDs and preserve selection and original names',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
   const title='Edit intervals.mk to add one more regression check that a negati';
@@ -5260,7 +5260,8 @@ test('duplicate editor titles use visible IDs and preserve selection and origina
   r.send({type:'sessions',sessions,selected:sessions[1].id});
   const picker=doc.getElementById('sessions');
   assert.deepEqual([...picker.options].map(o=>o.textContent),
-    ['12345678aa · '+title,'12345678bb · ● Running · '+title,'abcdef01 · '+title]);
+    [title,'● Running · '+title,title]);
+  assert.equal(picker.selectedOptions[0].title,title+' · 12345678bb');
   assert.equal(picker.value,'12345678bb');
   assert.equal(picker.selectedOptions[0].dataset.sessionTitle,title);
  }finally{r.dom.window.close();}

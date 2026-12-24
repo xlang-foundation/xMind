@@ -56,7 +56,7 @@ test('full webpage streams a response, persists a queued follow-up and dispatche
   send('committed',{seq:2,run_id:'root',kind:'agent.model_call_limits',data:{attempt_id,idle_ms:60000,first_output_ms:180000,deadline_ms:300000,remaining_ms:540000,run_ms:600000}},2);
   const callClock=document.querySelector('#inspector-activity .live-activity #model-call-clock');
   await until(()=>callClock&&!callClock.hidden&&callClock.textContent.includes('Call limit 300s'));
-  assert.match(callClock.textContent,/About 49[4-9]s left in turn/);
+  assert.match(callClock.textContent,/Turn remaining ≈ 49[4-9]s/);
   assert.match(callClock.textContent,/Model call 4[2-5]s · First output limit 180s · Call limit 300s · Network idle limit 60s/);
   assert.equal(callClock.closest('[role=status]'),null);
   const activity=document.querySelector('#activity-now'),elapsed=document.querySelector('.activity-time');
