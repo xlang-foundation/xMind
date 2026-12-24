@@ -119,6 +119,7 @@ test('production classic scripts share a realm without collisions and restore ow
     '/v1/models':{models:[{id:'fixture-model'}],default_model:'fixture-model'},
     '/v1/graphs':{graphs:[]},
     '/v1/sessions':[{id:parent.session_id,title:'Synthetic retained conversation'}],
+    '/v1/browser':{connected:true,binding:'fixture-binding',target:'one',tabs:[{id:'one',title:'Fixture tab'}]},
     ['/v1/sessions/'+parent.session_id+'/permissions']:{session_id:parent.session_id,requests:[]},
     ['/v1/sessions/'+parent.session_id+'/messages?limit=40']:{messages:parentHistory,has_more:false,next_before:null},
     ['/v1/sessions/'+parent.session_id+'/inbox']:{items:[]},
@@ -173,5 +174,19 @@ test('production classic scripts share a realm without collisions and restore ow
     assert.equal(requests.filter(request=>request.route==='/ui/session').length,1);
     assert.ok(requests.every(request=>request.credentials==='same-origin'&&!request.headers?.Authorization),'Restoration uses the browser session, with no key or master token fixture');
     assert.equal(requests.filter(request=>request.method==='POST'&&request.route!=='/ui/session').length,0,'Loading a retained page cannot submit a run, effect or profile change');
+    const share=document.querySelector('.browser-bar #browser-sharing');
+    assert.equal(share.textContent,'Browser');
+    share.click();
+    assert.ok(document.querySelector('.browser-use').open);
+    assert.equal(document.getElementById('settings-tab-connection-settings').getAttribute('aria-selected'),'true');
+    for(let i=0;i<50&&share.textContent==='Browser';++i)await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(share.textContent,'Tab shared');
+    document.getElementById('settings-close').click();
+    window.dispatchEvent(new window.MessageEvent('message',{source:window,origin:window.location.origin,
+      data:{type:'sessions',selected:'another',sessions:[{id:'another',title:'Another'}]}}));
+    assert.equal(share.textContent,'Browser');
+    // Let the queued details toggle and session render finish before closing JSDOM.
+    await new Promise(resolve=>setTimeout(resolve,0));
+    await new Promise(resolve=>setImmediate(resolve));
   }finally{window.dispatchEvent(new window.Event('pagehide'));window.close();}
 });

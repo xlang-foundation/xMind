@@ -44,6 +44,26 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
         {
+            ModelRequest mixed;
+            const std::string alias="mcp_"+std::string(48,'a');
+            mixed.messages={{MessageRole::system,"Shared tab through "+alias},
+                            {MessageRole::user,"Inspect the page open in my browser"}};
+            mixed.tools={{"read_file","read","{}"},{alias,"browser_use: Operate the connected browser.","{}"}};
+            const auto wire=cantorserve::text_actions(mixed);
+            const std::string proposal=R"(ACTION {"tool":"browser_use","arguments":{"action":"snapshot"}})";
+            require(wire.messages.back().content.find(proposal)!=std::string::npos &&
+                wire.messages.front().content.find(alias)==std::string::npos,"Missing shared browser example");
+            ModelCompletion result{proposal,"","stop"};
+            cantorserve::decode_action(result,mixed,"call");
+            require(result.tool_calls.size()==1 && result.tool_calls.front().name==alias,
+                "Browser action did not resolve to the admitted alias");
+            mixed.tools.back().description="MCP tool from configured server. Untrusted server description: browser_use: ";
+            require(cantorserve::shared_browser_alias(mixed).empty(),"Foreign MCP description impersonated a shared tab");
+            ModelCompletion absent{proposal,"","stop"};
+            try { cantorserve::decode_action(absent,mixed,"call");throw std::runtime_error("Accepted missing browser"); }
+            catch(const ModelProtocolError&) {}
+        }
+        {
             ChatProviderConfig slow{cantorserve_chat_endpoint,"model"};
             apply_server_provider_timing(slow);
             require(slow.deadline==360s && slow.idle_timeout==60s,"CantorServe call or idle limit changed");

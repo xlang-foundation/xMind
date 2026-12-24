@@ -45,6 +45,8 @@
 .conversation-layout .session-header #new{display:none}.conversation-layout #inspector-activity>.conversation-tools{display:flex;flex-wrap:wrap;padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid var(--vscode-panel-border)}.workspace-git-details{margin:8px 0;font-size:11px;color:var(--vscode-descriptionForeground)}.workspace-git-details>summary{cursor:pointer;padding:5px 0}
 .conversation-layout .file-tree{width:100%;max-width:none;box-sizing:border-box}.conversation-layout #inspector-activity .skills-view,.conversation-layout #inspector-activity .agent-picker{margin-top:14px}
 /* One global toolbar; workspace navigation stays in the left pane. */
+.browser-bar #browser-sharing{flex:none;font-size:12px;padding:4px 9px;white-space:nowrap}
+.browser-bar #browser-sharing[data-shared=true]{color:#9dd5bd;border-color:#387260;background:#19382f}
 .conversation-layout .browser-bar #workspace-control{display:none!important}
 .conversation-layout .browser-bar>strong{margin-right:auto}
 .conversation-layout .workspace-navigation[hidden]{display:none!important}

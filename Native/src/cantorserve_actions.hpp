@@ -3664,6 +3664,21 @@ inline std::string directory_progress(const ModelRequest& request) {
     return note;
 }
 
+// Only the built-in browser has this description prefix. Ordinary MCP tool
+// descriptions always start with the registry's metadata wrapper. Keep the
+// native alias for approvals and dispatch, including after a tab change.
+inline std::string_view shared_browser_alias(const ModelRequest& source){
+    if(source.answer_only || source.recovery_read || !source.unfinished_file.empty())return {};
+    std::string_view alias;
+    for(const auto& tool:source.tools){
+        if(tool.name=="browser_use")return {};
+        if(!tool.name.starts_with("mcp_") || !tool.description.starts_with("browser_use: "))continue;
+        if(!alias.empty())return {};
+        alias=tool.name;
+    }
+    return alias;
+}
+
 inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revision=false,bool document_retry=false) {
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
@@ -3846,6 +3861,10 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // Preserve native read restrictions on the text-only route. The original
     // request is still used for post-response validation and authorization.
     Json definitions = Json::array();
+    const auto browser_alias=shared_browser_alias(source);
+    const auto display_name=[&](const std::string& name)->std::string{
+        return !browser_alias.empty() && name==browser_alias ? "browser_use" : name;
+    };
     std::string example;
     for (const auto& t : source.tools) {
         if(omit_plan_revision && t.name=="revise_plan")continue;
@@ -3859,7 +3878,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 continue;
             }
         }
-        definitions.push_back({{"name",t.name},{"description",t.description},{"parameters",Json::parse(t.input_schema_json)}});
+        definitions.push_back({{"name",display_name(t.name)},{"description",t.description},{"parameters",Json::parse(t.input_schema_json)}});
     }
     const bool connected_browser=source.tools.size()==1&&source.tools.front().name=="browser_use"&&
         !source.recovery_read&&source.unfinished_file.empty();
@@ -4991,7 +5010,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     auto argv=args.at("arguments");
                     argv.insert(argv.begin(),args.at("executable"));
                     actions+="RUN "+argv.dump()+"\n";
-                } else actions += "ACTION " + Json{{"tool",call.name},{"arguments",args}}.dump() + "\n";
+                } else actions += "ACTION " + Json{{"tool",display_name(call.name)},{"arguments",args}}.dump() + "\n";
             }
             m = {MessageRole::assistant, actions};
         } else command_ids.clear();
@@ -5656,6 +5675,17 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
             "for this task, in order. Include additional steps if needed. Do not explain the plan.\n"
             R"(ACTION {"tool":"update_plan","arguments":{"steps":["FIRST","NEXT"],"current":1}})";
     }
+    if(!browser_alias.empty() && !wire.answer_only && wire.messages.back().role==MessageRole::user){
+        auto& system=wire.messages.front().content;
+        const auto pos=system.find(browser_alias);
+        if(pos!=system.npos)system.replace(pos,browser_alias.size(),"browser_use");
+        if(source.messages.back().role==MessageRole::user)
+            wire.messages.back().content+=
+                "\nFor a request to read an open website, the browser is already connected. "
+                "Inspect the shared page before answering. For this step output only this line:\n"
+                R"(ACTION {"tool":"browser_use","arguments":{"action":"snapshot"}})"
+                "\nFor unrelated tasks use the appropriate tools instead.";
+    }
     if(connected_browser&&wire.messages.back().role==MessageRole::user){
         // Browser-only requests have no file-read example. Keep the proposal
         // in the validated text protocol. Retry with the bare JSON form.
@@ -5746,7 +5776,10 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
     // the proposal before decoding arguments and use the existing retry cap.
     if(source.answer_only && source.tools.empty())
         throw IncompleteAction("Invalid action line");
+    const auto browser_alias=shared_browser_alias(source);
     const auto offered=std::ranges::find_if(source.tools,[&](const auto& t){
+        if(!browser_alias.empty() && action.contains("tool") && action.at("tool")=="browser_use")
+            return t.name==browser_alias;
         return action.contains("tool") && action.at("tool")==t.name && !(omit_plan_revision && t.name=="revise_plan");
     });
     const bool flat_argv=tagged && action.contains("arguments") && action.at("arguments").is_array() &&

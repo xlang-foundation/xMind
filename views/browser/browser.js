@@ -1327,6 +1327,36 @@ else {
     </fieldset>
     <p role="status"></p><pre hidden data-preview-text></pre><img hidden alt="Connected browser tab preview">`;
   element('connection-settings').append(browserPanel);
+  const shareTab=document.createElement('button');
+  shareTab.id='browser-sharing';
+  shareTab.type='button';
+  shareTab.setAttribute('aria-haspopup','dialog');
+  function showSharing(result){
+    const shared=result?.connected&&!result.offline;
+    shareTab.textContent=shared?'Tab shared':result?'Share tab':'Browser';
+    shareTab.title=shared?'Manage the browser tab shared with this conversation':
+      'Check or share a browser tab for this conversation';
+    shareTab.dataset.shared=String(Boolean(shared));
+  }
+  showSharing();
+  document.querySelector('.browser-bar').append(shareTab);
+  shareTab.onclick=()=>{
+    element('settings').click();
+    element('settings-tab-connection-settings').click();
+    browserPanel.open=true;
+    browserPanel.scrollIntoView?.({block:'nearest'});
+    browserPanel.querySelector('summary').focus();
+  };
+  // Never carry a previous conversation's sharing indicator into a new one.
+  // Opening the panel checks live status without connecting a tab automatically.
+  let sharingSession,sharingClient;
+  window.addEventListener('message',event=>{
+    if(event.source!==window||event.origin!==location.origin||event.data?.type!=='sessions')return;
+    if(sharingSession===event.data.selected&&sharingClient===activeWorkspaceClient)return;
+    sharingSession=event.data.selected;
+    sharingClient=activeWorkspaceClient;
+    showSharing();
+  });
   const part=selector=>browserPanel.querySelector(selector), input=name=>part('[name="'+name+'"]');
   input('mode').onchange=()=>{
     part('[data-managed]').hidden=input('mode').value!=='launch';
@@ -1378,6 +1408,7 @@ else {
       const result=await client.request('/v1/browser',payload,25000);
       if(!current())return;
       if(result.error)throw new Error(result.error);
+      if(typeof result.connected==='boolean')showSharing(result);
       if(result.staged){binding=result.binding;input('upload').value='';status.textContent='Staged for one approved upload · '+result.staged;return;}
       if(typeof result.preview_text==='string'){
         const preview=part('[data-preview-text]');
@@ -1406,7 +1437,7 @@ else {
         result.checkWindow?'Disconnected. Check whether the window closed.':
         result.offline?'Browser unavailable. Disconnect and try again.':
         !binding?'Disconnected':(result.connected?'Connected':'Choose a tab to share')+' · '+(result.managed?'Managed':'Existing')+' · '+(result.engine==='bing'?'Bing':'Google')+' · 127.0.0.1:'+result.port;
-    }catch(error){if(current())status.textContent=error.message;}
+    }catch(error){if(current()){showSharing();status.textContent=error.message;}}
     finally{
       if(current())part('fieldset').disabled=false;
       else if(request===browserRequest)resetBrowserPanel();
