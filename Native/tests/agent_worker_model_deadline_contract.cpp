@@ -39,17 +39,24 @@ void coding_workflow_contract(){
     check(false,true,false);
     check(false,false,true);
     const auto full=check(true,true,true);
-    require(context_digest(full)=="a983be9c460430f3dcd1d622a87937e541d176ae2579d9c0cf2948087146dde6","Full workflow must preserve its original UTF-8 bytes");
+    require(full.find("Follow next_offset")!=std::string::npos,"Retain document paging guidance");
+#ifdef _WIN32
+    require(full.find("Respect no-popup requirements")!=std::string::npos,"Retain Windows process guidance");
+    constexpr auto expected="d3fd263977c2990900b9c31b5887779d07da81301264e64e112b89161be8a707";
+#else
+    constexpr auto expected="798d282ea4129a9a7d52814d76c0d1205063d2c823d843d0b46715d6cf0e14cc";
+#endif
+    require(context_digest(full)==expected,"Full workflow must preserve its platform-specific UTF-8 bytes");
 }
 constexpr auto fixture_root_timeout=20s;
-enum class Outcome { request_timeout, root_clipped_timeout, root_clipped_native_timeout, input_limit, other_bad_request };
+enum class Outcome { request_timeout, root_clipped_timeout, root_clipped_native_timeout, input_limit, other_bad_request, invalid_action };
 class FailingProvider final:public AgentModelGateway {
 public:
     FailingProvider(Outcome outcome,bool process_only):outcome_(outcome),process_only_(process_only){}
     std::atomic<unsigned> calls=0;
     std::atomic<bool> observed_restricted_workflow=false;
     ModelCompletion complete(const ChatProviderConfig& config,const ModelRequest& request,
-        ChatCompletionStream::Sink,std::stop_token cancel)override{
+        ChatCompletionStream::Sink sink,std::stop_token cancel)override{
         ++calls;
         const auto system=std::find_if(request.messages.begin(),request.messages.end(),[](const auto& message){return message.role==MessageRole::system;});
         if(system!=request.messages.end()){
@@ -64,6 +71,10 @@ public:
                 instructions.find("search_files")==std::string::npos&&
                 instructions.find("apply_patch")==std::string::npos&&
                 instructions.find("edit_file")==std::string::npos;
+        }
+        if(outcome_==Outcome::invalid_action){
+            sink({"agent.invalid_proposal",R"({"shape":"syntax","transport":"document"})"});
+            throw ModelProtocolError("Invalid action line");
         }
         if(outcome_==Outcome::root_clipped_native_timeout){
             require(config.deadline>0ms&&config.deadline<=fixture_root_timeout&&!cancel.stop_requested(),
@@ -430,7 +441,7 @@ int main(int argc,char** argv){
             AgentDefinitionStore(store).apply("agents:\n  - id: deadline.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the provider outcome.\n    tools: []\n  - id: process.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Observe the process-only provider outcome.\n    tools: [run_process]\n  - id: list.fixture\n    mode: primary\n    placement: process\n    model_id: deadline-fixture\n    instructions: Inspect the selected workspace root.\n    tools: [list_files]\n");
             const auto image=ForegroundProcess::bind_executable(argv[3]);
             for(const auto outcome:{Outcome::request_timeout,Outcome::root_clipped_timeout,Outcome::root_clipped_native_timeout,
-                                   Outcome::input_limit,Outcome::other_bad_request}){
+                                   Outcome::input_limit,Outcome::other_bad_request,Outcome::invalid_action}){
                 std::string label;
                 switch(outcome){
                 case Outcome::request_timeout:label="request-timeout";break;
@@ -438,6 +449,7 @@ int main(int argc,char** argv){
                 case Outcome::root_clipped_native_timeout:label="root-clipped-native-timeout";break;
                 case Outcome::input_limit:label="input-limit";break;
                 case Outcome::other_bad_request:label="other-bad-request";break;
+                case Outcome::invalid_action:label="invalid-action";break;
                 }
                 auto run_settings=settings;
                 if(outcome==Outcome::request_timeout)run_settings.provider.deadline=5s;
@@ -472,6 +484,11 @@ int main(int argc,char** argv){
                 require(gateway->calls==1&&store.root_budget(root).get().model_calls_reserved==1,"Provider failure must not replay or refund its dispatched model call");
                 require(store.run_history(root).get().size()==1&&store.operations(root).get().empty(),"Provider failure must not fabricate an assistant answer or tool effect");
                 const auto cause=find("worker.model.uncertain");
+                if(outcome==Outcome::invalid_action){
+                    require(count("agent.invalid_proposal")==1&&count("model.provider_error")==1&&
+                        Json::parse(find("model.provider_error")->json).at("code")=="chat_action_fields_invalid",
+                        "Adapter diagnostics must preserve the original protocol error");
+                }
                 const bool native_timeout=outcome==Outcome::root_clipped_native_timeout;
                 const bool timed_out=outcome==Outcome::request_timeout||outcome==Outcome::root_clipped_timeout||native_timeout;
                 const auto reason=timed_out?"deadline":"provider_failure";

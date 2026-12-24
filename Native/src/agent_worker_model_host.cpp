@@ -123,7 +123,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                     receipt.contains("request_id")&&receipt["request_id"].is_string()&&
                     !receipt["request_id"].get_ref<const std::string&>().empty();
             }
-            store_.record_agent_worker_model_event(claim,event.kind,event.json).get();sink(event);
+            store_.record_agent_worker_model_event(claim,event.kind,event.json).get();
+            if(event.kind.starts_with("model."))sink(event);
         },linked.get_token());
         if(projected&&std::any_of(response.tool_calls.begin(),response.tool_calls.end(),
             [](const auto& call){return call.name=="inspect_plan";}))

@@ -4193,9 +4193,13 @@ AgentWorkerJournalValue Repository::read_agent_worker_journal(const AgentWorkerL
     tx.commit();return result;
 }
 Event Repository::record_agent_worker_model_event(const AgentWorkerModelClaimSpec& spec,const std::string& kind,const std::string& json){
-    identifier(kind);if(!kind.starts_with("model.")||kind.size()>64)throw std::invalid_argument("Worker model event kind differs");(void)object_json(json);auto& db=impl_->database;Transaction tx(db);
+    const bool diagnostic=kind=="agent.invalid_proposal"||kind=="agent.empty_stream"||kind=="agent.empty_document";
+    identifier(kind);if((!diagnostic&&!kind.starts_with("model."))||kind.size()>64)throw std::invalid_argument("Worker model event kind differs");(void)object_json(json);auto& db=impl_->database;Transaction tx(db);
     const auto claim=read_worker_claim(db,spec.root_run_id,spec.attempt_id);if(worker_claim_spec_json(claim.spec)!=worker_claim_spec_json(spec)||claim.state!="dispatching")throw Conflict("Model event has no live captured dispatch");
     const auto lease=read_worker_lease(db,spec.generation);worker_current_scope(*this,db,lease.spec);
+    // Adapter diagnostics are journal-only. They must not consume a worker
+    // acknowledgement ordinal or mask the provider's protocol exception.
+    if(diagnostic){auto event=impl_->event(spec.owner_run_id,kind,json);tx.commit();return event;}
     const auto ordinal=integer(db.execute("SELECT count(*) FROM information WHERE category='native-agent-worker-model-events' AND json_extract(payload,'$.spec.root_run_id')=? AND json_extract(payload,'$.spec.attempt_id')=?",{spec.root_run_id,spec.attempt_id}).rows.at(0).at(0));const auto key=worker_event_key(spec.root_run_id,spec.attempt_id,ordinal);
     const auto event=impl_->event(spec.owner_run_id,kind,json);const auto receipt=Json{{"version",1},{"spec",worker_claim_spec_json(spec)},{"ordinal",ordinal},{"event_sequence",event.sequence}}.dump();
     changed_one(db.execute("INSERT INTO information(category,id,payload) VALUES(?,?,?)",{std::string(worker_event_category),key,receipt}));tx.commit();return event;
