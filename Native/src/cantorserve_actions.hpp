@@ -3960,7 +3960,26 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                     "Use only relevant host labels and login names. Never request keys, credentials or whole config files. "
                     "Do not guess addresses. Ask for clarification if matches are ambiguous. "
                     "Skip discovery when the user supplied the exact destinations or prohibited lookup.";
-                if(offers("powershell")){
+                // Use the shape only to select guidance. Never infer or
+                // authorize a destination from a token in the prompt.
+                bool named_host=false;
+                for(std::size_t pos=0;pos<intent.size();){
+                    constexpr auto chars="abcdefghijklmnopqrstuvwxyz0123456789.-";
+                    pos=intent.find_first_of(chars,pos);
+                    if(pos==intent.npos)break;
+                    const auto end=intent.find_first_not_of(chars,pos);
+                    auto word=std::string_view(intent).substr(pos,end-pos);
+                    while(word.ends_with('.'))word.remove_suffix(1);
+                    if(word.find_first_of(".-")!=word.npos && word.find_first_of("0123456789")!=word.npos &&
+                       !word.starts_with('-') && !word.starts_with('.')){named_host=true;break;}
+                    pos=end;
+                }
+                if(named_host){
+                    process_hint+="\nFor an explicit SSH destination use that exact name directly. "
+                        "Do not enumerate aliases for a known host. Substitute the supplied destination "
+                        "and the requested noninteractive command in this example:\n"
+                        R"(ACTION {"tool":"run_process","arguments":{"profile":"ssh","arguments":["DESTINATION","COMMAND"]}})";
+                }else if(offers("powershell")){
                     const auto lookup=Json{
                         {"tool","run_process"},
                         {"arguments",{{"profile","powershell"},{"arguments",Json::array({
@@ -5057,7 +5076,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 if(remote_client){
                     wire.messages.front().content+=
                         "\nFor requested read-only remote checks, use configured Host labels and their associated User fields "
-                        "as evidence. Recognize conventional place initials in host prefixes and provider names in login names. "
+                        "as evidence. A filtered listing cannot establish whether other fields such as HostName exist. "
+                        "A connection timeout does not establish a configuration or authentication failure. "
+                        "Recognize conventional place initials in host prefixes and provider names in login names. "
                         "When one configured alias clearly fits, propose the read-only check on that alias now. "
                         "The command approval itself lets the user verify the destination. Do not request a separate confirmation. "
                         "If multiple matches compete or none fits, defer that target and ask only after checking the clear matches. "

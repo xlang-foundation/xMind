@@ -44,6 +44,17 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
         {
+            ModelRequest remote;
+            remote.tools={{"run_process","process",R"({"properties":{"profile":{"enum":["ssh","powershell"]},"arguments":{}}})"}};
+            remote.messages={{MessageRole::system,"Remote checks"},{MessageRole::user,"Verify the host via SSH on build-west-07"}};
+            const auto direct=cantorserve::text_actions(remote).messages.back().content;
+            require(direct.find("Select-String")==direct.npos && direct.find("DESTINATION")!=direct.npos,
+                    "Explicit hosts should not get a verbatim discovery command");
+            remote.messages.back().content="Check the western node via SSH";
+            require(cantorserve::text_actions(remote).messages.back().content.find("Select-String")!=std::string::npos,
+                    "Keep lookup available for informal names");
+        }
+        {
             ModelRequest pages;
             pages.tools={{"read_file","read","{}"}};
             pages.messages={{MessageRole::system,"Read files"},{MessageRole::user,"Read docs/guide.md completely"},
