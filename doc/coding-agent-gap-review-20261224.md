@@ -4,6 +4,10 @@
 
 Scope covers the local OSS backend, CLI, browser and VS Code. This review compared the specification with the native tools, build targets, client sources and published evidence. It did not assess private Nexus features. A missing first-party tool can still be supplied by a configured external peer.
 
+## Windows follow-up
+
+The [P0 evidence](evidence/windows-p0-coding-20261224.md) records one uncoached GPT-OSS-120B repair, independent test checks, bounded empty-response recovery and a real process-tree timeout. The original review below preserves the baseline and broader acceptance targets.
+
 ## Order of work
 
 | Priority and gate | Current evidence | Next acceptance check |
