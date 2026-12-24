@@ -53,6 +53,9 @@ int main(int argc,char** argv) {
             require(j["configured"]=="configured actual fixture" && j["inherited"]==false,"Child environment must be explicit and exclude backend secrets");
             require(j["systemDrive"]==expected_drive,"Native children must receive the actual OS SystemDrive, independently of an untrusted parent value");
             require(j["os"]=="Windows_NT","Native child must see Windows path semantics");
+            wchar_t account[32768]{};DWORD count=static_cast<DWORD>(std::size(account));
+            require(GetUserNameW(account,&count)&&count>1&&j["username"]==utf8(std::filesystem::path(account)),
+                    "Managed child username must match its Windows account");
             require(file(directory/"normal.txt")=="actual child effect","Normal child must perform actual file effect");
             require(j["publishedDirectory"]=="published child directory","An owned process must be able to publish its own child directory by rename");
             require(result.stderr_bytes=="stderr 🌍" && observed_out==result.stdout_bytes && observed_err==result.stderr_bytes,"Both channels and observer bytes must survive exactly");

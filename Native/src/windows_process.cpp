@@ -109,6 +109,11 @@ std::vector<wchar_t> environment(const ProcessConfiguration& config) {
     // This launcher runs native Windows processes. PowerShell and build
     // scripts use the standard OS variable to select Windows path rules.
     entries[L"OS"]=L"Windows_NT";
+    // A GUI host may have no USERNAME. Use the account running the child
+    // instead of trusting an arbitrary value from the parent environment.
+    DWORD account_size=static_cast<DWORD>(buffer.size());
+    if(GetUserNameW(buffer.data(),&account_size)&&account_size>1)
+        entries[L"USERNAME"]=std::wstring(buffer.data(),account_size-1);
     const auto t=GetTempPathW(static_cast<DWORD>(buffer.size()),buffer.data());if(!t || t>=buffer.size())fail("Cannot obtain process temporary directory");
     entries[L"TEMP"]=std::wstring(buffer.data(),t);entries[L"TMP"]=entries[L"TEMP"];
     // Keep the child environment useful for ordinary workspace builds while

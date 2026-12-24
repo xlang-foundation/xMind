@@ -11,7 +11,7 @@ if(mode==='module-path') {
   writeFileSync(marker,'actual child effect');
   process.stdout.write(JSON.stringify({args,cwd:process.cwd(),configured:process.env.XMIND_PROCESS_FIXTURE,
     publishedDirectory:readFileSync(published+'/cache.txt','utf8'),
-    systemDrive:process.env.SystemDrive,os:process.env.OS,
+    systemDrive:process.env.SystemDrive,os:process.env.OS,username:process.env.USERNAME,
     inherited:!!(process.env.XMIND_AUTH_TOKEN||process.env.XMIND_API_KEY||process.env.XMIND_PARENT_ONLY)}));
   process.stderr.write('stderr 🌍');
 } else if(mode==='bytes') {
