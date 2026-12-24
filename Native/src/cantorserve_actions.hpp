@@ -2463,7 +2463,8 @@ inline std::optional<NavigationChoices> focus_navigation(ModelRequest& request){
     // A mandatory planning step has no file tools and cannot enter discovery.
     std::erase_if(opening.tools,[](const auto& t){return t.name=="update_plan";});
     bool feature=false;
-    if(!focus_repair_discovery(opening,true,&feature)||!feature)return {};
+    if(!focus_repair_discovery(opening,true,&feature))return {};
+    if(!feature&&!std::ranges::any_of(request.tools,[](const auto& t){return t.name=="run_process";}))return {};
     NavigationChoices choices;
     bool partial=false;
     std::set<std::string> ids;
@@ -3193,7 +3194,7 @@ inline std::optional<RepairPages> focus_navigation_edit(ModelRequest& request){
 inline std::optional<RepairPages> focus_repair_pages(ModelRequest& request,RepairIntent intent=RepairIntent::recover){
     if(auto named=focus_insertion(request,intent))return named;
     if(auto named=focus_named_test_edit(request,intent))return named;
-    if(intent==RepairIntent::recover){
+    if(intent==RepairIntent::recover||intent==RepairIntent::inspect){
         if(auto selected=focus_navigation_edit(request))return selected;
     }
     const auto& history=request.messages;

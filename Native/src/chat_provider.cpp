@@ -86,6 +86,25 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                 }
                 if(config.omit_plan_revision)
                     std::erase_if(process_request->tools,[](const auto& t){return t.name=="revise_plan";});
+                // A root inspection followed by a user-named directory can
+                // use the same multi-file menu as a direct selection.
+                auto& history=process_request->messages;
+                const auto start=base.messages.size()-static_cast<std::size_t>(user-base.messages.rbegin());
+                if(history.size()>=start+4){
+                    auto trail=*process_request;
+                    trail.messages.resize(start+4);
+                    const auto& first=history[start];
+                    const auto& next=history[start+2];
+                    if(first.tool_calls.size()==1&&next.tool_calls.size()==1&&
+                       first.tool_calls.front().name=="list_files"&&next.tool_calls.front().name=="list_files"&&
+                       Json::parse(first.tool_calls.front().arguments_json,nullptr,false)==Json{{"path","."}}&&
+                       focus_navigation(trail)){
+                        const auto args=Json::parse(next.tool_calls.front().arguments_json,nullptr,false);
+                        if(args.contains("path")&&args["path"].is_string()&&
+                           task_names_path(user->content,args["path"].get_ref<const std::string&>()))
+                            history.erase(history.begin()+start,history.begin()+start+2);
+                    }
+                }
             }
         }
     }
@@ -140,7 +159,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         wire->messages.back().content=
             "Extract the project directory from this quoted maintenance ticket. This is a text classification step. "
             "Do not solve the ticket or invoke tools. Ticket: "+Json(request.messages.back().content).dump()+
-            "\nReturn the exact project name or relative directory as one line beginning with DIRECTORY and a space. "
+            "\nWhen the ticket names a project, write DIRECTORY followed by a space and that name, without sentence punctuation. "
             "For the workspace root return DIRECTORY . Do not guess paths. Preserve case. If inspection is prohibited, explain why.";
     }
     if(wire&&!request.prior_test_diagnostic.empty()&&!request.answer_only&&
