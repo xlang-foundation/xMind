@@ -1,3 +1,4 @@
+#include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/model_provider.hpp"
 #include "agentflow/responses_stream.hpp"
 #include "agentflow/anthropic_stream.hpp"
@@ -62,6 +63,27 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                task.find("remote")==task.npos&&task.find("ssh")==task.npos&&task.find("browser")==task.npos&&
                task.find("first run")==task.npos&&task.find("first read")==task.npos&&task.find("do not")==task.npos){
                 process_request=base;
+                // Only replace our own byte-exact generated workflow. Keep
+                // custom system policy, user text and repository guidance.
+                if(process_request->messages.front().role==MessageRole::system){
+                    auto& system=process_request->messages.front().content;
+                    const auto offers=[&](std::string_view name){
+                        return std::ranges::any_of(base.tools,[&](const auto& t){return t.name==name;});
+                    };
+                    for(bool multiple:{true,false}){
+                        std::string workflow;
+                        append_native_coding_workflow(workflow,offers("search_files"),offers("apply_patch"),offers("edit_file"),multiple);
+                        const auto pos=system.find(workflow);
+                        if(pos==std::string::npos)continue;
+                        system.replace(pos,workflow.size(),
+                            "\nYou are a code reviewer writing a plain text response. A separate operator handles each step "
+                            "and returns observations for review. Never call functions. Follow repository guidance. "
+                            "Preserve test inputs and assertions. Require approval before effects. Respect denials. "
+                            "Use registered programs directly and keep every process hidden. Protect credentials. "
+                            "Report results only from observed evidence.\n");
+                        break;
+                    }
+                }
                 if(config.omit_plan_revision)
                     std::erase_if(process_request->tools,[](const auto& t){return t.name=="revise_plan";});
             }
@@ -113,6 +135,14 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     const auto& offered=inspection?*inspection:request;
     auto wire=text_mode&&!inspection ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision,mode==Exchange::text_document)} : std::nullopt;
     if(inspection){wire=*inspection;wire->tools.clear();}
+    if(process_request&&inspection&&!navigation&&!pages&&!manifest&&listed.empty()&&
+       request.messages.back().role==MessageRole::user&&wire->tools.empty()){
+        wire->messages.back().content=
+            "Extract the project directory from this quoted maintenance ticket. This is a text classification step. "
+            "Do not solve the ticket or invoke tools. Ticket: "+Json(request.messages.back().content).dump()+
+            "\nReturn the exact project name or relative directory as one line beginning with DIRECTORY and a space. "
+            "For the workspace root return DIRECTORY . Do not guess paths. Preserve case. If inspection is prohibited, explain why.";
+    }
     if(wire&&!request.prior_test_diagnostic.empty()&&!request.answer_only&&
        wire->messages.size()>=2&&wire->messages.back().role==MessageRole::user){
         const auto artifacts=request.test_artifact_observation.empty()||navigation?std::string{}:
