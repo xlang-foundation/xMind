@@ -92,14 +92,16 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(!policy_.request_context){if(request.tools.size()!=tools_.size())throw Conflict("Worker changed its admitted model tool catalogue");for(std::size_t i=0;i<tools_.size();++i)if(request.tools[i].name!=tools_[i].name||request.tools[i].description!=tools_[i].description||request.tools[i].input_schema_json!=tools_[i].input_schema_json)throw Conflict("Worker changed its admitted model tool catalogue");}
     if(policy_.request_context&&encode_agent_model_request(policy_.request_context(linked.get_token()))!=encode_agent_model_request(request))throw Conflict("Worker request differs from backend guidance or history");
     auto selected=provider_;
+    selected.document_after_empty_stream=document_pending_;
+    document_pending_=false;
     selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
     const auto projected=after_empty_plan_inspection(selected,request);
     const ModelRequest& offered=projected?*projected:request;
-    const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(bytes)};check();store_.claim_agent_worker_model(claim).get();
+    const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(selected.document_after_empty_stream?"document:"+bytes:bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
-    bool provider_rejected_request=false,model_output_seen=false;
+    bool explicit_empty=false,provider_rejected_request=false,model_output_seen=false;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
@@ -110,12 +112,24 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         selected.idle_timeout=std::min(selected.idle_timeout,selected.deadline);
         // A generic gateway timeout needs a strictly earlier request deadline.
         // A typed WinHTTP operation timeout can also arrive under a root-clipped cap.
+        if(policy_.request_context&&lease_.owner_run_id==lease_.root_run_id){
+            const auto wall=store_.root_budget(lease_.root_run_id).get().spec.wall_limit_ms;
+            store_.append_event(lease_.owner_run_id,"agent.model_call_limits",
+                Json{{"attempt_id",attempt},{"remaining_ms",remaining.count()},{"run_ms",wall},
+                     {"deadline_ms",selected.deadline.count()},{"idle_ms",selected.idle_timeout.count()},
+                     {"response_format",selected.document_after_empty_stream?"json":"stream"}}.dump()).get();
+            check();
+        }
         independent_request_deadline=selected.deadline<remaining;
         response=gateway_->complete(selected,offered,[&](const ModelEvent& event){
             check();
             const bool content=event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning";
             if(content&&!first_token)first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
             model_output_seen|=content||event.kind=="model.finish"||event.kind=="model.usage"||event.kind=="model.done";
+            if(event.kind=="agent.empty_stream"){
+                explicit_empty=Json::parse(event.json,nullptr,false)==Json{{"content_field",true},{"content_state","empty"},
+                    {"message_field",false},{"auxiliary_output",false}};
+            }
             if(event.kind=="model.http_response"){
                 const auto receipt=Json::parse(event.json,nullptr,false);
                 // Status-only diagnostics do not prove a correlated rejection.
@@ -182,7 +196,12 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         }
         catch(const ModelProtocolError& error){
             code=AgentWorkerModelFailure::provider_failure;
-            // The worker rethrows after recording an uncertain outcome. Preserve
+            if(explicit_empty&&!first_token&&!request.recovery_read&&!selected.document_after_empty_stream&&
+               policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
+               model_protocol_diagnostic(error)=="chat_content_missing"&&!linked.stop_requested()&&
+               std::chrono::steady_clock::now()<deadline_)
+                code=AgentWorkerModelFailure::recoverable_empty_stream;
+            // Preserve
             // only the allowlisted category, never provider text or tool inputs.
             try{store_.record_agent_worker_model_event(claim,"model.provider_error",
                 Json{{"code",std::string(model_protocol_diagnostic(error))}}.dump()).get();}catch(...){}
@@ -196,6 +215,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         bool rejected=false;
         try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details,availability).get().state=="rejected";}
         catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}
+        if(code==AgentWorkerModelFailure::recoverable_empty_stream&&rejected){
+            document_pending_=true;
+            throw AgentWorkerEmptyRetry();
+        }
         if(code==AgentWorkerModelFailure::recoverable_chat_input_limit&&rejected)throw AgentWorkerChatInputRetry();
         std::rethrow_exception(failure);
     }

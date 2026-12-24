@@ -39,12 +39,13 @@ void coding_workflow_contract(){
     check(false,true,false);
     check(false,false,true);
     const auto full=check(true,true,true);
+    require(full.find("preserve failing inputs, assertions and test discovery")!=std::string::npos,"Repairs must retain regression coverage");
     require(full.find("Follow next_offset")!=std::string::npos,"Retain document paging guidance");
 #ifdef _WIN32
     require(full.find("Respect no-popup requirements")!=std::string::npos,"Retain Windows process guidance");
-    constexpr auto expected="d3fd263977c2990900b9c31b5887779d07da81301264e64e112b89161be8a707";
+    constexpr auto expected="e22ee8e457d1bc2900d211aa0cd9af34a27cd3585f38dacd70be1e7ba445573b";
 #else
-    constexpr auto expected="798d282ea4129a9a7d52814d76c0d1205063d2c823d843d0b46715d6cf0e14cc";
+    constexpr auto expected="8130aa9b9ebcf9429c377fce4785eb15345440f5860d41ddf30525e043419ba8";
 #endif
     require(context_digest(full)==expected,"Full workflow must preserve its platform-specific UTF-8 bytes");
 }
@@ -422,6 +423,78 @@ void placement_switch_contract(PersistenceService& store,const AgentSettings& se
     require(first!=second&&gateway->calls==2,"Two consecutive turns must use distinct supervised generations under one owner");
 }
 }
+
+class EmptyReplyProvider final:public AgentModelGateway {
+public:
+    explicit EmptyReplyProvider(std::string scenario):mode(std::move(scenario)){}
+    std::string mode;
+    std::atomic<unsigned> calls=0;
+    ModelCompletion complete(const ChatProviderConfig& config,const ModelRequest& request,
+        ChatCompletionStream::Sink sink,std::stop_token)override{
+        const auto turn=++calls;
+        if(mode=="after"&&turn==1)
+            return {"","","tool_calls","{}",{{"write-once","create_file",R"({"path":"once.txt","content":"once"})"}},"[]"};
+        const auto first=mode=="after"?2u:1u;
+        if(mode=="after")require(request.messages.back().role==MessageRole::tool&&
+            request.messages.back().tool_call_id=="write-once","Recovery lost the approved result");
+        require(config.document_after_empty_stream==(turn>first),"Document mode must require an empty stream");
+        if(turn==first||mode=="twice"){
+            sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
+            sink({"model.http_first_body","{}"});
+            if(mode=="partial")sink({"model.text",R"({"text":"partial"})"});
+            sink({"agent.empty_stream",R"({"auxiliary_output":false,"content_field":true,"content_state":"empty","message_field":false})"});
+            throw ModelProtocolError("Empty text action response");
+        }
+        return {"Finished.","","stop","{}",{},"[]"};
+    }
+    ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Unexpected count");
+    }
+    ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{
+        throw std::logic_error("Unexpected compact");
+    }
+};
+void empty_reply_contract(PersistenceService& store,AgentSettings settings,
+    const std::shared_ptr<const BoundProcessExecutable>& image){
+    // Inject the gateway, never contact the public endpoint.
+    settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
+    settings.provider.model="gpt-oss-120b-4080x2";
+    for(const std::string mode:{"before","after","twice","partial"}){
+        const auto root="empty-"+mode,session=root+"-session";
+        const auto gateway=std::make_shared<EmptyReplyProvider>(mode);
+        store.create_session(session,"Empty model reply").get();
+        ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
+            return make_agent_worker_coding_executor(actual,captured,image,gateway);
+        });
+        service.submit(root,session,"Perform the selected task.");
+        const auto until=std::chrono::steady_clock::now()+10s;
+        while(!service.idle()&&std::chrono::steady_clock::now()<until){
+            for(const auto& op:store.operations(root).get())if(op.state==OperationState::awaiting_approval){
+                require(mode=="after"&&op.spec.tool=="create_file","Unexpected operation");
+                store.decide_operation(op.id,OperationDecision::allow,"fixture-controller").get();
+            }
+            std::this_thread::sleep_for(5ms);
+        }
+        const auto events=store.events(root).get();
+        const auto expected=mode=="after"?3:mode=="partial"?1:2;
+        const auto success=mode=="before"||mode=="after";
+        if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){
+            std::cerr<<mode<<" calls "<<gateway->calls<<std::endl;
+            for(const auto& e:events)std::cerr<<e.kind<<" ";
+            throw std::runtime_error("Unexpected empty response outcome");
+        }
+        require(service.idle()&&service.healthy()&&store.root_budget(root).get().model_calls_reserved==expected,
+                "Every request needs a distinct funded attempt and a terminal worker");
+        require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.model.rejected";})==
+                (mode=="partial"?0:1),"Only a proven empty response may recover once");
+        require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_call_limits";})==expected,
+                "Each attempt must publish its own clock");
+        const auto ops=store.operations(root).get();
+        require(mode=="after"?(ops.size()==1&&ops.front().state==OperationState::succeeded):ops.empty(),
+                "Recovery must not replay an approved effect");
+    }
+}
+
 int main(int argc,char** argv){
     if(argc!=4)return 2;
     const auto parent=std::filesystem::canonical(std::filesystem::current_path());
@@ -535,6 +608,7 @@ int main(int argc,char** argv){
             });
             read_feedback_contract(store,settings,image);
             placement_switch_contract(store,settings,image);
+            empty_reply_contract(store,settings,image);
             store.close();
         }
         require(std::filesystem::canonical(directory).parent_path()==parent&&directory.filename().string().starts_with("model-deadline-"),"Fixture cleanup escaped its build directory");

@@ -228,8 +228,13 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     // authorize execution. This provider adapter never invokes a tool.
     return result;
 }
+bool supports_empty_stream_recovery(const ChatProviderConfig& config,const ModelRequest& request){
+    return cantorserve::document_retry_supported(config,request);
+}
 ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel){
+    if(config.document_after_empty_stream)
+        return chat_request(config,request,bearer,std::move(sink),cancel,cantorserve::detail::Exchange::text_document);
     return chat_request(config,request,bearer,std::move(sink),cancel,std::nullopt);
 }
 ModelCompletion cantorserve::follow_recovered_tool(const ChatProviderConfig& config,const ModelRequest& request,

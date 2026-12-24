@@ -77,8 +77,29 @@ public:
             // Never start a foreground command whose requested window cannot
             // fit before owner cancellation. Approval may consume that window.
             const bool foreground=!args.contains("background")||args.at("background")==false;
-            const auto required=foreground&&timeout!=args.end()&&timeout->is_number_integer()&&*timeout>0&&*timeout<=INT32_MAX
+            auto required=foreground&&timeout!=args.end()&&timeout->is_number_integer()&&*timeout>0&&*timeout<=INT32_MAX
                 ?std::chrono::milliseconds(timeout->get<std::int64_t>()) : std::chrono::milliseconds::zero();
+            // Omission normally selects the profile maximum. Bound that default
+            // before approval so the approved timeout also fits the root, even
+            // when the profile maximum equals the entire turn. Never shorten
+            // an explicit timeout or change background service lifetimes.
+            std::string effective=call.arguments_json;
+            if(foreground&&timeout==args.end()&&profile!=args.end()&&profile->is_string()){
+                const auto& profiles=owner_.process->profiles();
+                const auto binding=std::find_if(profiles.begin(),profiles.end(),[&](const auto& p){return p.id==profile->get_ref<const std::string&>();});
+                if(binding!=profiles.end()){
+                    const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(
+                        owner_.deadline-std::chrono::steady_clock::now())-std::chrono::seconds(1);
+                    const auto review=std::min(owner_.approval_timeout,remaining/4);
+                    required=std::min(binding->max_timeout,remaining-review);
+                    if(required.count()<=0)return {false,R"({"error":{"code":"insufficient_run_time","message":"No command was dispatched. Report unfinished work."}})"};
+                    if(required<binding->max_timeout){
+                        auto bounded=args;
+                        bounded["timeout_ms"]=required.count();
+                        effective=bounded.dump();
+                    }
+                }
+            }
             const auto fits=[deadline=owner_.deadline,required]{
                 return deadline-std::chrono::steady_clock::now()>required+std::chrono::seconds(1);
             };
@@ -89,7 +110,7 @@ public:
             };
             const auto command_key=context_digest(Json{{"folder_id",call.folder_id},{"arguments",args}}.dump());
             {std::lock_guard lock(calls_mutex_);if(denied_commands_.contains(command_key))return command_denied();}
-            AgentProcessInvocation invocation;invocation.operation_id=operation_id();invocation.run_id=owner_.run_id;invocation.workspace_id=workspace_id_;invocation.workspace_revision=revision_;invocation.folder_id=call.folder_id;invocation.arguments_json=call.arguments_json;invocation.allow_background=owner_.allow_background;invocation.background_cancel=owner_.background_cancel;
+            AgentProcessInvocation invocation;invocation.operation_id=operation_id();invocation.run_id=owner_.run_id;invocation.workspace_id=workspace_id_;invocation.workspace_revision=revision_;invocation.folder_id=call.folder_id;invocation.arguments_json=std::move(effective);invocation.allow_background=owner_.allow_background;invocation.background_cancel=owner_.background_cancel;
             invocation.expires_unix_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()+owner_.approval_timeout.count();
             try{return {true,owner_.process->invoke(invocation,cancel,std::move(guidance))};}
             catch(const PermissionDenied&){std::lock_guard lock(calls_mutex_);denied_commands_.insert(command_key);return command_denied();}

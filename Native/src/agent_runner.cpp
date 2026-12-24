@@ -806,7 +806,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         std::vector<std::string> joined_process_notes;
         std::unique_ptr<ContextManager> context_manager;
         if(settings_.context)context_manager=std::make_unique<ContextManager>(journal_,context_journal_,*model_gateway_,provider,*settings_.context,message);
-        bool chat_input_recovered=false;
+        bool chat_input_recovered=false,empty_recovered=false;
         for(std::size_t turn=0;turn<settings_.max_turns;++turn) {
             cancelled(token);
             if(!leaf&&budget&&delegation_&&!delegation_->healthy())throw DelegationOutcomeUnrecorded("Native delegation owner is faulted");
@@ -887,6 +887,14 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 cancelled(token);journal_.append_event(id,event.kind,event.json).get();
                 if(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning")durable_output=true;
             },token);
+            }catch(const AgentWorkerEmptyRetry&){
+                if(empty_recovered||durable_output||!read_workspace_||!budget||!reservation)
+                    throw Conflict("Empty response recovery has no owned attempt");
+                attempt_finished=true;
+                request=prepare_workspace_window();
+                reservation=budget->reserve(id,ModelCallRole::parent,token);
+                empty_recovered=true;
+                continue;
             }catch(const AgentWorkerChatInputRetry&){
                 const auto policy=read_workspace_?read_workspace_->execution_policy_id():std::string{};
                 if((policy!="native.direct-agent"&&policy!="native.dynamic-plan")||chat_input_recovered||

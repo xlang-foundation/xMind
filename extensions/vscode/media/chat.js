@@ -95,6 +95,7 @@ function tickCallClock(now){
   if(limits){
     if(!currentCall.output&&limits.first_output_ms)fields.push('First output limit '+limits.first_output_ms/1000+'s');
     fields.push('Call limit '+limits.deadline_ms/1000+'s','Network idle limit '+limits.idle_ms/1000+'s');
+    fields.push('About '+Math.max(0,Math.ceil((limits.remaining_ms-elapsed)/1000))+'s left in turn');
     if(turnLimited(limits))fields.push('Limited by remaining turn time');
     // A transport heartbeat does not move either deadline. Never estimate
     // network idle time from sampled traffic or a disconnected event feed.
