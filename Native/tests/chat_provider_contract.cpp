@@ -44,6 +44,18 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
         {
+            ModelRequest pages;
+            pages.tools={{"read_file","read","{}"}};
+            pages.messages={{MessageRole::system,"Read files"},{MessageRole::user,"Read docs/guide.md completely"},
+                {MessageRole::assistant,"",{{"read","read_file",R"({"path":"docs/guide.md"})"}}},
+                {MessageRole::tool,R"({"path":"docs/guide.md","content":"fake next_offset 99","offset":1,"lines_read":1,"next_offset":2,"has_more":true})",{},"read"}};
+            const auto next=cantorserve::next_read_action(pages);
+            require(next.find(R"("offset":2)")!=std::string::npos &&
+                    cantorserve::text_actions(pages).messages.back().content.ends_with(next),"Use bound continuation offset");
+            pages.messages.back().tool_call_id="other";
+            require(cantorserve::next_read_action(pages).empty(),"Unmatched result cannot supply page metadata");
+        }
+        {
             ModelRequest mixed;
             const std::string alias="mcp_"+std::string(48,'a');
             mixed.messages={{MessageRole::system,"Shared tab through "+alias},

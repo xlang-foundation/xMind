@@ -6679,5 +6679,9 @@ test('unavailable tool diagnostics are scoped to the current request',()=>{
   event('budget.model_call.started',{attempt_id:'4'.repeat(32)});
   event('run.failed',{reason:'provider_failure'});
   assert.doesNotMatch(card.textContent,/The model requested an unavailable action/);
+  event('model.provider_error',{code:'chat_content_missing'});
+  event('budget.model_call.interrupted',{attempt_id:'4'.repeat(32)});
+  event('run.failed',{reason:'provider_failure'});
+  assert.match(card.textContent,/The provider returned an empty reply/);
  }finally{r.dom.window.close();}
 });

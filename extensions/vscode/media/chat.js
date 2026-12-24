@@ -718,11 +718,12 @@ function appendRunActivity(event){
     const current=!previous?.seq||!seq||seq>previous.seq;
     // Protocol events have no worker binding. Associate them only with
     // the active request in this run's ordered event stream.
-    const unavailable=event.kind==='model.provider_error'&&detail?.code==='chat_action_unavailable'&&
+    const protocolFact=event.kind==='model.provider_error'&&
+      ['chat_action_unavailable','chat_content_missing','chat_action_fields_invalid'].includes(detail?.code)&&
       seq&&previous?.seq&&previous.attempt&&!previous.closed&&
       (detail.attempt_id===undefined||attempt===previous.attempt)&&
       (detail.generation===undefined||detail.generation===previous.generation);
-    if(unavailable)fact={providerErrorCode:detail.code};
+    if(protocolFact)fact={providerErrorCode:detail.code,protocol:true};
     const matches=(!previous?.attempt||attempt===previous.attempt)&&
       (!previous?.generation||detail?.generation===previous.generation);
     const finished=event.kind==='budget.model_call.finished';
@@ -733,7 +734,7 @@ function appendRunActivity(event){
         Number.isSafeInteger(end)&&end>=previous.startedMs&&end<=253402300799999;
       modelRequestFacts.set(event.run_id,{...previous,seq,closed:true,startedMs:undefined,
         timing:timed?{end,elapsed:end-previous.startedMs}:undefined});
-    }else if(current&&(started||dispatch||event.kind==='model.http_response'||unavailable||(fact&&matches))){
+    }else if(current&&(started||dispatch||event.kind==='model.http_response'||protocolFact||(fact&&matches))){
       const binding=started?{attempt}:dispatch?{attempt,generation:workerBinding?detail.generation:undefined}:
         {attempt:previous?.attempt,generation:previous?.generation};
       modelRequestFacts.delete(event.run_id);
@@ -1388,6 +1389,7 @@ const streamFailureLabels=new Map([
   ['chat_provider_error_event','Provider error event'],['chat_event_invalid','Invalid stream event'],
   ['chat_stream_error','Provider stream error'],['chat_tool_truncated','Truncated tool call'],
   ['chat_tool_invalid','Invalid tool call'],['chat_action_unavailable','Unavailable action'],
+  ['chat_content_missing','Empty model reply'],
   ['chat_action_fields_invalid','Unexpected action fields'],['chat_action_field_ambiguous','Ambiguous action field'],
   ['chat_action_arguments_invalid','Invalid action arguments'],['chat_upstream_protocol_error','Upstream protocol error'],
   ['chat_rate_limit','Rate limit'],['chat_quota_exhausted','Quota exhausted'],
@@ -2209,6 +2211,7 @@ const chatStreamMessages=new Map([
   ['chat_event_invalid','The model stream contained an invalid event.'],
   ['chat_stream_error','The provider reported an error in the response stream.'],
   ['chat_action_unavailable','The model requested an unavailable action.'],
+  ['chat_content_missing','The provider returned an empty reply. No tool ran from that reply. Review earlier results before continuing.'],
   ['chat_action_fields_invalid','The proposed action included unexpected fields.'],
   ['chat_action_field_ambiguous','The proposed action included an unknown or ambiguous field.'],
   ['chat_action_arguments_invalid','The proposed action used an unexpected argument list.'],
@@ -2761,7 +2764,7 @@ function runFailure(data,runId,seq){
   }
   showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);
-  if(data?.reason==='provider_failure'&&observed?.providerErrorCode==='chat_action_unavailable'&&seq>observed.seq)
+  if(data?.reason==='provider_failure'&&observed?.protocol&&seq>observed.seq)
     data={reason:'model_protocol_error',protocol_error_code:observed.providerErrorCode};
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
