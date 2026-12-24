@@ -59,7 +59,10 @@ public:
         }
         if(!ready)return {false,R"({"error":{"code":"repository_instructions_required","message":"No requested action or approval proposal occurred. Updated repository or skill guidance will be supplied in the next model request; reconsider this call using it."}})"};
         if(call.tool_name=="run_process"){
-            const auto profile=args.find("profile"),arguments=args.find("arguments");
+            const auto profile=args.find("profile"),arguments=args.find("arguments"),timeout=args.find("timeout_ms");
+            const auto timeout_limit=[](std::int64_t ms){
+                return AgentProcessToolResult{false,Json{{"error",{{"code","process_timeout_exceeded"},{"message","No command was dispatched. Choose timeout_ms at or below max_timeout_ms for this registered profile, or omit timeout_ms to use that maximum."},{"max_timeout_ms",ms}}}}.dump()};
+            };
             if(profile!=args.end()&&profile->is_string()&&arguments!=args.end()&&
                arguments->is_array()&&!arguments->empty()&&arguments->front().is_string()){
                 const auto& profiles=owner_.process->profiles();
@@ -67,10 +70,12 @@ public:
                 const auto binding=std::find_if(profiles.begin(),profiles.end(),[&](const auto& candidate){return candidate.id==profile_id;});
                 if(binding!=profiles.end()&&detail::repeats_powershell_command_option(*binding,arguments->front().get_ref<const std::string&>()))
                     return {false,detail::process_redundant_command_option_json};
+                // Report an invalid profile request before the transient turn budget.
+                if(binding!=profiles.end()&&timeout!=args.end()&&timeout->is_number_integer()&&*timeout>binding->max_timeout.count())
+                    return timeout_limit(binding->max_timeout.count());
             }
             // Never start a foreground command whose requested window cannot
             // fit before owner cancellation. Approval may consume that window.
-            const auto timeout=args.find("timeout_ms");
             const bool foreground=!args.contains("background")||args.at("background")==false;
             const auto required=foreground&&timeout!=args.end()&&timeout->is_number_integer()&&*timeout>0&&*timeout<=INT32_MAX
                 ?std::chrono::milliseconds(timeout->get<std::int64_t>()) : std::chrono::milliseconds::zero();
@@ -88,7 +93,7 @@ public:
             invocation.expires_unix_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()+owner_.approval_timeout.count();
             try{return {true,owner_.process->invoke(invocation,cancel,std::move(guidance))};}
             catch(const PermissionDenied&){std::lock_guard lock(calls_mutex_);denied_commands_.insert(command_key);return command_denied();}
-            catch(const ProcessTimeoutLimitExceeded& error){return {false,Json{{"error",{{"code","process_timeout_exceeded"},{"message","No command was dispatched. Choose timeout_ms at or below max_timeout_ms for this registered profile, or omit timeout_ms to use that maximum."},{"max_timeout_ms",error.max_timeout_ms}}}}.dump()};}
+            catch(const ProcessTimeoutLimitExceeded& error){return timeout_limit(error.max_timeout_ms);}
         }
         if(owner_.before_effect){if(!args.contains("job_id")||!args.at("job_id").is_string())throw std::invalid_argument("Process control requires a captured job ID");owner_.before_effect(call,args.at("job_id").get<std::string>(),cancel);}
         auto result=call.tool_name=="wait_process"?owner_.process->wait(owner_.run_id,call.arguments_json,cancel):owner_.process->stop(owner_.run_id,call.arguments_json,cancel);

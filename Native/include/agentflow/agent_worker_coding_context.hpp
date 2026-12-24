@@ -31,6 +31,10 @@ public:
     AgentFileToolResult invoke(const AgentFileToolInvocation&,std::stop_token={})override;
     AgentProcessToolResult invoke(const AgentProcessToolInvocation&,std::stop_token={})override;
     bool join_processes(const std::string& attempt,std::stop_token={})override;
+    void drain_process_dispatch(AgentWorkerChannel::Deadline deadline){
+        if(processes_&&!processes_->drain_until(deadline))
+            throw AgentWorkerChannelTimeout("Waiting for the active process receipt during retirement");
+    }
     AgentRemoteToolResult invoke(const AgentRemoteToolInvocation&,std::stop_token={})override;
     AgentCallableToolResult invoke(const AgentCallableInvocation&,std::stop_token={})override;
     std::vector<std::string> tool_names(std::stop_token={})override;

@@ -75,5 +75,8 @@ AgentWorkerCodingOwner::AgentWorkerCodingOwner(PersistenceService& store,AgentWo
     :impl_(std::make_unique<Impl>(store,std::move(lease),scope,std::move(owner),std::move(policy),std::move(provider),std::move(identity),std::move(gateway),deadline,cancel,std::move(process_owner),std::move(remote_owner),std::move(callable_owner))){}
 AgentWorkerCodingOwner::~AgentWorkerCodingOwner()=default;
 bool AgentWorkerCodingOwner::outcome_unrecorded()const noexcept{return impl_->native_model->outcome_unrecorded();}
+void AgentWorkerCodingOwner::drain_process_dispatch(AgentWorkerChannel::Deadline deadline){
+    impl_->context.drain_process_dispatch(deadline);
+}
 NativeWorkerModelAccess AgentWorkerCodingOwner::native_model_access()const{return impl_->native_model->access();}
 }

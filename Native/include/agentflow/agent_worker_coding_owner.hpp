@@ -12,6 +12,7 @@ public:
     ~AgentWorkerCodingOwner();
     NativeWorkerModelAccess native_model_access()const;
     bool outcome_unrecorded()const noexcept;
+    void drain_process_dispatch(AgentWorkerChannel::Deadline);
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };

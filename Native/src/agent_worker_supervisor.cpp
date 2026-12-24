@@ -97,6 +97,9 @@ AgentWorkerTerminalObservation AgentWorkerSupervisor::drain_terminal(RunState ou
     const std::set<std::string> failures{"deadline","provider_failure","worker_exit","dispatch_error"};
     if(!((outcome==RunState::cancelled&&reason=="cancelled")||(outcome==RunState::failed&&failures.contains(reason))))throw std::invalid_argument("Invalid worker terminal observation");
     impl_->draining=true;
+    // The process executor runs in the backend. Worker exit alone cannot
+    // prove that cancellation has drained the job and recorded its outcome.
+    if(impl_->coding_owner)impl_->coding_owner->drain_process_dispatch(deadline);
     if(impl_->control)return drain_and_terminate_agent_worker(impl_->store,*impl_->worker,*impl_->control,impl_->lease,outcome,reason,deadline);
     // Failed startup can precede RPC construction. Revalidate authority, close
     // only this retained channel, observe exact exit, then persist retirement.
@@ -125,7 +128,9 @@ AgentWorkerTerminalObservation AgentWorkerSupervisor::drain_planning_terminal(Ru
         (void)impl_->store.read_agent_worker_journal(impl_->lease,{AgentWorkerJournalReadKind::run,impl_->lease.owner_run_id}).get();
         if(active.state!="open"||!impl_->store.dynamic_capabilities(impl_->lease.root_run_id).get().catalogue_finalized)throw Conflict("Planning terminal has no finalized active root");
     }else if(saved.state!="retired"||active.state!="closed"||impl_->store.run(impl_->lease.root_run_id).get().state!=outcome)throw Conflict("Planning terminal observation changed before shutdown");
-    impl_->draining=true;if(impl_->control)impl_->control->close();impl_->worker->channel().close();const auto exit=impl_->worker->wait(deadline);
+    impl_->draining=true;
+    if(impl_->coding_owner)impl_->coding_owner->drain_process_dispatch(deadline);
+    if(impl_->control)impl_->control->close();impl_->worker->channel().close();const auto exit=impl_->worker->wait(deadline);
     return {impl_->store.terminate_dynamic_agent_worker(impl_->lease,outcome,reason,segment,elapsed).get(),exit};
 }
 bool AgentWorkerSupervisor::outcome_unrecorded()const noexcept{return (impl_->owner&&impl_->owner->outcome_unrecorded())||(impl_->coding_owner&&impl_->coding_owner->outcome_unrecorded());}
