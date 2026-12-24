@@ -512,7 +512,92 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     }
 }
 
+
+namespace {
+constexpr auto tree_run="parent-exit-root";
+int tree_process(bool helper){
+    if(GetConsoleWindow())return 3;
+    if(helper){
+        std::ofstream out("helper.pid");
+        out<<GetCurrentProcessId()<<std::endl;
+        out.close();
+        Sleep(15000);
+        return 4;
+    }
+    wchar_t image[32768]{};
+    const auto length=GetModuleFileNameW(nullptr,image,32768);
+    if(!length||length>=32768)return 5;
+    std::wstring command=L"\""+std::wstring(image)+L"\" --owned-helper";
+    STARTUPINFOW startup{};
+    startup.cb=sizeof(startup);
+    startup.dwFlags=STARTF_USESHOWWINDOW;
+    startup.wShowWindow=SW_HIDE;
+    PROCESS_INFORMATION child{};
+    if(!CreateProcessW(image,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&child))return 6;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return 0;
+}
+class TreeProvider final:public AgentModelGateway {
+public:
+    std::atomic<unsigned> calls=0;
+    ModelCompletion complete(const ChatProviderConfig&,const ModelRequest&,ChatCompletionStream::Sink,std::stop_token)override{
+        ++calls;
+        return {"","","tool_calls","{}",{{"tree-once","run_process",
+            R"({"profile":"fixture-process","arguments":["--owned-parent"],"timeout_ms":2000})"}},"[]"};
+    }
+    ResponsesTokenCount count_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{throw std::logic_error("Unexpected count");}
+    ResponsesCompactionResult compact_context(const ChatProviderConfig&,const ModelRequest&,std::stop_token)override{throw std::logic_error("Unexpected compact");}
+};
+void check_tree_terminal(PersistenceService& store){
+    const auto ops=store.operations(tree_run).get();
+    require(ops.size()==1&&ops.front().state==OperationState::uncertain,"An interrupted tree must have one quarantined effect");
+    const auto data=Json::parse(ops.front().result_json);
+    require(data.at("exit_code")==0&&data.at("termination")=="timed_out"&&data.at("process_tree_retired")==true,
+        "Parent exit zero cannot establish success while its helper outlives the command");
+    const auto events=store.events(tree_run).get();
+    require(store.run(tree_run).get().state==RunState::failed&&
+        std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="run.failed";})==1,
+        "Command timeout must leave exactly one terminal failure");
+    const auto admitted=std::find_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.lease.admitted";});
+    require(admitted!=events.end(),"Missing worker lease");
+    const auto lease=store.agent_worker_lease(Json::parse(admitted->json).at("generation").get<std::string>()).get();
+    require(lease.state=="retired"&&observe_owner_exit(lease.spec.pid,lease.spec.creation_time,0).exited,
+        "Timed-out worker must exit before terminal acceptance");
+}
+void tree_contract(PersistenceService& store,AgentSettings settings,const std::shared_ptr<const BoundProcessExecutable>& image,
+    const std::filesystem::path& self){
+    settings.process_profiles.front().executable=self.string();
+    const auto gateway=std::make_shared<TreeProvider>();
+    store.create_session("tree-session","Parent exits before its helper").get();
+    ExecutionPlatform service(store,settings,1,2,[&](PersistenceService& actual,const AgentSettings& captured){
+        return make_agent_worker_coding_executor(actual,captured,image,gateway);
+    });
+    service.submit(tree_run,"tree-session","Exercise a process tree.");
+    const auto until=std::chrono::steady_clock::now()+10s;
+    HANDLE child=nullptr;
+    while(!service.idle()&&std::chrono::steady_clock::now()<until){
+        for(const auto& op:store.operations(tree_run).get())if(op.state==OperationState::awaiting_approval){
+            require(op.spec.tool=="run_process","Unexpected effect");
+            store.decide_operation(op.id,OperationDecision::allow,"fixture-controller").get();
+        }
+        DWORD pid=0;
+        if(!child&&std::ifstream(std::filesystem::u8path(*settings.workspace)/"helper.pid")>>pid)
+            child=OpenProcess(SYNCHRONIZE,FALSE,pid);
+        std::this_thread::sleep_for(10ms);
+    }
+    require(child!=nullptr,"Did not observe a running hidden descendant");
+    const auto state=WaitForSingleObject(child,0);
+    CloseHandle(child);
+    require(state==WAIT_OBJECT_0&&gateway->calls==1,"The helper must exit without model replay");
+    check_tree_terminal(store);
+    require(service.healthy()&&service.idle(),"Owner must drain the failed run without restart");
+}
+}
+
 int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])=="--owned-parent")return tree_process(false);
+    if(argc==2&&std::string_view(argv[1])=="--owned-helper")return tree_process(true);
     if(argc!=4)return 2;
     const auto parent=std::filesystem::canonical(std::filesystem::current_path());
     const auto directory=parent/("model-deadline-"+std::to_string(GetCurrentProcessId()));
@@ -626,7 +711,13 @@ int main(int argc,char** argv){
             read_feedback_contract(store,settings,image);
             placement_switch_contract(store,settings,image);
             empty_reply_contract(store,settings,image);
+            tree_contract(store,settings,image,std::filesystem::canonical(argv[0]));
             store.close();
+        }
+        {
+            PersistenceService reopened((directory/"state.sqlite").string(),{argv[1],argv[2]});
+            check_tree_terminal(reopened);
+            reopened.close();
         }
         require(std::filesystem::canonical(directory).parent_path()==parent&&directory.filename().string().starts_with("model-deadline-"),"Fixture cleanup escaped its build directory");
         std::filesystem::remove_all(directory);
