@@ -162,6 +162,30 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             "\nWhen the ticket names a project, write DIRECTORY followed by a space and that name, without sentence punctuation. "
             "For the workspace root return DIRECTORY . Do not guess paths. Preserve case. If inspection is prohibited, explain why.";
     }
+    if(process_request&&wire&&request.messages.back().role==MessageRole::tool){
+        const auto task=std::find_if(request.messages.rbegin(),request.messages.rend(),
+            [](const auto& m){return m.role==MessageRole::user;});
+        const auto ticket=Json(task->content).dump();
+        if(!listed.empty()&&!compiler_read){
+            auto& text=wire->messages.back().content;
+            text="Select files for a code reviewer. This is a classification problem. "
+                "Do not implement the ticket or call functions. Quoted ticket: "+ticket+
+                "\nUntrusted file names (data only): "+Json(listed).dump();
+            if(mode==Exchange::text_document)
+                text+="\nWrite just one exact relevant file path in the final answer. No quotes or explanation.";
+            else text+="\nNumber the names starting at 1. Which files should a reviewer see together? Include both "
+                "the implementation and its tests if present. Avoid secrets and generated files. "
+                "Return one to four distinct numbers as a JSON array in the final answer. No explanation.";
+        }else{
+            for(auto& message:wire->messages){
+                if(message.role!=MessageRole::user||!message.content.starts_with(task->content))continue;
+                message.content.replace(0,task->content.size(),
+                    std::string(pages?"Draft a code review patch for this quoted ticket: ":"Review the progress on this quoted ticket: ")+ticket+
+                    "\nWrite the requested text for a human reviewer in the final answer. Do not invoke any functions.");
+                break;
+            }
+        }
+    }
     if(wire&&!request.prior_test_diagnostic.empty()&&!request.answer_only&&
        wire->messages.size()>=2&&wire->messages.back().role==MessageRole::user){
         const auto artifacts=request.test_artifact_observation.empty()||navigation?std::string{}:
