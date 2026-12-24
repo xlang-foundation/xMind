@@ -4218,7 +4218,8 @@ Event Repository::agent_worker_model_event(const AgentWorkerLeaseSpec& lease,con
     const auto key=worker_event_key(lease.root_run_id,attempt,ordinal);if(kind.size()>64||json.size()>2*1024*1024)throw std::invalid_argument("Invalid worker model event acknowledgement");auto& db=impl_->database;Transaction tx(db);worker_current_scope(*this,db,lease);
     const auto claim=read_worker_claim(db,lease.root_run_id,attempt);
     // A rejected dispatch can settle before its immutable transport facts reach the worker.
-    const bool rejected_transport=claim.state=="rejected"&&(kind=="model.http_response"||kind=="model.http_first_body");
+    const bool rejected_transport=claim.state=="rejected"&&
+        (kind=="model.http_response"||kind=="model.http_first_body"||kind=="model.usage");
     if(claim.spec.owner_run_id!=lease.owner_run_id||claim.spec.generation!=lease.generation||
        (claim.state!="dispatching"&&claim.state!="responded"&&!rejected_transport))
         throw Conflict("Worker cannot acknowledge a foreign or uncertain stream");

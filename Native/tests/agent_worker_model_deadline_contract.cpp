@@ -442,6 +442,7 @@ public:
             sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
             sink({"model.http_first_body","{}"});
             if(mode=="partial")sink({"model.text",R"({"text":"partial"})"});
+            sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
             sink({"agent.empty_stream",R"({"auxiliary_output":false,"content_field":true,"content_state":"empty","message_field":false})"});
             throw ModelProtocolError("Empty text action response");
         }
