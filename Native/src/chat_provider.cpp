@@ -41,11 +41,7 @@ static ModelCompletion chat_request(const ChatProviderConfig& config,const Model
     if(document&&!cantorserve::document_retry_supported(config,request))
         throw std::invalid_argument("Document retry requires CantorServe text actions");
     using cantorserve::detail::Exchange;
-    // Use one buffered request for a paged observation, as for browser
-    // summaries. No extra dispatch or reuse of an earlier tool effect.
-    const bool page=!document && text_mode && cantorserve::document_retry_supported(config,request) &&
-        !cantorserve::next_read_action(request).empty();
-    const auto mode=document.value_or(page?Exchange::text_followup:text_mode?Exchange::text_stream:Exchange::native_stream);
+    const auto mode=document.value_or(text_mode?Exchange::text_stream:Exchange::native_stream);
     return cantorserve::detail::exchange(config,request,bearer,std::move(sink),cancel,mode);
 }
 ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,const ModelRequest& original,
