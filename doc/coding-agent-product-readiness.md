@@ -2,6 +2,8 @@
 
 Version 1 · 2026-12-15 · Active goal · Release qualification open
 
+The [Windows build trial and coding agent gap review](coding-agent-gap-review-20261224.md) identifies missing capabilities, remaining qualification work and proposed regression cases.
+
 A developer opens a repository, describes a change in ordinary language, reviews the effects, and gets working code with evidence. They can interrupt the agent, inspect what happened, resume safely and request a follow-up without repeating context. A release must demonstrate this on macOS, Linux and Windows.
 
 This specification governs the next OSS release. It builds on the [working v1 milestone](WORKING_V1_GOAL.md), [CantorServe target](cantorserve-coding-target.md) and [multi-project benchmark](cantorserve-multiproject-benchmark.md). Earlier receipts apply only to their recorded builds and environments.
