@@ -106,6 +106,9 @@ std::vector<wchar_t> environment(const ProcessConfiguration& config) {
     const auto system_drive=std::filesystem::path(entries[L"SystemRoot"]).root_name().native();
     if(system_drive.empty())throw ProcessBeforeDispatchError("Cannot obtain process system drive");
     entries[L"SystemDrive"]=system_drive;
+    // This launcher runs native Windows processes. PowerShell and build
+    // scripts use the standard OS variable to select Windows path rules.
+    entries[L"OS"]=L"Windows_NT";
     const auto t=GetTempPathW(static_cast<DWORD>(buffer.size()),buffer.data());if(!t || t>=buffer.size())fail("Cannot obtain process temporary directory");
     entries[L"TEMP"]=std::wstring(buffer.data(),t);entries[L"TMP"]=entries[L"TEMP"];
     // Keep the child environment useful for ordinary workspace builds while

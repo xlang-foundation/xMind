@@ -20,7 +20,8 @@ ProcessConfiguration config(char** argv,const std::string& mode,const std::files
 }
 }
 int main(int argc,char** argv) {
-    if(argc!=4)return 2;
+    const bool environment_only=argc==5&&std::string(argv[4])=="--environment-only";
+    if(argc!=4&&!environment_only)return 2;
     std::string stage="normal";
     try {
         const auto directory=std::filesystem::u8path(argv[3]);
@@ -51,10 +52,12 @@ int main(int argc,char** argv) {
             require(std::filesystem::equivalent(std::filesystem::u8path(j["cwd"].get<std::string>()),directory),"Child must run in the identified directory");
             require(j["configured"]=="configured actual fixture" && j["inherited"]==false,"Child environment must be explicit and exclude backend secrets");
             require(j["systemDrive"]==expected_drive,"Native children must receive the actual OS SystemDrive, independently of an untrusted parent value");
+            require(j["os"]=="Windows_NT","Native child must see Windows path semantics");
             require(file(directory/"normal.txt")=="actual child effect","Normal child must perform actual file effect");
             require(j["publishedDirectory"]=="published child directory","An owned process must be able to publish its own child directory by rename");
             require(result.stderr_bytes=="stderr 🌍" && observed_out==result.stdout_bytes && observed_err==result.stderr_bytes,"Both channels and observer bytes must survive exactly");
             require(result.stdout_count==result.stdout_bytes.size() && result.stderr_count==result.stderr_bytes.size() && !result.truncated,"Byte counts cannot be fabricated");
+            if(environment_only){std::cout<<"Windows child environment and output checks passed.\n";return 0;}
         }
         {
             auto c=config(argv,"normal",directory/"reserved-system-drive.txt");c.environment.emplace_back("systemdrive","synthetic-profile-drive");
