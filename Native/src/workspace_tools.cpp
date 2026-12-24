@@ -124,7 +124,7 @@ std::string WorkspaceTools::invoke(const std::string& name,const std::string& so
     } else if(name=="list_files") {
         const auto args=arguments(arguments_json,"path");const auto listing=list_files(args["path"].get<std::string>(),cancel);
         auto entries=Json::array();for(const auto& entry:listing.entries) entries.push_back({{"name",entry.name},{"kind",entry.kind}});
-        result={{"entries",std::move(entries)},{"truncated",listing.truncated}};
+        result={{"path",args.at("path")},{"entries",std::move(entries)},{"truncated",listing.truncated}};
     } else if(name=="search_files") {
         const auto args=arguments(arguments_json,"query","search");WorkspaceSearchOptions options;options.path=args.value("path",std::string{"."});options.include=args.value("include",std::string{});options.regex=args.value("regex",false);options.case_sensitive=args.value("case_sensitive",true);options.hidden=args.value("hidden",false);options.respect_ignore=args.value("respect_ignore",true);options.limit=args.value("limit",std::size_t{100});const auto search=search_files(args["query"].get<std::string>(),options,cancel);
         auto matches=Json::array();for(const auto& match:search.matches) matches.push_back({{"path",match.path},{"line",match.line},{"text",match.text},{"text_truncated",match.text_truncated}});

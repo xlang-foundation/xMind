@@ -142,6 +142,8 @@ public:
             const auto corrected_arguments=Json{{"path",scenario_.corrected_path}}.dump();
             return {"","","tool_calls","{}",{{"corrected-list-path","list_files",corrected_arguments}},"[]"};
         }
+        require(Json::parse(tool.content).at("path")==scenario_.corrected_path,
+                "Native listing must identify the directory used for subsequent source selection");
         require(turn==3&&tool.tool_call_id=="corrected-list-path"&&listed_fixture(Json::parse(tool.content),marker_),
                 "The corrected relative path must return the actual fixture listing");
         return {"Observed the selected workspace directory.","","stop","{}",{},"[]"};
