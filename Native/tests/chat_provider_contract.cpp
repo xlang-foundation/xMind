@@ -113,6 +113,14 @@ int main(int argc,char** argv) {
             require(review&&review->messages.back().content.find(R"(["read","sample-project/src/impl.cpp",1])")!=std::string::npos&&
                     review->messages.back().content.find("Already tried with no returned hits")!=std::string::npos,
                     "A content miss hid a source reference");
+            search();
+            project.messages.back().content=R"({"matches":[{"path":"sample-project/src/a.cpp","line":1,"text":"example_symbol"},{"path":"sample-project/src/b.cpp","line":20,"text":"helper = example_symbol"}]})";
+            search();
+            project.messages[project.messages.size()-2].tool_calls.front().arguments_json=
+                R"({"path":"sample-project/src/a.cpp","query":"helper"})";
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find(R"(["read","sample-project/src/b.cpp",12])")!=std::string::npos,
+                    "A miss overlooked the literal inside an earlier result for another query");
         }
         {
             ModelRequest original;

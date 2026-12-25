@@ -284,7 +284,16 @@ Run GraphRunner::tool(const std::string& id,GraphPreparedNode node,std::stop_tok
                 const auto authorize=[](const std::string&){};
                 const auto guidance=[&](const std::vector<std::string>& paths,std::stop_token token){
                     std::vector<InstructionPrecondition> conditions;
-                    for(const auto& path:paths){const auto scope=effect_workspace->creation_directory(path,token);if(!instructions.ready(scope,token))throw ToolGuidanceChanged("Updated repository guidance must be loaded before restoring this graph operation");conditions.push_back(instructions.precondition(scope));}
+                    // Restore paths are known only after resolving the saved
+                    // operation. Bind all nested guidance before proposing any
+                    // inverse, then verify it again at approval and execution.
+                    std::vector<std::string> scopes;
+                    for(const auto& path:paths){
+                        scopes.push_back(effect_workspace->creation_directory(path,token));
+                        instructions.request_scope(scopes.back(),token);
+                    }
+                    instructions.prepare(token);
+                    for(const auto& scope:scopes){if(!instructions.ready(scope,token))throw ToolGuidanceChanged("Updated repository guidance must be loaded before restoring this graph operation");conditions.push_back(instructions.precondition(scope));}
                     if(conditions.size()==1)return conditions.front();
                     Json metadata=Json::array();for(const auto& condition:conditions)metadata.push_back(Json::parse(condition.metadata_json));
                     InstructionPrecondition combined{Json{{"version",1},{"conditions",metadata}}.dump(),[conditions=std::move(conditions)](std::stop_token verify){for(const auto& condition:conditions)if(condition.verify)condition.verify(verify);}};combined.validate();return combined;

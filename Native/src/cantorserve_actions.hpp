@@ -6077,7 +6077,13 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     bool failed_check=false,edited=false,verified=false;
     // Suggest pages from actual hits for the same literal. A command or edit
     // can invalidate locations. Reads still require a model action.
-    Json pages=Json::object(),page;
+    Json page;
+    std::string focus_literal;
+    if(h.back().role==MessageRole::tool&&h[h.size()-2].role==MessageRole::assistant&&
+       !h[h.size()-2].tool_calls.empty()&&h[h.size()-2].tool_calls.back().name=="search_files"){
+        const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        if(args.contains("query")&&args["query"].is_string())focus_literal=args["query"].get<std::string>();
+    }
     std::set<std::string> read_names, references;
     std::size_t checkpoint=0;
     bool searched_read_name=false;
@@ -6091,9 +6097,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             const auto data=Json::parse(value,nullptr,false);
             if(!data.is_object()||data.contains("error")||data.contains("skipped"))return {};
             std::string detail=value;
-            page=nullptr;
             searched_read_name=false;
-            if(call.name=="edit_file"||call.name=="run_process"){pages.clear();read_names.clear();references.clear();}
+            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;read_names.clear();references.clear();}
             if(call.name=="read_file"&&data.contains("content")&&data["content"].is_string()){
                 const auto args=Json::parse(call.arguments_json,nullptr,false);
                 if(args.contains("path")&&args["path"].is_string()){
@@ -6106,15 +6111,18 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(args.contains("query")&&args["query"].is_string()){
                     const auto literal=args["query"].get<std::string>();
                     searched_read_name=read_names.contains(literal);
-                    auto& known=pages[literal];
                     for(const auto& hit:data["matches"]){
+                        if(focus_literal.empty())break;
                         if(!hit.contains("path")||!hit["path"].is_string()||!hit.contains("line")||
                            !hit["line"].is_number_unsigned()||hit["line"]==0)continue;
                         const auto line=hit["line"].get<std::uint64_t>();
-                        known=Json::array({"read",hit["path"],line>8?line-8:1});
+                        // A previous query may have surfaced this symbol as part
+                        // of another hit. Prefer a known occurrence to guessing.
+                        if(literal!=focus_literal&&(!hit.contains("text")||!hit["text"].is_string()||
+                           hit["text"].get_ref<const std::string&>().find(focus_literal)==std::string::npos))continue;
+                        page=Json::array({"read",hit["path"],line>8?line-8:1});
                         break;
                     }
-                    page=known;
                 }
             }
             if(call.name=="edit_file"&&!confirmed_write(call.arguments_json,value))return {};
@@ -6283,7 +6291,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 for(const auto& item:listing["entries"]){
                     const auto name=item["name"].get<std::string>();
                     static const std::set<std::string> manifests={"CMakeLists.txt","Makefile","meson.build","Cargo.toml","package.json","pyproject.toml","BUILD","BUILD.bazel","build.gradle","pom.xml"};
-                    if(alternatives.size()<3&&item["kind"]!="directory"&&manifests.contains(name)&&folder+"/"+name!=args["path"].get<std::string>())
+                    if(read_names.empty()&&alternatives.size()<3&&item["kind"]!="directory"&&manifests.contains(name)&&folder+"/"+name!=args["path"].get<std::string>())
                         alternatives.push_back(Json::array({"search",folder+"/"+name,args["query"]}));
                 }
                 alternatives.push_back(Json::array({"search",folder,args["query"]}));
