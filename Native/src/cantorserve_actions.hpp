@@ -6075,6 +6075,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     struct Observation { std::string action,detail; bool inspection; };
     std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
+    // Suggest pages from actual hits for the same literal. A command or edit
+    // can invalidate locations. Reads still require a model action.
+    Json pages=Json::object(),page;
+    std::set<std::string> read_names;
+    bool searched_read_name=false;
     for(auto i=start+2;i<h.size();){
         const auto& step=h[i++];
         if(step.role!=MessageRole::assistant||step.tool_calls.empty()||!step.refusal.empty()||!step.content.empty())return {};
@@ -6085,6 +6090,32 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             const auto data=Json::parse(value,nullptr,false);
             if(!data.is_object()||data.contains("error")||data.contains("skipped"))return {};
             std::string detail=value;
+            page=nullptr;
+            searched_read_name=false;
+            if(call.name=="edit_file"||call.name=="run_process"){pages.clear();read_names.clear();}
+            if(call.name=="read_file"&&data.contains("content")&&data["content"].is_string()){
+                const auto args=Json::parse(call.arguments_json,nullptr,false);
+                if(args.contains("path")&&args["path"].is_string()){
+                    const auto path=args["path"].get<std::string>();
+                    read_names.insert(path.substr(path.find_last_of("/\\")+1));
+                }
+            }
+            if(call.name=="search_files"&&data.contains("matches")&&data["matches"].is_array()){
+                const auto args=Json::parse(call.arguments_json,nullptr,false);
+                if(args.contains("query")&&args["query"].is_string()){
+                    const auto literal=args["query"].get<std::string>();
+                    searched_read_name=read_names.contains(literal);
+                    auto& known=pages[literal];
+                    for(const auto& hit:data["matches"]){
+                        if(!hit.contains("path")||!hit["path"].is_string()||!hit.contains("line")||
+                           !hit["line"].is_number_unsigned()||hit["line"]==0)continue;
+                        const auto line=hit["line"].get<std::uint64_t>();
+                        known=Json::array({"read",hit["path"],line>8?line-8:1});
+                        break;
+                    }
+                    page=known;
+                }
+            }
             if(call.name=="edit_file"&&!confirmed_write(call.arguments_json,value))return {};
             if(call.name=="run_process"&&(!data.contains("termination")||data["termination"]!="exited"))return {};
             if(call.name=="edit_file"){edited=true;verified=false;}
@@ -6165,13 +6196,22 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         "Find the cause in source before editing. Preserve tests. Verify each requested build and test stage separately. "
         "Never repeat completed steps.";
     const auto latest=Json::parse(h.back().content,nullptr,false);
-    if(latest.contains("matches")&&latest["matches"]==Json::array()){
+    if(searched_read_name){
+        text+="\nA file with that name was already read. Search matches file contents, not filenames. "
+              "Trace an identifier used by the code into its definition in the project.";
+    }else if(!page.is_null()){
+        text+="\nA search already located this literal. To inspect surrounding lines use "+page.dump()+".";
+    }else if(latest.contains("matches")&&latest["matches"]==Json::array()){
         text+="\nThat search returned no matches in the inspected scope. Consider a broader directory, a shorter symbol "
-              "or an observed build manifest where test names are registered. A partial result cannot establish absence.";
+              "or another scope. Search matches file contents only. For a known filename, read its path directly. A partial result cannot establish absence.";
     }
-    if(failed_check){
-        text+="\nThe last command failed. Diagnose it before another build. For a failing test, locate the exact registered "
-              "name in the build manifest first, then trace its command, source target and implementation. "
+    if(failed_check&&!read_names.empty()){
+        text+="\nDiagnose the failure in production code. Follow calls from the failing case to their implementations. "
+              "Search the project for a distinctive operation or symbol, then read the relevant definition. "
+              "Once the cause is visible, edit the implementation. Leave tests intact.";
+    }else if(failed_check){
+        text+="\nThe last command failed. Diagnose it before another build. For a failing test, trace its registration "
+              "to the command, source target and implementation. Move past any stage already shown. "
               "Similar filenames alone are insufficient. Search specific identifiers instead of general topics.";
     }
     if(verified)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
@@ -6179,7 +6219,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     if(repeated){
         text+="\nThe last inspection repeated an earlier one with identical output. Change strategy now. "
               "Do not repeat that path and query or reread the same lines. ";
-        if(latest.contains("matches")&&latest["matches"]==Json::array()){
+        if(searched_read_name)text+="Choose a new literal from inside the source, not a filename.";
+        else if(!page.is_null())text+="Use the location above or follow a new symbol.";
+        else if(latest.contains("matches")&&latest["matches"]==Json::array()){
             const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
             if(args.is_object()&&args.contains("query")&&args["query"].is_string()&&args.contains("path")&&args["path"].is_string()&&args["path"].get<std::string>()!=folder){
                 // A model still chooses the action. Only suggest paths derived from

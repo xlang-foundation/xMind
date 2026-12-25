@@ -85,6 +85,19 @@ int main(int argc,char** argv) {
             require(review&&review->messages.back().content.find("Change strategy")!=std::string::npos&&
                     review->messages.back().content.find(R"(["search","sample-project","example_symbol"])")!=std::string::npos,
                     "Repeated empty search did not offer a broader scope");
+            search();
+            project.messages.back().content=R"({"matches":[{"path":"sample-project/build.txt","line":64,"text":"example_symbol"}]})";
+            search();
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find(R"(["read","sample-project/build.txt",56])")!=std::string::npos&&
+                    review->messages.back().content.find("Consider this different scope")==std::string::npos,
+                    "A narrower miss sent the reviewer back to a known search");
+            search();
+            project.messages[project.messages.size()-2].tool_calls.front().arguments_json=
+                R"({"path":"sample-project/src","query":"lib.cpp"})";
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find("file with that name was already read")!=std::string::npos,
+                    "A filename lookup ignored the source read");
         }
         {
             ModelRequest original;
