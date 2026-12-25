@@ -261,7 +261,7 @@ const server=createServer((request,response)=>{
     const feedback=failed.native_process_feedback;
     assert.deepEqual(Object.keys(feedback).sort(),['exit_code','guidance','status']);
     assert.equal(feedback.status,'command_failed');assert.equal(feedback.exit_code,7);
-    assert.match(feedback.guidance,/Inspect stderr and stdout/);
+    assert.match(feedback.guidance,/Compare the exit code, stderr and stdout with the expected behavior/);
     assert.ok(feedback.guidance.includes("['-m','unittest','discover','-s','<test-directory>','-p','<test-file-pattern>']"));
     assert.match(feedback.guidance,/Use pytest only when it is available in the project/);
    }
