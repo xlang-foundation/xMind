@@ -1657,8 +1657,9 @@ Run Repository::complete_dynamic_owner(const std::string& root_id,const std::str
 Run Repository::retire_dynamic_owner(const std::string& root_id,RunState next,const std::string& reason,const std::string& segment_id,std::int64_t elapsed,const AgentWorkerLeaseSpec* worker){
     if(next!=RunState::failed&&next!=RunState::cancelled)throw std::invalid_argument("Dynamic retirement requires failure or cancellation");(void)object_json(reason);
     auto& database=impl_->database;std::string worker_reason;
+    auto terminal_payload=reason;
     if(worker){
-        const auto detail=Json::parse(reason);worker_reason=detail.value("reason",std::string{});const std::set<std::string> failures{"deadline","provider_failure","worker_exit","dispatch_error"};
+        auto detail=Json::parse(reason);worker_reason=detail.value("reason",std::string{});const std::set<std::string> failures{"deadline","provider_failure","worker_exit","dispatch_error"};
         if(detail.size()!=2||detail.value("generation",std::string{})!=worker->generation||worker->root_run_id!=root_id||worker->owner_run_id!=root_id||!((next==RunState::cancelled&&worker_reason=="cancelled")||(next==RunState::failed&&failures.contains(worker_reason))))throw Conflict("Invalid captured planning terminal intent");
         const auto captured=agent_worker_lease(worker->generation);if(captured.spec!=*worker)throw Conflict("Planning terminal lease changed");
 #if defined(_WIN32)
@@ -1668,6 +1669,20 @@ Run Repository::retire_dynamic_owner(const std::string& root_id,RunState next,co
 #endif
         const auto current=database.execute("SELECT payload FROM information WHERE category='native-agent-worker-current' AND id=?",{root_id}).rows;
         if(current.size()!=1||Json::parse(text(current[0][0])).at("generation")!=worker->generation)throw Conflict("Planning terminal generation is stale");
+        // Keep the physical lease disposition distinct from the reason
+        // presented to the user. A repeated terminal observation must derive
+        // the same reason from the committed turn, even after lease retirement.
+        if(worker_reason=="dispatch_error"){
+            const auto budget=root_budget(root_id);
+            if(budget.spec.policy_id=="native.dynamic-plan"&&budget.model_calls_reserved==budget.spec.max_model_calls){
+                const auto last=database.execute("SELECT kind,payload FROM events WHERE run_id=? AND kind NOT IN ('budget.segment.closed','worker.lease.retired','run.failed') ORDER BY seq DESC LIMIT 1",{root_id}).rows;
+                if(last.size()==1&&text(last[0][0])=="worker.tool_turn.committed"&&
+                   Json::parse(text(last[0][1])).value("generation","")==worker->generation){
+                    detail["reason"]="model_turn_limit";
+                    terminal_payload=detail.dump();
+                }
+            }
+        }
         const auto actual=run(root_id);if(terminal(actual.state)){const auto expected=next==RunState::cancelled?"cancelled":worker_reason=="worker_exit"?"worker_exit":"dispatch_error";const auto events=database.execute("SELECT payload FROM events WHERE run_id=? AND kind=?",{root_id,"run."+state_name(next)}).rows;if(actual.state!=next||captured.state!="retired"||captured.retirement_reason!=expected||events.size()!=1||Json::parse(text(events[0][0]))!=detail)throw Conflict("Planning terminal observation changed");return actual;}
         worker_current_scope(*this,database,*worker);if(!worker_planning_root_owner(*this,*worker))throw Conflict("Planning terminal lacks finalized root authority");
         const auto active=dynamic_budget_segment(root_id);if(active.id!=segment_id||active.state!="open"||elapsed<0)throw Conflict("Planning terminal segment changed before settlement");
@@ -1715,7 +1730,7 @@ Run Repository::retire_dynamic_owner(const std::string& root_id,RunState next,co
     }
     const auto holds=integer(db.execute("SELECT count(*) FROM dynamic_plan_calls WHERE root_run_id=? AND continuation_attempt_id IS NULL AND state IN ('accepted','report_ready','turn_committed')",{root.id}).rows.at(0).at(0));db.execute("UPDATE dynamic_plan_calls SET state='cancelled' WHERE root_run_id=? AND state IN ('accepted','report_ready','turn_committed') AND continuation_attempt_id IS NULL",{root.id});
     changed_one(db.execute("UPDATE agent_execution_budgets SET planned_children_reserved=0,parent_calls_held=parent_calls_held-?,revision=revision+1 WHERE root_run_id=? AND parent_calls_held>=?",{holds,root.id,holds}));db.execute("UPDATE dynamic_owner_pauses SET state='retired' WHERE root_run_id=?",{root.id});db.execute("UPDATE dynamic_owner_pause_waits SET state='retired' WHERE root_run_id=?",{root.id});impl_->cancel_waiting(root.id);
-    changed_one(db.execute("UPDATE runs SET state=? WHERE id=? AND state=?",{state_name(next),root.id,state_name(root.state)}));if(worker)impl_->retire_worker(worker->generation,next==RunState::cancelled?"cancelled":worker_reason=="worker_exit"?"worker_exit":"dispatch_error");impl_->event(root.id,"run."+state_name(next),reason);tx.commit();root.state=next;return root;
+    changed_one(db.execute("UPDATE runs SET state=? WHERE id=? AND state=?",{state_name(next),root.id,state_name(root.state)}));if(worker)impl_->retire_worker(worker->generation,next==RunState::cancelled?"cancelled":worker_reason=="worker_exit"?"worker_exit":"dispatch_error");impl_->event(root.id,"run."+state_name(next),terminal_payload);tx.commit();root.state=next;return root;
 }
 Session Repository::rename_session(const std::string& id,const std::string& title,const std::string& expected_title) {
     identifier(id);
