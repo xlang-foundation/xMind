@@ -177,15 +177,36 @@ struct Child {
         if(!QueryInformationJobObject(job.value,JobObjectBasicAccountingInformation,&info,sizeof(info),nullptr))throw ProcessEffectUncertain("job_accounting_error:"+std::to_string(GetLastError()));
         return info.ActiveProcesses==0;
     }
-    // CMake's compiler detection runs MSVC with debug information even
-    // for a Release project. Its idle PDB server outlives both cl and
-    // MSBuild. Retire only that last owned helper after CMake exits.
-    void retire_idle_pdb_server() const {
+    // MSVC can leave a telemetry client or debug database server idle
+    // after CMake exits. Only retire a sole owned toolchain helper.
+    void retire_idle_msvc_helper() const {
         if(WaitForSingleObject(process.value,0)!=WAIT_OBJECT_0)return;
-        JOBOBJECT_BASIC_PROCESS_ID_LIST ids{};
-        if(!QueryInformationJobObject(job.value,JobObjectBasicProcessIdList,&ids,sizeof(ids),nullptr)||
-           ids.NumberOfAssignedProcesses!=1||ids.NumberOfProcessIdsInList!=1)return;
-        const auto pid=static_cast<DWORD>(ids.ProcessIdList[0]);
+        // CREATE_NO_WINDOW may add a private system console host to the
+        // job. Never terminate it. It exits when the last client exits.
+        struct { JOBOBJECT_BASIC_PROCESS_ID_LIST ids; ULONG_PTR second; } buffer{};
+        const auto& ids=buffer.ids;
+        if(!QueryInformationJobObject(job.value,JobObjectBasicProcessIdList,&buffer,sizeof(buffer),nullptr)||
+           ids.NumberOfAssignedProcesses!=ids.NumberOfProcessIdsInList||
+           ids.NumberOfAssignedProcesses<1||ids.NumberOfAssignedProcesses>2)return;
+        auto pid=static_cast<DWORD>(ids.ProcessIdList[0]);
+        if(ids.NumberOfAssignedProcesses==2){
+            std::array<wchar_t,MAX_PATH> system{};
+            const auto length=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));
+            if(!length||length>=system.size())return;
+            const auto host=std::filesystem::path(system.data())/L"conhost.exe";
+            const auto is_host=[&](DWORD id){
+                Handle h(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,id));
+                BOOL owned=FALSE;
+                std::array<wchar_t,1024> name{};
+                DWORD size=static_cast<DWORD>(name.size());
+                return h.value&&IsProcessInJob(h.value,job.value,&owned)&&owned&&
+                    QueryFullProcessImageNameW(h.value,0,name.data(),&size)&&
+                    _wcsicmp(name.data(),host.c_str())==0;
+            };
+            const auto other=static_cast<DWORD>(buffer.second);
+            if(is_host(pid))pid=other;
+            else if(!is_host(other))return;
+        }
         Handle helper(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_TERMINATE|SYNCHRONIZE,FALSE,pid));
         BOOL owned=FALSE;
         if(!helper.value||GetProcessId(helper.value)!=pid||!IsProcessInJob(helper.value,job.value,&owned)||!owned)return;
@@ -197,7 +218,8 @@ struct Child {
         DWORD count=static_cast<DWORD>(image.size());
         if(!QueryFullProcessImageNameW(helper.value,0,image.data(),&count))return;
         const std::filesystem::path path(image.data());
-        if(_wcsicmp(path.filename().c_str(),L"mspdbsrv.exe")!=0)return;
+        if(_wcsicmp(path.filename().c_str(),L"mspdbsrv.exe")!=0&&
+           _wcsicmp(path.filename().c_str(),L"vctip.exe")!=0)return;
         auto parent=path.parent_path().parent_path().parent_path();
         if(_wcsicmp(parent.filename().c_str(),L"bin")!=0||
            _wcsicmp(parent.parent_path().parent_path().filename().c_str(),L"MSVC")!=0||
@@ -298,7 +320,7 @@ ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::sto
                 result.termination=cancel.stop_requested()?ProcessTermination::cancelled:ProcessTermination::timed_out;child.terminate();break;
             }
             if(cmake&&now>=check_helper){
-                child.retire_idle_pdb_server();
+                child.retire_idle_msvc_helper();
                 check_helper=now+std::chrono::seconds(1);
             }
             const bool finished=child.empty();
