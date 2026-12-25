@@ -322,6 +322,12 @@ int main(int argc,char** argv) {
             repair.messages={{MessageRole::system,"Preserve user work"},{MessageRole::user,"Please fix the bug in src or 名字 folder and run tests."}};
             repair.tools={{"read_file","read","{}"},{"list_files","list","{}"},{"edit_file","edit","{}"},
                           {"run_command","run","{}"},{"search_files","search","{}"}};
+            require(cantorserve::project_review_restrictions_ok("fix project. do not modify tests. report results.")&&
+                    cantorserve::project_review_restrictions_ok("do not change the original test files. fix the project.")&&
+                    !cantorserve::project_review_restrictions_ok("fix project. do not modify tests or run commands.")&&
+                    !cantorserve::project_review_restrictions_ok("do not edit tests. do not read files.")&&
+                    !cantorserve::project_review_restrictions_ok("fix project. do not modify tests.cpp."),
+                    "Test preservation must not suppress directory discovery or override other restrictions");
             auto focused=repair;
             require(cantorserve::focus_repair_discovery(focused)&&focused.tools.size()==1,"Missing repair discovery");
             require(focused.messages.front().content.starts_with("Preserve user work") &&

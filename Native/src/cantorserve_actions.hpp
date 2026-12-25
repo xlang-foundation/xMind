@@ -131,6 +131,28 @@ inline std::string folded_prompt(std::string_view text){
     return out;
 }
 
+// Routing only. Preserve the full user instruction, including restrictions,
+// in both the discovery and review requests. Unknown prohibitions stay out.
+inline bool project_review_restrictions_ok(std::string_view task){
+    for(auto at=task.find("do not");at!=task.npos;at=task.find("do not",at+6)){
+        if(at&&!(at>=2&&task.substr(at-2,2)==". "))return false;
+        auto clause=task.substr(at+6);
+        const auto end=clause.find_first_of(".!");
+        if(end!=clause.npos&&end+1<clause.size()&&clause[end+1]!=' ')return false;
+        clause=clause.substr(0,end);
+        for(auto verb:{" modify "," change "," edit "," alter "}){
+            if(!clause.starts_with(verb))continue;
+            clause.remove_prefix(std::string_view(verb).size());
+            if(clause.starts_with("the "))clause.remove_prefix(4);
+            if(clause.starts_with("original "))clause.remove_prefix(9);
+            if(clause=="tests"||clause=="test files")clause={};
+            break;
+        }
+        if(!clause.empty()||end==0||at+6==task.size())return false;
+    }
+    return true;
+}
+
 // An empty progress marker preserves first-token timing without draft bytes.
 class PublicText {
     enum class Mode { prefix, answer, withheld };

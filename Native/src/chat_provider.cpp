@@ -61,7 +61,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             for(auto& c:task)if(c>='A'&&c<='Z')c+='a'-'A';
             if((task.find("fix ")!=task.npos||task.find("repair ")!=task.npos)&&task.find("test")!=task.npos&&
                task.find("remote")==task.npos&&task.find("ssh")==task.npos&&task.find("browser")==task.npos&&
-               task.find("first run")==task.npos&&task.find("first read")==task.npos&&task.find("do not")==task.npos){
+               task.find("first run")==task.npos&&task.find("first read")==task.npos&&project_review_restrictions_ok(task)){
                 process_request=base;
                 // Only replace our own byte-exact generated workflow. Keep
                 // custom system policy, user text and repository guidance.
