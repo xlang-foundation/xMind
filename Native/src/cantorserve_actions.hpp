@@ -6052,6 +6052,15 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             std::string detail=value;
             if(call.name=="edit_file"&&!confirmed_write(call.arguments_json,value))return {};
             if(call.name=="run_process"&&(!data.contains("termination")||data["termination"]!="exited"))return {};
+            if(call.name=="run_process"&&data.contains("exit_code")&&data.contains("stdout")&&data.contains("stderr")){
+                Json summary={{"exit_code",data["exit_code"]},{"termination",data["termination"]}};
+                for(const auto* stream:{"stdout","stderr"}){
+                    const auto& output=data[stream];
+                    summary[stream]=output.contains("data")?output.at("data"):output;
+                }
+                if(data.contains("truncated"))summary["truncated"]=data["truncated"];
+                detail=summary.dump();
+            }
             if(data.contains("matches")&&data["matches"].is_array()){
                 Json hits=Json::array();
                 for(const auto& m:data["matches"])if(m.contains("path")&&m.contains("line")&&m.contains("text"))
@@ -6081,7 +6090,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         "Choose [\"search\",directoryOrFile,literal] to locate relevant symbols or tests recursively, "
         "[\"read\",file,firstLineNumber] for 40 lines, [\"edit\",file,exactOldText,newText] for one unique observed replacement, "
         "or [\"process\",registeredProgram,arg1,...] for one command requiring approval. Programs: "+programs.dump()+
-        ". Find the cause in source before editing. Preserve tests. Verify each requested build and test stage separately. "
+        ". Each process runs from the workspace root. Use explicit project-relative targets including the project folder. "
+        "An interpreter runs scripts, it does not compile its own repository. For a CMake project, use cmake -S <project> -B <build> "
+        "to configure, cmake --build <build> --config <configuration> to compile, then ctest --test-dir <build> -C <configuration> "
+        "--output-on-failure to test. Configuration alone produces no executables. Do not invent test names. "
+        "Find the cause in source before editing. Preserve tests. Verify each requested build and test stage separately. "
         "Never repeat completed steps. If done or blocked, give a plain text report with actual results and missing checks instead.";
     return review;
 }

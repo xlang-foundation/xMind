@@ -20,6 +20,16 @@ void module_paths_contract(const std::filesystem::path& folder,const std::vector
     const auto desired=[&]{return Json{{"profiles",Json::array({profile})}}.dump();};
     {
         PersistenceService store(database,imports);ProcessConfigurationStore registry(store);require(registry.apply(desired()).front().revision==1,"Explicit module paths must be accepted by the trusted profile registry");
+        auto config=Json::parse(desired());
+        auto duration=std::chrono::milliseconds(600000);
+        for(auto bad:Json::array({0,-1,3600001,1.5,"1000"})){
+            config["coding_turn_timeout_ms"]=bad;
+            rejects<std::invalid_argument>([&]{registry.apply(config.dump(),false,&duration);});
+        }
+        config["coding_turn_timeout_ms"]=2700000;
+        rejects<std::invalid_argument>([&]{registry.apply(config.dump());});
+        require(registry.apply(config.dump(),false,&duration).front().revision==1&&duration.count()==2700000,
+            "Launch timeout must not change profile identity");
         const auto saved=store.information("native-process","profiles").get();require(Json::parse(saved)["profiles"][0]["powershell_module_paths"]==paths,"Exact module search order must persist through actual xlang3 SQLite");
         for(const auto& invalid:std::vector<Json>{nullptr,Json::object(),"not-an-array",Json::array({"relative"}),Json::array({(folder/"missing").string()}),Json::array({one.string()+";other"}),Json::array({one.string(),one.string()}),Json::array({std::string("bad\0path",8)})}){
             auto bad=profile;bad["powershell_module_paths"]=invalid;rejects<std::invalid_argument>([&]{registry.apply(Json{{"profiles",Json::array({bad})}}.dump());});require(store.information("native-process","profiles").get()==saved,"Rejected module policies must preserve the actual saved profile");

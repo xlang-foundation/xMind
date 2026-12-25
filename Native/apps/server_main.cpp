@@ -367,11 +367,12 @@ int run_server(int argc,char** argv) {
             }
             mcp_settings=mcp_configurations.apply(source,options.contains("--owner-receipt"));
         }else mcp_settings=mcp_configurations.load();
+        auto coding_turn_timeout=agentflow::AgentSettings{}.run_timeout;
         agentflow::ProcessConfigurationStore process_configurations(persistence);
         std::vector<agentflow::ProcessProfile> process_profiles;
         if(options.contains("--process-config")) {
             std::ifstream file(std::filesystem::u8path(options.at("--process-config")),std::ios::binary);if(!file)throw std::invalid_argument("Cannot read trusted process configuration file");
-            std::string source;char byte;while(file.get(byte)){if(source.size()>=256*1024)throw std::invalid_argument("Process configuration file exceeds limits");source.push_back(byte);}if(!file.eof())throw std::invalid_argument("Cannot read trusted process configuration file");process_profiles=process_configurations.apply(source,options.contains("--owner-receipt"));
+            std::string source;char byte;while(file.get(byte)){if(source.size()>=256*1024)throw std::invalid_argument("Process configuration file exceeds limits");source.push_back(byte);}if(!file.eof())throw std::invalid_argument("Cannot read trusted process configuration file");process_profiles=process_configurations.apply(source,options.contains("--owner-receipt"),process_code?&coding_turn_timeout:nullptr);
         }else {
             process_profiles=process_configurations.load_or_initialize(default_windows_process_profiles);
         }
@@ -404,7 +405,7 @@ int run_server(int argc,char** argv) {
             settings.delegated_execution=agentflow::make_agent_worker_delegated_executor(persistence,worker_image);
             if(!process_worker)return;
             settings.graph_execution=agentflow::make_agent_worker_graph_executor(persistence,worker_image);
-            if(process_code){settings.process_profiles=process_profiles;settings.tool_allowlist.reset();return;}
+            if(process_code){settings.run_timeout=coding_turn_timeout;settings.process_profiles=process_profiles;settings.tool_allowlist.reset();return;}
             settings.a2a_enabled=false;if(!settings.workspace){settings.tool_allowlist=std::vector<std::string>{};return;}settings.tool_allowlist=std::vector<std::string>{"read_file","list_files","search_files","find_files","glob_files","plan_tasks","revise_plan","inspect_plan"};
             settings.tool_allowlist->push_back("delegate_tasks");
         };

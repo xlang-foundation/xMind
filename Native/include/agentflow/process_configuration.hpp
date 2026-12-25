@@ -13,7 +13,8 @@ public:
     // Bootstrap a built-in profile set only when this installation has never
     // stored a process registry. An explicitly stored empty registry stays empty.
     std::vector<ProcessProfile> load_or_initialize(const std::function<std::string()>& defaults);
-    std::vector<ProcessProfile> apply(const std::string& desired_json,bool replacement_bootstrap=false);
+    std::vector<ProcessProfile> apply(const std::string& desired_json,bool replacement_bootstrap=false,
+        std::chrono::milliseconds* coding_turn_timeout=nullptr);
 private:
     PersistenceService& store_;
 };
