@@ -60,6 +60,16 @@ int main(int argc,char** argv) {
             require(cmake_review&&cmake_review->messages.back().content.find("sample-project/build")!=std::string::npos&&
                     cmake_review->messages.back().content.find(agentflow::detail::process_command_denial_json)!=std::string::npos,
                     "Project build directory or denied command disappeared from review");
+            auto loop=cmake_project;
+            loop.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
+            for(const auto* id:{"miss1","miss2"}){
+                loop.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/tests","query":"some_target"})"}}});
+                loop.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
+            }
+            auto recover=cantorserve::project_review(loop,cmake_profiles);
+            require(recover&&recover->messages.back().content.find(R"(["search","sample-project/CMakeLists.txt","some_target"])")!=std::string::npos&&
+                    recover->messages.back().content.find("sample-project/tests")==std::string::npos,
+                    "Repeated miss was echoed instead of offering a fresh inspection");
             auto page=[&](int line,char marker){
                 const auto id=std::to_string(project.messages.size());
                 const Json args={{"path","sample-project/src/lib.cpp"},{"offset",line},{"limit",40}};
