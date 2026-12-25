@@ -211,7 +211,10 @@ int main(int argc,char** argv){if(argc!=10)return 2;try{
                         "CMake guidance requires the stock ID, canonical executable, and no fixed arguments");
                 require((full.find("Use the ctest profile for suites registered with CTest")!=std::string::npos)==expect_ctest&&
                         (full.find("--test-dir")!=std::string::npos)==expect_ctest&&
-                        (compact.find("Use ctest for CTest suites")!=std::string::npos)==expect_ctest,
+                        (compact.find("Use ctest for CTest suites")!=std::string::npos)==expect_ctest&&
+                        (compact.find("--test-dir")!=std::string::npos)==expect_ctest&&
+                        (compact.find("Verify counts from CTest output")!=std::string::npos)==expect_ctest&&
+                        (full.find("Verify counts from CTest output")!=std::string::npos)==expect_ctest,
                         "CTest guidance requires the stock ID, canonical executable, and no fixed arguments");
             };
             check_guidance({{"cmake",argv[8],1,{},10s},{"ctest",argv[8],1,{},10s}},true,false);
@@ -239,7 +242,7 @@ int main(int argc,char** argv){if(argc!=10)return 2;try{
                 const auto proposal=proposed(store,id);
                 const auto approved=Json::parse(proposal.spec.arguments_json);
                 require(approved.at("environment")==expected_environment,
-                        "Reviewed CMake environment must disable node reuse only for the stock profile");
+                        "Reviewed CMake environment must match the owned process node reuse policy");
                 require(approved.at("arguments")==arguments&&approved.at("workdir")=="."&&
                         approved.at("timeout_ms")==10000&&!std::filesystem::exists(root/output_path),
                         "CMake must preserve the reviewed command and budget and await controller approval");
@@ -252,7 +255,8 @@ int main(int argc,char** argv){if(argc!=10)return 2;try{
             };
             check_environment("cmake","cmake-no-node-reuse",
                 Json::array({{{"name","MSBUILDDISABLENODEREUSE"},{"value","1"}}}),"1");
-            check_environment("configure-alias","cmake-profile-alias",Json::array(),"");
+            check_environment("configure-alias","cmake-profile-alias",
+                Json::array({{{"name","MSBUILDDISABLENODEREUSE"},{"value","1"}}}),"1");
         }
         phase("approved-powershell-shell");
         const auto shell_effect=root/"powershell-shell-effect.txt";

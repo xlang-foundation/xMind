@@ -234,13 +234,14 @@ static void append_cmake_profile_guidance(std::string& description,const std::ve
         if(!profile.prefix_arguments.empty())continue;
         if(registered_cmake_profile(profile)){
             description+=compact?
-                " For CMake projects, use cmake and the project's configure/build recipe.":
+                " For CMake projects, use cmake -S <source> -B <build> then cmake --build <build> --config <configuration>.":
                 " Use the cmake profile for CMake projects. In the source directory, configure with ['-S','.','-B','<build-dir>'] plus the project's required flags. Build that directory with ['--build','<build-dir>','--config','<configuration>']. Follow the project's test recipe.";
         }else if(profile.id=="ctest"&&
             equals_ascii_option(utf8(std::filesystem::u8path(profile.executable).filename()),"ctest.exe")){
             description+=compact?
-                " Use ctest for CTest suites.":
+                " Use ctest for CTest suites: --test-dir <build> -C <configuration> --output-on-failure.":
                 " Use the ctest profile for suites registered with CTest. Pass ['--test-dir','<build-dir>','-C','<configuration>','--output-on-failure']. Report the observed build and test results.";
+            description+=" Build and run the registered suite early. Verify counts from CTest output instead of searching source for a number. Use -N for inventory only, never as a pass. Test the built artifacts, not an unrelated interpreter.";
         }
     }
 }
@@ -399,7 +400,10 @@ std::string ProcessExecutor::invoke_scoped(const std::string& id,const std::stri
     }
     ProcessConfiguration launch;launch.executable=found->executable;launch.arguments=found->prefix_arguments;launch.timeout=found->max_timeout;launch.output_limit=65536;
     // Idle reusable MSBuild nodes can keep the owned CMake job alive after its command exits.
-    if(registered_cmake_profile(*found))launch.environment.emplace_back("MSBUILDDISABLENODEREUSE","1");
+    // The Windows launcher disables node reuse for owned jobs regardless of
+    // the profile name. Bind this to CMake approvals, including aliases.
+    if(equals_ascii_option(utf8(std::filesystem::u8path(found->executable).filename()),"cmake.exe"))
+        launch.environment.emplace_back("MSBUILDDISABLENODEREUSE","1");
     validate_process_module_paths(found->powershell_module_paths,true);
     if(!found->powershell_module_paths.empty()){
         std::string paths;for(const auto& path:found->powershell_module_paths){if(!paths.empty())paths.push_back(';');paths+=path;}
