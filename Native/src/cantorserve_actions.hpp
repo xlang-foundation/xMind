@@ -6059,7 +6059,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     const auto schema=Json::parse(profile->input_schema_json,nullptr,false);
     const Json::json_pointer ids("/properties/profile/enum");
     if(!schema.contains(ids)||!schema.at(ids).is_array()||schema.at(ids).empty())return {};
-    std::string observations;
+    struct Observation { std::string action,detail; bool inspection; };
+    std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
     for(auto i=start+2;i<h.size();){
         const auto& step=h[i++];
@@ -6093,8 +6094,6 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     hits.push_back({m["path"],m["line"],m["text"]});
                 detail=hits.dump()+(data.contains("truncated")&&data["truncated"]==true?" (partial)":"");
             }
-            if(i+4<=h.size()&&(call.name=="read_file"||call.name=="search_files")&&detail.size()>500)
-                detail="[older observation omitted; inspect again if needed]";
             if(detail.size()>3600){
                 auto cut=detail.size()-2250;
                 while(cut<detail.size()&&(detail[cut]&0xc0)==0x80)++cut;
@@ -6102,9 +6101,26 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 while(head&&(detail[head]&0xc0)==0x80)--head;
                 detail=detail.substr(0,head)+" [partial, middle omitted] "+detail.substr(cut);
             }
-            observations+="\n"+call.name+" "+call.arguments_json+" => "+detail;
+            history.push_back({call.name+" "+call.arguments_json,std::move(detail),
+                               call.name=="read_file"||call.name=="search_files"});
         }
     }
+    // Retain recent distinct pages across intervening searches. Collapse only
+    // identical observations, never different results of the same request.
+    std::size_t remaining=8192;
+    std::set<std::pair<std::string,std::string>> seen;
+    for(auto it=history.rbegin();it!=history.rend();++it){
+        if(!it->inspection)continue;
+        if(!seen.emplace(it->action,it->detail).second){
+            it->detail="[same excerpt as later observation]";
+        }else if(it->detail.size()<=remaining){
+            remaining-=it->detail.size();
+        }else{
+            it->detail="[older observation omitted for space]";
+        }
+    }
+    std::string observations;
+    for(const auto& item:history)observations+="\n"+item.action+" => "+item.detail;
     programs=schema.at(ids);
     auto review=source;
     review.messages.resize(start);

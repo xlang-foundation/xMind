@@ -44,6 +44,34 @@ int main(int argc,char** argv) {
     if(argc!=2) return 2;
     try {
         {
+            using Json=nlohmann::json;
+            ModelRequest project;
+            project.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"edit_file","edit","{}"},
+                           {"run_process","run",R"({"properties":{"profile":{"enum":["cmake"]}}})"}};
+            project.messages={{MessageRole::user,"Fix the code in sample-project."},
+                {MessageRole::assistant,"",{{"list","list_files",R"({"path":"sample-project"})"}}},
+                {MessageRole::tool,R"({"path":"sample-project","entries":[{"name":"src","kind":"directory"},{"name":"tests","kind":"directory"}]})",{},"list"}};
+            auto page=[&](int line,char marker){
+                const auto id=std::to_string(project.messages.size());
+                const Json args={{"path","sample-project/src/lib.cpp"},{"offset",line},{"limit",40}};
+                project.messages.push_back({MessageRole::assistant,"",{{id,"read_file",args.dump()}}});
+                project.messages.push_back({MessageRole::tool,Json{{"content",std::string(1300,marker)}}.dump(),{},id});
+            };
+            page(1,'A');page(41,'B');page(81,'C');page(41,'B');
+            Json programs;
+            auto review=cantorserve::project_review(project,programs);
+            require(review.has_value(),"Missing project review");
+            const auto& prompt=review->messages.back().content;
+            require(prompt.find(std::string(1300,'A'))!=prompt.npos &&
+                    prompt.find(std::string(1300,'B'))==prompt.rfind(std::string(1300,'B')) &&
+                    prompt.find(std::string(1300,'B'))!=prompt.npos,"Lost or duplicated recent page");
+            for(int n=0;n<8;++n)page(121+n*40,'D'+n);
+            review=cantorserve::project_review(project,programs);
+            require(review && review->messages.back().content.find(std::string(1300,'A'))==std::string::npos &&
+                    review->messages.back().content.find(std::string(1300,'K'))!=std::string::npos,
+                    "Read history must evict oldest pages first");
+        }
+        {
             ModelRequest remote;
             remote.tools={{"run_process","process",R"({"properties":{"profile":{"enum":["ssh","powershell"]},"arguments":{}}})"}};
             remote.messages={{MessageRole::system,"Remote checks"},{MessageRole::user,"Verify the host via SSH on build-west-07"}};
@@ -2153,6 +2181,7 @@ int main(int argc,char** argv) {
         }
         for(const auto phase:{TransportTimeoutPhase::response_headers,TransportTimeoutPhase::response_body}){
             config.endpoint=base+(phase==TransportTimeoutPhase::response_headers?"/json-stall-headers":"/json-stall-body");
+            const auto started=std::chrono::steady_clock::now();
             bool timed_out=false;
             try{
                 cantorserve::detail::exchange(config,request,&secret,[](const ModelEvent& event){
@@ -2161,8 +2190,21 @@ int main(int argc,char** argv) {
                 },{},cantorserve::detail::Exchange::text_document);
             }catch(const TransportTimeout& timeout){
                 timed_out=true;
-                require(timeout.details.source==TransportTimeoutSource::native_operation &&
-                    timeout.details.phase==phase,"document retry lost idle timeout phase");
+                const auto elapsed=std::chrono::steady_clock::now()-started;
+                require(timeout.details.phase==phase,"document retry lost timeout phase");
+#ifdef _WIN32
+                // WinHTTP waits for complete JSON response headers until the call deadline.
+                if(phase==TransportTimeoutPhase::response_headers){
+                    require(timeout.details.source==TransportTimeoutSource::deadline &&
+                            elapsed>=config.deadline && elapsed<config.deadline+650ms,
+                            "document headers did not wait for the request deadline");
+                }else
+#endif
+                {
+                    require(timeout.details.source==TransportTimeoutSource::native_operation &&
+                            elapsed>=config.idle_timeout && elapsed<config.deadline,
+                            "document retry lost idle timeout");
+                }
             }
             require(timed_out,"stalled document accepted");
         }
