@@ -6322,6 +6322,25 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     std::string observations;
     std::string misses;
+    // A failed verification invalidates old source text, not the investigation.
+    // Keep a bounded trail of locations without offering stale edit anchors.
+    std::string trail;
+    if(failed_check&&edited){
+        for(auto i=checkpoint;i>0;){
+            const auto& earlier=history[--i];
+            if(!earlier.inspection||earlier.action.empty()||earlier.action.size()>256)continue;
+            auto note="\n"+earlier.action;
+            if(earlier.action.starts_with("search_files ")){
+                const auto hits=Json::parse(earlier.detail,nullptr,false);
+                if(hits.is_array()&&!hits.empty()&&hits.front().is_array()&&hits.front().size()>=2)
+                    note+=" first hit "+hits.front()[0].dump()+":"+hits.front()[1].dump();
+            }
+            if(note.size()+trail.size()<=1024)trail=note+trail;
+        }
+    }
+    if(!trail.empty())observations="\nEarlier inspections before verification (locations may be stale):"+trail+
+        "\nCompare failures before and after your change. If the same failure persists, reconsider the hypothesis. "
+        "Undo only your own ineffective changes after checking current contents. Investigate a different cause.";
     for(std::size_t index=0;index<history.size();++index){
         const auto& item=history[index];
         if(item.action.empty())continue;

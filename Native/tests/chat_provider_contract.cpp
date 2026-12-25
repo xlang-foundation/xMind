@@ -150,6 +150,17 @@ int main(int argc,char** argv) {
             scoped=cantorserve::project_review(local,programs);
             require(scoped&&scoped->messages.back().content.find("Check for a local definition")==std::string::npos,
                     "A completed local search was suggested again");
+            auto recheck=project;
+            recheck.messages.push_back({MessageRole::assistant,"",{{"loc","search_files",R"({"path":"sample-project","query":"trace"})"}}});
+            recheck.messages.push_back({MessageRole::tool,R"({"matches":[{"path":"sample-project/trace.cpp","line":72,"text":"obsolete fragment"}]})",{},"loc"});
+            recheck.messages.push_back({MessageRole::assistant,"",{{"change","edit_file",R"({"path":"sample-project/a.cpp","old_text":"a","new_text":"b"})"}}});
+            recheck.messages.push_back({MessageRole::tool,Json{{"path","sample-project/a.cpp"},{"operation_id","change"},{"content_sha256",std::string(64,'a')}}.dump(),{},"change"});
+            recheck.messages.push_back({MessageRole::assistant,"",{{"verify","run_process",R"({"profile":"check"})"}}});
+            recheck.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"verify"});
+            auto failed_again=cantorserve::project_review(recheck,programs);
+            require(failed_again&&failed_again->messages.back().content.find(R"("sample-project/trace.cpp":72)")!=std::string::npos&&
+                    failed_again->messages.back().content.find("obsolete fragment")==std::string::npos,
+                    "Failed recheck lost investigation locations or reused stale contents");
             auto opened=project;
             opened.messages.push_back({MessageRole::assistant,"",{{"opened","read_file",R"({"path":"sample-project/src/b.cpp","offset":8})"}}});
             opened.messages.push_back({MessageRole::tool,R"({"content":"helper = example_symbol"})",{},"opened"});
