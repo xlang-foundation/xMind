@@ -152,6 +152,11 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         manifest=focus_manifest_check(*inspection,mode==Exchange::text_document,&navigation);
         if(!manifest)inspection.reset();
     }
+    Json review_programs;
+    auto review=process_request?project_review(request,review_programs):std::nullopt;
+    if(review){
+        inspection.reset();pages.reset();navigation.reset();listed.clear();manifest=false;
+    }
     const auto& offered=inspection?*inspection:request;
     auto wire=text_mode&&!inspection ? std::optional{cantorserve::text_actions(request,config.omit_plan_revision,mode==Exchange::text_document)} : std::nullopt;
     if(inspection){wire=*inspection;wire->tools.clear();}
@@ -164,7 +169,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             "For the workspace root return DIRECTORY . Do not guess paths. Preserve case. If inspection is prohibited, explain why.";
     }
     Json verification_profiles;
-    if(process_request&&wire&&request.messages.back().role==MessageRole::tool){
+    if(review)wire=std::move(*review);
+    else if(process_request&&wire&&request.messages.back().role==MessageRole::tool){
         const auto task=std::find_if(request.messages.rbegin(),request.messages.rend(),
             [](const auto& m){return m.role==MessageRole::user;});
         const auto ticket=Json(task->content).dump();
@@ -338,6 +344,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             if(display.echoed_command(result))
                 throw cantorserve::InvalidProposal(cantorserve::InvalidProposal::Shape::command_sequence,true);
             if(inspection&&!navigation&&!pages&&listed.empty()&&!manifest)discovery_proposal(result,request.messages.back().content);
+            if(!review_programs.is_null())review_proposal(result,review_programs);
             if(!verification_profiles.is_null())process_proposal(result,verification_profiles);
             if(pages)repair_page_proposal(result,*pages,id.str());
             if(navigation)navigation->select(result,id.str());

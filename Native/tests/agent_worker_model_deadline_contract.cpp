@@ -27,6 +27,15 @@ namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void coding_workflow_contract(){
     {
+        ModelCompletion query{R"(["search","project/src","example"])","","stop"};
+        cantorserve::review_proposal(query,Json::array());
+        require(Json::parse(query.content.substr(7)).at("tool")=="search_files","project search");
+        ModelCompletion invalid{R"(["process","unknown","-V"])","","stop"};
+        bool rejected=false;
+        try{cantorserve::review_proposal(invalid,Json::array({"runner"}));}catch(const ModelProtocolError&){rejected=true;}
+        require(rejected,"unregistered project command");
+    }
+    {
         ModelMessage call{MessageRole::assistant,""};
         call.tool_calls.emplace_back();
         call.tool_calls.back().id="a";
