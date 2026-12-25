@@ -20,6 +20,15 @@ ProcessConfiguration config(char** argv,const std::string& mode,const std::files
 }
 }
 int main(int argc,char** argv) {
+    if(argc==5&&std::string(argv[4])=="--cmake-configure"){
+        const std::string directory=argv[3];
+        ProcessConfiguration c{argv[1],directory,ForegroundProcess::directory_identity(directory),
+            {"-S",".","-B",argv[2]},{{"MSBUILDDISABLENODEREUSE","1"}},60s,65536};
+        const auto result=ForegroundProcess::run(c,{});
+        std::cout<<result.stdout_bytes<<result.stderr_bytes<<"elapsed_ms="<<result.elapsed_ms<<" exit="<<result.exit_code
+                 <<" exited="<<(result.termination==ProcessTermination::exited)<<"\n";
+        return result.termination==ProcessTermination::exited&&result.exit_code==0?0:1;
+    }
     const bool environment_only=argc==5&&std::string(argv[4])=="--environment-only";
     if(argc!=4&&!environment_only)return 2;
     std::string stage="normal";

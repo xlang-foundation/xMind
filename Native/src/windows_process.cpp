@@ -177,6 +177,35 @@ struct Child {
         if(!QueryInformationJobObject(job.value,JobObjectBasicAccountingInformation,&info,sizeof(info),nullptr))throw ProcessEffectUncertain("job_accounting_error:"+std::to_string(GetLastError()));
         return info.ActiveProcesses==0;
     }
+    // CMake's compiler detection runs MSVC with debug information even
+    // for a Release project. Its idle PDB server outlives both cl and
+    // MSBuild. Retire only that last owned helper after CMake exits.
+    void retire_idle_pdb_server() const {
+        if(WaitForSingleObject(process.value,0)!=WAIT_OBJECT_0)return;
+        JOBOBJECT_BASIC_PROCESS_ID_LIST ids{};
+        if(!QueryInformationJobObject(job.value,JobObjectBasicProcessIdList,&ids,sizeof(ids),nullptr)||
+           ids.NumberOfAssignedProcesses!=1||ids.NumberOfProcessIdsInList!=1)return;
+        const auto pid=static_cast<DWORD>(ids.ProcessIdList[0]);
+        Handle helper(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_TERMINATE|SYNCHRONIZE,FALSE,pid));
+        BOOL owned=FALSE;
+        if(!helper.value||GetProcessId(helper.value)!=pid||!IsProcessInJob(helper.value,job.value,&owned)||!owned)return;
+        FILETIME root_birth{},root_exit{},birth{},end{},kernel{},user{};
+        if(!GetProcessTimes(process.value,&root_birth,&root_exit,&kernel,&user)||
+           !GetProcessTimes(helper.value,&birth,&end,&kernel,&user)||
+           CompareFileTime(&birth,&root_birth)<0||CompareFileTime(&birth,&root_exit)>0)return;
+        std::array<wchar_t,1024> image{};
+        DWORD count=static_cast<DWORD>(image.size());
+        if(!QueryFullProcessImageNameW(helper.value,0,image.data(),&count))return;
+        const std::filesystem::path path(image.data());
+        if(_wcsicmp(path.filename().c_str(),L"mspdbsrv.exe")!=0)return;
+        auto parent=path.parent_path().parent_path().parent_path();
+        if(_wcsicmp(parent.filename().c_str(),L"bin")!=0||
+           _wcsicmp(parent.parent_path().parent_path().filename().c_str(),L"MSVC")!=0||
+           _wcsicmp(parent.parent_path().parent_path().parent_path().filename().c_str(),L"Tools")!=0||
+           _wcsicmp(parent.parent_path().parent_path().parent_path().parent_path().filename().c_str(),L"VC")!=0)return;
+        if(WaitForSingleObject(helper.value,0)==WAIT_TIMEOUT)TerminateProcess(helper.value,0);
+        // Normal job-empty and pipe EOF checks remain mandatory.
+    }
     void terminate() {
         if(!TerminateJobObject(job.value,1))throw ProcessEffectUncertain("job_termination_error:"+std::to_string(GetLastError()));
         const auto until=Clock::now()+std::chrono::seconds(5);
@@ -256,6 +285,8 @@ ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::sto
     if(cancel.stop_requested())throw ProcessCancelledBeforeDispatch("Process cancelled while suspended");
     if(Clock::now()>=started+config.timeout)throw ProcessBeforeDispatchError("Process deadline expired before dispatch");
     ProcessResult result{created.dwProcessId,0,ProcessTermination::exited,{},{},0,0,false,0};
+    const bool cmake=_wcsicmp(std::filesystem::path(executable).filename().c_str(),L"cmake.exe")==0;
+    auto check_helper=Clock::now()+std::chrono::seconds(1);
     // This is the first point at which user code can execute.
     if(ResumeThread(child.thread.value)==static_cast<DWORD>(-1))fail("Cannot resume owned process");child.dispatched=true;child.thread.reset();
     try {
@@ -264,6 +295,10 @@ ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::sto
             const auto now=Clock::now();
             if(cancel.stop_requested() || now>=started+config.timeout) {
                 result.termination=cancel.stop_requested()?ProcessTermination::cancelled:ProcessTermination::timed_out;child.terminate();break;
+            }
+            if(cmake&&now>=check_helper){
+                child.retire_idle_pdb_server();
+                check_helper=now+std::chrono::seconds(1);
             }
             if(child.empty() && output.eof && errors.eof){child.retired=true;break;}
             if(!a && !b)std::this_thread::sleep_for(std::chrono::milliseconds(10));
