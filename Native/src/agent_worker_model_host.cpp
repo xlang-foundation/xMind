@@ -139,8 +139,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             if(content&&!first_token)first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
             // A withheld draft reports first-token timing but exposes no
             // proposed action. Preserve that timing without treating the
-            // exact generic marker as a partial answer.
-            visible_output|=content&&!(event.kind=="model.text"&&event.json==draft_progress::generic);
+            // exact registered marker as a partial answer.
+            visible_output|=content&&!(event.kind=="model.text"&&draft_progress::known(event.json));
             model_output_seen|=content||event.kind=="model.finish"||event.kind=="model.usage"||event.kind=="model.done";
             if(event.kind=="agent.invalid_proposal"){
                 const auto info=Json::parse(event.json,nullptr,false);

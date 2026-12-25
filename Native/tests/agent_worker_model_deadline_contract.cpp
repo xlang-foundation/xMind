@@ -494,6 +494,10 @@ public:
             sink({"model.http_first_body","{}"});
             if(mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
                 for(int i=0;i<8;++i)sink({"model.text",R"({"text":"","pending":true})"});
+                if(mode.starts_with("proposal")){
+                    for(const auto* kind:{"tool","command","edit","create"})
+                        sink({"model.text",std::string(R"({"text":"","pending":true,"draft":")")+kind+R"("})"});
+                }
             }
             if(mode=="partial")sink({"model.text",R"({"text":"partial"})"});
             sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});

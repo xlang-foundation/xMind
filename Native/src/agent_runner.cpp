@@ -889,7 +889,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 cancelled(token);journal_.append_event(id,event.kind,event.json).get();
                 if(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning"){
                     durable_output=true;
-                    visible_output|=event.kind!="model.text"||event.json!=draft_progress::generic;
+                    visible_output|=event.kind!="model.text"||!draft_progress::known(event.json);
                 }
             },token);
             }catch(const AgentWorkerEmptyRetry&){

@@ -4083,14 +4083,16 @@ std::optional<std::string> worker_attempt_generation(XlangSqlite& db,const std::
 bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimSpec& spec,bool empty,bool invalid_action){
     // Only the native model host writes these receipts. Read the exact claim's
     // observation ledger so a nearby failure or usage event cannot prove this one.
-    // For a rejected action only, ignore the adapter's exact non-output marker.
+    // Only registered non-output markers may be excluded from rejection proof.
+    Json markers=Json::array({std::string(draft_progress::generic)});
+    for(const auto& marker:draft_progress::markers)markers.push_back(std::string(marker.payload));
     const auto events=db.execute(
         "SELECT e.kind,CASE WHEN e.kind IN ('model.http_response','model.http_first_body','model.provider_error') THEN e.payload END "
         "FROM information i JOIN events e ON e.seq=json_extract(i.payload,'$.event_sequence') "
         "WHERE i.category=? AND json_extract(i.payload,'$.spec')=? AND e.run_id=? "
-        "AND NOT (?=1 AND e.kind='model.text' AND e.payload=?) ORDER BY e.seq LIMIT 5",
+        "AND NOT (?=1 AND e.kind='model.text' AND e.payload IN (SELECT value FROM json_each(?))) ORDER BY e.seq LIMIT 5",
         {std::string(worker_event_category),worker_claim_spec_json(spec).dump(),spec.owner_run_id,
-         std::int64_t(invalid_action),std::string(draft_progress::generic)}).rows;
+         std::int64_t(invalid_action),markers.dump()}).rows;
     // Rejected text requires a correlated success, body, optional usage and
     // the adapter's terminal diagnostic. Any intervening output disqualifies it.
     if(empty){
@@ -4227,7 +4229,7 @@ Event Repository::agent_worker_model_event(const AgentWorkerLeaseSpec& lease,con
     // A rejected dispatch can settle before its immutable transport facts reach the worker.
     const bool rejected_transport=claim.state=="rejected"&&
         (kind=="model.http_response"||kind=="model.http_first_body"||kind=="model.usage"||
-         (kind=="model.text"&&json==draft_progress::generic));
+         (kind=="model.text"&&draft_progress::known(json)));
     if(claim.spec.owner_run_id!=lease.owner_run_id||claim.spec.generation!=lease.generation||
        (claim.state!="dispatching"&&claim.state!="responded"&&!rejected_transport))
         throw Conflict("Worker cannot acknowledge a foreign or uncertain stream");

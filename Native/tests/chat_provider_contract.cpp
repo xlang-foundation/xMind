@@ -51,6 +51,15 @@ int main(int argc,char** argv) {
             project.messages={{MessageRole::user,"Fix the code in sample-project."},
                 {MessageRole::assistant,"",{{"list","list_files",R"({"path":"sample-project"})"}}},
                 {MessageRole::tool,R"({"path":"sample-project","entries":[{"name":"src","kind":"directory"},{"name":"tests","kind":"directory"}]})",{},"list"}};
+            auto cmake_project=project;
+            cmake_project.messages.back().content=R"({"path":"sample-project","entries":[{"name":"src","kind":"directory"},{"name":"tests","kind":"directory"},{"name":"CMakeLists.txt","kind":"file"}]})";
+            cmake_project.messages.push_back({MessageRole::assistant,"",{{"refused","run_process",R"({"profile":"cmake","arguments":["-B","build"]})"}}});
+            cmake_project.messages.push_back({MessageRole::tool,agentflow::detail::process_command_denial_json,{},"refused"});
+            Json cmake_profiles;
+            const auto cmake_review=cantorserve::project_review(cmake_project,cmake_profiles);
+            require(cmake_review&&cmake_review->messages.back().content.find("sample-project/build")!=std::string::npos&&
+                    cmake_review->messages.back().content.find(agentflow::detail::process_command_denial_json)!=std::string::npos,
+                    "Project build directory or denied command disappeared from review");
             auto page=[&](int line,char marker){
                 const auto id=std::to_string(project.messages.size());
                 const Json args={{"path","sample-project/src/lib.cpp"},{"offset",line},{"limit",40}};

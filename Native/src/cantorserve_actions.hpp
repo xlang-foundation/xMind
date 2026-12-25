@@ -7,6 +7,7 @@
 #include "nlohmann/json.hpp"
 #include "cantorserve_literal_edit.hpp"
 #include "edit_literal_mismatch.hpp"
+#include "process_command_denial.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <set>
@@ -6153,6 +6154,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             const auto data=Json::parse(value,nullptr,false);
             if(!data.is_object()||data.contains("skipped"))return {};
             if(data.contains("error")){
+                if(call.name=="run_process"&&call.arguments_json.size()<=2048&&
+                   value==agentflow::detail::process_command_denial_json){
+                    history.push_back({"DENIED run_process "+call.arguments_json,value,false});
+                    continue;
+                }
                 // A literal mismatch is rejected before an edit can be proposed.
                 if(failed_check&&call.name=="edit_file"&&call.arguments_json.size()<=2048&&
                    value==agentflow::detail::edit_literal_mismatch_json){
@@ -6351,6 +6357,12 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         "--output-on-failure to test. Configuration alone produces no executables. Do not invent test names. "
         "Find the cause in source before editing. Preserve tests. Verify each requested build and test stage separately. "
         "Never repeat completed steps.";
+    if(std::ranges::find(names,Json("CMakeLists.txt"))!=names.end()){
+        text+="\nCMake source directory: "+Json(folder).dump()+
+              ". Keep build output inside that project. Unless its instructions specify otherwise, use "+
+              Json(folder+"/build").dump()+" consistently for -B, --build and --test-dir. "
+              "Check the actual suite count in the test runner output. Respect denied commands.";
+    }
     const auto latest=Json::parse(h.back().content,nullptr,false);
     Json source_read;
     if(failed_check&&latest.contains("matches")){
