@@ -96,7 +96,17 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     document_pending_=false;
     selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
-    const auto projected=after_empty_plan_inspection(selected,request);
+    auto projected=after_empty_plan_inspection(selected,request);
+    if(selected.document_after_empty_stream){
+        if(!projected)projected=request;
+        const auto hint=invalid_action_pending_
+            ?"The last proposed action was invalid. No action ran. Choose one action in the required format. Do not combine actions."
+            :"The last response was empty. No action ran from it. Continue from the recorded results without repeating completed actions.";
+        invalid_action_pending_=false;
+        if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
+            projected->messages.front().content+="\n"+std::string(hint);
+        else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
+    }
     const ModelRequest& offered=projected?*projected:request;
     const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(selected.document_after_empty_stream?"document:"+bytes:bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
@@ -201,6 +211,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                model_protocol_diagnostic(error)=="chat_content_missing"&&!linked.stop_requested()&&
                std::chrono::steady_clock::now()<deadline_)
                 code=AgentWorkerModelFailure::recoverable_empty_stream;
+            if(!first_token&&!request.recovery_read&&!selected.document_after_empty_stream&&
+               policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
+               model_protocol_diagnostic(error)=="chat_review_choice_invalid"&&!linked.stop_requested()&&
+               std::chrono::steady_clock::now()<deadline_)
+                code=AgentWorkerModelFailure::recoverable_invalid_action;
             // Preserve
             // only the allowlisted category, never provider text or tool inputs.
             try{store_.record_agent_worker_model_event(claim,"model.provider_error",
@@ -215,7 +230,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         bool rejected=false;
         try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details,availability).get().state=="rejected";}
         catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}
-        if(code==AgentWorkerModelFailure::recoverable_empty_stream&&rejected){
+        if(rejected&&(code==AgentWorkerModelFailure::recoverable_empty_stream||
+                     code==AgentWorkerModelFailure::recoverable_invalid_action)){
+            invalid_action_pending_=code==AgentWorkerModelFailure::recoverable_invalid_action;
             document_pending_=true;
             throw AgentWorkerEmptyRetry();
         }

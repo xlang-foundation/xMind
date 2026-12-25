@@ -133,6 +133,7 @@ std::string_view model_protocol_diagnostic(const ModelProtocolError& error) {
         {"DeepSeek thinking continuation is missing","deepseek_continuation_missing"},
         {"DeepSeek continuation exceeds limits","deepseek_continuation_limit"},
         {"Invalid model usage","chat_usage_invalid"},
+        {"Invalid review choice","chat_review_choice_invalid"},
         {"Invalid model token count","chat_usage_invalid"},
         {"Choice data after its finish reason","chat_data_after_finish"},
         {"Tool identity changed","chat_tool_identity_changed"},

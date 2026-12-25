@@ -17,7 +17,7 @@ struct AgentWorkerAuthorityCancelled:std::runtime_error {using std::runtime_erro
 struct AgentWorkerAuthorityExpired:std::runtime_error {using std::runtime_error::runtime_error;};
 // Backend-observed dispatch failure only; no child RPC accepts this value.
 // Unknown retains the existing uncertainty receipt without inventing a cause.
-enum class AgentWorkerModelFailure {unknown,cancelled,deadline,provider_failure,dispatch_error,context_overflow,provider_input_limit,provider_request_timeout,provider_unsupported_capability,recoverable_chat_input_limit,recoverable_empty_stream};
+enum class AgentWorkerModelFailure {unknown,cancelled,deadline,provider_failure,dispatch_error,context_overflow,provider_input_limit,provider_request_timeout,provider_unsupported_capability,recoverable_chat_input_limit,recoverable_empty_stream,recoverable_invalid_action};
 struct ProviderAvailability {
     int status;
     std::string code;

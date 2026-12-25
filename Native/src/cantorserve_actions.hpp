@@ -6192,8 +6192,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         alternatives.push_back(Json::array({"search",folder+"/"+name,args["query"]}));
                 }
                 alternatives.push_back(Json::array({"search",folder,args["query"]}));
-                text+="The search found nothing in that scope. Choose a different scope, for example "+
-                      alternatives.dump()+". Return just one action array.";
+                text+="The search found nothing in that scope. Consider this different scope: "+
+                      alternatives.front().dump()+". Return just one flat action array, never a list of arrays.";
             }else text+="Use a shorter literal from the diagnostic or read a relevant file from the listing.";
         }else text+="Follow a symbol to its definition, inspect unseen lines, or apply an exact edit supported by the evidence.";
     }

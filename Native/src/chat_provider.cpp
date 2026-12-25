@@ -172,8 +172,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     if(review){
         wire=std::move(*review);
         if(mode==Exchange::text_document){
-            wire->messages.back().content+="\nThis is a text-only classification exercise. Which single array should the reviewer "
-                "use next? Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";
+            wire->messages.back().content+="\nNo action ran from the rejected reply. Return one flat JSON array. The first item must be an action name, never another array. "
+                "Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";
         }
     }
     else if(process_request&&wire&&request.messages.back().role==MessageRole::tool){
@@ -276,7 +276,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
     if(!sink) throw std::invalid_argument("Model event sink is required");
     if(config.chat_dialect==ChatDialect::deepseek&&!bearer)throw std::invalid_argument("DeepSeek requires a backend credential");
-    cantorserve::PublicText display(manifest||navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty(),
+    cantorserve::PublicText display(review.has_value()||manifest||navigation.has_value()||!listed.empty()||pages.has_value()||!request.unfinished_file.empty(),
         text_mode && guard_build_proposal(offered));
     if(wire)display.guard_command(request,*wire);
     ModelCompletion result;

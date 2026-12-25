@@ -43,7 +43,7 @@ private:
     PersistenceService& store_;
     AgentWorkerLeaseSpec lease_;
     ChatProviderConfig provider_;
-    bool document_pending_=false;
+    bool document_pending_=false, invalid_action_pending_=false;
     std::vector<ModelToolDefinition> tools_;
     AgentWorkerModelPolicy policy_;
     std::shared_ptr<AgentModelGateway> gateway_;
