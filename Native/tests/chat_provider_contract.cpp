@@ -70,6 +70,21 @@ int main(int argc,char** argv) {
             require(review && review->messages.back().content.find(std::string(1300,'A'))==std::string::npos &&
                     review->messages.back().content.find(std::string(1300,'K'))!=std::string::npos,
                     "Read history must evict oldest pages first");
+            auto search=[&](){
+                const auto id=std::to_string(project.messages.size());
+                project.messages.push_back({MessageRole::assistant,"",{{id,"search_files",
+                    R"({"path":"sample-project/src","query":"example_symbol"})"}}});
+                project.messages.push_back({MessageRole::tool,R"({"matches":[],"truncated":true})",{},id});
+            };
+            search();
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find("Change strategy")==std::string::npos,
+                    "First search flagged as repeated");
+            search();
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find("Change strategy")!=std::string::npos&&
+                    review->messages.back().content.find(R"(["search","sample-project","example_symbol"])")!=std::string::npos,
+                    "Repeated empty search did not offer a broader scope");
         }
         {
             ModelRequest original;

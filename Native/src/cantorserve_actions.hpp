@@ -6120,12 +6120,21 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     // Retain recent distinct pages across intervening searches. Collapse only
     // identical observations, never different results of the same request.
+    bool repeated=false;
+    if(!history.empty()&&history.back().inspection){
+        for(auto it=history.rbegin()+1;it!=history.rend()&&it->inspection;++it){
+            if(it->action==history.back().action&&it->detail==history.back().detail){
+                repeated=true;
+                break;
+            }
+        }
+    }
     std::size_t remaining=8192;
     std::set<std::pair<std::string,std::string>> seen;
     for(auto it=history.rbegin();it!=history.rend();++it){
         if(!it->inspection)continue;
         if(!seen.emplace(it->action,it->detail).second){
-            it->detail="[same excerpt as later observation]";
+            it->action.clear(); // Avoid repeating a sample action in the model prompt.
         }else if(it->detail.size()<=remaining){
             remaining-=it->detail.size();
         }else{
@@ -6133,7 +6142,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         }
     }
     std::string observations;
-    for(const auto& item:history)observations+="\n"+item.action+" => "+item.detail;
+    for(const auto& item:history)if(!item.action.empty())observations+="\n"+item.action+" => "+item.detail;
     programs=schema.at(ids);
     auto review=source;
     review.messages.resize(start);
@@ -6167,6 +6176,27 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     if(verified)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
     else if(failed_check||edited)text+="\nThe job is unfinished. Output only the next array. If no permitted action can progress, write BLOCKED followed by the concrete reason.";
+    if(repeated){
+        text+="\nThe last inspection repeated an earlier one with identical output. Change strategy now. "
+              "Do not repeat that path and query or reread the same lines. ";
+        if(latest.contains("matches")&&latest["matches"]==Json::array()){
+            const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+            if(args.is_object()&&args.contains("query")&&args["query"].is_string()&&args.contains("path")&&args["path"].is_string()&&args["path"].get<std::string>()!=folder){
+                // A model still chooses the action. Only suggest paths derived from
+                // the approved root listing and the actual unsuccessful search.
+                Json alternatives=Json::array();
+                for(const auto& item:listing["entries"]){
+                    const auto name=item["name"].get<std::string>();
+                    static const std::set<std::string> manifests={"CMakeLists.txt","Makefile","meson.build","Cargo.toml","package.json","pyproject.toml","BUILD","BUILD.bazel","build.gradle","pom.xml"};
+                    if(alternatives.size()<3&&item["kind"]!="directory"&&manifests.contains(name)&&folder+"/"+name!=args["path"].get<std::string>())
+                        alternatives.push_back(Json::array({"search",folder+"/"+name,args["query"]}));
+                }
+                alternatives.push_back(Json::array({"search",folder,args["query"]}));
+                text+="The search found nothing in that scope. Choose a different scope, for example "+
+                      alternatives.dump()+". Return just one action array.";
+            }else text+="Use a shorter literal from the diagnostic or read a relevant file from the listing.";
+        }else text+="Follow a symbol to its definition, inspect unseen lines, or apply an exact edit supported by the evidence.";
+    }
     return review;
 }
 
