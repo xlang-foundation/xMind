@@ -6272,12 +6272,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     // Retain recent distinct pages across intervening searches. Collapse only
     // identical observations, never different results of the same request.
-    bool repeated=false;
+    std::size_t repeated=0;
     if(!history.empty()&&history.back().inspection){
         for(auto it=history.rbegin()+1;it!=history.rend()&&it->inspection;++it){
             if(it->action==history.back().action&&it->detail==history.back().detail){
-                repeated=true;
-                break;
+                ++repeated;
             }
         }
     }
@@ -6396,7 +6395,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     if(verified)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
     else if(failed_check||edited)text+="\nThe job is unfinished. Output only the next array. If no permitted action can progress, write BLOCKED followed by the concrete reason.";
     if(repeated){
-        text+="\nThe last inspection repeated an earlier one with identical output. Change strategy now. "
+        text+="\nThis inspection has returned the same result "+std::to_string(repeated+1)+" times. Change strategy now. "
               "Do not repeat that path and query or reread the same lines. ";
         if(!source_read.is_null())text+="Prefer reading the referenced source over another text search.";
         else if(searched_read_name)text+="Choose a new literal from inside the source, not a filename.";
@@ -6414,8 +6413,10 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         alternatives.push_back(Json::array({"search",folder+"/"+name,args["query"]}));
                 }
                 alternatives.push_back(Json::array({"search",folder,args["query"]}));
-                text+="The search found nothing in that scope. Consider this different scope: "+
-                      alternatives.front().dump()+". Return just one flat action array, never a list of arrays.";
+                const auto index=std::min(repeated-1,alternatives.size()-1);
+                text+="The search returned no matches. Consider this different scope: "+alternatives[index].dump()+
+                      ". Return just one flat action array, never a list of arrays.";
+                if(repeated>1)text+=" The previous scope has already been scanned. Choose a new path or a different literal now.";
             }else text+="Use a shorter literal from the diagnostic or read a relevant file from the listing.";
         }else text+="Follow a symbol to its definition, inspect unseen lines, or apply an exact edit supported by the evidence.";
     }

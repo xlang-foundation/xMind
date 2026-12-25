@@ -85,6 +85,12 @@ int main(int argc,char** argv) {
             require(review&&review->messages.back().content.find("Change strategy")!=std::string::npos&&
                     review->messages.back().content.find(R"(["search","sample-project","example_symbol"])")!=std::string::npos,
                     "Repeated empty search did not offer a broader scope");
+            const auto previous_review=review->messages.back().content;
+            search();
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content!=previous_review&&
+                    review->messages.back().content.find("same result 3 times")!=std::string::npos,
+                    "A third identical inspection must not replay the same prompt");
             search();
             project.messages.back().content=R"({"matches":[{"path":"sample-project/build.txt","line":64,"text":"example_symbol"}]})";
             search();
