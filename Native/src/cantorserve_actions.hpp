@@ -6117,6 +6117,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     struct Location { std::string path,text; std::uint64_t line; };
     std::vector<Location> locations;
     std::set<std::string> terms,read_paths;
+    std::string symbol_file;
+    bool checked_local=false;
     std::size_t checkpoint=0;
     bool searched_read_name=false,denied_edit=false;
     for(auto i=start+2;i<h.size();){
@@ -6161,11 +6163,20 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(call.name=="list_files"&&(!data.contains("entries")||!data["entries"].is_array()))return {};
             std::string detail=value;
             searched_read_name=false;
-            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;read_names.clear();references.clear();locations.clear();terms.clear();read_paths.clear();}
+            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;read_names.clear();references.clear();locations.clear();terms.clear();read_paths.clear();symbol_file.clear();checked_local=false;}
             if(call.name=="read_file"&&data.contains("content")&&data["content"].is_string()){
                 const auto args=Json::parse(call.arguments_json,nullptr,false);
                 if(args.contains("path")&&args["path"].is_string()){
                     const auto path=args["path"].get<std::string>();
+                    // A project-wide match can be an unrelated private helper.
+                    // Keep the scope of the file that actually used this symbol.
+                    if(failed_check&&focus_literal.size()>=4&&focus_literal.size()<=100&&
+                       focus_literal.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")==focus_literal.npos&&
+                       data["content"].get_ref<const std::string&>().find(focus_literal+"(")!=std::string::npos&&
+                       path.starts_with(folder+"/")&&path.find("/.")==path.npos&&path.find_first_of("\\:\n\r")==path.npos){
+                        if(path!=symbol_file)checked_local=false;
+                        symbol_file=path;
+                    }
                     read_paths.insert(path);
                     read_names.insert(path.substr(path.find_last_of("/\\")+1));
                 }
@@ -6174,6 +6185,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 const auto args=Json::parse(call.arguments_json,nullptr,false);
                 if(args.contains("query")&&args["query"].is_string()){
                     const auto literal=args["query"].get<std::string>();
+                    if(literal==focus_literal&&!symbol_file.empty()&&args.contains("path")&&args["path"]==symbol_file)
+                        checked_local=true;
                     searched_read_name=read_names.contains(literal);
                     if(failed_check&&literal.size()>=4&&literal.size()<=100&&terms.size()<32){
                         terms.insert(literal);
@@ -6329,7 +6342,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             break;
         }
     }
-    if(latest.contains("error")){
+    if(latest.contains("matches")&&!symbol_file.empty()&&!checked_local){
+        text+="\nA matching name in a different file may refer to an unrelated helper. "
+              "Check for a local definition in the file where this call was observed: "+
+              Json::array({"search",symbol_file,focus_literal}).dump()+".";
+    }else if(latest.contains("error")){
         text+="\nThe inspection failed and provided no evidence. Check the path against the project listing. "
               "Use the workspace-relative prefix "+Json(folder+"/").dump()+" for this project. "
               "Follow the current repository instructions.";
@@ -6367,6 +6384,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     if(failed_check&&!read_names.empty()){
         text+="\nDiagnose the failure in production code. Follow calls from the failing case to their implementations. "
               "Search the project for a distinctive operation or symbol, then read the relevant definition. "
+              "Trace the failing value through callers and consumers. Check which operation can produce the observed error. "
               "Once the cause is visible, edit the implementation. Leave tests intact.";
     }else if(failed_check){
         text+="\nThe last command failed. Diagnose it before another build. For a failing test, trace its registration "

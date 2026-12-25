@@ -123,6 +123,18 @@ int main(int argc,char** argv) {
                     "A miss overlooked the literal inside an earlier result for another query");
             require(review->messages.back().content.find("two searched terms on one line")!=std::string::npos,
                     "An intersection between distinct queries was lost");
+            auto local=project;
+            local.messages.push_back({MessageRole::assistant,"",{{"local-call","read_file",R"({"path":"sample-project/src/d.cpp","offset":8})"}}});
+            local.messages.push_back({MessageRole::tool,R"json({"content":"return helper(x);"})json",{},"local-call"});
+            local.messages.push_back({MessageRole::assistant,"",{{"global","search_files",R"({"path":"sample-project/src","query":"helper"})"}}});
+            local.messages.push_back({MessageRole::tool,R"json({"matches":[{"path":"sample-project/src/a.cpp","line":33,"text":"int helper(int x)"}]})json",{},"global"});
+            auto scoped=cantorserve::project_review(local,programs);
+            require(scoped&&scoped->messages.back().content.find(R"(["search","sample-project/src/d.cpp","helper"])")!=std::string::npos,
+                    "Lost the calling file when a different implementation shared its helper name");
+            local.messages[local.messages.size()-2].tool_calls.front().arguments_json=R"({"path":"sample-project/src/d.cpp","query":"helper"})";
+            scoped=cantorserve::project_review(local,programs);
+            require(scoped&&scoped->messages.back().content.find("Check for a local definition")==std::string::npos,
+                    "A completed local search was suggested again");
             auto opened=project;
             opened.messages.push_back({MessageRole::assistant,"",{{"opened","read_file",R"({"path":"sample-project/src/b.cpp","offset":8})"}}});
             opened.messages.push_back({MessageRole::tool,R"({"content":"helper = example_symbol"})",{},"opened"});
