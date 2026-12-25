@@ -6684,5 +6684,15 @@ test('unavailable tool diagnostics are scoped to the current request',()=>{
   event('budget.model_call.interrupted',{attempt_id:'4'.repeat(32)});
   event('run.failed',{reason:'provider_failure'});
   assert.match(card.textContent,/The provider returned an empty reply/);
+  for(const [id,code,label] of [['5','chat_review_choice_invalid',/invalid project action/],['6','chat_proposal_rejected',/rejected the model/]]){
+   const next={attempt_id:id.repeat(32),generation:binding.generation};
+   event('budget.model_call.started',next);
+   event('worker.model.dispatching',next);
+   event('model.provider_error',{code});
+   event('budget.model_call.interrupted',next);
+   event('run.failed',{reason:'provider_failure'});
+   assert.match(card.textContent,label);
+   assert.doesNotMatch(card.textContent,/empty reply/);
+  }
  }finally{r.dom.window.close();}
 });

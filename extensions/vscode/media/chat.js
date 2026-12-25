@@ -720,7 +720,7 @@ function appendRunActivity(event){
     // Protocol events have no worker binding. Associate them only with
     // the active request in this run's ordered event stream.
     const protocolFact=event.kind==='model.provider_error'&&
-      ['chat_action_unavailable','chat_content_missing','chat_action_fields_invalid'].includes(detail?.code)&&
+      ['chat_action_unavailable','chat_content_missing','chat_action_fields_invalid','chat_review_choice_invalid','chat_proposal_rejected'].includes(detail?.code)&&
       seq&&previous?.seq&&previous.attempt&&!previous.closed&&
       (detail.attempt_id===undefined||attempt===previous.attempt)&&
       (detail.generation===undefined||detail.generation===previous.generation);
@@ -1391,6 +1391,8 @@ const streamFailureLabels=new Map([
   ['chat_stream_error','Provider stream error'],['chat_tool_truncated','Truncated tool call'],
   ['chat_tool_invalid','Invalid tool call'],['chat_action_unavailable','Unavailable action'],
   ['chat_content_missing','Empty model reply'],
+  ['chat_review_choice_invalid','Invalid project action'],
+  ['chat_proposal_rejected','Rejected proposal'],
   ['chat_action_fields_invalid','Unexpected action fields'],['chat_action_field_ambiguous','Ambiguous action field'],
   ['chat_action_arguments_invalid','Invalid action arguments'],['chat_upstream_protocol_error','Upstream protocol error'],
   ['chat_rate_limit','Rate limit'],['chat_quota_exhausted','Quota exhausted'],
@@ -2213,6 +2215,8 @@ const chatStreamMessages=new Map([
   ['chat_stream_error','The provider reported an error in the response stream.'],
   ['chat_action_unavailable','The model requested an unavailable action.'],
   ['chat_content_missing','The provider returned an empty reply. No tool ran from that reply. Review earlier results before continuing.'],
+  ['chat_review_choice_invalid','The model proposed an invalid project action. xMind did not run that proposal. Review earlier results before continuing.'],
+  ['chat_proposal_rejected','xMind rejected the model’s proposed action before execution. Review earlier results before continuing.'],
   ['chat_action_fields_invalid','The proposed action included unexpected fields.'],
   ['chat_action_field_ambiguous','The proposed action included an unknown or ambiguous field.'],
   ['chat_action_arguments_invalid','The proposed action used an unexpected argument list.'],
