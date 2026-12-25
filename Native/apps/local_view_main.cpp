@@ -521,9 +521,14 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
             const bool observes_session = !host && request.method == "POST" &&
                                           request.target == "/v1/view-sessions/current" && request.body == "{}";
             const auto reauthenticate = [&] {
-                if (!observes_session || !refresh_browser_peer(browser_binding.first, browser_binding.second))
+                if (host || !browser_binding.second || !refresh_browser_peer(browser_binding.first, browser_binding.second))
                     return false;
-                response(output, 401, "Browser view session belongs to a retired workspace owner");
+                // The retired peer may already have accepted a mutation. Do not
+                // identify a lost reply as a rejected submission or replay it.
+                if (!observes_session && request.method != "GET")
+                    response(output, 503, "Workspace owner changed; check saved results before retrying");
+                else
+                    response(output, 401, "Browser view session belongs to a retired workspace owner");
                 return true;
             };
             try {
@@ -1191,7 +1196,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                                                               request.get_header_value("Content-Type"))
                                               : client.Post(request.target, headers, body,
                                                             request.get_header_value("Content-Type"));
-                if (observes_session && (!result || result->status == 401 || result->status == 503) &&
+                if ((!result || result->status == 401 || result->status == 503) &&
                     reauthenticate())
                     return;
                 if (!result)

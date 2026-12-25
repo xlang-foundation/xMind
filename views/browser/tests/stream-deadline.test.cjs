@@ -74,3 +74,16 @@ test('only a live event subscription rejected for authentication requests owner 
   assert.deepEqual(requests,['GET','GET','GET']);
   assert.deepEqual(losses,[[401,undefined]]);
 });
+
+test('retired peer reconnect never treats a lost command reply as a rejected admission',async()=>{
+  const calls=[],losses=[];
+  for(const [status,detail] of [[503,'Workspace owner changed; check saved results before retrying'],[503,'Busy'],[401,'Browser view session belongs to a retired workspace owner']]){
+    const client=new BrowserSessionClient('http://127.0.0.1:12345',{
+      requestSignal:()=>undefined,fetchImpl:async(url,init)=>{calls.push(init.method);return {ok:false,status,json:async()=>({detail})};},
+      onOwnerSessionLost:id=>losses.push([status,id])
+    });
+    await assert.rejects(client.request('/commands',{id:'unknown'},1000,'POST',()=>{}));
+  }
+  assert.deepEqual(calls,['POST','POST','POST']);
+  assert.deepEqual(losses,[[503,undefined],[401,undefined]]);
+});

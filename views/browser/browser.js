@@ -59,7 +59,9 @@ class BrowserSessionClient extends BackendClient {
       if(error?.name==='TypeError'||error?.name==='TimeoutError')browserTransportErrors.add(error);
       throw error;
     }
-    const data=await BackendClient.responseJson(response);if(!response.ok){if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.(beforeDispatch&&init.method==='POST'?body?.id:undefined);throw BackendClient.responseError(response.status,data);}return data;}
+    const data=await BackendClient.responseJson(response);if(!response.ok){if(!signal?.aborted&&((response.status===503&&data?.detail==='Workspace owner changed; check saved results before retrying')||
+      (response.status===401&&data?.detail==='Browser view session belongs to a retired workspace owner')))this.onOwnerSessionLost?.();
+      else if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.(beforeDispatch&&init.method==='POST'?body?.id:undefined);throw BackendClient.responseError(response.status,data);}return data;}
   async openEventStream(path,signal){if(signal?.aborted)throw new Error('Event stream was aborted');const init={method:'GET',headers:{Accept:'text/event-stream'},credentials:'same-origin',redirect:'error'};if(this.workspaceHeader)init.headers['X-XMind-Workspace']=this.workspaceHeader;if(signal)init.signal=browserCombinedTimeoutSignal(signal,35000);const response=await this.fetch(this.baseUrl+path,init);
     // A restarted owner invalidates the view cookie. Reconnect through
     // the existing controller without replaying any command or submission.
