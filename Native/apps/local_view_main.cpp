@@ -388,6 +388,15 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
             expires = value.at("expires_unix_ms").get<std::int64_t>();
             require(expires > now(), "Native view session already expired");
         };
+        // Browsing a saved profile is not an upgrade or a configuration import.
+        // Keep command, MCP, provider and execution policy local to each workspace.
+        const auto existing_workspace_options = [&](const std::string &root) {
+            agentflow::LocalProfileOptions selected;
+            selected.workspace = root;
+            selected.profile_root = profile_root_utf8;
+            selected.require_existing_profile = true;
+            return selected;
+        };
         const auto browser_workspace = [&](const std::string &supplied, const std::string &browser_origin) {
             require(supplied.starts_with("View ") && supplied.size() == 134 &&
                         supplied[69] == '.' && supplied.substr(5, 64).find_first_not_of("0123456789abcdef") == std::string::npos &&
@@ -688,7 +697,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                         const auto chosen=std::find_if(catalogue.begin(),catalogue.end(),[&](const auto& item){return item.workspace_id==requested_id;});
                         if(chosen==catalogue.end()){response(output,404,"Workspace is not in the native local profile catalogue");return;}
                         {std::lock_guard lock(browser_state_mutex);const auto found=workspaces.find(requested_id);if(found!=workspaces.end())target=found->second;else if(workspaces.size()>=32){response(output,429,"Too many attached workspaces");return;}}
-                        if(!target){auto selected=options;selected.workspace=chosen->root;selected.profile_root=profile_root_utf8;selected.provider_config.clear();selected.graphs_config.clear();selected.approved_edits.reset();selected.require_existing_profile=true;target=std::make_shared<agentflow::LocalProfileConnection>(agentflow::connect_local_profile(selected));std::lock_guard lock(browser_state_mutex);workspaces.emplace(requested_id,target);}
+                        if(!target){auto selected=existing_workspace_options(chosen->root);target=std::make_shared<agentflow::LocalProfileConnection>(agentflow::connect_local_profile(selected));std::lock_guard lock(browser_state_mutex);workspaces.emplace(requested_id,target);}
                     }
                     require(agentflow::WorkspaceTools(target->workspace).identity()==requested_id,"Session catalogue resolved a different workspace");
                     agentflow::NativeRequestChannel peer(*target);
@@ -916,13 +925,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                         }
                     }
                     if (!target) {
-                        auto selected = options;
-                        selected.workspace = chosen->root;
-                        selected.profile_root = profile_root_utf8;
-                        selected.provider_config.clear();
-                        selected.graphs_config.clear();
-                        selected.approved_edits.reset();
-                        selected.require_existing_profile = true;
+                        auto selected = existing_workspace_options(chosen->root);
                         target = std::make_shared<agentflow::LocalProfileConnection>(
                             agentflow::connect_local_profile(selected));
                         import_shared_provider_config(target);
