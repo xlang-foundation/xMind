@@ -6,6 +6,7 @@
 #include "agentflow/public_usage.hpp"
 #include "nlohmann/json.hpp"
 #include "cantorserve_literal_edit.hpp"
+#include "edit_literal_mismatch.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <set>
@@ -6087,8 +6088,12 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         if(args.contains("query")&&args["query"].is_string())focus_literal=args["query"].get<std::string>();
     }
     std::set<std::string> read_names, references;
+    // Preserve intersections even when old search pages leave the review window.
+    struct Location { std::string path,text; std::uint64_t line; };
+    std::vector<Location> locations;
+    std::set<std::string> terms,read_paths;
     std::size_t checkpoint=0;
-    bool searched_read_name=false;
+    bool searched_read_name=false,denied_edit=false;
     for(auto i=start+2;i<h.size();){
         const auto& step=h[i++];
         if(step.role!=MessageRole::assistant||step.tool_calls.empty()||!step.refusal.empty()||!step.content.empty())return {};
@@ -6099,6 +6104,20 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             const auto data=Json::parse(value,nullptr,false);
             if(!data.is_object()||data.contains("skipped"))return {};
             if(data.contains("error")){
+                // A literal mismatch is rejected before an edit can be proposed.
+                if(failed_check&&call.name=="edit_file"&&call.arguments_json.size()<=2048&&
+                   value==agentflow::detail::edit_literal_mismatch_json){
+                    history.push_back({"NOT APPLIED edit_file "+call.arguments_json,value,false});
+                    continue;
+                }
+                // Only this exact controller receipt proves the edit never ran.
+                // Preserve the proposal and denial, never count it as a write.
+                if(failed_check&&call.name=="edit_file"&&call.arguments_json.size()<=2048&&
+                   data==Json{{"error",{{"code","permission_denied"},{"message","Controller denied this operation; the requested effect was not dispatched"}}}}){
+                    history.push_back({"DENIED edit_file "+call.arguments_json,value,false});
+                    denied_edit=true;
+                    continue;
+                }
                 // Only failed inspections with an explicit no-result diagnostic
                 // can stay in this view. Never reinterpret a failed effect.
                 if(call.name!="search_files"&&call.name!="read_file"&&call.name!="list_files")return {};
@@ -6113,11 +6132,12 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(call.name=="list_files"&&(!data.contains("entries")||!data["entries"].is_array()))return {};
             std::string detail=value;
             searched_read_name=false;
-            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;read_names.clear();references.clear();}
+            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;read_names.clear();references.clear();locations.clear();terms.clear();read_paths.clear();}
             if(call.name=="read_file"&&data.contains("content")&&data["content"].is_string()){
                 const auto args=Json::parse(call.arguments_json,nullptr,false);
                 if(args.contains("path")&&args["path"].is_string()){
                     const auto path=args["path"].get<std::string>();
+                    read_paths.insert(path);
                     read_names.insert(path.substr(path.find_last_of("/\\")+1));
                 }
             }
@@ -6126,6 +6146,19 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(args.contains("query")&&args["query"].is_string()){
                     const auto literal=args["query"].get<std::string>();
                     searched_read_name=read_names.contains(literal);
+                    if(failed_check&&literal.size()>=4&&literal.size()<=100&&terms.size()<32){
+                        terms.insert(literal);
+                        for(const auto& hit:data["matches"]){
+                            if(locations.size()>=256)break;
+                            if(!hit.contains("path")||!hit["path"].is_string()||!hit.contains("text")||
+                               !hit["text"].is_string()||!hit.contains("line")||!hit["line"].is_number_unsigned()||hit["line"]==0)continue;
+                            const auto& path=hit["path"].get_ref<const std::string&>();
+                            const auto& snippet=hit["text"].get_ref<const std::string&>();
+                            if(path.size()>240||!path.starts_with(folder+"/")||path.find("/.")!=path.npos||
+                               path.find_first_of("\\:\r\n")!=path.npos||snippet.size()>384)continue;
+                            locations.push_back({path,snippet,hit["line"].get<std::uint64_t>()});
+                        }
+                    }
                     for(const auto& hit:data["matches"]){
                         if(focus_literal.empty())break;
                         if(!hit.contains("path")||!hit["path"].is_string()||!hit.contains("line")||
@@ -6284,6 +6317,24 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         text+="\nThat search returned no matches in the inspected scope. Consider a broader directory, a shorter symbol "
               "or another scope. Search matches file contents only. For a known filename, read its path directly. A partial result cannot establish absence.";
     }
+    if(failed_check&&terms.size()>1){
+        bool suggested=false;
+        for(const auto& location:locations){
+            if(read_paths.contains(location.path))continue;
+            std::string first;
+            for(const auto& term:terms){
+                if(location.text.find(term)==std::string::npos)continue;
+                if(first.empty()){first=term;continue;}
+                if(term.find(first)!=term.npos||first.find(term)!=first.npos)continue;
+                text+="\nAn unread file contains two searched terms on one line: "+Json(first).dump()+" and "+Json(term).dump()+
+                      ". Inspect the surrounding code before guessing at an edit: "+
+                      Json::array({"read",location.path,location.line>12?location.line-12:1}).dump()+".";
+                suggested=true;
+                break;
+            }
+            if(suggested)break;
+        }
+    }
     if(failed_check&&!read_names.empty()){
         text+="\nDiagnose the failure in production code. Follow calls from the failing case to their implementations. "
               "Search the project for a distinctive operation or symbol, then read the relevant definition. "
@@ -6293,6 +6344,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
               "to the command, source target and implementation. Move past any stage already shown. "
               "Similar filenames alone are insufficient. Search specific identifiers instead of general topics.";
     }
+    if(denied_edit)text+="\nRespect the denied edit. It did not run. Never repeat or bypass it. "
+                         "Investigate a different cause within the original scope or report BLOCKED.";
     if(verified)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
     else if(failed_check||edited)text+="\nThe job is unfinished. Output only the next array. If no permitted action can progress, write BLOCKED followed by the concrete reason.";
     if(repeated){

@@ -485,20 +485,24 @@ public:
             request.messages.back().tool_call_id=="write-once","Recovery lost the approved result");
         require(config.document_after_empty_stream==(turn>first),"Document mode must require an empty stream");
         if(turn>first){
-            const auto hint=mode=="invalid"?"last proposed action was invalid":"last response was empty";
+            const auto hint=(mode=="invalid"||mode=="proposal")?"last proposed action was invalid":"last response was empty";
             require(request.messages.front().role==MessageRole::system&&
                     request.messages.front().content.find(hint)!=std::string::npos,"Missing rejection-specific correction");
         }
         if(turn==first||mode=="twice"){
             sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
             sink({"model.http_first_body","{}"});
-            if(mode=="invalid"||mode=="invalid-partial"){
+            if(mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
                 for(int i=0;i<8;++i)sink({"model.text",R"({"text":"","pending":true})"});
             }
             if(mode=="partial")sink({"model.text",R"({"text":"partial"})"});
             sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
-            if(mode=="invalid"||mode=="invalid-partial"){
-                if(mode=="invalid-partial")sink({"model.text",R"({"text":"already visible"})"});
+            if(mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
+                if(mode=="invalid-partial"||mode=="proposal-partial")sink({"model.text",R"({"text":"already visible"})"});
+                if(mode.starts_with("proposal")){
+                    sink({"agent.invalid_proposal",R"({"shape":"edit_anchors","transport":"stream"})"});
+                    throw ModelProtocolError("Invalid edit block");
+                }
                 throw ModelProtocolError("Invalid review choice");
             }
             sink({"agent.empty_stream",R"({"auxiliary_output":false,"content_field":true,"content_state":"empty","message_field":false})"});
@@ -518,7 +522,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     // Inject the gateway, never contact the public endpoint.
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
-    for(const std::string mode:{"before","after","twice","partial","invalid","invalid-partial"}){
+    for(const std::string mode:{"before","after","twice","partial","invalid","invalid-partial","proposal","proposal-partial"}){
         const auto root="empty-"+mode,session=root+"-session";
         const auto gateway=std::make_shared<EmptyReplyProvider>(mode);
         store.create_session(session,"Empty model reply").get();
@@ -535,8 +539,8 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
             std::this_thread::sleep_for(5ms);
         }
         const auto events=store.events(root).get();
-        const auto expected=mode=="after"?3:(mode=="partial"||mode=="invalid-partial")?1:2;
-        const auto success=mode=="before"||mode=="after"||mode=="invalid";
+        const auto expected=mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
+        const auto success=mode=="before"||mode=="after"||mode=="invalid"||mode=="proposal";
         if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){
             std::cerr<<mode<<" calls "<<gateway->calls<<std::endl;
             for(const auto& e:events)std::cerr<<e.kind<<" ";
@@ -545,7 +549,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
         require(service.idle()&&service.healthy()&&store.root_budget(root).get().model_calls_reserved==expected,
                 "Every request needs a distinct funded attempt and a terminal worker");
         require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.model.rejected";})==
-                ((mode=="partial"||mode=="invalid-partial")?0:1),"Only a proven rejection without output may recover once");
+                ((mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?0:1),"Only a proven rejection without output may recover once");
         require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_call_limits";})==expected,
                 "Each attempt must publish its own clock");
         const auto ops=store.operations(root).get();

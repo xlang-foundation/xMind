@@ -4097,8 +4097,10 @@ bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimS
         if((events.size()!=3&&events.size()!=4)||text(events[0][0])!="model.http_response"||
            text(events[1][0])!="model.http_first_body"||
            (events.size()==4&&text(events[2][0])!="model.usage")||
-           text(events.back()[0])!="model.provider_error"||
-           Json::parse(text(events.back()[1]))!=Json{{"code",invalid_action?"chat_review_choice_invalid":"chat_content_missing"}})return false;
+           text(events.back()[0])!="model.provider_error")return false;
+        const auto diagnostic=Json::parse(text(events.back()[1]));
+        if(diagnostic!=Json{{"code",invalid_action?"chat_review_choice_invalid":"chat_content_missing"}}&&
+           !(invalid_action&&diagnostic==Json{{"code","chat_proposal_rejected"}}))return false;
     }else if(events.empty()||events.size()>2)return false;
     bool headers=false,body=false;
     for(const auto& row:events){

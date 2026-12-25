@@ -121,6 +121,14 @@ int main(int argc,char** argv) {
             review=cantorserve::project_review(project,programs);
             require(review&&review->messages.back().content.find(R"(["read","sample-project/src/b.cpp",12])")!=std::string::npos,
                     "A miss overlooked the literal inside an earlier result for another query");
+            require(review->messages.back().content.find("two searched terms on one line")!=std::string::npos,
+                    "An intersection between distinct queries was lost");
+            auto opened=project;
+            opened.messages.push_back({MessageRole::assistant,"",{{"opened","read_file",R"({"path":"sample-project/src/b.cpp","offset":8})"}}});
+            opened.messages.push_back({MessageRole::tool,R"({"content":"helper = example_symbol"})",{},"opened"});
+            auto after_read=cantorserve::project_review(opened,programs);
+            require(after_read&&after_read->messages.back().content.find("two searched terms")==std::string::npos,
+                    "A visited source file was recommended again");
             search();
             project.messages.back().content=R"({"error":{"code":"file_error","message":"Missing path"}})";
             review=cantorserve::project_review(project,programs);
@@ -132,6 +140,20 @@ int main(int argc,char** argv) {
             require(cantorserve::project_review(project,programs).has_value(),"Guidance refresh lost compact review");
             project.messages[project.messages.size()-2].tool_calls.front().name="edit_file";
             require(!cantorserve::project_review(project,programs),"Rejected effect must leave compact review");
+            project.messages.back().content=R"({"error":{"code":"permission_denied","message":"Controller denied this operation; the requested effect was not dispatched"}})";
+            const auto original_denial=project.messages.back().content;
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find("DENIED edit_file")!=std::string::npos&&
+                    review->messages.back().content.find(original_denial)!=std::string::npos&&
+                    review->messages.back().content.find("Never repeat or bypass")!=std::string::npos,
+                    "A definitive controller denial must retain the proposal and prohibition");
+            project.messages.back().content=R"({"error":{"code":"permission_denied"}})";
+            require(!cantorserve::project_review(project,programs),"Unconfirmed non-dispatch must not be inferred");
+            project.messages.back().content=agentflow::detail::edit_literal_mismatch_json;
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find("NOT APPLIED edit_file")!=std::string::npos&&
+                    review->messages.back().content.find(agentflow::detail::edit_literal_mismatch_json)!=std::string::npos,
+                    "Exact literal mismatch lost the rejected proposal or its corrective guidance");
         }
         {
             ModelRequest original;

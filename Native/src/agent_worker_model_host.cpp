@@ -101,7 +101,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(selected.document_after_empty_stream){
         if(!projected)projected=request;
         const auto hint=invalid_action_pending_
-            ?"The last proposed action was invalid. No action ran. Choose one action in the required format. Do not combine actions."
+            ?"The last proposed action was invalid. No action ran. Choose one action in the required format. Do not combine actions. For edits use one contiguous replacement copied from a current read."
             :"The last response was empty. No action ran from it. Continue from the recorded results without repeating completed actions.";
         invalid_action_pending_=false;
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
@@ -113,7 +113,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
     bool visible_output=false;
-    bool explicit_empty=false,provider_rejected_request=false,model_output_seen=false;
+    bool rejected_proposal=false,explicit_empty=false,provider_rejected_request=false,model_output_seen=false;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
@@ -142,6 +142,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             // exact generic marker as a partial answer.
             visible_output|=content&&!(event.kind=="model.text"&&event.json==draft_progress::generic);
             model_output_seen|=content||event.kind=="model.finish"||event.kind=="model.usage"||event.kind=="model.done";
+            if(event.kind=="agent.invalid_proposal"){
+                const auto info=Json::parse(event.json,nullptr,false);
+                rejected_proposal=info.is_object()&&info.size()==2&&info.contains("shape")&&
+                    info["shape"].is_string()&&info.contains("transport")&&info["transport"]=="stream";
+            }
             if(event.kind=="agent.empty_stream"){
                 explicit_empty=Json::parse(event.json,nullptr,false)==Json{{"content_field",true},{"content_state","empty"},
                     {"message_field",false},{"auxiliary_output",false}};
@@ -219,13 +224,14 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 code=AgentWorkerModelFailure::recoverable_empty_stream;
             if(!visible_output&&!request.recovery_read&&!selected.document_after_empty_stream&&
                policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
-               model_protocol_diagnostic(error)=="chat_review_choice_invalid"&&!linked.stop_requested()&&
+               (rejected_proposal||model_protocol_diagnostic(error)=="chat_review_choice_invalid")&&!linked.stop_requested()&&
                std::chrono::steady_clock::now()<deadline_)
                 code=AgentWorkerModelFailure::recoverable_invalid_action;
             // Preserve
             // only the allowlisted category, never provider text or tool inputs.
             try{store_.record_agent_worker_model_event(claim,"model.provider_error",
-                Json{{"code",std::string(model_protocol_diagnostic(error))}}.dump()).get();}catch(...){}
+                Json{{"code",rejected_proposal&&code==AgentWorkerModelFailure::recoverable_invalid_action?
+                    "chat_proposal_rejected":std::string(model_protocol_diagnostic(error))}}.dump()).get();}catch(...){}
         }
         catch(const TransportError&){
             code=AgentWorkerModelFailure::provider_failure;
