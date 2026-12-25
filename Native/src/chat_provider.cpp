@@ -90,6 +90,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                 // use the same multi-file menu as a direct selection.
                 auto& history=process_request->messages;
                 const auto start=base.messages.size()-static_cast<std::size_t>(user-base.messages.rbegin());
+                omit_guidance_blocked_reads(history,start);
                 if(history.size()>=start+4){
                     auto trail=*process_request;
                     trail.messages.resize(start+4);

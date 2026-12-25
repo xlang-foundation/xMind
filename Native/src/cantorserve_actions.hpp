@@ -1267,6 +1267,28 @@ inline void compact_server_replies(ModelRequest& wire){
 
 // Focused requests bypass text_actions. Project old calls on the provider
 // copy too, including when a cancelled turn ended on a tool result.
+// Project only the current turn. The tool host did no I/O for these
+// calls. Keep refreshed guidance, and require a new model decision.
+inline void omit_guidance_blocked_reads(std::vector<ModelMessage>& history,std::size_t start){
+    for(auto i=start;i+1<history.size();){
+        const auto& proposal=history[i];
+        const auto& result=history[i+1];
+        if(proposal.role==MessageRole::assistant&&proposal.content.empty()&&proposal.refusal.empty()&&
+           proposal.tool_calls.size()==1&&result.role==MessageRole::tool&&!result.tool_call_id.empty()){
+            const auto& call=proposal.tool_calls.front();
+            if(call.id==result.tool_call_id&&(call.name=="list_files"||call.name=="read_file")){
+                const auto receipt=Json::parse(result.content,nullptr,false);
+                if(receipt.is_object()&&receipt.size()==1&&receipt.contains("error")&&
+                   receipt["error"].contains("code")&&receipt["error"]["code"]=="repository_instructions_required"){
+                    history.erase(history.begin()+i,history.begin()+i+2);
+                    continue;
+                }
+            }
+        }
+        ++i;
+    }
+}
+
 inline void project_inspection_history(ModelRequest& request,bool fresh_choices=false){
     if(request.messages.front().role!=MessageRole::system)
         request.messages.insert(request.messages.begin(),ModelMessage{MessageRole::system,""});

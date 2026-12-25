@@ -27,6 +27,23 @@ namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void coding_workflow_contract(){
     {
+        ModelMessage call{MessageRole::assistant,""};
+        call.tool_calls.emplace_back();
+        call.tool_calls.back().id="a";
+        call.tool_calls.back().name="list_files";
+        ModelMessage result{MessageRole::tool,R"({"error":{"code":"repository_instructions_required"}})"};
+        result.tool_call_id="a";
+        std::vector<ModelMessage> history{{MessageRole::system,"updated guidance"},{MessageRole::user,"task"},call,result};
+        const auto check=[&](std::size_t count){
+            cantorserve::omit_guidance_blocked_reads(history,2);
+            require(history.size()==count&&history.front().content=="updated guidance","guidance projection");
+        };
+        history.back().tool_call_id="other";check(4);
+        history.back()=result;history[2].tool_calls.front().name="run_process";check(4);
+        history[2]=call;history.back().content=R"({"error":{"code":"access_denied"}})";check(4);
+        history.back()=result;check(2);
+    }
+    {
         const auto programs=Json::array({"runner"});
         ModelCompletion proposal{R"(PROCESS ["runner","a b","--check"])","","stop"};
         cantorserve::process_proposal(proposal,programs);
