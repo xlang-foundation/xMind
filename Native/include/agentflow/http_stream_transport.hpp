@@ -69,6 +69,9 @@ struct HttpStreamRequest {
     std::function<bool()> first_output_expired;
     // Final HTTP errors without a safe correlation ID. No header bytes.
     std::function<void(int)> observe_uncorrelated_error;
+    // A model server can defer the initial HTTP response until inference.
+    // Streaming body inactivity is still bounded separately.
+    bool model_response=false;
 };
 // Platform transport, outside the core. HTTPS uses OS certificate verification;
 // unencrypted HTTP is accepted only for explicitly configured loopback endpoints.

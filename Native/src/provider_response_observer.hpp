@@ -26,6 +26,7 @@ public:
 };
 inline HttpStreamRequest observed_provider_request(HttpStreamRequest request,ChatCompletionStream::Sink sink,
         std::function<void()> body_activity={}){
+    request.model_response=true;
     request.observe_body_activity=std::move(body_activity);
     request.observe_uncorrelated_error=[sink](int status){
         sink({"model.http_response",nlohmann::json{{"status",status}}.dump()});

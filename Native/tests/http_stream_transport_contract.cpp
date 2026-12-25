@@ -193,11 +193,21 @@ int main(int argc,char** argv) {
             rejects<TransportCancelled>([&]{post_event_stream(request("/delay"),&secret,[](std::string_view){},cancellation.get_token());});
             require(std::chrono::steady_clock::now()-started<2s,"Cancellation must interrupt pending response");
         }
+        {
+            auto inference=request("/timeout-phase/inference");
+            inference.idle_timeout=250ms;
+            inference.deadline=5s;
+            inference.model_response=true;
+            std::string response;
+            post_event_stream(inference,&secret,[&](std::string_view bytes){response+=bytes;});
+            require(response=="ready","Model response headers must have the full request deadline");
+        }
         for(const auto& [path,phase]:{std::pair{"/timeout-phase/headers",TransportTimeoutPhase::response_headers},
                                      std::pair{"/timeout-phase/body",TransportTimeoutPhase::response_body}}) {
             auto absolute=request(path);absolute.deadline=2s;
             require_timeout(std::move(absolute),secret,TransportTimeoutSource::deadline,phase);
             auto idle=request(path);idle.idle_timeout=500ms;
+            idle.model_response=phase==TransportTimeoutPhase::response_body;
             require_timeout(std::move(idle),secret,TransportTimeoutSource::native_operation,phase);
         }
         {

@@ -232,10 +232,11 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     const bool model_post=(kind==TransferKind::event_post||kind==TransferKind::json_post)
         && !input.remote_binding && input.protocol!=ProviderHttpProtocol::a2a_jsonrpc;
     const int send_timeout=model_post?static_cast<int>(input.deadline.count()):10000;
-    // A complete model reply can be silent until inference finishes.
+    // Both SSE and JSON providers may withhold headers during inference.
     // Bound header wait by the absolute call deadline. The body loop
     // still enforces the shorter idle window on every query/read pair.
-    const auto header_timeout=model_post&&kind==TransferKind::json_post&&!mcp&&input.observe_provider_request
+    const auto header_timeout=model_post&&!mcp&&(input.model_response||
+        (kind==TransferKind::json_post&&input.observe_provider_request))
         ?input.deadline:input.idle_timeout;
     checked(WinHttpSetTimeouts(session.value,10000,10000,send_timeout,static_cast<int>(header_timeout.count())));
     Handle connection(WinHttpConnect(session.value,parsed.host.c_str(),parsed.port,0));
