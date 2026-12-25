@@ -6002,6 +6002,26 @@ inline void check_interrupted_create(const TransportTimeout& error,const ModelRe
     throw DraftTimeout(error,std::string(text.substr(0,end+1)));
 }
 
+inline std::string review_log(const Json& output){
+    if(!output.contains("data")||!output["data"].is_string())return output.dump();
+    auto text=output["data"].get<std::string>();
+    if(output.contains("tail_data")&&output["tail_data"].is_string())
+        text+="\n[earlier excerpt omitted bytes]\n"+output["tail_data"].get<std::string>();
+    if(text.size()<=900)return text;
+    std::string failure;
+    const auto at=text.find("***Failed");
+    if(at!=text.npos){
+        const auto begin=text.rfind('\n',at);
+        const auto from=begin==text.npos?0:begin;
+        auto end=std::min(text.size(),at+420);
+        while(end<text.size()&&(text[end]&0xc0)==0x80)++end;
+        if(at-from<=200)failure=text.substr(from,end-from);
+    }
+    auto cut=text.size()-550;
+    while(cut<text.size()&&(text[cut]&0xc0)==0x80)++cut;
+    return "[partial output]\n"+failure+"\n[tail]\n"+text.substr(cut);
+}
+
 // Keep multi-directory projects in a bounded review loop. Partial pages
 // are evidence for another search, never evidence of file completeness.
 inline std::optional<ModelRequest> project_review(const ModelRequest& source,Json& programs){
@@ -6056,7 +6076,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 Json summary={{"exit_code",data["exit_code"]},{"termination",data["termination"]}};
                 for(const auto* stream:{"stdout","stderr"}){
                     const auto& output=data[stream];
-                    summary[stream]=output.contains("data")?output.at("data"):output;
+                    summary[stream]=review_log(output);
                 }
                 if(data.contains("truncated"))summary["truncated"]=data["truncated"];
                 detail=summary.dump();
@@ -6067,6 +6087,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     hits.push_back({m["path"],m["line"],m["text"]});
                 detail=hits.dump()+(data.contains("truncated")&&data["truncated"]==true?" (partial)":"");
             }
+            if(i+4<=h.size()&&(call.name=="read_file"||call.name=="search_files")&&detail.size()>500)
+                detail="[older observation omitted; inspect again if needed]";
             if(detail.size()>3600){
                 auto cut=detail.size()-2250;
                 while(cut<detail.size()&&(detail[cut]&0xc0)==0x80)++cut;
@@ -6096,6 +6118,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         "--output-on-failure to test. Configuration alone produces no executables. Do not invent test names. "
         "Find the cause in source before editing. Preserve tests. Verify each requested build and test stage separately. "
         "Never repeat completed steps. If done or blocked, give a plain text report with actual results and missing checks instead.";
+    const auto latest=Json::parse(h.back().content,nullptr,false);
+    if(latest.contains("matches")&&latest["matches"]==Json::array()){
+        text+="\nThat search returned no matches in the inspected scope. Consider a broader directory, a shorter symbol "
+              "or an observed build manifest where test names are registered. A partial result cannot establish absence.";
+    }
     return review;
 }
 

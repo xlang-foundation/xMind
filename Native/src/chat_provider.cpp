@@ -169,7 +169,13 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             "For the workspace root return DIRECTORY . Do not guess paths. Preserve case. If inspection is prohibited, explain why.";
     }
     Json verification_profiles;
-    if(review)wire=std::move(*review);
+    if(review){
+        wire=std::move(*review);
+        if(mode==Exchange::text_document){
+            wire->messages.back().content+="\nThis is a text-only classification exercise. Which single array should the reviewer "
+                "use next? Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";
+        }
+    }
     else if(process_request&&wire&&request.messages.back().role==MessageRole::tool){
         const auto task=std::find_if(request.messages.rbegin(),request.messages.rend(),
             [](const auto& m){return m.role==MessageRole::user;});

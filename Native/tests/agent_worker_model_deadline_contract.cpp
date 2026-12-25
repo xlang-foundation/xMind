@@ -27,6 +27,10 @@ namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void coding_workflow_contract(){
     {
+        const auto log=cantorserve::review_log(Json{{"data",std::string(1200,'x')+"\nCase ***Failed\nreason\n"+std::string(800,'y')},{"tail_data","failed summary"}});
+        require(log.find("reason")!=log.npos&&log.ends_with("failed summary")&&log.size()<1200,"failed diagnostic and tail");
+    }
+    {
         ModelCompletion query{R"(["search","project/src","example"])","","stop"};
         cantorserve::review_proposal(query,Json::array());
         require(Json::parse(query.content.substr(7)).at("tool")=="search_files","project search");
