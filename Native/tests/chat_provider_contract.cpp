@@ -105,7 +105,8 @@ int main(int argc,char** argv) {
                 loop.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
             }
             auto recover=cantorserve::project_review(loop,cmake_profiles);
-            require(recover&&recover->messages.back().content.find(R"(["search","sample-project/CMakeLists.txt","some_target"])")!=std::string::npos&&
+            require(recover&&recover->messages.back().content.find("this step only")!=std::string::npos&&
+                    recover->messages.back().content.find(R"(["search","sample-project/CMakeLists.txt","some_target"])")!=std::string::npos&&
                     recover->messages.back().content.find("sample-project/tests")==std::string::npos,
                     "Repeated miss was echoed instead of offering a fresh inspection");
             for(const auto* id:{"read1","read2"}){
