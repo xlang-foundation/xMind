@@ -98,6 +98,21 @@ int main(int argc,char** argv) {
             review=cantorserve::project_review(project,programs);
             require(review&&review->messages.back().content.find("file with that name was already read")!=std::string::npos,
                     "A filename lookup ignored the source read");
+            project.messages.push_back({MessageRole::assistant,"",{{"fail","run_process",R"({"profile":"check"})"}}});
+            project.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"fail"});
+            search();
+            project.messages.back().content=R"({"matches":[{"path":"sample-project/build.txt","line":64,"text":"example_symbol"}],"first_match_context":{"line":63,"content":"../private.cpp src/impl.cpp"}})";
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find(R"(["read","sample-project/src/impl.cpp",1])")!=std::string::npos&&
+                    review->messages.back().content.find("sample-project/../private")==std::string::npos,
+                    "Expected only a project-relative reference from match context");
+            search();
+            project.messages[project.messages.size()-2].tool_calls.front().arguments_json=
+                R"({"path":"sample-project/src","query":"impl.cpp"})";
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find(R"(["read","sample-project/src/impl.cpp",1])")!=std::string::npos&&
+                    review->messages.back().content.find("Already tried with no returned hits")!=std::string::npos,
+                    "A content miss hid a source reference");
         }
         {
             ModelRequest original;
