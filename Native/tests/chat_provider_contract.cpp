@@ -60,6 +60,17 @@ int main(int argc,char** argv) {
             require(cmake_review&&cmake_review->messages.back().content.find("sample-project/build")!=std::string::npos&&
                     cmake_review->messages.back().content.find(agentflow::detail::process_command_denial_json)!=std::string::npos,
                     "Project build directory or denied command disappeared from review");
+            ModelCompletion wrapped{R"([["search","sample-project","symbol"]])","","stop"};
+            cantorserve::review_proposal(wrapped,cmake_profiles);
+            require(wrapped.content.starts_with("ACTION ")&&wrapped.content.find("search_files")!=std::string::npos,
+                    "Single wrapped inspection was not normalized");
+            for(auto bad:{R"([["process","cmake","--version"]])",R"([["edit","file","a","b"]])",
+                          R"([["read","a",1],["read","b",1]])",R"([[["read","a",1]]])"}){
+                ModelCompletion effect{bad,"","stop"};
+                bool rejected=false;
+                try{cantorserve::review_proposal(effect,cmake_profiles);}catch(const cantorserve::IncompleteAction&){rejected=true;}
+                require(rejected,"Ambiguous or effectful wrapped action was accepted");
+            }
             auto loop=cmake_project;
             loop.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
             {

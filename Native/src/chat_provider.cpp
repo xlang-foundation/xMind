@@ -76,8 +76,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                         const auto pos=system.find(workflow);
                         if(pos==std::string::npos)continue;
                         system.replace(pos,workflow.size(),
-                            "\nYou are a code reviewer writing a plain text response. A separate operator handles each step "
-                            "and returns observations for review. Never call functions. Follow repository guidance. "
+                            "\nYou are the coding agent responsible for completing the user's task. xMind executes your "
+                            "selected action and returns its result. Use the requested text protocol, never function calls. "
+                            "Do not hand work back to the user as a tutorial. Follow repository guidance. "
                             "Preserve test inputs and assertions. Require approval before effects. Respect denials. "
                             "Use registered programs directly and keep every process hidden. Protect credentials. "
                             "Report results only from observed evidence.\n");
