@@ -86,6 +86,21 @@ void compact_process_history_contract(){
         return Json(quoted.substr(1,quoted.size()-2)).dump().size()-2;
     };
     require(compact.messages.size()==original.messages.size(),"Compact process excerpts must retain complete tool pairs");
+    for(const bool small:{true,false}){
+        ModelRequest failed;
+        failed.messages.push_back({MessageRole::user,"Run the checks."});
+        const auto index=append_process(failed,"broken",std::string(10000,'a')+"\ncheck ***Failed\nmissing resource\n"+std::string(10000,'b'));
+        const auto raw=failed.messages[index].content;
+        require(bound_historical_file_reads(failed,nullptr,nullptr,small),"Failed log must be bounded");
+        const auto value=Json::parse(failed.messages[index].content);
+        const auto& output=value.at("stdout");
+        require(output.at("diagnostic_excerpt").get<std::string>().find("missing resource")!=std::string::npos,
+            "A failure in the omitted middle must stay visible");
+        if(small)require(escaped_text_bytes(output.at("diagnostic_excerpt"))+escaped_text_bytes(output.at("data"))+
+            escaped_text_bytes(output.at("tail_data"))+escaped_text_bytes(value.at("stderr").at("data"))<=256,
+            "The diagnostic must share the escaped stream allowance");
+        else require(value.at("original_observation_sha256")==context_digest(raw),"Keep the exact original receipt digest");
+    }
     auto restored=compact;
     const auto check_receipt=[&](std::size_t index){
         const auto raw=Json::parse(original.messages[index].content);

@@ -6020,9 +6020,11 @@ inline std::string review_log(const Json& output){
     auto text=output["data"].get<std::string>();
     if(output.contains("tail_data")&&output["tail_data"].is_string())
         text+="\n[earlier excerpt omitted bytes]\n"+output["tail_data"].get<std::string>();
+    if(output.contains("diagnostic_excerpt")&&output["diagnostic_excerpt"].is_string())
+        text="[diagnostic excerpt]\n"+output["diagnostic_excerpt"].get<std::string>()+"\n[output excerpts]\n"+text;
     if(text.size()<=900)return text;
     std::string failure;
-    const auto at=text.find("***Failed");
+    const auto at=text.starts_with("[diagnostic excerpt]")?std::size_t{0}:text.find("***Failed");
     if(at!=text.npos){
         const auto begin=text.rfind('\n',at);
         const auto from=begin==text.npos?0:begin;

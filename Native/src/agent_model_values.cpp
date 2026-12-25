@@ -1165,7 +1165,7 @@ std::optional<CompactProcessReceipt> small_chat_process_receipt(const Json& valu
 }
 
 struct ProcessStreamBound {bool clipped;std::size_t retained,original;};
-ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool compact){
+ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool compact,bool failed){
     if(!stream.is_object()||!stream.contains("data")||!stream["data"].is_string())return {false,0,0};
     const auto data=stream["data"].get<std::string>();const bool previous=stream.contains("historical_excerpt")&&stream["historical_excerpt"]==true&&stream.contains("tail_data")&&stream["tail_data"].is_string();
     const auto tail=previous?stream["tail_data"].get<std::string>():std::string{};
@@ -1173,6 +1173,26 @@ ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool 
         return compact?wire_json_text_bytes(text):encoded_text_bytes(text);
     };
     const auto current=cost(data)+cost(tail);if(current<=allowance)return {false,current,current};
+    // Reserve part of the stream budget for an error that the head/tail
+    // split would hide. Keep the two original offsets and gap accounting.
+    std::size_t diagnostic_cost=0;
+    if(failed&&!previous&&allowance>=128&&utf8_process_capture(stream)&&!stream.contains("diagnostic_excerpt")){
+        auto at=data.npos;
+        for(const auto* marker:{"***Failed","***Exception","error:","error C","fatal error","FAILED:"})
+            at=std::min(at,data.find(marker));
+        if(at!=data.npos&&at>allowance/2&&data.size()-at>allowance/2){
+            const auto line=data.rfind('\n',at);
+            const auto begin=line!=data.npos&&at-line<64?line+1:at;
+            const auto limit=std::min<std::size_t>(512,allowance*2/3);
+            auto excerpt=utf8_head(data.substr(begin,limit+4),limit);
+            while(!excerpt.empty()&&cost(excerpt)>limit)excerpt=utf8_head(excerpt,excerpt.size()-1);
+            if(excerpt.size()>at-begin+8){
+                diagnostic_cost=cost(excerpt);
+                stream["diagnostic_excerpt"]=std::move(excerpt);
+                allowance-=diagnostic_cost;
+            }
+        }
+    }
     const auto pieces=[&](std::size_t bytes){auto head=utf8_head(data,bytes/2);auto end=utf8_tail(previous?tail:data,bytes-head.size());return std::pair{std::move(head),std::move(end)};};
     std::size_t lower=0,upper=std::min(allowance,data.size()+tail.size());
     // Charge JSON-escaped bytes: terminal controls can otherwise expand a
@@ -1187,7 +1207,7 @@ ProcessStreamBound bound_process_stream(Json& stream,std::size_t allowance,bool 
     }
     stream["data"]=std::move(kept.first);stream["tail_data"]=std::move(kept.second);stream["historical_excerpt"]=true;
     stream["original_data_bytes"]=original_bytes;stream["omitted_data_bytes"]=original_bytes-retained;
-    return {true,used,current};
+    return {true,used+diagnostic_cost,current};
 }
 }
 
@@ -1455,7 +1475,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         auto allowance=initial_allowance;std::size_t original_cost=0;bool excerpted=false;
         // Keep short compiler errors before allocating the rest to stdout.
         for(const auto* stream:{"stderr","stdout"})if(value.contains(stream)){
-            const auto bound=bound_process_stream(value[stream],allowance,compact_history);
+            const auto bound=bound_process_stream(value[stream],allowance,compact_history,
+                value.contains("exit_code")&&value["exit_code"].is_number_integer()&&value["exit_code"]!=0);
             allowance-=bound.retained;original_cost+=bound.original;excerpted|=bound.clipped;
         }
         if(!excerpted){remaining-=initial_allowance-allowance;continue;}
