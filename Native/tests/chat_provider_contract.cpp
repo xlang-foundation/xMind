@@ -71,10 +71,27 @@ int main(int argc,char** argv) {
                 try{cantorserve::review_proposal(effect,cmake_profiles);}catch(const cantorserve::IncompleteAction&){rejected=true;}
                 require(rejected,"Ambiguous or effectful wrapped action was accepted");
             }
+            {
+                auto staged=cmake_project;
+                staged.messages.back().content=R"({"exit_code":0,"termination":"exited"})";
+                auto& args=staged.messages[staged.messages.size()-2].tool_calls.front().arguments_json;
+                args=R"({"profile":"cmake","arguments":["-S","sample-project","-B","sample-project/build"]})";
+                auto configured=cantorserve::project_review(staged,cmake_profiles);
+                require(configured&&configured->messages.back().content.find("only configured CMake")!=std::string::npos,
+                        "Successful configuration lost its pending compilation");
+                args=R"({"profile":"cmake","arguments":["--build","sample-project/build"]})";
+                auto compiled=cantorserve::project_review(staged,cmake_profiles);
+                require(compiled&&compiled->messages.back().content.find("Compilation succeeded.")!=std::string::npos,
+                        "Compilation was confused with testing");
+                staged.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
+                auto failed=cantorserve::project_review(staged,cmake_profiles);
+                require(failed&&failed->messages.back().content.find("Compilation succeeded.")==std::string::npos,
+                        "Failed compilation advanced the stage");
+            }
             auto loop=cmake_project;
             loop.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
-            {
-                auto reads=loop;
+            for(const auto* anchor:{&cmake_project,&loop}){
+                auto reads=*anchor;
                 Json offered;
                 auto base=cantorserve::project_review(reads,offered);
                 require(base.has_value(),"Missing review anchor");

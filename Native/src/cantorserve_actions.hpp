@@ -6127,6 +6127,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     struct Observation { std::string action,detail; bool inspection; };
     std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
+    enum class CMakeStage { unknown,configured,built };
+    auto stage=CMakeStage::unknown;
     // Suggest pages from actual hits for the same literal. A command or edit
     // can invalidate locations. Reads still require a model action.
     Json page;
@@ -6258,11 +6260,20 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }
             if(call.name=="edit_file"&&!confirmed_write(call.arguments_json,value))return {};
             if(call.name=="run_process"&&(!data.contains("termination")||data["termination"]!="exited"))return {};
-            if(call.name=="edit_file"){edited=true;verified=false;}
+            if(call.name=="edit_file"){edited=true;verified=false;stage=CMakeStage::unknown;}
             if(call.name=="run_process"&&data.contains("exit_code")){
                 failed_check=data["exit_code"]!=0;
                 if(failed_check)checkpoint=history.size();
                 verified=edited&&!failed_check;
+                stage=CMakeStage::unknown;
+                const auto command=Json::parse(call.arguments_json,nullptr,false);
+                if(data["exit_code"]==0&&command.contains("profile")&&command["profile"]=="cmake"&&
+                   command.contains("arguments")&&command["arguments"].is_array()){
+                    const auto& argv=command["arguments"];
+                    if(argv.size()>=2&&argv.front()=="--build")stage=CMakeStage::built;
+                    else if(std::ranges::find(argv,Json("-S"))!=argv.end()&&
+                            std::ranges::find(argv,Json("-B"))!=argv.end())stage=CMakeStage::configured;
+                }
             }
             if(call.name=="run_process"&&data.contains("exit_code")&&data.contains("stdout")&&data.contains("stderr")){
                 Json summary={{"exit_code",data["exit_code"]},{"termination",data["termination"]}};
@@ -6393,7 +6404,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         text+="\nCMake source directory: "+Json(folder).dump()+
               ". Keep build output inside that project. Unless its instructions specify otherwise, use "+
               Json(folder+"/build").dump()+" consistently for -B, --build and --test-dir. "
-              "Check the actual suite count in the test runner output. Respect denied commands.";
+              "When asked to fix a failing test, establish the baseline with a build and test run before broad source searches. Use the failure output to locate the cause. Check the actual suite count in the test runner output. Respect denied commands.";
     }
     const auto guidance_start=text.size();
     const auto latest=Json::parse(h.back().content,nullptr,false);
@@ -6461,7 +6472,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                          "Do not propose the denied source span again. Inspect a different implementation or report BLOCKED.";
     if(!failed_check&&!edited)text+="\nWork is pending. Return one flat JSON action array, never a list of arrays or a set of instructions for the user. "
         "Use the available process action for requested verification. If blocked, explain the concrete blocker.";
-    if(verified)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
+    if(stage==CMakeStage::configured)text+="\nThe last successful command only configured CMake. If a build was requested, next use cmake --build on the configured directory before testing.";
+    if(stage==CMakeStage::built)text+="\nCompilation succeeded. For requested CTest verification use ctest --test-dir on the build directory with -C for the configuration and --output-on-failure. CTest -S runs dashboard scripts.";
+    if(verified&&stage==CMakeStage::unknown)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
     else if(failed_check||edited)text+="\nThe job is unfinished. Output only the next array. If no permitted action can progress, write BLOCKED followed by the concrete reason.";
     if(repeated){
         text+="\nThis inspection has returned the same result "+std::to_string(repeated+1)+" times. Change strategy now. "
@@ -6561,7 +6574,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             for(const auto& choice:choices)text+="\n"+choice.dump();
         }
     }
-    if(delta&&failed_check&&!repeated&&!history.empty()&&history.back().inspection&&
+    if(delta&&!repeated&&!history.empty()&&history.back().inspection&&
        h[h.size()-2].tool_calls.size()==1&&!latest.contains("error")&&
        text.size()>=guidance_start){
         const auto& call=h[h.size()-2].tool_calls.front();
@@ -6611,7 +6624,9 @@ inline void review_dialogue(const ModelRequest& source,ModelRequest& review,cons
         auto anchor=project_review(prior,ids,&preceding);
         if(!anchor||ids!=programs||anchor->messages.size()!=review.messages.size())break;
         const auto& opening=anchor->messages.back().content;
-        if(!opening.starts_with("Continue a coding task after a failed check.")||opening.size()+bytes>16000)break;
+        if(opening.size()+bytes>16000||
+           (!opening.starts_with("Continue a coding task after a failed check.")&&
+            !opening.starts_with("Perform this coding task.")))break;
         suffix.push_back(std::move(step));
         if(preceding.action.empty()||suffix.size()==depth){
             for(auto it=suffix.rbegin();it!=suffix.rend();++it){
