@@ -54,8 +54,8 @@ namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 template<class Error,class Function> void rejects(Function action){try{action();}catch(const Error&){return;}throw std::runtime_error("Expected worker ledger rejection did not occur");}
 const std::string provider=R"({"wire":"chat-completions","model_id":"worker-fixture-model"})";
-void root(PersistenceService& store,const std::string& id,bool membership=true){
-    store.create_session(id,"Synthetic worker admission fixture").get();RootBudgetSpec budget{"native.direct-agent",1,"worker-fixture-workspace",provider,0,0,8,600000};store.start_prompt_run(id,id,R"({"content":"Synthetic worker ledger input"})",budget).get();store.transition(id,RunState::queued,RunState::running).get();
+void root(PersistenceService& store,const std::string& id,bool membership=true,int calls=8){
+    store.create_session(id,"Synthetic worker admission fixture").get();RootBudgetSpec budget{"native.direct-agent",1,"worker-fixture-workspace",provider,0,0,calls,600000};store.start_prompt_run(id,id,R"({"content":"Synthetic worker ledger input"})",budget).get();store.transition(id,RunState::queued,RunState::running).get();
     if(membership)store.append_event(id,"agent.workspace_membership",R"({"workspace_id":"worker-fixture-workspace","revision":7,"snapshot":"synthetic_backend_fixture"})").get();
 }
 AgentWorkerLeaseSpec lease(const std::string& run,const std::string& generation){return {generation,run,run,"worker-fixture-workspace",7,12345,"134000000000000000","synthetic-file-id-not-a-live-process",provider};}
@@ -644,6 +644,32 @@ void read_claims(PersistenceService& store){
     require(store.record_agent_worker_read_result(admitted,interrupted,true,output).get().actual_output_json==output,"Late actual native output may be retained without redispatch");require(store.root_budget("read-root").get().model_calls_reserved==1,"Read faults and replacement must not refund or recharge the actual model");store.retire_agent_worker(replacement.generation,"cancelled").get();
 }
 void tool_turns(PersistenceService& store){
+    for(int calls:{1,2}){
+        const std::string id="spent-"+std::to_string(calls);
+        root(store,id,true,calls);
+        const auto owner=store.admit_agent_worker(lease(id,id+"-generation")).get().spec;
+        const auto deadline=std::chrono::steady_clock::now()+10s;
+        const auto model=claim(owner,id+"-model");
+        store.reserve_agent_worker_model(owner,model.attempt_id,deadline).get();
+        store.start_agent_worker_model(owner,model.attempt_id,deadline).get();
+        store.claim_agent_worker_model(model).get();
+        const std::string args=R"({"path":"actual.txt"})";
+        ModelCompletion response{"","","tool_calls",R"({"total_tokens":17})",{{"read-one","read_file",args}},"[]"};
+        const auto assistant=format_agent_model_assistant(response,"worker-fixture-model",23,5);
+        store.record_agent_worker_model_response(model,encode_agent_model_completion(response),assistant).get();
+        store.finish_agent_worker_model(owner,model.attempt_id,deadline).get();
+        store.agent_worker_tool_event(owner,model.attempt_id,0,false,deadline).get();
+        AgentWorkspaceInvocation call{1,id,model.attempt_id,"read-one",owner.workspace_id,7,owner.workspace_id,"read_file",args};
+        store.claim_agent_worker_read(owner,call,deadline).get();
+        store.start_agent_worker_read(owner,call,deadline).get();
+        store.record_agent_worker_read_result(owner,call,true,R"({"content":"result"})").get();
+        store.agent_worker_tool_event(owner,model.attempt_id,0,true,deadline).get();
+        store.commit_agent_worker_read_turn(owner,model.attempt_id,deadline).get();
+        store.terminate_agent_worker(owner,RunState::failed,"dispatch_error").get();
+        const auto events=store.events(id).get();
+        require(events.back().kind=="run.failed"&&Json::parse(events.back().json).at("reason")==
+                (calls==1?"model_turn_limit":"dispatch_error"),"Only exhausted committed turns explain dispatch failure");
+    }
     root(store,"turn-root");const auto admitted=store.admit_agent_worker(lease("turn-root","turn-generation")).get().spec;const auto deadline=std::chrono::steady_clock::now()+10s;
     store.reserve_agent_worker_model(admitted,"turn-next",deadline).get();store.reserve_agent_worker_model(admitted,"prestarted-next",deadline).get();store.start_agent_worker_model(admitted,"prestarted-next",deadline).get();
     store.reserve_agent_worker_model(admitted,"turn-model",deadline).get();store.start_agent_worker_model(admitted,"turn-model",deadline).get();const auto model=claim(admitted,"turn-model");store.claim_agent_worker_model(model).get();

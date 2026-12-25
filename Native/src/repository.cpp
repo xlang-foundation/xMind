@@ -4684,7 +4684,20 @@ Run Repository::terminate_agent_worker(const AgentWorkerLeaseSpec& lease,RunStat
     const std::set<std::string> failures{"deadline","provider_failure","worker_exit","dispatch_error"};
     if(!((outcome==RunState::cancelled&&reason=="cancelled")||(outcome==RunState::failed&&failures.contains(reason))))
         throw std::invalid_argument("Invalid worker terminal observation");
-    auto& db=impl_->database;Transaction tx(db);worker_current_scope(*this,db,lease,true);
+    auto& db=impl_->database;Transaction tx(db);WorkerScopeSnapshot scope;
+    worker_current_scope(*this,db,lease,true,&scope);
+    auto terminal_reason=reason;
+    // The worker cannot dispatch another request after spending its last
+    // funded turn on a tool. Only refine the generic transport observation
+    // when this generation durably committed that last tool turn.
+    if(reason=="dispatch_error"&&lease.root_run_id==lease.owner_run_id&&
+       scope.budget.spec.policy_id=="native.direct-agent"&&
+       scope.budget.model_calls_reserved==scope.budget.spec.max_model_calls){
+        const auto last=db.execute("SELECT kind,payload FROM events WHERE run_id=? AND kind!='budget.segment.closed' ORDER BY seq DESC LIMIT 1",{lease.owner_run_id}).rows;
+        if(last.size()==1&&text(last[0][0])=="worker.tool_turn.committed"&&
+           Json::parse(text(last[0][1])).value("generation","")==lease.generation)
+            terminal_reason="model_turn_limit";
+    }
     auto current=run(lease.owner_run_id);
     if(!worker_agent_owner(*this,lease)||current.graph_root||
        !db.execute("SELECT root_run_id FROM dynamic_capabilities WHERE root_run_id=?",{current.id}).rows.empty())
@@ -4707,7 +4720,7 @@ Run Repository::terminate_agent_worker(const AgentWorkerLeaseSpec& lease,RunStat
     const auto context_steps=db.execute("UPDATE inference_steps SET state='interrupted' WHERE root_run_id=? AND owner_run_id=? AND state IN ('reserved','started','context_overflow') AND successful_attempt_id IS NULL",{lease.root_run_id,lease.owner_run_id}).affected_rows;
     if(context_members||context_steps)impl_->event(current.id,"worker.context.interrupted",Json{{"generation",lease.generation},{"members",context_members},{"steps",context_steps},{"reason",reason},{"replayed",false}}.dump());
     impl_->retire_worker(lease.generation,outcome==RunState::cancelled?"cancelled":reason=="worker_exit"?"worker_exit":"dispatch_error");
-    impl_->event(current.id,"run."+state_name(outcome),Json{{"reason",reason},{"generation",lease.generation}}.dump());
+    impl_->event(current.id,"run."+state_name(outcome),Json{{"reason",terminal_reason},{"generation",lease.generation}}.dump());
     tx.commit();current.state=outcome;return current;
 }
 
