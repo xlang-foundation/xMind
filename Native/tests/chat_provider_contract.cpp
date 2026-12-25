@@ -62,6 +62,33 @@ int main(int argc,char** argv) {
                     "Project build directory or denied command disappeared from review");
             auto loop=cmake_project;
             loop.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
+            {
+                auto reads=loop;
+                Json offered;
+                auto base=cantorserve::project_review(reads,offered);
+                require(base.has_value(),"Missing review anchor");
+                const auto prefix=base->messages.back().content;
+                const auto count=base->messages.size();
+                for(int n=1;n<=2;++n){
+                    const auto id="view"+std::to_string(n);
+                    const Json input={{"path","sample-project/example.cpp"},{"limit",40},{"offset",n}};
+                    reads.messages.push_back({MessageRole::assistant,"",{{id,"read_file",input.dump()}}});
+                    reads.messages.push_back({MessageRole::tool,Json{{"content","line "+std::to_string(n)}}.dump(),{},id});
+                    cantorserve::ReviewStep step;
+                    auto current=cantorserve::project_review(reads,offered,&step);
+                    require(current.has_value(),"Lost project inspection");
+                    cantorserve::review_dialogue(reads,*current,offered,step);
+                    require(current->messages.size()==count+2*n&&current->messages[count-1].content==prefix&&
+                            current->messages[count].role==MessageRole::assistant&&
+                            current->messages[count].content==R"(["read","sample-project/example.cpp",1])"&&
+                            current->messages.back().content.find("line "+std::to_string(n))!=std::string::npos&&
+                            current->messages.back().role==MessageRole::user,"Read-only dialogue lost the prior prefix");
+                }
+                reads.messages.back().content=R"({"error":{"code":"file_error"}})";
+                cantorserve::ReviewStep step;
+                require(cantorserve::project_review(reads,offered,&step)&&step.action.empty(),
+                        "Failed read entered the reusable conversation");
+            }
             for(const auto* id:{"miss1","miss2"}){
                 loop.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/tests","query":"some_target"})"}}});
                 loop.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
@@ -167,6 +194,14 @@ int main(int argc,char** argv) {
             scoped=cantorserve::project_review(local,programs);
             require(scoped&&scoped->messages.back().content.find("Check for a local definition")==std::string::npos,
                     "A completed local search was suggested again");
+            auto range=project;
+            range.messages.push_back({MessageRole::assistant,"",{{"seen","read_file",R"({"path":"sample-project/src/b.cpp","offset":12,"limit":40})"}}});
+            range.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/b.cpp","offset":12,"lines_read":9,"content":"helper"})",{},"seen"});
+            range.messages.push_back({MessageRole::assistant,"",{{"again","search_files",R"({"path":"sample-project/src","query":"helper"})"}}});
+            range.messages.push_back({MessageRole::tool,R"({"matches":[{"path":"sample-project/src/b.cpp","line":20,"text":"helper"},{"path":"sample-project/src/b.cpp","line":21,"text":"helper again"}]})",{},"again"});
+            auto route=cantorserve::project_review(range,programs);
+            require(route&&route->messages.back().content.find(R"(["read","sample-project/src/b.cpp",13])")!=std::string::npos,
+                    "The first unvisited line after a short read should still be suggested");
             auto recheck=project;
             recheck.messages.push_back({MessageRole::assistant,"",{{"loc","search_files",R"({"path":"sample-project","query":"trace"})"}}});
             recheck.messages.push_back({MessageRole::tool,R"({"matches":[{"path":"sample-project/trace.cpp","line":72,"text":"obsolete fragment"}]})",{},"loc"});

@@ -153,7 +153,10 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         if(!manifest)inspection.reset();
     }
     Json review_programs;
-    auto review=process_request?project_review(request,review_programs):std::nullopt;
+    ReviewStep step;
+    auto review=process_request?project_review(request,review_programs,&step):std::nullopt;
+    if(review&&mode==Exchange::text_stream&&request.prior_test_diagnostic.empty())
+        review_dialogue(request,*review,review_programs,std::move(step));
     if(review){
         inspection.reset();pages.reset();navigation.reset();listed.clear();manifest=false;
     }
