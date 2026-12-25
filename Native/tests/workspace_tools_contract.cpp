@@ -297,7 +297,11 @@ int main(int argc,char** argv) {
         for(const auto* source:{R"({"pattern":"*","path":false})",R"({"pattern":"*","hidden":"true"})",R"({"pattern":"*","limit":0})",R"({"pattern":"*","limit":1001})",R"({"pattern":"*","limit":1.0})",R"({"pattern":"*","unknown":true})",R"({"pattern":"a","pattern":"b"})"})rejects<std::invalid_argument>([&]{tools.invoke("glob_files",source);});
         std::size_t glob_steps=0;PathGlob complex("{a,{b,c}}/**/file[1-3].cpp");require(complex.matches("c/deep/file2.cpp",glob_steps)&&!complex.matches("c/file9.cpp",glob_steps),"Nested braces and character ranges must compile deterministically");
         glob_steps=49999999;rejects<GlobMatchBudgetExceeded>([&]{complex.matches("c/file2.cpp",glob_steps);});
+        const auto scoped=Json::parse(tools.invoke("search_files",R"({"path":"README.txt","query":"alpha[.]needle"})"));
+        require(scoped["first_match_context"]["line"]==1&&scoped["first_match_context"]["content"]==read.content&&
+                scoped["matches"].size()==1&&scoped["matches"][0]["line"]==2,"Direct search context must preserve the snapshot");
         const auto search=tools.search_files("alpha[.]needle");
+        require(search.first_match_context.empty(),"Directory search must not add adjacent lines");
         bool root=false,nested=false,preview=false;
         for(const auto& match:search.matches) {
             if(match.path=="README.txt" && match.line==2) root=true;

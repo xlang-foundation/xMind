@@ -880,6 +880,27 @@ WorkspaceSearch WorkspaceTools::search_files(const std::string& query,const Work
                     if(result.matches.size()==options.limit) {bounded("result_limit");return false;}
                     auto preview=prefix(text,4096);const auto cost=json_cost(path)+json_cost(preview)+96;
                     if(output_bytes+cost>50*1024){bounded("output_limit");return false;}output_bytes+=cost;
+                    // Direct file search only. Use the authorized snapshot, never
+                    // reopen the file or expand a recursive result. Include whole
+                    // adjacent lines only, within a small, separate byte budget.
+                    if(result.matches.empty()&&path==options.path&&end-start<=512){
+                        const std::string_view bytes_view=file.content;
+                        auto left=start,right=end<file.content.size()?end+1:end;
+                        result.context_line=number;
+                        for(int n=0;n<4&&left>0;++n){
+                            const auto prior=left>1?bytes_view.rfind('\n',left-2):bytes_view.npos;
+                            const auto first=prior==bytes_view.npos?0:prior+1;
+                            if(start-first>512)break;
+                            left=first;--result.context_line;
+                        }
+                        for(int n=0;n<3&&right<bytes_view.size();++n){
+                            const auto next=bytes_view.find('\n',right);
+                            const auto after=next==bytes_view.npos?bytes_view.size():next+1;
+                            if(after-end>512)break;
+                            right=after;
+                        }
+                        result.first_match_context=bytes_view.substr(left,right-left);
+                    }
                     result.matches.push_back({path,std::move(preview),number,text.size()>4096});
                 }
                 start=end+1;++number;

@@ -6136,6 +6136,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 Json hits=Json::array();
                 for(const auto& m:data["matches"])if(m.contains("path")&&m.contains("line")&&m.contains("text"))
                     hits.push_back({m["path"],m["line"],m["text"]});
+                if(data.contains("first_match_context")&&!hits.empty())
+                    hits.front().push_back(data["first_match_context"]);
                 detail=hits.dump()+(data.contains("truncated")&&data["truncated"]==true?" (partial)":"");
             }
             if(detail.size()>3600){
@@ -6199,6 +6201,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     if(searched_read_name){
         text+="\nA file with that name was already read. Search matches file contents, not filenames. "
               "Trace an identifier used by the code into its definition in the project.";
+    }else if(latest.contains("first_match_context")){
+        text+="\nThe first match includes surrounding source lines. Follow a reference in those lines into its implementation.";
     }else if(!page.is_null()){
         text+="\nA search already located this literal. To inspect surrounding lines use "+page.dump()+".";
     }else if(latest.contains("matches")&&latest["matches"]==Json::array()){
@@ -6220,7 +6224,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         text+="\nThe last inspection repeated an earlier one with identical output. Change strategy now. "
               "Do not repeat that path and query or reread the same lines. ";
         if(searched_read_name)text+="Choose a new literal from inside the source, not a filename.";
-        else if(!page.is_null())text+="Use the location above or follow a new symbol.";
+        else if(!page.is_null())text+="Follow a different symbol from the matching lines.";
         else if(latest.contains("matches")&&latest["matches"]==Json::array()){
             const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
             if(args.is_object()&&args.contains("query")&&args["query"].is_string()&&args.contains("path")&&args["path"].is_string()&&args["path"].get<std::string>()!=folder){

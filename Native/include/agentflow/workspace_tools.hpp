@@ -63,6 +63,8 @@ struct WorkspaceListing {std::vector<WorkspaceEntry> entries;bool truncated=fals
 struct WorkspaceMatch {std::string path,text;std::int64_t line;bool text_truncated=false;};
 struct WorkspaceSearch {
     std::vector<WorkspaceMatch> matches;
+    std::string first_match_context;
+    std::int64_t context_line=0;
     std::size_t scanned_files=0,skipped_entries=0;
     std::size_t ignored_entries=0,ignore_files=0;
     bool truncated=false;
