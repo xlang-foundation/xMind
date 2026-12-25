@@ -72,6 +72,28 @@ int main(int argc,char** argv) {
                     "Read history must evict oldest pages first");
         }
         {
+            ModelRequest original;
+            original.messages={{MessageRole::system,"System"},{MessageRole::user,"Inspect sample"}};
+            original.tools={{"read_file","read","{}"}};
+            for(auto reason:{"Empty text action response","Missing required field","Invalid action sequence","Malformed text action"}){
+                cantorserve::ActionRetry recovery;
+                auto next=original;
+                recovery.guide_format(next);
+                require(next.messages.front().content=="System","Unexpected hint before rejection");
+                const cantorserve::IncompleteAction problem(reason);
+                require(recovery.begin(problem,{}),"Rejected reply was not recoverable");
+                recovery.guide_format(next);
+                const auto& hint=next.messages.front().content;
+                require(hint!="System" && (hint.find("no usable content")!=hint.npos)==
+                        (std::string_view(reason)=="Empty text action response"),"Wrong rejection reminder");
+                require(!recovery.begin(problem,{}),"Unbounded retry");
+                recovery.accepted(ModelCompletion{});
+                next=original;
+                recovery.guide_format(next);
+                require(next.messages.front().content=="System","Retry leaked into a fresh request");
+            }
+        }
+        {
             ModelRequest remote;
             remote.tools={{"run_process","process",R"({"properties":{"profile":{"enum":["ssh","powershell"]},"arguments":{}}})"}};
             remote.messages={{MessageRole::system,"Remote checks"},{MessageRole::user,"Verify the host via SSH on build-west-07"}};

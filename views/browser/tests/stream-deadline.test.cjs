@@ -61,3 +61,16 @@ test('browser stream deadline reconnects from the accepted cursor without replay
     t.mock.timers.reset();
   }
 });
+
+test('only a live event subscription rejected for authentication requests owner renewal',async()=>{
+  const losses=[],requests=[];
+  for(const status of [403,502,401]){
+    const client=new BrowserSessionClient('http://127.0.0.1:12345',{
+      fetchImpl:async(url,init)=>{requests.push(init.method);return {status};},
+      onOwnerSessionLost:id=>losses.push([status,id])
+    });
+    assert.equal((await client.openEventStream('/events')).status,status);
+  }
+  assert.deepEqual(requests,['GET','GET','GET']);
+  assert.deepEqual(losses,[[401,undefined]]);
+});

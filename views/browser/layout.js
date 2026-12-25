@@ -559,7 +559,7 @@
         const timing=row.executingSince?'Executing '+seconds(time-row.executingSince):
           row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
         const quietLabel=silent>=15000?'No update for '+seconds(silent):'';
-        row.duration.textContent=[timing,row.commandLimit,row.progressLabel,quietLabel].filter(Boolean).join(' · ');
+        row.duration.textContent=[timing,row.commandLimit,row.progressLabel,row.lastCheck?'Process confirmed running '+seconds(time-row.lastCheck)+' ago':'',quietLabel].filter(Boolean).join(' · ');
         continue;
       }
       row.duration.textContent=seconds(time-row.started)+(silent>=15000 && row.card.dataset.phase==='working'?' · No update for '+seconds(silent):'');
@@ -1247,6 +1247,20 @@
       if(kind==='agent.incomplete_action_retry'&&data.rejected_attempt!==undefined&&
          (!finishedAttempt||finishedAttempt!==data.rejected_attempt))return;
       if(Number.isSafeInteger(event.seq))modelSequence=event.seq;
+    }
+    if(kind==='process.status'){
+      if(late||data.state!=='running'||!data.operation_id||!Number.isSafeInteger(data.at_ms))return;
+      const rows=[...activityRows.values()].filter(row=>row.scope===scope&&executingCommand(row)&&
+        row.boundId===data.operation_id&&row.operationId===data.operation_id);
+      if(rows.length!==1)return;
+      const row=rows[0],now=Date.now();
+      if(data.at_ms<=(row.commandUpdate??row.executingSince)||data.at_ms>now)return;
+      recordCommandUpdate(row,data,now);
+      if(row.commandUpdate!==data.at_ms)return;
+      row.lastCheck=data.at_ms;
+      lastUpdate=Math.max(lastUpdate||0,data.at_ms);
+      syncActivity();
+      return;
     }
     if(kind==='process.progress'){
       // The shared renderer validates monotonic counts and the stream profile.

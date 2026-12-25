@@ -60,7 +60,12 @@ class BrowserSessionClient extends BackendClient {
       throw error;
     }
     const data=await BackendClient.responseJson(response);if(!response.ok){if(response.status===401&&['Browser view session is no longer active','Open this browser view from local xMind','A browser session is required','Valid browser session required'].includes(data?.detail))this.onOwnerSessionLost?.(beforeDispatch&&init.method==='POST'?body?.id:undefined);throw BackendClient.responseError(response.status,data);}return data;}
-  async openEventStream(path,signal){if(signal?.aborted)throw new Error('Event stream was aborted');const init={method:'GET',headers:{Accept:'text/event-stream'},credentials:'same-origin',redirect:'error'};if(this.workspaceHeader)init.headers['X-XMind-Workspace']=this.workspaceHeader;if(signal)init.signal=browserCombinedTimeoutSignal(signal,35000);return this.fetch(this.baseUrl+path,init);}
+  async openEventStream(path,signal){if(signal?.aborted)throw new Error('Event stream was aborted');const init={method:'GET',headers:{Accept:'text/event-stream'},credentials:'same-origin',redirect:'error'};if(this.workspaceHeader)init.headers['X-XMind-Workspace']=this.workspaceHeader;if(signal)init.signal=browserCombinedTimeoutSignal(signal,35000);const response=await this.fetch(this.baseUrl+path,init);
+    // A restarted owner invalidates the view cookie. Reconnect through
+    // the existing controller without replaying any command or submission.
+    if(response.status===401&&!signal?.aborted)this.onOwnerSessionLost?.();
+    return response;
+  }
 }
 const operationFields=['id','run_id','workspace_id','tool','arguments_json','result_json','expires_unix_ms','state'];
 // Thin view controller. All execution, permissions and persistence stay native.

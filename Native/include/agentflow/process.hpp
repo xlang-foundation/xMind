@@ -59,6 +59,7 @@ public:
     // at most output_limit bytes total. Observer failure after dispatch retires
     // the job and reports effect uncertainty.
     static ProcessResult run(const ProcessConfiguration& configuration,
-        std::stop_token cancel={},OutputObserver observer={});
+        std::stop_token cancel={},OutputObserver observer={},
+        std::function<void()> on_running={});
 };
 }

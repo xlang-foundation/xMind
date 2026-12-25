@@ -250,7 +250,7 @@ std::shared_ptr<const BoundProcessExecutable> ForegroundProcess::bind_executable
     };
     return std::make_shared<Binding>(path);
 }
-ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::stop_token cancel,OutputObserver observer) {
+ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::stop_token cancel,OutputObserver observer,std::function<void()> on_running) {
     const auto started=Clock::now();
     if(config.timeout<std::chrono::milliseconds(1) || config.timeout>std::chrono::minutes(10) || config.output_limit<8192 || config.output_limit>4*1024*1024 || config.arguments.size()>64 || config.working_directory_id.empty())throw std::invalid_argument("Process configuration exceeds limits or lacks directory identity");
     if(cancel.stop_requested())throw ProcessCancelledBeforeDispatch("Process cancelled before dispatch");
@@ -287,6 +287,7 @@ ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::sto
     ProcessResult result{created.dwProcessId,0,ProcessTermination::exited,{},{},0,0,false,0};
     const bool cmake=_wcsicmp(std::filesystem::path(executable).filename().c_str(),L"cmake.exe")==0;
     auto check_helper=Clock::now()+std::chrono::seconds(1);
+    auto next_status=Clock::now()+std::chrono::seconds(10);
     // This is the first point at which user code can execute.
     if(ResumeThread(child.thread.value)==static_cast<DWORD>(-1))fail("Cannot resume owned process");child.dispatched=true;child.thread.reset();
     try {
@@ -300,7 +301,13 @@ ProcessResult ForegroundProcess::run(const ProcessConfiguration& config,std::sto
                 child.retire_idle_pdb_server();
                 check_helper=now+std::chrono::seconds(1);
             }
-            if(child.empty() && output.eof && errors.eof){child.retired=true;break;}
+            const bool finished=child.empty();
+            if(finished && output.eof && errors.eof){child.retired=true;break;}
+            if(a||b)next_status=now+std::chrono::seconds(10);
+            if(!finished && on_running && now>=next_status){
+                on_running();
+                next_status=Clock::now()+std::chrono::seconds(10);
+            }
             if(!a && !b)std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         // A terminated tree may still have buffered pipe bytes. Drain under a

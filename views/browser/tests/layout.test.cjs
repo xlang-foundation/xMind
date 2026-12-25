@@ -1345,6 +1345,10 @@ test('a fresh window restores the executing command clock without counting appro
    if(early)start();
    const row=doc.querySelector('#activity-running summary');
    tick();assert.match(row.textContent,/Executing 60s.*No update for 60s/);
+   event('process.status',{operation_id:'other',state:'running',at_ms:99000});tick();
+   assert.doesNotMatch(row.textContent,/Process confirmed/);
+   event('process.status',{state:'running',at_ms:65000});tick();
+   assert.match(row.textContent,/Process confirmed running 35s ago/);
    const stream=doc.createElement('section');stream.dataset.operationId='op';
    doc.getElementById('process-streams').append(stream);
    event('process.output',{at_ms:70000});tick();

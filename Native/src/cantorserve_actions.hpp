@@ -276,6 +276,7 @@ class ActionRetry {
     std::optional<InvalidProposal::Shape> malformed_command;
     bool malformed_create=false;
     bool transport_fallback=false, empty_first=false;
+    std::string_view retry_reason;
     static bool command_issue(const InvalidProposal* proposal){
         return proposal && (proposal->shape==InvalidProposal::Shape::command_envelope ||
             proposal->shape==InvalidProposal::Shape::command_json ||
@@ -307,6 +308,7 @@ public:
                          command_issue(proposal) && offered("run_command")){
                     malformed_command=proposal->shape;
                 }else return false;
+                retry_reason=incomplete_code(error);
                 document=false;
                 transport_fallback=true;
                 return true;
@@ -315,6 +317,7 @@ public:
             // empty correction. Switch transport once without replaying it.
             if((!malformed_command&&!malformed_create&&!edit_issue)||transport_fallback||document||!allow_document||!empty_correction_stream||
                std::string_view(incomplete_code(error))!="empty")return false;
+            retry_reason="empty";
             document=true;
             transport_fallback=true;
             return true;
@@ -323,6 +326,7 @@ public:
         transport_fallback=false;
         // A failed JSON follow-up gets the usual single repair over SSE.
         const std::string_view code=incomplete_code(error);
+        retry_reason=code;
         empty_first=code=="empty";
         malformed_edit=code=="invalid_edit";
         edit_issue.reset();
@@ -356,6 +360,15 @@ public:
     void guide_format(ModelRequest& request)const{
         if(!used || request.answer_only || request.tools.empty() ||
            request.messages.empty() || request.messages.front().role!=MessageRole::system)return;
+        auto& instructions=request.messages.front().content;
+        if(retry_reason=="empty"){
+            instructions+=" The last response had no usable content. No action ran from it. Continue from the recorded results. "
+                "Return one valid next action in the requested format or a final answer if the task is complete. Never replay completed actions.";
+        }else if(!malformed_command&&!malformed_create&&!missing_tool&&!edit_issue){
+            if(retry_reason=="missing_field")instructions+=" The last proposal lacked a required field. Nothing ran. Check all required fields against the offered schema.";
+            else if(retry_reason=="invalid_sequence")instructions+=" The last proposal mixed incompatible steps. Nothing ran. Return one valid action only.";
+            else if(retry_reason=="invalid_action"||retry_reason=="invalid_block")instructions+=" The last proposal could not be parsed. Nothing ran. Use an offered action and its exact argument format without surrounding prose.";
+        }
         if(edit_issue && std::ranges::any_of(request.tools,[](const auto& t){return t.name=="edit_file";})){
             request.retry_invalid_edit=true;
             request.messages.front().content+=" "+std::string(RejectedEdit::explanation(*edit_issue).second);
