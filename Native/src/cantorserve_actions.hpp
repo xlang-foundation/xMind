@@ -2752,6 +2752,30 @@ inline void check_execution_limit(const ModelRequest& request,const ModelComplet
         if(matched&&rest.empty())throw InvalidProposal(InvalidProposal::Shape::command_arguments,true);
     }
 }
+inline bool controller_denied_edit(const Json& data){
+    return data==Json{{"error",{{"code","permission_denied"},{"message","Controller denied this operation; the requested effect was not dispatched"}}}};
+}
+
+// A new user turn can reconsider the edit. During this turn, changing
+// the replacement alone must not prompt again for the same source span.
+inline bool denied_source_span(const ModelRequest& request,const Json& change){
+    std::set<std::string> denied;
+    for(auto it=request.messages.rbegin();it!=request.messages.rend()&&it->role!=MessageRole::user;++it){
+        if(it->role==MessageRole::tool&&!it->tool_call_id.empty()&&it->content.size()<512&&
+           controller_denied_edit(Json::parse(it->content,nullptr,false)))denied.insert(it->tool_call_id);
+        if(it->role!=MessageRole::assistant||denied.empty())continue;
+        for(const auto& prior:it->tool_calls){
+            if(prior.name!="edit_file"||!denied.contains(prior.id))continue;
+            const auto args=Json::parse(prior.arguments_json,nullptr,false);
+            if(args.contains("path")&&args["path"]==change["path"]&&
+               args.contains("old_text")&&args["old_text"]==change["old_text"]&&
+               args.value("folder_id",Json(nullptr))==change.value("folder_id",Json(nullptr)))return true;
+        }
+        denied.clear();
+    }
+    return false;
+}
+
 inline void check_entry_edits(const ModelRequest& request,const ModelCompletion& result){
     for(const auto& call:result.tool_calls){
         if(call.name!="edit_file")continue;
@@ -2759,6 +2783,7 @@ inline void check_entry_edits(const ModelRequest& request,const ModelCompletion&
         if(!change.contains("path")||!change["path"].is_string()||
            !change.contains("old_text")||!change["old_text"].is_string()||
            !change.contains("new_text")||!change["new_text"].is_string())continue;
+        if(denied_source_span(request,change))throw IncompleteAction("Invalid review choice");
         const auto& path=change["path"].get_ref<const std::string&>();
         if(path.ends_with(".rs")||!main_declaration(change["old_text"].get_ref<const std::string&>())||
            main_declaration(change["new_text"].get_ref<const std::string&>()))continue;
@@ -6113,8 +6138,12 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 // Only this exact controller receipt proves the edit never ran.
                 // Preserve the proposal and denial, never count it as a write.
                 if(failed_check&&call.name=="edit_file"&&call.arguments_json.size()<=2048&&
-                   data==Json{{"error",{{"code","permission_denied"},{"message","Controller denied this operation; the requested effect was not dispatched"}}}}){
-                    history.push_back({"DENIED edit_file "+call.arguments_json,value,false});
+                   controller_denied_edit(data)){
+                    auto args=Json::parse(call.arguments_json,nullptr,false);
+                    if(!args.is_object())return {};
+                    // Do not demonstrate the refused replacement to the model.
+                    args.erase("new_text");
+                    history.push_back({"DENIED edit_file "+args.dump(),value,false});
                     denied_edit=true;
                     continue;
                 }
@@ -6345,7 +6374,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
               "Similar filenames alone are insufficient. Search specific identifiers instead of general topics.";
     }
     if(denied_edit)text+="\nRespect the denied edit. It did not run. Never repeat or bypass it. "
-                         "Investigate a different cause within the original scope or report BLOCKED.";
+                         "Do not propose the denied source span again. Inspect a different implementation or report BLOCKED.";
     if(verified)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
     else if(failed_check||edited)text+="\nThe job is unfinished. Output only the next array. If no permitted action can progress, write BLOCKED followed by the concrete reason.";
     if(repeated){

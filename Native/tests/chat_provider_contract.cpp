@@ -142,8 +142,23 @@ int main(int argc,char** argv) {
             require(!cantorserve::project_review(project,programs),"Rejected effect must leave compact review");
             project.messages.back().content=R"({"error":{"code":"permission_denied","message":"Controller denied this operation; the requested effect was not dispatched"}})";
             const auto original_denial=project.messages.back().content;
+            auto& denied_call=project.messages[project.messages.size()-2].tool_calls.front();
+            denied_call.arguments_json=R"({"path":"sample-project/a.cpp","old_text":"source","new_text":"denied proposal"})";
+            ModelCompletion duplicate;
+            duplicate.tool_calls.push_back({"again","edit_file",R"({"path":"sample-project/a.cpp","old_text":"source","new_text":"changed comment"})"});
+            bool refused=false;
+            try{cantorserve::check_entry_edits(project,duplicate);}catch(const cantorserve::IncompleteAction&){refused=true;}
+            require(refused,"A denied replacement with new commentary triggered another approval");
+            auto reconsider=project;
+            reconsider.messages.push_back({MessageRole::user,"Reconsider the change."});
+            cantorserve::check_entry_edits(reconsider,duplicate);
+            auto other=project;
+            other.messages[other.messages.size()-2].tool_calls.front().arguments_json=
+                R"({"folder_id":"other","path":"sample-project/a.cpp","old_text":"source","new_text":"other"})";
+            cantorserve::check_entry_edits(other,duplicate);
             review=cantorserve::project_review(project,programs);
             require(review&&review->messages.back().content.find("DENIED edit_file")!=std::string::npos&&
+                    review->messages.back().content.find("denied proposal")==std::string::npos&&
                     review->messages.back().content.find(original_denial)!=std::string::npos&&
                     review->messages.back().content.find("Never repeat or bypass")!=std::string::npos,
                     "A definitive controller denial must retain the proposal and prohibition");
