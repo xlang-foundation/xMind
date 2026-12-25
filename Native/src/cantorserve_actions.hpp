@@ -6473,6 +6473,34 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }else text+="Use a shorter literal from the diagnostic or read a relevant file from the listing.";
         }else text+="Follow a symbol to its definition, inspect unseen lines, or apply an exact edit supported by the evidence.";
     }
+    // When a model reads the same partial page again or loses its edit
+    // hypothesis, surface a real continuation instead of another copy of
+    // that page. Never advance across a command, write, or user message.
+    if(failed_check&&(repeated||history.back().action.starts_with("DENIED edit_file "))){
+        for(auto i=history.size();i>checkpoint;){
+            const auto& item=history[--i];
+            if(!item.inspection&&!item.action.starts_with("DENIED edit_file "))break;
+            if(!item.action.starts_with("read_file "))continue;
+            const auto args=Json::parse(item.action.substr(10),nullptr,false);
+            const auto receipt=Json::parse(item.detail,nullptr,false);
+            if(!args.contains("path")||!args["path"].is_string()||
+               !receipt.contains("path")||receipt["path"]!=args["path"]||
+               !receipt.contains("has_more")||receipt["has_more"]!=true||
+               !receipt.contains("next_offset")||!receipt["next_offset"].is_number_unsigned()||
+               !args.contains("offset")||!args["offset"].is_number_unsigned()||
+               receipt["next_offset"]<=args["offset"])continue;
+            const auto next=Json::array({"read",args["path"],receipt["next_offset"]});
+            bool visited=false;
+            for(auto j=checkpoint;j<history.size();++j){
+                if(!history[j].action.starts_with("read_file "))continue;
+                const auto seen_page=Json::parse(history[j].action.substr(10),nullptr,false);
+                if(seen_page.contains("path")&&seen_page["path"]==next[1]&&
+                   seen_page.contains("offset")&&seen_page["offset"]==next[2]){visited=true;break;}
+            }
+            if(!visited)text+="\nThe code continues beyond the inspected page. To check adjacent definitions and consumers, use "+next.dump()+".";
+            break;
+        }
+    }
     // Replaying the failed search in a long transcript can make the model
     // copy it again. Offer only new read-only routes through observed paths.
     if(failed_check&&repeated&&latest.contains("matches")&&latest["matches"]==Json::array()&&

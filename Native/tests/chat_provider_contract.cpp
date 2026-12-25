@@ -70,6 +70,13 @@ int main(int argc,char** argv) {
             require(recover&&recover->messages.back().content.find(R"(["search","sample-project/CMakeLists.txt","some_target"])")!=std::string::npos&&
                     recover->messages.back().content.find("sample-project/tests")==std::string::npos,
                     "Repeated miss was echoed instead of offering a fresh inspection");
+            for(const auto* id:{"read1","read2"}){
+                loop.messages.push_back({MessageRole::assistant,"",{{id,"read_file",R"({"path":"sample-project/file.cpp","offset":9,"limit":40})"}}});
+                loop.messages.push_back({MessageRole::tool,R"({"path":"sample-project/file.cpp","content":"partial","has_more":true,"next_offset":49})",{},id});
+            }
+            auto more=cantorserve::project_review(loop,cmake_profiles);
+            require(more&&more->messages.back().content.find(R"(["read","sample-project/file.cpp",49])")!=std::string::npos,
+                    "Repeated partial read lost its actual continuation");
             auto page=[&](int line,char marker){
                 const auto id=std::to_string(project.messages.size());
                 const Json args={{"path","sample-project/src/lib.cpp"},{"offset",line},{"limit",40}};
