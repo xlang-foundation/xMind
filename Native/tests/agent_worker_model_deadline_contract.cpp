@@ -492,6 +492,9 @@ public:
         if(turn==first||mode=="twice"){
             sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
             sink({"model.http_first_body","{}"});
+            if(mode=="invalid"||mode=="invalid-partial"){
+                for(int i=0;i<8;++i)sink({"model.text",R"({"text":"","pending":true})"});
+            }
             if(mode=="partial")sink({"model.text",R"({"text":"partial"})"});
             sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
             if(mode=="invalid"||mode=="invalid-partial"){

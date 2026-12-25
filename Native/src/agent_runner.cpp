@@ -1,3 +1,4 @@
+#include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/invalid_tool_arguments.hpp"
 #include "agentflow/mcp_client_factory.hpp"
@@ -880,15 +881,19 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
             };
             try{for(;;){
             response_started=std::chrono::steady_clock::now();first_token_ms.reset();durable_output=false;attempt_finished=false;
+            bool visible_output=false;
             if(reservation)budget->start(*reservation,token);
             try{
             response=model_gateway_->complete(provider,request,[&](const ModelEvent& event) {
                 if(!first_token_ms && (event.kind=="model.text" || event.kind=="model.refusal" || event.kind=="model.tool_delta" || event.kind=="model.reasoning")) first_token_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-response_started).count();
                 cancelled(token);journal_.append_event(id,event.kind,event.json).get();
-                if(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning")durable_output=true;
+                if(event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning"){
+                    durable_output=true;
+                    visible_output|=event.kind!="model.text"||event.json!=draft_progress::generic;
+                }
             },token);
             }catch(const AgentWorkerEmptyRetry&){
-                if(empty_recovered||durable_output||!read_workspace_||!budget||!reservation)
+                if(empty_recovered||visible_output||!read_workspace_||!budget||!reservation)
                     throw Conflict("Empty response recovery has no owned attempt");
                 attempt_finished=true;
                 request=prepare_workspace_window();

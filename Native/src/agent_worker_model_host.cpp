@@ -1,3 +1,4 @@
+#include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_worker_model_host.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/persistence_service.hpp"
@@ -111,6 +112,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(selected.document_after_empty_stream?"document:"+bytes:bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
+    bool visible_output=false;
     bool explicit_empty=false,provider_rejected_request=false,model_output_seen=false;
     try{
         check();
@@ -135,6 +137,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             check();
             const bool content=event.kind=="model.text"||event.kind=="model.refusal"||event.kind=="model.tool_delta"||event.kind=="model.reasoning";
             if(content&&!first_token)first_token=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+            // A withheld draft reports first-token timing but exposes no
+            // proposed action. Preserve that timing without treating the
+            // exact generic marker as a partial answer.
+            visible_output|=content&&!(event.kind=="model.text"&&event.json==draft_progress::generic);
             model_output_seen|=content||event.kind=="model.finish"||event.kind=="model.usage"||event.kind=="model.done";
             if(event.kind=="agent.empty_stream"){
                 explicit_empty=Json::parse(event.json,nullptr,false)==Json{{"content_field",true},{"content_state","empty"},
@@ -211,7 +217,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                model_protocol_diagnostic(error)=="chat_content_missing"&&!linked.stop_requested()&&
                std::chrono::steady_clock::now()<deadline_)
                 code=AgentWorkerModelFailure::recoverable_empty_stream;
-            if(!first_token&&!request.recovery_read&&!selected.document_after_empty_stream&&
+            if(!visible_output&&!request.recovery_read&&!selected.document_after_empty_stream&&
                policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
                model_protocol_diagnostic(error)=="chat_review_choice_invalid"&&!linked.stop_requested()&&
                std::chrono::steady_clock::now()<deadline_)
