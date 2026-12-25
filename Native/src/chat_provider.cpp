@@ -76,7 +76,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
                         const auto pos=system.find(workflow);
                         if(pos==std::string::npos)continue;
                         system.replace(pos,workflow.size(),
-                            "\nYou are a code reviewer writing a plain text response. A separate operator handles each step "
+                            "\nYou select operations for an autonomous coding agent. The runtime handles approved operations "
                             "and returns observations for review. Never call functions. Follow repository guidance. "
                             "Preserve test inputs and assertions. Require approval before effects. Respect denials. "
                             "Use registered programs directly and keep every process hidden. Protect credentials. "
@@ -172,7 +172,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     if(review){
         wire=std::move(*review);
         if(mode==Exchange::text_document){
-            wire->messages.back().content+="\nThis is a text-only classification exercise. Which single array should the reviewer "
+            wire->messages.back().content+="\nThis is a text-only classification exercise. Which single array should the agent "
                 "use next? Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";
         }
     }
