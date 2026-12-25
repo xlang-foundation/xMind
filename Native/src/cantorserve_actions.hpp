@@ -6092,10 +6092,23 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         if(step.role!=MessageRole::assistant||step.tool_calls.empty()||!step.refusal.empty()||!step.content.empty())return {};
         for(const auto& call:step.tool_calls){
             if(i>=h.size()||call.id.empty()||h[i].role!=MessageRole::tool||call.id!=h[i].tool_call_id||
-                (call.name!="search_files"&&call.name!="read_file"&&call.name!="edit_file"&&call.name!="run_process"))return {};
+                (call.name!="list_files"&&call.name!="search_files"&&call.name!="read_file"&&call.name!="edit_file"&&call.name!="run_process"))return {};
             const auto& value=h[i++].content;
             const auto data=Json::parse(value,nullptr,false);
-            if(!data.is_object()||data.contains("error")||data.contains("skipped"))return {};
+            if(!data.is_object()||data.contains("skipped"))return {};
+            if(data.contains("error")){
+                // Only failed inspections with an explicit no-result diagnostic
+                // can stay in this view. Never reinterpret a failed effect.
+                if(call.name!="search_files"&&call.name!="read_file"&&call.name!="list_files")return {};
+                const auto& error=data["error"];
+                if(data.size()!=1||!error.contains("code")||
+                   (error["code"]!="file_error"&&error["code"]!="repository_instructions_required"))return {};
+                history.push_back({call.name+" "+call.arguments_json,
+                                   "No read result: "+error["code"].dump(),true});
+                searched_read_name=false;
+                continue;
+            }
+            if(call.name=="list_files"&&(!data.contains("entries")||!data["entries"].is_array()))return {};
             std::string detail=value;
             searched_read_name=false;
             if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;read_names.clear();references.clear();}
@@ -6177,7 +6190,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 detail=detail.substr(0,head)+" [partial, middle omitted] "+detail.substr(cut);
             }
             history.push_back({call.name+" "+call.arguments_json,std::move(detail),
-                               call.name=="read_file"||call.name=="search_files"});
+                               call.name=="read_file"||call.name=="search_files"||call.name=="list_files"});
         }
     }
     // Retain recent distinct pages across intervening searches. Collapse only
@@ -6252,7 +6265,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             break;
         }
     }
-    if(!source_read.is_null()){
+    if(latest.contains("error")){
+        text+="\nThe inspection failed and provided no evidence. Check the path against the project listing. "
+              "Use the workspace-relative prefix "+Json(folder+"/").dump()+" for this project. "
+              "Follow the current repository instructions.";
+    }else if(!source_read.is_null()){
         text+="\nThe matching lines reference a file. To inspect this candidate use "+source_read.dump()+".";
     }else if(searched_read_name){
         text+="\nA file with that name was already read. Search matches file contents, not filenames. "

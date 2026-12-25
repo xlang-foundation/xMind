@@ -121,6 +121,17 @@ int main(int argc,char** argv) {
             review=cantorserve::project_review(project,programs);
             require(review&&review->messages.back().content.find(R"(["read","sample-project/src/b.cpp",12])")!=std::string::npos,
                     "A miss overlooked the literal inside an earlier result for another query");
+            search();
+            project.messages.back().content=R"({"error":{"code":"file_error","message":"Missing path"}})";
+            review=cantorserve::project_review(project,programs);
+            require(review&&review->messages.back().content.find("No read result")!=std::string::npos&&
+                    review->messages.back().content.find("workspace-relative prefix")!=std::string::npos,
+                    "Failed read lost compact review or was treated as an empty match");
+            project.messages.back().content=R"({"error":{"code":"repository_instructions_required"}})";
+            project.messages[project.messages.size()-2].tool_calls.front().name="list_files";
+            require(cantorserve::project_review(project,programs).has_value(),"Guidance refresh lost compact review");
+            project.messages[project.messages.size()-2].tool_calls.front().name="edit_file";
+            require(!cantorserve::project_review(project,programs),"Rejected effect must leave compact review");
         }
         {
             ModelRequest original;
