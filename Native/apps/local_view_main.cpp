@@ -1216,7 +1216,25 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     if(!host&&request.path=="/v1/health"&&result->status==200){auto metadata=Json::parse(result->body);metadata["session_archiving"]=true;metadata["workspace_session_catalogue"]=1;output.set_content(metadata.dump(),"application/json");return;}
                     output.set_content(result->body, result->get_header_value("Content-Type"));
                 }
-            } catch (const std::invalid_argument &) {
+            } catch (const std::invalid_argument &error) {
+                // Only return fixed, non-sensitive diagnostics from workspace selection.
+                const std::string_view reason=error.what();
+                if(request.path=="/v1/workspaces/select"){
+                    if(reason=="Native workspace rejected browser access"){
+                        response(output,503,"Selected workspace rejected browser session creation");
+                        return;
+                    }
+                    if(reason=="Native profile resolved to a different workspace"){
+                        response(output,409,"Selected workspace folder identity has changed");
+                        return;
+                    }
+                    if(reason!="Invalid workspace selection"&&reason!="Duplicate workspace selection field"&&
+                       reason!="Workspace selection requires one opaque workspace ID"){
+                        std::cerr<<"Workspace selection failed, diagnostic "<<agentflow::context_digest(std::string(reason)).substr(0,12)<<std::endl;
+                        response(output,503,"Could not attach to the selected workspace profile");
+                        return;
+                    }
+                }
                 response(output, 400, "Invalid view request");
             } catch (const Json::exception &) {
                 response(output, 400, "Invalid view request");
