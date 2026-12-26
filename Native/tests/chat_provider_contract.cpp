@@ -279,7 +279,19 @@ int main(int argc,char** argv) {
                 focus.messages.push_back({MessageRole::tool,Json{{"path","sample-project/tests/input.cc"},{"offset",1},{"content","observed trigger"+std::string(2500,'A')+"beyond limit"}}.dump(),{},"input"});
                 focus.messages.push_back({MessageRole::assistant,"",{{"site","read_file",R"({"path":"sample-project/src/two.cpp","offset":30,"limit":80})"}}});
                 focus.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":30,"content":"type function signature"})",{},"site"});
-                auto focused=cantorserve::project_review(focus,ids);
+                std::optional<cantorserve::ReviewPage> inspected;
+                auto focused=cantorserve::project_review(focus,ids,nullptr,nullptr,&inspected);
+                require(inspected.has_value(),"Focused review lost its source binding");
+                ModelCompletion proposal;
+                const auto verify_span=[&](std::string path,std::string old_text,bool allowed){
+                    proposal.tool_calls={{"span","edit_file",Json{{"path",path},{"old_text",old_text},{"new_text","replacement"}}.dump()}};
+                    bool rejected=false;
+                    try{inspected->check(proposal);}catch(const cantorserve::IncompleteAction&){rejected=true;}
+                    require(allowed!=rejected,"Focused edit must be grounded in the displayed source page");
+                };
+                verify_span("sample-project/src/one.cpp","type function",false);
+                verify_span("sample-project/src/two.cpp","observed trigger",false);
+                verify_span("sample-project/src/two.cpp","type function",true);
                 require(focused&&focused->messages.back().content.starts_with("Review the selected implementation")&&
                         focused->messages.back().content.find("type function signature")!=std::string::npos&&
                         focused->messages.back().content.find("exit_code")!=std::string::npos&&

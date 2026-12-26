@@ -154,8 +154,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         if(!manifest)inspection.reset();
     }
     Json review_programs,inspection_menu;
+    std::optional<cantorserve::ReviewPage> review_page;
     ReviewStep step;
-    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu):std::nullopt;
+    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu,&review_page):std::nullopt;
     if(review&&mode==Exchange::text_stream&&request.prior_test_diagnostic.empty())
         review_dialogue(request,*review,review_programs,std::move(step));
     if(review){
@@ -369,6 +370,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             }else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
             if(manifest)check_manifest_reply(result);
             cantorserve::check_execution_limit(request,result);
+            if(review_page)review_page->check(result);
             cantorserve::check_entry_edits(request,result);
         }catch(const cantorserve::RejectedEdit& error){
             sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));
