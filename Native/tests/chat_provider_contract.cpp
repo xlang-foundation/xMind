@@ -525,7 +525,15 @@ int main(int argc,char** argv) {
                     require(seen->messages.back().content.find("275 | auto value = consume();")!=std::string::npos&&
                             seen->messages.back().content.find("exit_code")!=std::string::npos,
                             "Failed caller review lost the repair contract");
+                    require(seen->messages.back().content.find("next visible reference is line 276")!=std::string::npos&&
+                            seen->messages.back().content.find("Earlier same-file context at line")==std::string::npos&&
+                            cantorserve::caller_reference("x = get();\n// x\nxx();\nuse(x);","get(",6).find("line 9")!=std::string::npos&&
+                            cantorserve::caller_reference("x == get();\nuse(x);","get(",2).empty()&&
+                            cantorserve::caller_reference("obj.x = get();\nuse(x);","get(",2).empty()&&
+                            cantorserve::caller_reference("x = get();\nother_x();","get(",2).empty(),
+                            "Caller hint confused a comparison, member, comment or partial identifier with a local reference");
                     require(focus_view->correction().find("JSON replace")!=std::string::npos&&
+                            focus_view->correction().find("must differ")!=std::string::npos&&
                             focus_view->correction().find("END_EDIT")==std::string::npos&&
                             trace_page->correction().find("Reply with 1")!=std::string::npos,
                             "Corrective reply contradicted the offered response format");
