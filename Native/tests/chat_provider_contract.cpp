@@ -275,12 +275,23 @@ int main(int argc,char** argv) {
                 cantorserve::review_proposal(page_choice,ids,choices);
                 require(page_choice.content.find(R"("limit":80)")!=std::string::npos,"Selected call lost surrounding source");
                 auto focus=linked;
+                focus.messages.push_back({MessageRole::assistant,"",{{"input","read_file",R"({"path":"sample-project/tests/input.cc","offset":1,"limit":40})"}}});
+                focus.messages.push_back({MessageRole::tool,Json{{"path","sample-project/tests/input.cc"},{"offset",1},{"content","observed trigger"+std::string(2500,'A')+"beyond limit"}}.dump(),{},"input"});
                 focus.messages.push_back({MessageRole::assistant,"",{{"site","read_file",R"({"path":"sample-project/src/two.cpp","offset":30,"limit":80})"}}});
                 focus.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":30,"content":"type function signature"})",{},"site"});
                 auto focused=cantorserve::project_review(focus,ids);
                 require(focused&&focused->messages.back().content.starts_with("Review the selected implementation")&&
                         focused->messages.back().content.find("type function signature")!=std::string::npos&&
-                        focused->messages.back().content.find("exit_code")!=std::string::npos,"Call-site focus lost the check or source");
+                        focused->messages.back().content.find("exit_code")!=std::string::npos&&
+                        focused->messages.back().content.find("observed trigger")!=std::string::npos&&
+                        focused->messages.back().content.find("beyond limit")==std::string::npos,"Call-site focus lost or exceeded the evidence bound");
+                focus.messages.push_back({MessageRole::assistant,"",{{"recheck","run_process",R"({"profile":"cmake","arguments":["--build","sample-project/build"]})"}}});
+                focus.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"recheck"});
+                focus.messages.push_back({MessageRole::assistant,"",{{"newsite","read_file",R"({"path":"sample-project/src/two.cpp","offset":30,"limit":80})"}}});
+                focus.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":30,"content":"updated code"})",{},"newsite"});
+                focused=cantorserve::project_review(focus,ids);
+                require(focused&&focused->messages.back().content.find("observed trigger")==std::string::npos,
+                        "Stale test source survived a process boundary");
                 linked.messages.push_back({MessageRole::assistant,"",{{"checked","read_file",R"({"path":"sample-project/src/two.cpp","offset":62,"limit":40})"}}});
                 linked.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":62,"lines_read":40,"content":"source"})",{},"checked"});
                 find("third","load_data(");
