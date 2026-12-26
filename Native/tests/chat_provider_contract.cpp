@@ -467,6 +467,20 @@ int main(int argc,char** argv) {
                             seen->messages.back().content.find("unrelated tail")==std::string::npos&&
                             seen->messages.back().content.find("line 269:")!=std::string::npos,
                             "Caller review did not center the observed use or bound editable text");
+                    require(seen->messages.back().content.find("EDIT sample-project/src/two.cpp\nOLD\n")!=std::string::npos&&
+                            seen->messages.back().content.find("exit_code")!=std::string::npos,
+                            "Failed caller review lost the repair contract");
+                    ModelCompletion draft{"EDIT sample-project/src/two.cpp\nOLD\nauto value = consume();\nNEW\nauto value = normalize(consume());\nEND_EDIT","","stop"};
+                    cantorserve::review_proposal(draft,ids);
+                    cantorserve::decode_action(draft,wide,"draft");
+                    focus_view->check(draft);
+                    require(draft.tool_calls.size()==1&&draft.tool_calls.front().name=="edit_file"&&
+                            Json::parse(draft.tool_calls.front().arguments_json).at("old_text")=="auto value = consume();",
+                            "Caller draft did not use the ordinary edit tool");
+                    wide.messages.front().content="Inspect the code in sample-project.";
+                    seen=cantorserve::project_review(wide,ids);
+                    require(seen&&seen->messages.back().content.find("END_EDIT")==std::string::npos,
+                            "Inspection-only request was routed to a repair draft");
                 }
                 auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
                 require(usages&&choices.is_array()&&!choices.empty()&&choices.front()==Json::array({"read","sample-project/src/two.cpp",235,80}),
