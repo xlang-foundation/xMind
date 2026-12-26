@@ -177,8 +177,6 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     Json verification_profiles;
     if(review){
         wire=std::move(*review);
-        if(pending_repair&&inspection_menu.is_null())
-            wire->messages.back().content+="\nThe recorded repair is still unverified. Do not report a fix, write a diff, or invent results. Return one next action array. If progress is impossible, return BLOCKED followed by the reason.";
         if(mode==Exchange::text_document&&!inspection_menu.is_null())wire->messages.back().content+="\nThe last selection was invalid. Return one listed number only.";
         else if(mode==Exchange::text_document){
             wire->messages.back().content+="\nNo action ran from the rejected reply. Return one flat JSON array. The first item must be an action name, never another array. "

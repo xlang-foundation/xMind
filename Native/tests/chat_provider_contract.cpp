@@ -138,6 +138,11 @@ int main(int argc,char** argv) {
                     auto current=cantorserve::project_review(reads,offered,&step);
                     require(current.has_value(),"Lost project inspection");
                     cantorserve::review_dialogue(reads,*current,offered,step);
+                    if(anchor==&loop){
+                        for(std::size_t k=count-1;k<current->messages.size();k+=2)
+                            require(current->messages[k].content.find("recorded repair is still unverified")!=std::string::npos,
+                                    "Read continuation dropped its pending repair instruction");
+                    }
                     require(current->messages.size()==count+2*n&&current->messages[count-1].content==prefix&&
                             current->messages[count].role==MessageRole::assistant&&
                             current->messages[count].content==R"(["read","sample-project/example.cpp",1])"&&
@@ -286,15 +291,15 @@ int main(int argc,char** argv) {
                 require(plain&&menu.is_null(),"Finder offered without tool availability");
                 missed.tools.push_back({"find_files","find","{}"});
                 auto lookup=cantorserve::project_review(missed,ids,nullptr,&menu);
-                require(lookup&&menu.is_array()&&!menu.empty()&&menu.front()==Json::array({"find","sample-project","widget.cc"}),
+                require(lookup&&menu.is_array()&&!menu.empty()&&menu.front()==Json::array({"find","sample-project/src","widget.cc"}),
                         "Filename miss did not offer an authorized project lookup");
                 ModelCompletion pick{"1","","stop"};
                 cantorserve::review_proposal(pick,ids,menu);
                 const auto selected=Json::parse(pick.content.substr(7));
-                require(selected["tool"]=="find_files"&&selected["arguments"]==Json{{"path","sample-project"},{"query","widget.cc"},{"limit",12}},
+                require(selected["tool"]=="find_files"&&selected["arguments"]==Json{{"path","sample-project/src"},{"query","widget.cc"},{"limit",12}},
                         "Finder selection lost scope or result bound");
                 missed.messages.push_back({MessageRole::assistant,"",{{"find","find_files",selected["arguments"].dump()}}});
-                missed.messages.push_back({MessageRole::tool,R"({"entries":[{"type":"file","path":"sample-project/../widget.cc"},{"type":"file","path":"sample-project/src/widgets.cc"},{"type":"file","path":"sample-project/src/lib/widget.cc"}]})",{},"find"});
+                missed.messages.push_back({MessageRole::tool,R"({"entries":[{"type":"file","path":"sample-project/tests/widget.cc"},{"type":"file","path":"sample-project/src/../widget.cc"},{"type":"file","path":"sample-project/src/widgets.cc"},{"type":"file","path":"sample-project/src/lib/widget.cc"}]})",{},"find"});
                 auto found=cantorserve::project_review(missed,ids,nullptr,&menu);
                 require(found&&menu==Json::array({Json::array({"read","sample-project/src/lib/widget.cc",1})}),
                         "File lookup proposed a fuzzy or out-of-project path");

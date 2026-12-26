@@ -6482,12 +6482,18 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         observations+="\n"+item.action+" => "+item.detail;
     }
     if(!misses.empty())observations="\nAlready tried with no returned hits, do not repeat:"+misses+observations;
-    if(pending_repair){
+    bool unresolved=false;
+    {
         auto ticket=" "+folded_prompt(h[start-1].content)+" ";
         for(auto& c:ticket)if(c>='A'&&c<='Z')c+=('a'-'A');
-        *pending_repair=(failed_check||test_pending||(edited&&!verified))&&
+        unresolved=(failed_check||test_pending||(edited&&!verified))&&
             (ticket.find(" fix ")!=ticket.npos||ticket.find(" repair ")!=ticket.npos);
     }
+    if(pending_repair)*pending_repair=unresolved;
+    // Include this in reconstructed user turns as well as the live request,
+    // so a read-only continuation retains the exact previous prompt.
+    const auto reminder=unresolved?
+        "\nThe recorded repair is still unverified. Do not report a fix, write a diff, or invent results. Return one next action array. If progress is impossible, return BLOCKED followed by the reason.":"";
     programs=schema.at(ids);
     auto review=source;
     review.messages.resize(start);
@@ -6559,6 +6565,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     "Only edit the displayed file using exact text from this page. Read any alternative before editing it. If the code explains the failure, make a minimal change now. Return [\"edit\",file,exactOldText,newText] as a single JSON array with a unique literal replacement. "
                     "Otherwise follow a specific caller or definition with [\"search\",fileOrFolder,literal] or [\"read\",file,firstLine]. "
                     "Use workspace-relative paths. Do not modify tests. Preserve denied operations. Verify after editing. No function calls.";
+                text+=reminder;
                 return review;
             }
         }
@@ -6822,15 +6829,28 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
        latest.contains("matches")&&latest["matches"]==Json::array()&&
        !searched_read_name&&dot!=std::string::npos&&dot>0&&dot+1<focus_literal.size()&&
        focus_literal.size()<=128&&focus_literal.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")==std::string::npos){
-        filename_step=source_read.is_null()?Json::array({"find",folder,focus_literal}):source_read;
+        auto scope=folder;
+        const auto prior=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        if(prior.contains("path")&&prior["path"].is_string()){
+            auto path=prior["path"].get<std::string>();
+            if(path.starts_with(folder+"/")&&path.size()<=240&&path.find("/.")==path.npos&&
+               path.find("//")==path.npos&&path.find_first_of("\\:\r\n")==path.npos){
+                // Preserve a narrowed search. A known file is not a finder root.
+                const auto slash=path.rfind('/');
+                if(read_paths.contains(path)||path.find('.',slash)!=path.npos)path.resize(slash);
+                scope=std::move(path);
+            }
+        }
+        filename_step=source_read.is_null()?Json::array({"find",scope,focus_literal}):source_read;
     }
     if(failed_check&&menu&&latest.contains("entries")&&latest["entries"].is_array()&&
        h[h.size()-2].tool_calls.back().name=="find_files"){
         const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
         for(const auto& entry:latest["entries"]){
-            if(!args.contains("query")||!entry.contains("type")||entry["type"]!="file"||
+            if(!args.contains("path")||!args["path"].is_string()||!args.contains("query")||!entry.contains("type")||entry["type"]!="file"||
                !entry.contains("path")||!entry["path"].is_string())continue;
             const auto& path=entry["path"].get_ref<const std::string&>();
+            if(!path.starts_with(args["path"].get<std::string>()+"/"))continue;
             if(path.size()>240||!path.starts_with(folder+"/")||path.find("/.")!=path.npos||
                path.find_first_of("\\:\r\n")!=path.npos||args["query"]!=path.substr(path.rfind('/')+1))continue;
             found_reads.push_back(Json::array({"read",path,1}));
@@ -6895,6 +6915,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             return review;
         }
     }
+    text+=reminder;
     if(delta&&!repeated&&!history.empty()&&history.back().inspection&&
        h[h.size()-2].tool_calls.size()==1&&!latest.contains("error")&&
        text.size()>=guidance_start){
