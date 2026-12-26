@@ -88,6 +88,38 @@ int main(int argc,char** argv) {
                 require(failed&&failed->messages.back().content.find("Compilation succeeded.")==std::string::npos,
                         "Failed compilation advanced the stage");
             }
+            {
+                auto repair=cmake_project;
+                const auto record=[&](std::string id,std::string profile,Json argv,int code,int count){
+                    const Json args={{"profile",profile},{"arguments",argv}};
+                    repair.messages.push_back({MessageRole::assistant,"",{{id,"run_process",args.dump()}}});
+                    Json receipt={{"exit_code",code},{"termination","exited"}};
+                    if(count)receipt["reported_tests"]={{"runner","CTest"},{"total",count},{"passed",count-(code!=0)},{"failed",code!=0?1:0}};
+                    repair.messages.push_back({MessageRole::tool,receipt.dump(),{},id});
+                };
+                const auto pending=[&](){
+                    bool flag=false;
+                    Json ids;
+                    require(cantorserve::project_review(repair,ids,nullptr,nullptr,nullptr,&flag).has_value(),"Lost project review");
+                    return flag;
+                };
+                const auto suite=Json::array({"--test-dir","sample-project/build"});
+                record("baseline","ctest",suite,8,7);
+                bool rejected=false;
+                try{cantorserve::check_pending_repair(ModelCompletion{"Fixed. All seven passed.","","stop"},pending());}
+                catch(const cantorserve::IncompleteAction&){rejected=true;}
+                require(rejected,"Unsupported success accepted after a failed test");
+                cantorserve::check_pending_repair(ModelCompletion{"BLOCKED Missing dependency.","","stop"},pending());
+                record("build-ok","cmake",Json::array({"--build","sample-project/build"}),0,0);
+                require(pending(),"Compilation alone cleared failed tests");
+                record("filtered","ctest",Json::array({"-R","single"}),0,1);
+                require(pending(),"Filtered pass cleared larger failed suite");
+                record("full","ctest",suite,0,7);
+                require(!pending(),"Full rerun did not permit reporting");
+                record("compact","ctest",suite,8,0);
+                record("compact-ok","ctest",suite,0,0);
+                require(!pending(),"Matching compact rerun blocked final response");
+            }
             auto loop=cmake_project;
             loop.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
             for(const auto* anchor:{&cmake_project,&loop}){

@@ -6145,7 +6145,8 @@ struct ReviewPage {
     }
 };
 inline std::optional<ModelRequest> project_review(const ModelRequest& source,Json& programs,ReviewStep* delta=nullptr,Json* menu=nullptr,
-                                                   std::optional<ReviewPage>* focused_page=nullptr){
+                                                   std::optional<ReviewPage>* focused_page=nullptr,bool* pending_repair=nullptr){
+    if(pending_repair)*pending_repair=false;
     if(focused_page)focused_page->reset();
     if(menu)*menu=nullptr;
     if(source.answer_only||source.recovery_read||!source.unfinished_file.empty()||
@@ -6185,6 +6186,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     struct Observation { std::string action,detail; bool inspection; };
     std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
+    bool test_pending=false;
+    Json failed_suite;
+    std::uint64_t failed_total=0;
     enum class CMakeStage { unknown,configured,built };
     auto stage=CMakeStage::unknown;
     // Suggest pages from actual hits for the same literal. A command or edit
@@ -6336,6 +6340,29 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(call.name=="run_process"&&data.contains("exit_code")){
                 failed_check=data["exit_code"]!=0;
                 if(failed_check)checkpoint=history.size();
+                // A successful build or narrower test does not supersede the
+                // failing suite. Derive this only from matched process receipts.
+                const auto invocation=Json::parse(call.arguments_json,nullptr,false);
+                const bool ctest=invocation.contains("profile")&&invocation["profile"]=="ctest";
+                if(ctest&&failed_check){
+                    // The compact model history can omit structured counts.
+                    // Retain the first failing invocation, not a later subset.
+                    if(!test_pending){failed_suite=invocation;failed_total=0;}
+                    test_pending=true;
+                }else if(ctest&&test_pending&&failed_total==0&&!data.contains("reported_tests")&&
+                         invocation==failed_suite&&data.contains("exit_code")&&data["exit_code"]==0){
+                    test_pending=false;
+                }
+                if(ctest&&data.contains("reported_tests")){
+                    const auto& counts=data["reported_tests"];
+                    if(counts.contains("runner")&&counts["runner"]=="CTest"&&counts.contains("total")&&
+                       counts["total"].is_number_unsigned()){
+                        const auto total=counts["total"].get<std::uint64_t>();
+                        if(failed_check)failed_total=std::max(failed_total,total);
+                        else if(total&&total>=failed_total&&counts.contains("passed")&&counts["passed"]==total&&
+                                counts.contains("failed")&&counts["failed"]==0)test_pending=false;
+                    }
+                }
                 verified=edited&&!failed_check;
                 stage=CMakeStage::unknown;
                 const auto command=Json::parse(call.arguments_json,nullptr,false);
@@ -6354,6 +6381,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     summary[stream]=review_log(output);
                 }
                 if(data.contains("truncated"))summary["truncated"]=data["truncated"];
+                if(data.contains("reported_tests")&&data["reported_tests"].dump().size()<=512)
+                    summary["reported_tests"]=data["reported_tests"];
                 detail=summary.dump();
             }
             if(data.contains("matches")&&data["matches"].is_array()){
@@ -6453,6 +6482,12 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         observations+="\n"+item.action+" => "+item.detail;
     }
     if(!misses.empty())observations="\nAlready tried with no returned hits, do not repeat:"+misses+observations;
+    if(pending_repair){
+        auto ticket=" "+folded_prompt(h[start-1].content)+" ";
+        for(auto& c:ticket)if(c>='A'&&c<='Z')c+=('a'-'A');
+        *pending_repair=(failed_check||test_pending||(edited&&!verified))&&
+            (ticket.find(" fix ")!=ticket.npos||ticket.find(" repair ")!=ticket.npos);
+    }
     programs=schema.at(ids);
     auto review=source;
     review.messages.resize(start);
@@ -6658,7 +6693,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         "Use the available process action for requested verification. If blocked, explain the concrete blocker.";
     if(stage==CMakeStage::configured)text+="\nThe last successful command only configured CMake. If a build was requested, next use cmake --build on the configured directory before testing.";
     if(stage==CMakeStage::built)text+="\nCompilation succeeded. For requested CTest verification use ctest --test-dir on the build directory with -C for the configuration and --output-on-failure. CTest -S runs dashboard scripts.";
-    if(verified&&stage==CMakeStage::unknown)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
+    if(verified&&!test_pending&&stage==CMakeStage::unknown)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
     else if(failed_check||edited)text+="\nThe job is unfinished. Output only the next array. If no permitted action can progress, write BLOCKED followed by the concrete reason.";
     if(repeated){
         text+="\nThis inspection has returned the same result "+std::to_string(repeated+1)+" times. Change strategy now. "
@@ -6924,6 +6959,14 @@ inline void review_dialogue(const ModelRequest& source,ModelRequest& review,cons
         }
         step=std::move(preceding);
     }
+}
+
+inline void check_pending_repair(const ModelCompletion& result,bool pending){
+    if(!pending||!result.tool_calls.empty()||!result.refusal.empty())return;
+    const auto start=result.content.find_first_not_of(" \t\r\n");
+    if(start!=std::string::npos&&result.content.compare(start,8,"BLOCKED ")==0&&
+       result.content.find_first_not_of(" \t\r\n",start+8)!=std::string::npos)return;
+    throw IncompleteAction("Invalid review choice");
 }
 
 inline void review_proposal(ModelCompletion& result,const Json& programs,const Json& menu=nullptr){

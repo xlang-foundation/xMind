@@ -155,8 +155,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     }
     Json review_programs,inspection_menu;
     std::optional<cantorserve::ReviewPage> review_page;
+    bool pending_repair=false;
     ReviewStep step;
-    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu,&review_page):std::nullopt;
+    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu,&review_page,&pending_repair):std::nullopt;
     if(review&&mode==Exchange::text_stream&&request.prior_test_diagnostic.empty())
         review_dialogue(request,*review,review_programs,std::move(step));
     if(review){
@@ -176,6 +177,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     Json verification_profiles;
     if(review){
         wire=std::move(*review);
+        if(pending_repair&&inspection_menu.is_null())
+            wire->messages.back().content+="\nThe recorded repair is still unverified. Do not report a fix, write a diff, or invent results. Return one next action array. If progress is impossible, return BLOCKED followed by the reason.";
         if(mode==Exchange::text_document&&!inspection_menu.is_null())wire->messages.back().content+="\nThe last selection was invalid. Return one listed number only.";
         else if(mode==Exchange::text_document){
             wire->messages.back().content+="\nNo action ran from the rejected reply. Return one flat JSON array. The first item must be an action name, never another array. "
@@ -370,6 +373,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             }else cantorserve::decode_action(result,offered,id.str(),config.omit_plan_revision);
             if(manifest)check_manifest_reply(result);
             cantorserve::check_execution_limit(request,result);
+            if(review)check_pending_repair(result,pending_repair);
             if(review_page)review_page->check(result);
             cantorserve::check_entry_edits(request,result);
         }catch(const cantorserve::RejectedEdit& error){
