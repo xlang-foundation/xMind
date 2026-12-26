@@ -431,6 +431,20 @@ int main(int argc,char** argv) {
                 auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
                 require(usages&&choices.is_array()&&!choices.empty()&&choices.front()==Json::array({"read","sample-project/src/two.cpp",235,80}),
                         "Direct caller search repeated the previously read definition");
+                {
+                    auto caller=flow;
+                    caller.messages.push_back({MessageRole::assistant,"",{{"caller","read_file",R"({"path":"sample-project/src/two.cpp","offset":235,"limit":80})"}}});
+                    caller.messages.push_back({MessageRole::tool,R"hit({"path":"sample-project/src/two.cpp","offset":235,"content":"auto value = consume();"})hit",{},"caller"});
+                    std::optional<cantorserve::ReviewPage> view;
+                    auto usage=cantorserve::project_review(caller,ids,nullptr,nullptr,&view);
+                    require(usage&&view&&usage->messages.back().content.find("int consume() {")!=std::string::npos&&
+                            view->content=="auto value = consume();","Caller lost definition or expanded editable scope");
+                    caller.messages[caller.messages.size()-4].tool_calls.front().arguments_json=
+                        R"args({"path":"sample-project","query":"consume("})args";
+                    usage=cantorserve::project_review(caller,ids);
+                    require(usage&&usage->messages.back().content.find("int consume() {")==std::string::npos,
+                            "Broad search incorrectly bound a same-name definition");
+                }
                 flow.messages[flow.messages.size()-2].tool_calls.front().arguments_json=
                     R"({"path":"sample-project/src/two.cpp","query":"produce","case_sensitive":false,"limit":12})";
                 flow.messages.back().content=R"hit({"matches":[{"path":"sample-project/src/two.cpp","line":30,"text":"int produce() {"},{"path":"sample-project/src/two.cpp","line":390,"text":"auto other = produce();"}],"first_match_context":{"line":30,"content":"int produce() {"}})hit";
