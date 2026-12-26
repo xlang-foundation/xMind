@@ -168,7 +168,12 @@ int main(int argc,char** argv) {
                         saved.messages.push_back({MessageRole::assistant,"",{{id,"read_file",args.dump()}}});
                         saved.messages.push_back({MessageRole::tool,result.dump(),{},id});
                     };
-                    page("before",31,"before");
+                    saved.messages.push_back({MessageRole::assistant,"",{{"setup","read_file",R"({"path":"sample-project/tests/demo.cpp","offset":1,"limit":40})"}}});
+                    saved.messages.push_back({MessageRole::tool,R"({"path":"sample-project/tests/demo.cpp","offset":1,"lines_read":1,"content":"test_input_marker"})",{},"setup"});
+                    page("definition",1,"int produce() { return 7; }");
+                    saved.messages.push_back({MessageRole::assistant,"",{{"uses","search_files",R"json({"path":"sample-project/lib.cpp","query":"produce("})json"}}});
+                    saved.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},"uses"});
+                    page("before",31,"before produce()");
                     saved.messages.push_back({MessageRole::assistant,"",{{"save","edit_file",change.dump()}}});
                     saved.messages.push_back({MessageRole::tool,receipt.dump(),{},"save"});
                     Json ids;
@@ -216,6 +221,9 @@ int main(int argc,char** argv) {
                     page("refresh",11,"after");
                     std::optional<cantorserve::ReviewPage> refreshed;
                     next=cantorserve::project_review(saved,ids,nullptr,nullptr,&refreshed);
+                    require(next&&next->messages.back().content.find("test_input_marker")!=std::string::npos&&
+                            next->messages.back().content.find("int produce()")!=std::string::npos,
+                            "Fresh review discarded the pre-edit test and definition");
                     require(next&&refreshed&&refreshed->fragment_repair&&refreshed->content=="after"&&refreshed->first_line==11,
                             "Fresh repair read did not restore bounded edit review");
                     saved.messages.back().content=R"({"path":"sample-project/lib.cpp","offset":11,"lines_read":1,"content":"different"})";

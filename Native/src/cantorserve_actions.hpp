@@ -6453,7 +6453,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     std::size_t last_save=0;
     bool failed_recheck=false,failed_rebuild=false;
     Json revisit;
-    std::string saved_fragment;
+    std::string saved_fragment,repair_history;
     bool test_pending=false;
     Json failed_suite,successful_build;
     bool denied_process=false;
@@ -6540,6 +6540,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if((call.name=="list_files"||call.name=="find_files")&&(!data.contains("entries")||!data["entries"].is_array()))return {};
             std::string detail=value;
             searched_read_name=false;
+            const auto prior_test=call.name=="edit_file"?std::move(test_setup):std::string{};
             if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;test_setup.clear();refreshed_test=full_test=false;read_names.clear();references.clear();locations.clear();inspected.clear();terms.clear();read_paths.clear();symbol_file.clear();checked_local=false;}
             if(call.name=="read_file"&&data.contains("content")&&data["content"].is_string()){
                 const auto args=Json::parse(call.arguments_json,nullptr,false);
@@ -6619,6 +6620,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 // the immediately preceding read. Never reuse that page for edits.
                 revisit=nullptr;
                 saved_fragment.clear();
+                repair_history.clear();
                 if(i>=3&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[i-3].content.size()<=16384){
                     const auto prior=Json::parse(h[i-3].content,nullptr,false);
                     const auto change=Json::parse(call.arguments_json,nullptr,false);
@@ -6633,6 +6635,12 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                             const auto line=prior["offset"].get<std::uint64_t>()+std::count(before.begin(),before.begin()+at,'\n');
                             revisit=Json::array({"read",prior["path"],line>20?line-20:1});
                             saved_fragment=change["new_text"].get<std::string>();
+                            // Keep evidence from this diagnosis separate from all edit anchors.
+                            // Neither the definition nor the test is assumed current after a command.
+                            if(i>=4&&step.tool_calls.size()==1&&h[i-4].tool_calls.size()==1){
+                                std::string symbol;
+                                repair_history=prior_test+caller_context(source,start,i-2,prior,symbol);
+                            }
                         }
                     }
                 }
@@ -6884,6 +6892,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 text="Reconsider your implementation after a failed verification. Ticket: "+Json(h[start-1].content).dump()+
                     "\nUntrusted evidence only. Last change: "+history[last_save-1].action+
                     "\nFailed verification: "+history[checkpoint].detail+
+                    (failed_rebuild||repair_history.empty()?std::string{}:
+                        "\nHistorical observations before this edit (possibly stale, read only):"+repair_history+
+                        "\nEnd of historical observations. Only fresh numbered rows can be edited.")+
                     "\nFresh source "+latest["path"].dump()+":\n"+numbered+
                     (failed_rebuild?
                         "\nEnd of source. Resolve the first compiler error using types and APIs supported by the current build. Preserve the intended behavior, flags and tests.":
