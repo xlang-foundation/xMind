@@ -6444,11 +6444,19 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
               "or another scope. Search matches file contents only. For a known filename, read its path directly. A partial result cannot establish absence.";
     }
     Json call_choices=Json::array();
+    bool test_page=false;
     // Give the model literal search candidates from the open page. A test
     // name often has no lexical relationship to the operation under test.
     if(failed_check&&latest.contains("content")&&latest["content"].is_string()&&
        h[h.size()-2].tool_calls.back().name=="read_file"){
         const auto& input=latest["content"].get_ref<const std::string&>();
+        const auto read_args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        if(read_args.contains("path")&&read_args["path"].is_string()&&latest.contains("path")&&
+           latest["path"]==read_args["path"]&&latest.contains("offset")&&latest["offset"]==1){
+            const auto& file=read_args["path"].get_ref<const std::string&>();
+            test_page=file.starts_with(folder+"/")&&(file.find("/tests/")!=file.npos||
+                      file.find("/test/")!=file.npos||file.find("/spec/")!=file.npos);
+        }
         std::set<std::string> seen_calls,offered_calls;
         constexpr auto identifier="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
         for(auto pos=input.find('(');pos!=input.npos&&pos<8192&&offered_calls.size()<3;pos=input.find('(',pos+1)){
@@ -6459,11 +6467,27 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(seen_calls.insert(name).second||terms.contains(name)||!offered_calls.insert(name).second)continue;
             // Include the opening delimiter to distinguish calls from
             // same-named variables in literal search results.
-            if(!terms.contains(name+"("))call_choices.push_back(Json::array({"search",folder,name+"("}));
+            const auto scope=test_page&&std::ranges::find(names,Json("src/"))!=names.end()?folder+"/src":folder;
+            if(!terms.contains(name+"("))call_choices.push_back(Json::array({"search",scope,name+"("}));
             text+="\nRepeated call on the current page (untrusted). If relevant, locate other uses in implementation code: "+
                   Json::array({"search",folder,name}).dump()+".";
         }
     }
+    // The model often searches for a qualified identifier without "(".
+    // Inspect actual syntax to avoid treating variables or longer names as calls.
+    auto call_name=std::string_view(focus_literal);
+    if(call_name.ends_with("("))call_name.remove_suffix(1);
+    const auto call_at=[&](const Location& hit){
+        if(call_name.size()<4||call_name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:.")!=call_name.npos)
+            return std::string::npos;
+        auto pos=hit.text.find(call_name);
+        for(;pos!=std::string::npos;pos=hit.text.find(call_name,pos+1)){
+            if(pos&&std::string_view("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_").find(hit.text[pos-1])!=std::string::npos)continue;
+            const auto next=hit.text.find_first_not_of(" \t",pos+call_name.size());
+            if(next!=std::string::npos&&hit.text[next]=='(')return pos;
+        }
+        return std::string::npos;
+    };
     const Location* intersection=nullptr;
     if(failed_check&&terms.size()>1){
         bool suggested=false;
@@ -6575,10 +6599,23 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     // A call search can match several implementations. When the current
     // result also matches another independent query, show the actual lines
     // instead of asking the model to recover them from the transcript.
-    const bool linked_call=intersection&&repeated_search&&focus_literal.ends_with("(")&&
-        intersection->text.find(focus_literal)!=std::string::npos;
+    const bool linked_call=intersection&&repeated_search&&call_at(*intersection)!=std::string::npos;
+    std::vector<const Location*> consumers;
+    if(repeated_search&&(call_name.size()!=focus_literal.size()||call_name.find("::")!=call_name.npos||call_name.find('.')!=call_name.npos)){
+        std::set<std::string> files;
+        for(const auto& hit:locations){
+            if(read_paths.contains(hit.path))continue;
+            auto pos=call_at(hit);
+            if(pos==std::string::npos)continue;
+            while(pos&&std::string_view("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:.").find(hit.text[pos-1])!=std::string::npos)--pos;
+            // Prefer lines where another operation consumes the call's result.
+            const auto before=hit.text.find_last_not_of(" \t",pos?pos-1:0);
+            if(pos&&before!=std::string::npos&&hit.text[before]=='('&&files.insert(hit.path).second)
+                consumers.push_back(&hit);
+        }
+    }
     const bool repeated_read=latest.contains("content")&&h[h.size()-2].tool_calls.back().name=="read_file";
-    if(failed_check&&(linked_call||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
+    if(failed_check&&((test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
         Json choices=Json::array();
         const auto offer=[&](const Json& choice){
             if(choice.is_null()||choices.size()>=4||std::ranges::find(choices,choice)!=choices.end())return;
@@ -6593,6 +6630,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             choices.push_back(choice);
         };
         if(intersection)offer(Json::array({"read",intersection->path,intersection->line>8?intersection->line-8:1}));
+        for(const auto* hit:consumers)offer(Json::array({"read",hit->path,hit->line>8?hit->line-8:1}));
         for(const auto& choice:call_choices)offer(choice);
         if(repeated_search){
             offer(source_read);

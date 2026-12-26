@@ -134,6 +134,13 @@ int main(int argc,char** argv) {
                 require(options&&options->messages.back().content.find(R"(["search","sample-project","lookup"])")!=std::string::npos&&
                         options->messages.back().content.find(R"(["search","sample-project","open_file"])")==std::string::npos,
                         "Repeated member calls did not produce a distinct observed search candidate");
+                auto test_read=calls;
+                test_read.messages[test_read.messages.size()-2].tool_calls[0].arguments_json=R"({"path":"sample-project/tests/input.cc","offset":1,"limit":40})";
+                test_read.messages.back().content=Json{{"path","sample-project/tests/input.cc"},{"offset",1},{"content","store.lookup(key);store.lookup(other);"}}.dump();
+                Json routes;
+                require(cantorserve::project_review(test_read,cmake_profiles,nullptr,&routes)&&
+                        routes==Json::array({Json::array({"search","sample-project/src","lookup("})}),
+                        "Initial test page lost untried implementation calls");
                 auto again=calls.messages.back();
                 again.tool_call_id="again";
                 calls.messages.push_back({MessageRole::assistant,"",{{"again","read_file",R"({"path":"sample-project/spec.cc","offset":1,"limit":40})"}}});
@@ -269,6 +276,17 @@ int main(int argc,char** argv) {
                 find("third","load_data(");
                 offered=cantorserve::project_review(linked,ids,&delta,&choices);
                 require(offered&&choices.dump().find("two.cpp")==std::string::npos,"Visited intersection was offered again");
+            }
+            {
+                auto calls=loop;
+                calls.messages.push_back({MessageRole::assistant,"",{{"find","search_files",R"({"path":"sample-project/src","query":"db::lookup"})"}}});
+                calls.messages.push_back({MessageRole::tool,R"hit({"matches":[{"path":"sample-project/src/id.cpp","line":3,"text":"send(db::lookup);"},{"path":"sample-project/src/near.cpp","line":30,"text":"send(db::lookup_all(x))"},{"path":"sample-project/src/output.cpp","line":55,"text":"return encode(db::lookup (x));"}]})hit",{},"find"});
+                Json choices,ids;
+                auto offered=cantorserve::project_review(calls,ids,nullptr,&choices);
+                require(offered&&choices.is_array()&&!choices.empty()&&
+                        choices.front()==Json::array({"read","sample-project/src/output.cpp",47})&&
+                        offered->messages.back().content.find("return encode(db::lookup (x));")!=std::string::npos,
+                        "Qualified search failed to distinguish a call from a variable or longer name");
             }
             auto local=project;
             local.messages.push_back({MessageRole::assistant,"",{{"local-call","read_file",R"({"path":"sample-project/src/d.cpp","offset":8})"}}});
