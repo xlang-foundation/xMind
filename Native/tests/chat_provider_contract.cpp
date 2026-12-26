@@ -248,6 +248,28 @@ int main(int argc,char** argv) {
                     "A miss overlooked the literal inside an earlier result for another query");
             require(review->messages.back().content.find("two searched terms on one line")!=std::string::npos,
                     "An intersection between distinct queries was lost");
+            {
+                auto linked=loop;
+                const auto find=[&](std::string id,std::string query){
+                    Json args={{"path","sample-project"},{"query",query},{"limit",12},{"case_sensitive",false}};
+                    linked.messages.push_back({MessageRole::assistant,"",{{id,"search_files",args.dump()}}});
+                    linked.messages.push_back({MessageRole::tool,R"hit({"matches":[{"path":"sample-project/src/one.cpp","line":12,"text":"load_data(v)"},{"path":"sample-project/src/two.cpp","line":70,"text":"return normalize(load_data(v));"}]})hit",{},id});
+                };
+                find("first","normalize");
+                find("second","load_data(");
+                cantorserve::ReviewStep delta;
+                Json choices,ids;
+                auto offered=cantorserve::project_review(linked,ids,&delta,&choices);
+                require(offered&&delta.action.empty()&&choices.is_array()&&!choices.empty()&&
+                        choices.front()==Json::array({"read","sample-project/src/two.cpp",62})&&
+                        offered->messages.back().content.find("untrusted line 70")!=std::string::npos,
+                        "Related call site missing from inspection choices");
+                linked.messages.push_back({MessageRole::assistant,"",{{"checked","read_file",R"({"path":"sample-project/src/two.cpp","offset":62,"limit":40})"}}});
+                linked.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":62,"lines_read":40,"content":"source"})",{},"checked"});
+                find("third","load_data(");
+                offered=cantorserve::project_review(linked,ids,&delta,&choices);
+                require(offered&&choices.dump().find("two.cpp")==std::string::npos,"Visited intersection was offered again");
+            }
             auto local=project;
             local.messages.push_back({MessageRole::assistant,"",{{"local-call","read_file",R"({"path":"sample-project/src/d.cpp","offset":8})"}}});
             local.messages.push_back({MessageRole::tool,R"json({"content":"return helper(x);"})json",{},"local-call"});
