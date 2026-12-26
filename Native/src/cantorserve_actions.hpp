@@ -6440,6 +6440,23 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         text+="\nThat search returned no matches in the inspected scope. Consider a broader directory, a shorter symbol "
               "or another scope. Search matches file contents only. For a known filename, read its path directly. A partial result cannot establish absence.";
     }
+    // Give the model literal search candidates from the open page. A test
+    // name often has no lexical relationship to the operation under test.
+    if(failed_check&&latest.contains("content")&&latest["content"].is_string()&&
+       h[h.size()-2].tool_calls.back().name=="read_file"){
+        const auto& input=latest["content"].get_ref<const std::string&>();
+        std::set<std::string> seen_calls,offered_calls;
+        constexpr auto identifier="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+        for(auto pos=input.find('(');pos!=input.npos&&pos<8192&&offered_calls.size()<3;pos=input.find('(',pos+1)){
+            auto sep=input.find_last_not_of(identifier,pos-1);
+            if(sep==input.npos||sep>=pos||pos-sep<6||pos-sep>81||
+               !(input[sep]=='.'||(sep>0&&(input.substr(sep-1,2)=="::"||input.substr(sep-1,2)=="->"))))continue;
+            const auto name=input.substr(sep+1,pos-sep-1);
+            if(seen_calls.insert(name).second||terms.contains(name)||!offered_calls.insert(name).second)continue;
+            text+="\nRepeated call on the current page (untrusted). If relevant, locate other uses in implementation code: "+
+                  Json::array({"search",folder,name}).dump()+".";
+        }
+    }
     if(failed_check&&terms.size()>1){
         bool suggested=false;
         for(const auto& location:locations){

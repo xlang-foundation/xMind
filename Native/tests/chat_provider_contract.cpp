@@ -117,6 +117,15 @@ int main(int argc,char** argv) {
                 require(cantorserve::project_review(reads,offered,&step)&&step.action.empty(),
                         "Failed read entered the reusable conversation");
             }
+            {
+                auto calls=loop;
+                calls.messages.push_back({MessageRole::assistant,"",{{"calls","read_file",R"({"path":"sample-project/spec.cc","offset":1,"limit":40})"}}});
+                calls.messages.push_back({MessageRole::tool,Json{{"content","store.lookup(key); store.lookup(other); once.open_file();"}}.dump(),{},"calls"});
+                auto options=cantorserve::project_review(calls,cmake_profiles);
+                require(options&&options->messages.back().content.find(R"(["search","sample-project","lookup"])")!=std::string::npos&&
+                        options->messages.back().content.find(R"(["search","sample-project","open_file"])")==std::string::npos,
+                        "Repeated member calls did not produce a distinct observed search candidate");
+            }
             for(const auto* id:{"miss1","miss2"}){
                 loop.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/tests","query":"some_target"})"}}});
                 loop.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
