@@ -140,7 +140,9 @@ int main(int argc,char** argv) {
                             "A fresh build failure did not restore diagnosis");
                     saved.messages[saved.messages.size()-2].tool_calls.front().arguments_json=Json{{"profile","ctest"},{"arguments",suite}}.dump();
                     next=cantorserve::project_review(saved,ids);
-                    require(next&&next->messages.back().content.find(R"(["read","sample-project/lib.cpp",23])")!=std::string::npos,
+                    require(next&&next->messages.back().content.find(R"(["read","sample-project/lib.cpp",23])")!=std::string::npos&&
+                            next->messages.back().content.find("trace its registration")==std::string::npos&&
+                            next->messages.back().content.find("Same suite after that change")!=std::string::npos,
                             "Missing fresh source suggestion after a failed repair");
                     page("refresh",23,"after");
                     std::optional<cantorserve::ReviewPage> refreshed;

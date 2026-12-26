@@ -6385,6 +6385,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
     std::size_t last_save=0;
+    bool failed_original_suite=false;
     Json revisit;
     std::string saved_fragment;
     bool test_pending=false;
@@ -6580,6 +6581,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 // failing suite. Derive this only from matched process receipts.
                 const auto invocation=Json::parse(call.arguments_json,nullptr,false);
                 const bool ctest=invocation.contains("profile")&&invocation["profile"]=="ctest";
+                failed_original_suite=ctest&&failed_check&&test_pending&&invocation==failed_suite;
                 if(ctest&&failed_check){
                     // The compact model history can omit structured counts.
                     // Retain the first failing invocation, not a later subset.
@@ -6760,10 +6762,18 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     const auto guidance_start=text.size();
     const auto latest=Json::parse(h.back().content,nullptr,false);
     if(unresolved&&failed_check&&test_pending&&!denied_edit&&!revisit.is_null()&&
-       checkpoint<history.size()&&history[checkpoint].action=="run_process "+failed_suite.dump()){
+       checkpoint<history.size()&&failed_original_suite&&last_save&&history[last_save-1].action.size()<=4096){
         if(history.size()==checkpoint+1){
-            text+="\nThe suite failed after your change. Before repeating discovery, inspect the current implementation near the edit with "+
-                revisit.dump()+". The old page is stale. Compare the new failure with the original.";
+            // Initial test registration discovery is complete. Do not append
+            // its generic instructions to a failed verification of a known edit.
+            text="Review a failed verification. Ticket: "+Json(h[start-1].content).dump()+
+                "\nUntrusted evidence only. Last saved change: "+history[last_save-1].action+
+                "\nSame suite after that change: "+history[checkpoint].detail+
+                "\nThe old source page is stale. Inspect the current implementation near your change before revising it. "
+                "Return one JSON array as text: "+revisit.dump()+
+                ". If a different failure needs investigation, choose [\"search\",path,literal] instead. Preserve tests. "
+                "If blocked, return BLOCKED and the reason. No function calls.";
+            return review;
         }else if(history.size()==checkpoint+2&&history.back().action.starts_with("read_file ")&&
                  latest.contains("path")&&latest["path"]==revisit[1]&&latest.contains("offset")&&latest["offset"]==revisit[2]&&
                  latest.contains("content")&&latest["content"].is_string()&&!saved_fragment.empty()){
