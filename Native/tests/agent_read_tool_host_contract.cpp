@@ -90,6 +90,23 @@ void guidance_owner_contract(const std::filesystem::path& parent,const char* mod
     WorkspaceTools workspace(first.string()),attached(second.string());const auto primary_id=workspace.identity(),attached_id=attached.identity();
     WorkspaceToolSet members(primary_id,11,{{primary_id,workspace.root_path()},{attached_id,attached.root_path()}});
     RepositoryInstructionContext root(workspace,workspace.repository_instructions(".")),other(attached,attached.repository_instructions("."));root.prepare();
+    {
+        std::filesystem::create_directories(second/"guide"/"nested"/"leaf");
+        RepositoryInstructionContext inherited(attached,attached.repository_instructions("."));
+        inherited.prepare();
+        need(!inherited.ready("guide"),"New project guidance must first reach the model");
+        inherited.prepare();
+        need(inherited.ready("guide/nested/leaf"),"Identical descendant guidance forced a redundant model request");
+        const auto condition=inherited.precondition("guide/nested/leaf");
+        const auto binding=Json::parse(condition.metadata_json);
+        need(binding.at("directory")=="guide/nested/leaf"&&binding.at("sources").size()==2,
+             "Inherited guidance lost the actual target or the parent sources");
+        write(second/"guide"/"nested"/"AGENTS.md","Changed guidance for children.\n");
+        rejects<ToolGuidanceChanged>([&]{condition.verify({});});
+        need(!inherited.ready("guide/nested/leaf"),"New intermediate instructions were skipped");
+        inherited.prepare();
+        need(inherited.ready("guide/nested/leaf"),"Updated descendant instructions were not delivered");
+    }
     PersistenceService store((parent/"guidance.sqlite").string(),{modules,pure});store.create_session("guidance-session","Owned native guidance").get();store.start_prompt_run("guidance-run","guidance-session",R"({"content":"read admitted guidance"})").get();store.transition("guidance-run",RunState::queued,RunState::running).get();
     AgentGuidanceToolOwnerContext owner;owner.run_id="guidance-run";owner.primary_workspace=&workspace;owner.workspace_members=&members;owner.repository_context=[&](std::size_t index){return index==0?&root:&other;};owner.offered_tool=is_agent_guidance_tool;owner.deadline=std::chrono::steady_clock::now()+30s;owner.base_instruction_bytes=100;
     const auto call=[&](const std::string& id,const std::string& folder,const std::string& tool,Json args){AgentWorkspaceInvocation value;value.run_id="guidance-run";value.attempt_id="guidance-attempt";value.call_id=id;value.workspace_id=primary_id;value.workspace_revision=11;value.folder_id=folder;value.tool_name=tool;value.arguments_json=args.dump();return value;};

@@ -8,6 +8,18 @@ bool same(const std::vector<WorkspaceSnapshot>& a,const std::vector<WorkspaceSna
     for(std::size_t i=0;i<a.size();++i)if(a[i].path!=b[i].path || a[i].workspace_id!=b[i].workspace_id || a[i].file_id!=b[i].file_id || a[i].content_sha256!=b[i].content_sha256)return false;
     return true;
 }
+// Delivered guidance applies to descendants. Never fall back past a
+// more specific delivered scope, even when its files have since disappeared.
+template<class Scopes>
+auto nearest_scope(const Scopes& delivered,std::string directory){
+    for(;;){
+        auto found=delivered.find(directory);
+        if(found!=delivered.end()||directory==".")return found;
+        const auto slash=directory.rfind('/');
+        if(slash==std::string::npos)directory=".";
+        else directory.resize(slash);
+    }
+}
 std::string normalized_directory(const std::string& input){
     if(input.empty() || input.size()>4096 || input.find('\0')!=std::string::npos || input.find(':')!=std::string::npos)throw ToolAccessDenied("Invalid guidance directory");
     const auto path=std::filesystem::u8path(input);
@@ -55,17 +67,15 @@ void RepositoryInstructionContext::request_scope(const std::string& input,std::s
 bool RepositoryInstructionContext::ready(const std::string& input,std::stop_token cancel){
     const auto directory=normalized_directory(input);auto current=workspace_.repository_instructions(directory,cancel);
     if(!skills_.ready(cancel))return false;
-    if(const auto found=delivered_.find(directory);found!=delivered_.end() && same(found->second,current))return true;
-    // A new directory with exactly the already delivered root-only guidance
-    // needs no additional model round. Unsafe/missing directories were checked.
-    if(!delivered_.contains(directory) && delivered_.contains(".") && same(delivered_.at("."),current))return true;
+    const auto found=nearest_scope(delivered_,directory);
+    if(found!=delivered_.end() && same(found->second,current))return true;
     auto candidate=requested_;candidate[directory]=std::move(current);render(candidate);requested_=std::move(candidate);return false;
 }
 InstructionPrecondition RepositoryInstructionContext::precondition(const std::string& input) {
     using Json=nlohmann::json;const auto directory=normalized_directory(input);
-    const auto found=delivered_.find(directory);const auto root=delivered_.find(".");
-    if(found==delivered_.end() && root==delivered_.end())throw std::logic_error("No delivered repository guidance");
-    const auto expected=found==delivered_.end()?root->second:found->second;
+    const auto found=nearest_scope(delivered_,directory);
+    if(found==delivered_.end())throw std::logic_error("No delivered repository guidance");
+    const auto expected=found->second;
     auto sources=Json::array();for(const auto& file:expected)sources.push_back({{"path",file.path},{"workspace_id",file.workspace_id},{"file_id",file.file_id},{"content_sha256",file.content_sha256},{"byte_count",file.content.size()}});
     auto* workspace=&workspace_;
     const auto skill_condition=skills_.precondition();auto metadata=Json{{"version",1},{"directory",directory},{"sources",std::move(sources)}};const auto skills=Json::parse(skill_condition.metadata_json);if(!skills.empty())metadata["skills"]=skills;
