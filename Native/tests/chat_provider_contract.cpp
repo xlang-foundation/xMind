@@ -314,6 +314,19 @@ int main(int argc,char** argv) {
                 verify_span("sample-project/src/one.cpp","type function",false);
                 verify_span("sample-project/src/two.cpp","observed trigger",false);
                 verify_span("sample-project/src/two.cpp","type function",true);
+                auto flow=focus;
+                const std::string impl="int produce() {\n  return 2;\n}\nint consume() {\n  return wrap(produce());\n}\n";
+                flow.messages.back().content=Json{{"path","sample-project/src/two.cpp"},{"offset",30},{"lines_read",6},{"content",impl}}.dump();
+                auto trace=cantorserve::project_review(flow,ids);
+                require(trace&&trace->messages.back().content.find(R"hint(["search","sample-project/src/two.cpp","consume("])hint")!=std::string::npos,
+                        "Missing local return-flow navigation");
+                require(cantorserve::local_return_chain("int produce() {\n}\nint consume() {\n  return reproduce();\n}","a.cpp",{}).empty(),
+                        "Identifier suffix invented a producer");
+                flow.messages.push_back({MessageRole::assistant,"",{{"usage","search_files",R"arg({"path":"sample-project/src/two.cpp","query":"consume(","case_sensitive":false,"limit":12})arg"}}});
+                flow.messages.push_back({MessageRole::tool,R"hit({"matches":[{"path":"sample-project/src/two.cpp","line":33,"text":"int consume() {"},{"path":"sample-project/src/two.cpp","line":275,"text":"auto value = consume();"}],"first_match_context":{"line":30,"content":"int produce() {"}})hit",{},"usage"});
+                auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
+                require(usages&&choices.is_array()&&!choices.empty()&&choices.front()==Json::array({"read","sample-project/src/two.cpp",235,80}),
+                        "Direct caller search repeated the previously read definition");
                 require(focused&&focused->messages.back().content.starts_with("Review the selected implementation")&&
                         focused->messages.back().content.find("type function signature")!=std::string::npos&&
                         focused->messages.back().content.find("exit_code")!=std::string::npos&&
