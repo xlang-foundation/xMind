@@ -6199,7 +6199,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 const auto& error=data["error"];
                 if(data.size()!=1||!error.contains("code")||
                    (error["code"]!="file_error"&&error["code"]!="repository_instructions_required"))return {};
-                history.push_back({call.name+" "+call.arguments_json,
+                const bool paused=error["code"]=="repository_instructions_required";
+                history.push_back({(paused?"PAUSED ":"")+call.name+" "+call.arguments_json,
                                    "No read result: "+error["code"].dump(),true});
                 searched_read_name=false;
                 continue;
@@ -6463,6 +6464,17 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         text+="\nA matching name in a different file may refer to an unrelated helper. "
               "Check for a local definition in the file where this call was observed: "+
               Json::array({"search",symbol_file,focus_literal}).dump()+".";
+    }else if(latest.contains("error")&&latest["error"]["code"]=="repository_instructions_required"){
+        text+="\nInspection paused for repository instructions. No read occurred. This does not indicate a bad path. "
+              "Review the updated instructions. If permitted and still useful, request the paused inspection again.";
+        const auto& paused=h[h.size()-2].tool_calls.back();
+        const auto args=Json::parse(paused.arguments_json,nullptr,false);
+        if(paused.name=="read_file"&&args.contains("path")&&args["path"].is_string()&&
+           args.contains("offset")&&args["offset"].is_number_unsigned()&&args["offset"]>0){
+            auto action=Json::array({"read",args["path"],args["offset"]});
+            if(args.contains("limit")&&args["limit"]==80)action.push_back(80);
+            text+=" Available read: "+action.dump();
+        }
     }else if(latest.contains("error")){
         text+="\nThe inspection failed and provided no evidence. Check the path against the project listing. "
               "Use the workspace-relative prefix "+Json(folder+"/").dump()+" for this project. "
@@ -6798,7 +6810,7 @@ inline void review_proposal(ModelCompletion& result,const Json& programs,const J
     std::string name;
     if(a[0]=="search"&&a.size()==3&&a[2].is_string()){
         name="search_files";args["query"]=a[2];args["limit"]=12;args["case_sensitive"]=false;
-    }else if(!menu.is_null()&&a[0]=="read"&&a.size()==4&&a[2].is_number_unsigned()&&a[2]>0&&a[3]==80){
+    }else if(a[0]=="read"&&a.size()==4&&a[2].is_number_unsigned()&&a[2]>0&&a[3]==80){
         name="read_file";args["offset"]=a[2];args["limit"]=80;
     }else if(a[0]=="read"&&a.size()==3&&a[2].is_number_unsigned()&&a[2]>0){
         name="read_file";args["offset"]=a[2];args["limit"]=40;

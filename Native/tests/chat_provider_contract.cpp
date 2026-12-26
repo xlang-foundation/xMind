@@ -353,7 +353,21 @@ int main(int argc,char** argv) {
                     review->messages.back().content.find("workspace-relative prefix")!=std::string::npos,
                     "Failed read lost compact review or was treated as an empty match");
             project.messages.back().content=R"({"error":{"code":"repository_instructions_required"}})";
-            project.messages[project.messages.size()-2].tool_calls.front().name="list_files";
+            auto& paused=project.messages[project.messages.size()-2].tool_calls.front();
+            paused.name="read_file";
+            paused.arguments_json=R"({"path":"sample-project/src/b.cpp","offset":8,"limit":80})";
+            review=cantorserve::project_review(project,programs);
+            ModelCompletion resumed;
+            resumed.finish_reason="stop";
+            resumed.content=R"(["read","sample-project/src/b.cpp",8,80])";
+            require(review&&review->messages.back().content.find(resumed.content)!=std::string::npos&&
+                    review->messages.back().content.find("Check the path")==std::string::npos,
+                    "Guidance pause misreported a missing path or lost focused read");
+            cantorserve::review_proposal(resumed,programs);
+            require(resumed.content.starts_with("ACTION ")&&Json::parse(resumed.content.substr(7))==
+                    Json{{"tool","read_file"},{"arguments",Json::parse(paused.arguments_json)}},
+                    "Paused read changed on resubmission");
+            paused.name="list_files";
             require(cantorserve::project_review(project,programs).has_value(),"Guidance refresh lost compact review");
             project.messages[project.messages.size()-2].tool_calls.front().name="edit_file";
             require(!cantorserve::project_review(project,programs),"Rejected effect must leave compact review");
