@@ -214,6 +214,20 @@ int main(int argc,char** argv) {
                 loop.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
             }
             Json menu;
+            {
+                auto first=loop;
+                first.messages.resize(first.messages.size()-2);
+                Json alternatives;
+                require(cantorserve::project_review(first,cmake_profiles,nullptr,&alternatives)&&
+                        alternatives==Json::array({Json::array({"search","sample-project/CMakeLists.txt","some_target"}),
+                                                   Json::array({"search","sample-project","some_target"})}),
+                        "Test-directory miss should offer registration and project scope immediately");
+                first.messages[first.messages.size()-2].tool_calls.front().arguments_json=
+                    R"({"path":"sample-project/src","query":"some_target"})";
+                Json unrelated;
+                require(cantorserve::project_review(first,cmake_profiles,nullptr,&unrelated)&&unrelated.is_null(),
+                        "Ordinary implementation miss wrongly constrained to registration");
+            }
             auto recover=cantorserve::project_review(loop,cmake_profiles,nullptr,&menu);
             require(menu.is_array()&&!menu.empty(),"Missing inspection menu");
             ModelCompletion pick{"1","","stop"};

@@ -6863,7 +6863,20 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(found_reads.size()==4)break;
         }
     }
-    if(failed_check&&(!callers.empty()||!filename_step.is_null()||!found_reads.empty()||(test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
+    // Test runners often register targets outside the test tree. After
+    // an empty lookup, offer the known build files and project scope now,
+    // before another identical search consumes a model step.
+    bool registration_miss=false;
+    if(failed_check&&repeated_search&&latest["matches"].empty()&&!latest.contains("error")&&
+       test_setup.empty()&&!edited&&focus_literal.find_first_not_of(
+           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-.")==std::string::npos){
+        const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        if(args.contains("path")&&args["path"].is_string()){
+            const auto& scope=args["path"].get_ref<const std::string&>();
+            registration_miss=scope==folder+"/tests"||scope==folder+"/test"||scope==folder+"/spec";
+        }
+    }
+    if(failed_check&&(registration_miss||!callers.empty()||!filename_step.is_null()||!found_reads.empty()||(test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
         Json choices=Json::array();
         const auto offer=[&](const Json& choice){
             if(choice.is_null()||choices.size()>=4||std::ranges::find(choices,choice)!=choices.end())return;
