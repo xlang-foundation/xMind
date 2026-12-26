@@ -453,6 +453,20 @@ int main(int argc,char** argv) {
                     auto seen=cantorserve::project_review(wide,ids);
                     require(seen&&seen->messages.back().content.find("int consume() {")!=std::string::npos,
                             "Lost the matched definition after a directory lookup");
+                    auto long_page=Json::parse(wide.messages.back().content);
+                    std::string many="unrelated preface\n";
+                    for(int i=1;i<40;++i)many+="context\n";
+                    many+="auto value = consume();\nuse(value);\n";
+                    for(int i=42;i<79;++i)many+="more\n";
+                    long_page["content"]=many+"unrelated tail";
+                    wide.messages.back().content=long_page.dump();
+                    std::optional<cantorserve::ReviewPage> focus_view;
+                    seen=cantorserve::project_review(wide,ids,nullptr,nullptr,&focus_view);
+                    require(seen&&focus_view&&focus_view->content.find("auto value = consume();\nuse(value);")!=std::string::npos&&
+                            focus_view->content.find("unrelated")==std::string::npos&&
+                            seen->messages.back().content.find("unrelated tail")==std::string::npos&&
+                            seen->messages.back().content.find("line 269:")!=std::string::npos,
+                            "Caller review did not center the observed use or bound editable text");
                 }
                 auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
                 require(usages&&choices.is_array()&&!choices.empty()&&choices.front()==Json::array({"read","sample-project/src/two.cpp",235,80}),
