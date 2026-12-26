@@ -153,9 +153,9 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         manifest=focus_manifest_check(*inspection,mode==Exchange::text_document,&navigation);
         if(!manifest)inspection.reset();
     }
-    Json review_programs;
+    Json review_programs,inspection_menu;
     ReviewStep step;
-    auto review=process_request?project_review(request,review_programs,&step):std::nullopt;
+    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu):std::nullopt;
     if(review&&mode==Exchange::text_stream&&request.prior_test_diagnostic.empty())
         review_dialogue(request,*review,review_programs,std::move(step));
     if(review){
@@ -175,7 +175,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     Json verification_profiles;
     if(review){
         wire=std::move(*review);
-        if(mode==Exchange::text_document){
+        if(mode==Exchange::text_document&&!inspection_menu.is_null())wire->messages.back().content+="\nThe last selection was invalid. Return one listed number only.";
+        else if(mode==Exchange::text_document){
             wire->messages.back().content+="\nNo action ran from the rejected reply. Return one flat JSON array. The first item must be an action name, never another array. "
                 "Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";
         }
@@ -354,7 +355,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             if(display.echoed_command(result))
                 throw cantorserve::InvalidProposal(cantorserve::InvalidProposal::Shape::command_sequence,true);
             if(inspection&&!navigation&&!pages&&listed.empty()&&!manifest)discovery_proposal(result,request.messages.back().content);
-            if(!review_programs.is_null())review_proposal(result,review_programs);
+            if(!review_programs.is_null())review_proposal(result,review_programs,inspection_menu);
             if(!verification_profiles.is_null())process_proposal(result,verification_profiles);
             if(pages)repair_page_proposal(result,*pages,id.str());
             if(navigation)navigation->select(result,id.str());

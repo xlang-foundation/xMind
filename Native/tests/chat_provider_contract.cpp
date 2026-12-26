@@ -139,7 +139,18 @@ int main(int argc,char** argv) {
                 loop.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/tests","query":"some_target"})"}}});
                 loop.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
             }
-            auto recover=cantorserve::project_review(loop,cmake_profiles);
+            Json menu;
+            auto recover=cantorserve::project_review(loop,cmake_profiles,nullptr,&menu);
+            require(menu.is_array()&&!menu.empty(),"Missing inspection menu");
+            ModelCompletion pick{"1","","stop"};
+            cantorserve::review_proposal(pick,cmake_profiles,menu);
+            require(pick.content.starts_with("ACTION ")&&pick.content.find("search_files")!=std::string::npos,"Number did not resolve to offered inspection");
+            for(const auto* invalid:{"0","99",R"(["search","sample-project/tests","some_target"])",R"(["process","cmake","--version"])"}){
+                ModelCompletion choice{invalid,"","stop"};
+                bool rejected=false;
+                try{cantorserve::review_proposal(choice,cmake_profiles,menu);}catch(const cantorserve::IncompleteAction&){rejected=true;}
+                require(rejected,"Recovery allowed unoffered action");
+            }
             require(recover&&recover->messages.back().content.find("this step only")!=std::string::npos&&
                     recover->messages.back().content.find(R"(["search","sample-project/CMakeLists.txt","some_target"])")!=std::string::npos&&
                     recover->messages.back().content.find("sample-project/tests")==std::string::npos,
