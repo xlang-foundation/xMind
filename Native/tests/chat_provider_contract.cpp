@@ -284,6 +284,8 @@ int main(int argc,char** argv) {
                         focused->messages.back().content.find("type function signature")!=std::string::npos&&
                         focused->messages.back().content.find("exit_code")!=std::string::npos&&
                         focused->messages.back().content.find("observed trigger")!=std::string::npos&&
+                        focused->messages.back().content.find(R"(["read","sample-project/src/one.cpp",1,80])")!=std::string::npos&&
+                        focused->messages.back().content.find(R"(["read","sample-project/src/two.cpp")")==std::string::npos&&
                         focused->messages.back().content.find("beyond limit")==std::string::npos,"Call-site focus lost or exceeded the evidence bound");
                 focus.messages.push_back({MessageRole::assistant,"",{{"recheck","run_process",R"({"profile":"cmake","arguments":["--build","sample-project/build"]})"}}});
                 focus.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"recheck"});
