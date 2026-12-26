@@ -6349,7 +6349,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     // A failed verification invalidates old source text, not the investigation.
     // Keep a bounded trail of locations without offering stale edit anchors.
     std::string trail;
-    if(failed_check&&edited){
+    if(failed_check){
         for(auto i=checkpoint;i>0;){
             const auto& earlier=history[--i];
             if(!earlier.inspection||earlier.action.empty()||earlier.action.size()>256)continue;
@@ -6362,9 +6362,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(note.size()+trail.size()<=1024)trail=note+trail;
         }
     }
-    if(!trail.empty())observations="\nEarlier inspections before verification (locations may be stale):"+trail+
+    if(!trail.empty()&&edited)observations="\nEarlier inspections before verification (locations may be stale):"+trail+
         "\nCompare failures before and after your change. If the same failure persists, reconsider the hypothesis. "
         "Undo only your own ineffective changes after checking current contents. Investigate a different cause.";
+    if(!trail.empty()&&!edited)observations="\nEarlier inspections before the latest failure (locations may be stale):"+trail+
+        "\nContinue the investigation from these leads. Avoid repeating discovery. Read current code before editing.";
     for(std::size_t index=0;index<history.size();++index){
         const auto& item=history[index];
         if(item.action.empty())continue;
@@ -6478,7 +6480,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     if(failed_check&&!read_names.empty()){
         text+="\nDiagnose the failure in production code. Follow calls from the failing case to their implementations. "
               "Search the project for a distinctive operation or symbol, then read the relevant definition. "
-              "Trace the failing value through callers and consumers. Check which operation can produce the observed error. "
+              "Separate the trigger from the test name. Check setup and initialization in execution order before assuming the named feature failed. Trace the failing value through callers and consumers. Identify which operation can emit the observed error. "
               "Once the cause is visible, edit the implementation. Leave tests intact.";
     }else if(failed_check){
         text+="\nThe last command failed. Diagnose it before another build. For a failing test, trace its registration "

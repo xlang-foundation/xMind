@@ -112,6 +112,15 @@ int main(int argc,char** argv) {
                             current->messages.back().content.find("line "+std::to_string(n))!=std::string::npos&&
                             current->messages.back().role==MessageRole::user,"Read-only dialogue lost the prior prefix");
                 }
+                {
+                    auto recheck=reads;
+                    recheck.messages.push_back({MessageRole::assistant,"",{{"verify","run_process",R"({"profile":"cmake","arguments":["--build","sample-project/build"]})"}}});
+                    recheck.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"verify"});
+                    auto after=cantorserve::project_review(recheck,offered);
+                    require(after&&after->messages.back().content.find("sample-project/example.cpp")!=std::string::npos&&
+                            after->messages.back().content.find("line 2")==std::string::npos,
+                            "Failed recheck lost inspection locations or reused stale source");
+                }
                 reads.messages.back().content=R"({"error":{"code":"file_error"}})";
                 cantorserve::ReviewStep step;
                 require(cantorserve::project_review(reads,offered,&step)&&step.action.empty(),
