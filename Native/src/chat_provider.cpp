@@ -178,6 +178,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     if(review){
         wire=std::move(*review);
         if(mode==Exchange::text_document&&!inspection_menu.is_null())wire->messages.back().content+="\nThe last selection was invalid. Return one listed number only.";
+        else if(mode==Exchange::text_document&&review_page&&!review_page->correction().empty())
+            wire->messages.back().content+=review_page->correction();
         else if(mode==Exchange::text_document){
             wire->messages.back().content+="\nNo action ran from the rejected reply. Return one flat JSON array. The first item must be an action name, never another array. "
                 "Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";

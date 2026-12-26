@@ -470,6 +470,10 @@ int main(int argc,char** argv) {
                     require(seen->messages.back().content.find("EDIT sample-project/src/two.cpp\nOLD\n")!=std::string::npos&&
                             seen->messages.back().content.find("exit_code")!=std::string::npos,
                             "Failed caller review lost the repair contract");
+                    require(focus_view->correction().find("END_EDIT")!=std::string::npos&&
+                            focus_view->correction().find("JSON")==std::string::npos&&
+                            trace_page->correction().find("Reply with 1")!=std::string::npos,
+                            "Corrective reply contradicted the offered response format");
                     ModelCompletion draft{"EDIT sample-project/src/two.cpp\nOLD\nauto value = consume();\nNEW\nauto value = normalize(consume());\nEND_EDIT","","stop"};
                     cantorserve::review_proposal(draft,ids);
                     cantorserve::decode_action(draft,wide,"draft");
