@@ -6180,7 +6180,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         if(step.role!=MessageRole::assistant||step.tool_calls.empty()||!step.refusal.empty()||!step.content.empty())return {};
         for(const auto& call:step.tool_calls){
             if(i>=h.size()||call.id.empty()||h[i].role!=MessageRole::tool||call.id!=h[i].tool_call_id||
-                (call.name!="list_files"&&call.name!="search_files"&&call.name!="read_file"&&call.name!="edit_file"&&call.name!="run_process"))return {};
+                (call.name!="list_files"&&call.name!="search_files"&&call.name!="find_files"&&call.name!="read_file"&&call.name!="edit_file"&&call.name!="run_process"))return {};
             const auto& value=h[i++].content;
             const auto data=Json::parse(value,nullptr,false);
             if(!data.is_object()||data.contains("skipped"))return {};
@@ -6210,7 +6210,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 }
                 // Only failed inspections with an explicit no-result diagnostic
                 // can stay in this view. Never reinterpret a failed effect.
-                if(call.name!="search_files"&&call.name!="read_file"&&call.name!="list_files")return {};
+                if(call.name!="search_files"&&call.name!="find_files"&&call.name!="read_file"&&call.name!="list_files")return {};
                 const auto& error=data["error"];
                 if(data.size()!=1||!error.contains("code")||
                    (error["code"]!="file_error"&&error["code"]!="repository_instructions_required"))return {};
@@ -6220,7 +6220,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 searched_read_name=false;
                 continue;
             }
-            if(call.name=="list_files"&&(!data.contains("entries")||!data["entries"].is_array()))return {};
+            if((call.name=="list_files"||call.name=="find_files")&&(!data.contains("entries")||!data["entries"].is_array()))return {};
             std::string detail=value;
             searched_read_name=false;
             if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;test_setup.clear();read_names.clear();references.clear();locations.clear();inspected.clear();terms.clear();read_paths.clear();symbol_file.clear();checked_local=false;}
@@ -6349,7 +6349,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 detail=detail.substr(0,head)+" [partial, middle omitted] "+detail.substr(cut);
             }
             history.push_back({call.name+" "+call.arguments_json,std::move(detail),
-                               call.name=="read_file"||call.name=="search_files"||call.name=="list_files"});
+                               call.name=="read_file"||call.name=="search_files"||call.name=="find_files"||call.name=="list_files"});
         }
     }
     // Retain recent distinct pages across intervening searches. Collapse only
@@ -6699,20 +6699,46 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         }
     }
     const bool repeated_read=latest.contains("content")&&h[h.size()-2].tool_calls.back().name=="read_file";
-    if(failed_check&&((test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
+    // Route filename-shaped content misses through the existing authorized
+    // finder. Do not turn fuzzy results into claims about file contents.
+    Json filename_step;
+    Json found_reads=Json::array();
+    const auto dot=focus_literal.rfind('.');
+    if(failed_check&&menu&&offered("find_files")!=source.tools.end()&&
+       latest.contains("matches")&&latest["matches"]==Json::array()&&
+       !searched_read_name&&dot!=std::string::npos&&dot>0&&dot+1<focus_literal.size()&&
+       focus_literal.size()<=128&&focus_literal.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")==std::string::npos){
+        filename_step=source_read.is_null()?Json::array({"find",folder,focus_literal}):source_read;
+    }
+    if(failed_check&&menu&&latest.contains("entries")&&latest["entries"].is_array()&&
+       h[h.size()-2].tool_calls.back().name=="find_files"){
+        const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        for(const auto& entry:latest["entries"]){
+            if(!args.contains("query")||!entry.contains("type")||entry["type"]!="file"||
+               !entry.contains("path")||!entry["path"].is_string())continue;
+            const auto& path=entry["path"].get_ref<const std::string&>();
+            if(path.size()>240||!path.starts_with(folder+"/")||path.find("/.")!=path.npos||
+               path.find_first_of("\\:\r\n")!=path.npos||args["query"]!=path.substr(path.rfind('/')+1))continue;
+            found_reads.push_back(Json::array({"read",path,1}));
+            if(found_reads.size()==4)break;
+        }
+    }
+    if(failed_check&&(!filename_step.is_null()||!found_reads.empty()||(test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
         Json choices=Json::array();
         const auto offer=[&](const Json& choice){
             if(choice.is_null()||choices.size()>=4||std::ranges::find(choices,choice)!=choices.end())return;
             for(auto i=checkpoint;i<history.size();++i){
                 const auto& action=history[i].action;
-                const bool search=choice[0]=="search";
-                if(!action.starts_with(search?"search_files ":"read_file "))continue;
-                const auto args=Json::parse(action.substr(search?13:10),nullptr,false);
-                const char* key=search?"query":"offset";
+                const std::string_view prefix=choice[0]=="search"?"search_files ":choice[0]=="find"?"find_files ":"read_file ";
+                if(!action.starts_with(prefix))continue;
+                const auto args=Json::parse(action.substr(prefix.size()),nullptr,false);
+                const char* key=choice[0]=="read"?"offset":"query";
                 if(args.contains("path")&&args["path"]==choice[1]&&args.contains(key)&&args[key]==choice[2])return;
             }
             choices.push_back(choice);
         };
+        offer(filename_step);
+        for(const auto& choice:found_reads)offer(choice);
         if(intersection)offer(Json::array({"read",intersection->path,intersection->line>40?intersection->line-40:1,80}));
         for(const auto* hit:consumers)offer(Json::array({"read",hit->path,hit->line>40?hit->line-40:1,80}));
         for(const auto& choice:call_choices)offer(choice);
@@ -6844,7 +6870,9 @@ inline void review_proposal(ModelCompletion& result,const Json& programs,const J
     }
     Json args={{"path",a[1]}};
     std::string name;
-    if(a[0]=="search"&&a.size()==3&&a[2].is_string()){
+    if(!menu.is_null()&&a[0]=="find"&&a.size()==3&&a[2].is_string()){
+        name="find_files";args["query"]=a[2];args["limit"]=12;
+    }else if(a[0]=="search"&&a.size()==3&&a[2].is_string()){
         name="search_files";args["query"]=a[2];args["limit"]=12;args["case_sensitive"]=false;
     }else if(a[0]=="read"&&a.size()==4&&a[2].is_number_unsigned()&&a[2]>0&&a[3]==80){
         name="read_file";args["offset"]=a[2];args["limit"]=80;

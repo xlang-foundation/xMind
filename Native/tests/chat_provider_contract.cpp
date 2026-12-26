@@ -245,6 +245,28 @@ int main(int argc,char** argv) {
             require(review&&review->messages.back().content.find(R"(["read","sample-project/src/impl.cpp",1])")!=std::string::npos&&
                     review->messages.back().content.find("Already tried with no returned hits")!=std::string::npos,
                     "A content miss hid a source reference");
+            {
+                auto missed=project;
+                missed.messages[missed.messages.size()-2].tool_calls.front().arguments_json=
+                    R"({"path":"sample-project/src","query":"widget.cc"})";
+                Json menu,ids;
+                auto plain=cantorserve::project_review(missed,ids,nullptr,&menu);
+                require(plain&&menu.is_null(),"Finder offered without tool availability");
+                missed.tools.push_back({"find_files","find","{}"});
+                auto lookup=cantorserve::project_review(missed,ids,nullptr,&menu);
+                require(lookup&&menu.is_array()&&!menu.empty()&&menu.front()==Json::array({"find","sample-project","widget.cc"}),
+                        "Filename miss did not offer an authorized project lookup");
+                ModelCompletion pick{"1","","stop"};
+                cantorserve::review_proposal(pick,ids,menu);
+                const auto selected=Json::parse(pick.content.substr(7));
+                require(selected["tool"]=="find_files"&&selected["arguments"]==Json{{"path","sample-project"},{"query","widget.cc"},{"limit",12}},
+                        "Finder selection lost scope or result bound");
+                missed.messages.push_back({MessageRole::assistant,"",{{"find","find_files",selected["arguments"].dump()}}});
+                missed.messages.push_back({MessageRole::tool,R"({"entries":[{"type":"file","path":"sample-project/../widget.cc"},{"type":"file","path":"sample-project/src/widgets.cc"},{"type":"file","path":"sample-project/src/lib/widget.cc"}]})",{},"find"});
+                auto found=cantorserve::project_review(missed,ids,nullptr,&menu);
+                require(found&&menu==Json::array({Json::array({"read","sample-project/src/lib/widget.cc",1})}),
+                        "File lookup proposed a fuzzy or out-of-project path");
+            }
             search();
             project.messages.back().content=R"({"matches":[{"path":"sample-project/src/a.cpp","line":1,"text":"example_symbol"},{"path":"sample-project/src/b.cpp","line":20,"text":"helper = example_symbol"}]})";
             search();
