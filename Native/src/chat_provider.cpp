@@ -177,7 +177,12 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     Json verification_profiles;
     if(review){
         wire=std::move(*review);
-        if(mode==Exchange::text_document&&!inspection_menu.is_null())wire->messages.back().content+="\nThe last selection was invalid. Return one listed number only.";
+        if(mode==Exchange::text_document&&!inspection_menu.is_null()){
+            wire->messages.back().content+="\nThe last selection was invalid. No tool ran. ";
+            wire->messages.back().content+=inspection_menu.size()==1?
+                "The only listed inspection is 1. Return 1 alone to select it.":
+                "Return one listed number from 1 to "+std::to_string(inspection_menu.size())+" only.";
+        }
         else if(mode==Exchange::text_document&&review_page&&!review_page->correction().empty())
             wire->messages.back().content+=review_page->correction();
         else if(mode==Exchange::text_document){

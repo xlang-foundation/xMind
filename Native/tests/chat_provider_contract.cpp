@@ -230,6 +230,16 @@ int main(int argc,char** argv) {
             }
             auto recover=cantorserve::project_review(loop,cmake_profiles,nullptr,&menu);
             require(menu.is_array()&&!menu.empty(),"Missing inspection menu");
+            {
+                ModelCompletion wrong_number{"2","","stop"};
+                bool corrected=false;
+                try{cantorserve::review_proposal(wrong_number,cmake_profiles,Json::array({menu.front()}));}
+                catch(const cantorserve::IncompleteAction& e){
+                    corrected=model_protocol_diagnostic(e)=="chat_review_choice_invalid";
+                }
+                require(corrected&&wrong_number.tool_calls.empty()&&wrong_number.content=="2",
+                        "Out-of-range inspection did not enter bounded review recovery");
+            }
             ModelCompletion pick{"1","","stop"};
             cantorserve::review_proposal(pick,cmake_profiles,menu);
             require(pick.content.starts_with("ACTION ")&&pick.content.find("search_files")!=std::string::npos,"Number did not resolve to offered inspection");
@@ -502,6 +512,24 @@ int main(int argc,char** argv) {
                     bool one_sided=false;
                     try{(void)wrapped_change("auto value = consume();",wrapped_new,"\n");}catch(const ModelProtocolError&){one_sided=true;}
                     require(one_sided,"Unpaired Markdown in replacement accepted");
+                    {
+                        auto refresh=wide;
+                        auto original=std::ranges::find_if(refresh.messages,[](const auto& m){return m.tool_call_id=="input";});
+                        require(original!=refresh.messages.end(),"Missing test read fixture");
+                        original->content=R"({"path":"sample-project/tests/input.cc","offset":1,"content":"observed trigger"})";
+                        const auto receipt=original->content;
+                        refresh.messages.push_back({MessageRole::assistant,"",{{"fresh","read_file",R"({"path":"sample-project/tests/input.cc","offset":1,"limit":40})"}}});
+                        refresh.messages.push_back({MessageRole::tool,receipt,{},"fresh"});
+                        auto resumed=cantorserve::project_review(refresh,ids,nullptr,nullptr,&focus_view);
+                        require(resumed&&focus_view&&focus_view->literal_repair&&
+                                focus_view->path=="sample-project/src/two.cpp"&&
+                                resumed->messages.back().content.find("unchanged")!=std::string::npos,
+                                "Repeated test read discarded the pending caller review");
+                        refresh.messages.back().content=R"({"path":"sample-project/tests/input.cc","offset":1,"content":"different trigger"})";
+                        resumed=cantorserve::project_review(refresh,ids,nullptr,nullptr,&focus_view);
+                        require(resumed&&!focus_view&&resumed->messages.back().content.find("different trigger")!=std::string::npos,
+                                "Changed test content restored stale caller review");
+                    }
                     wide.messages.front().content="Inspect the code in sample-project.";
                     seen=cantorserve::project_review(wide,ids);
                     require(seen&&seen->messages.back().content.find("END_EDIT")==std::string::npos,
