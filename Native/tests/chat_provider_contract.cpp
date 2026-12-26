@@ -327,6 +327,13 @@ int main(int argc,char** argv) {
                 auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
                 require(usages&&choices.is_array()&&!choices.empty()&&choices.front()==Json::array({"read","sample-project/src/two.cpp",235,80}),
                         "Direct caller search repeated the previously read definition");
+                flow.messages[flow.messages.size()-2].tool_calls.front().arguments_json=
+                    R"({"path":"sample-project/src/two.cpp","query":"produce","case_sensitive":false,"limit":12})";
+                flow.messages.back().content=R"hit({"matches":[{"path":"sample-project/src/two.cpp","line":30,"text":"int produce() {"},{"path":"sample-project/src/two.cpp","line":390,"text":"auto other = produce();"}],"first_match_context":{"line":30,"content":"int produce() {"}})hit";
+                usages=cantorserve::project_review(flow,ids,nullptr,&choices);
+                require(usages&&choices==Json::array({Json::array({"search","sample-project/src/two.cpp","consume("}),
+                                                      Json::array({"read","sample-project/src/two.cpp",350,80})}),
+                        "Direct name lookup lost the local caller or imported an unrelated file");
                 require(focused&&focused->messages.back().content.starts_with("Review the selected implementation")&&
                         focused->messages.back().content.find("type function signature")!=std::string::npos&&
                         focused->messages.back().content.find("exit_code")!=std::string::npos&&

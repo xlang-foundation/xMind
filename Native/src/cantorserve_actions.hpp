@@ -6092,7 +6092,7 @@ struct ReviewStep { std::string action,observation; };
 // Heuristic navigation hints only. Match a previously defined local function
 // used in a later return expression. Leave overload resolution to the model.
 inline std::string local_return_chain(std::string_view body,const std::string& path,
-                                      const std::set<std::string>& searched){
+                                      const std::set<std::string>& searched,Json* follow=nullptr){
     if(body.size()>8192||path.size()>240)return {};
     constexpr std::string_view word="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
     std::set<std::string> defined;
@@ -6112,6 +6112,7 @@ inline std::string local_return_chain(std::string_view body,const std::string& p
                 if(pos==line.npos||!pos||word.find(line[pos-1])!=word.npos||name==current)continue;
                 const auto call=searched.contains(current+"(")?name:current;
                 if(searched.contains(call+"("))continue;
+                if(follow)*follow=Json::array({"search",path,call+"("});
                 result="\nPossible local return flow (untrusted source): "+Json(name).dump()+" into "+Json(current).dump()+
                        ". Check the input and result types at this boundary. To trace the returned value to other callers use "+
                        Json::array({"search",path,call+"("}).dump()+".";
@@ -6614,8 +6615,14 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         }
         return std::string::npos;
     };
+    std::string direct_file;
+    if(latest.contains("first_match_context")&&latest.contains("matches")&&!latest["matches"].empty()){
+        const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        if(args.contains("path")&&args["path"].is_string()&&read_paths.contains(args["path"].get<std::string>()))
+            direct_file=args["path"].get<std::string>();
+    }
     const Location* intersection=nullptr;
-    if(failed_check&&terms.size()>1){
+    if(failed_check&&direct_file.empty()&&terms.size()>1){
         bool suggested=false;
         for(const auto& location:locations){
             if(read_paths.contains(location.path))continue;
@@ -6743,14 +6750,31 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     // Direct searches usually put the already-read definition first.
     // Offer unread occurrences instead of replaying its surrounding lines.
     Json callers=Json::array();
-    if(failed_check&&repeated_search&&focus_literal.ends_with('(')&&latest.contains("first_match_context")){
-        const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
-        if(args.contains("path")&&args["path"].is_string()&&read_paths.contains(args["path"].get<std::string>())){
-            for(const auto& hit:locations){
-                if(hit.query!=focus_literal||hit.path!=args["path"].get_ref<const std::string&>()||visited_line(hit.path,hit.line))continue;
-                callers.push_back(Json::array({"read",hit.path,hit.line>40?hit.line-40:1,80}));
-                if(callers.size()==4)break;
+    if(failed_check&&repeated_search&&!direct_file.empty()){
+        // A plain name and a call literal both identify possible callers.
+        // Keep the last inspected return flow available beside the results.
+        if(!edited&&!denied_edit&&!focus_literal.ends_with('(')&&direct_file.starts_with(folder+"/")&&direct_file.find("/.")==direct_file.npos){
+            for(auto i=h.size()-2;i>start+1;--i){
+                const auto& message=h[i-1];
+                if(message.role!=MessageRole::tool||h[i-2].tool_calls.size()!=1)continue;
+                const auto& call=h[i-2].tool_calls.front();
+                if(call.name=="run_process"||call.name=="edit_file")break;
+                if(call.name!="read_file"||call.id!=message.tool_call_id||message.content.size()>16384)continue;
+                const auto receipt=Json::parse(message.content,nullptr,false);
+                if(!receipt.contains("path")||receipt["path"]!=direct_file||!receipt.contains("content")||!receipt["content"].is_string())continue;
+                const auto& body=receipt["content"].get_ref<const std::string&>();
+                if(body.find(focus_literal)!=body.npos){
+                    Json follow;
+                    local_return_chain(body,direct_file,terms,&follow);
+                    if(!follow.is_null())callers.push_back(follow);
+                }
+                break;
             }
+        }
+        for(const auto& hit:locations){
+            if(hit.query!=focus_literal||hit.path!=direct_file||visited_line(hit.path,hit.line))continue;
+            callers.push_back(Json::array({"read",hit.path,hit.line>40?hit.line-40:1,80}));
+            if(callers.size()==4)break;
         }
     }
     const bool repeated_read=latest.contains("content")&&h[h.size()-2].tool_calls.back().name=="read_file";
@@ -6782,6 +6806,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         Json choices=Json::array();
         const auto offer=[&](const Json& choice){
             if(choice.is_null()||choices.size()>=4||std::ranges::find(choices,choice)!=choices.end())return;
+            if(!direct_file.empty()&&choice[1]!=direct_file)return;
             for(auto i=checkpoint;i<history.size();++i){
                 const auto& action=history[i].action;
                 const std::string_view prefix=choice[0]=="search"?"search_files ":choice[0]=="find"?"find_files ":"read_file ";
@@ -6798,7 +6823,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         if(intersection)offer(Json::array({"read",intersection->path,intersection->line>40?intersection->line-40:1,80}));
         for(const auto* hit:consumers)offer(Json::array({"read",hit->path,hit->line>40?hit->line-40:1,80}));
         for(const auto& choice:call_choices)offer(choice);
-        if(repeated_search){
+        if(repeated_search&&direct_file.empty()){
             offer(source_read);
             offer(page);
             for(const auto& hit:locations){
