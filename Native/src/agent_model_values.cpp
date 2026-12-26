@@ -1438,6 +1438,14 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         const bool previous=value.contains("historical_listing_excerpt")&&value["historical_listing_excerpt"]==true;
         const auto original_count=previous?value.at("original_result_count").get<std::size_t>():rows.size();
         if(!previous){value["original_observation_sha256"]=context_digest(message.content);if(value.contains("truncated"))value["original_truncated"]=value["truncated"];}
+        // Preserve the project shape without retaining any omitted names.
+        // A later projection must never recount the already shortened array.
+        if(!previous&&std::string_view(entry->field)=="entries"&&value.contains("path")){
+            const auto directories=std::count_if(rows.begin(),rows.end(),[](const Json& row){
+                return row.contains("kind")&&row["kind"]=="directory";
+            });
+            value["original_directory_count"]=directories;
+        }
         value[entry->field]=Json(rows.begin(),rows.begin()+count);
         value["historical_listing_excerpt"]=true;value["truncated"]=true;value["original_result_count"]=original_count;
         value["retained_result_count"]=count;value["omitted_result_count"]=original_count-count;

@@ -6,6 +6,7 @@
 #include <thread>
 #include "../src/browser_check.hpp"
 #include "agentflow/model_provider.hpp"
+#include "agentflow/agent_model_values.hpp"
 #include <chrono>
 #include <iostream>
 #include <optional>
@@ -122,6 +123,27 @@ int main(int argc,char** argv) {
             }
             auto loop=cmake_project;
             loop.messages.back().content=R"({"exit_code":1,"termination":"exited"})";
+            {
+                auto heavy=loop;
+                for(int i=0;i<4;++i){
+                    const auto id="large-"+std::to_string(i);
+                    Json hits=Json::array();
+                    for(int j=0;j<12;++j)hits.push_back({{"path","sample-project/src/util.cc"},{"line",j+1},{"text",std::string(i==0?12:650,'x')}});
+                    heavy.messages.push_back({MessageRole::assistant,"",{{id,"search_files",Json{{"path","sample-project"},{"query",id}}.dump()}}});
+                    heavy.messages.push_back({MessageRole::tool,Json{{"matches",hits},{"truncated",true}}.dump(),{},id});
+                }
+                require(bound_historical_file_reads(heavy),"Large searches did not exercise production history limits");
+                const auto listing=Json::parse(heavy.messages[2].content);
+                require(listing.at("entries").size()<2&&listing.at("historical_listing_excerpt")==true,
+                        "Fixture did not exhaust the initial listing allowance");
+                bool pending=false;
+                Json ids;
+                auto bounded=cantorserve::project_review(heavy,ids,nullptr,nullptr,nullptr,&pending);
+                require(bounded&&pending&&bounded->messages.back().content.size()<15000,
+                        "An excerpted opening listing lost compact repair review");
+                heavy.messages[2].content=R"({"path":"sample-project","entries":[],"truncated":true})";
+                require(!cantorserve::project_review(heavy,ids),"Bare empty listing invented a multi-directory project");
+            }
             for(const auto* anchor:{&cmake_project,&loop}){
                 auto reads=*anchor;
                 Json offered;

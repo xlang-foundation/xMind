@@ -6173,7 +6173,13 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         if(dir)++dirs;
         if(names.size()<64)names.push_back(item["name"].get<std::string>()+(dir?"/":""));
     }
-    if(dirs<2||names.dump().size()>2500)return {};
+    const bool projected_project=listing.contains("historical_listing_excerpt")&&listing["historical_listing_excerpt"]==true&&
+        listing.contains("original_directory_count")&&listing["original_directory_count"].is_number_unsigned()&&
+        listing["original_directory_count"]>=2&&listing.contains("original_result_count")&&
+        listing["original_result_count"].is_number_unsigned()&&listing["original_directory_count"]<=listing["original_result_count"]&&
+        listing.contains("retained_result_count")&&listing["retained_result_count"]==listing["entries"].size()&&
+        listing.contains("omitted_result_count")&&listing["omitted_result_count"].is_number_unsigned()&&listing["omitted_result_count"]>0;
+    if((dirs<2&&!projected_project)||names.dump().size()>2500)return {};
     const auto offered=[&](const auto& name){
         return std::ranges::find_if(source.tools,[&](const auto& t){return t.name==name;});
     };
