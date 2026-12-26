@@ -109,6 +109,10 @@ std::string_view model_protocol_diagnostic(const ModelProtocolError& error) {
         {"Chat stream reported an error","chat_stream_error"},
         {"Chat provider truncated a tool call","chat_tool_truncated"},
         {"Chat provider rejected a tool call","chat_tool_invalid"},
+        {"Chat provider reported a request timeout","chat_upstream_timeout"},
+        {"Chat provider reported an unavailable service","chat_service_unavailable"},
+        {"Chat provider reported an upstream failure","chat_upstream_failure"},
+        {"Chat provider reported an output limit","chat_output_limit"},
         {"Chat provider reported a protocol error","chat_upstream_protocol_error"},
         {"Chat provider reported a rate limit","chat_rate_limit"},
         {"Chat provider reported insufficient quota","chat_quota_exhausted"},
@@ -265,6 +269,10 @@ struct ChatCompletionStream::Impl {
                 const auto& code=error.at("code");
                 if(code=="tool_call_truncated")throw ModelProtocolError("Chat provider truncated a tool call");
                 if(code=="invalid_tool_call")throw ModelProtocolError("Chat provider rejected a tool call");
+                if(code=="request_timeout")throw ModelProtocolError("Chat provider reported a request timeout");
+                if(code=="service_unavailable")throw ModelProtocolError("Chat provider reported an unavailable service");
+                if(code=="provider_error")throw ModelProtocolError("Chat provider reported an upstream failure");
+                if(code=="output_length_exceeded")throw ModelProtocolError("Chat provider reported an output limit");
                 if(code=="provider_protocol_error")throw ModelProtocolError("Chat provider reported a protocol error");
                 if(code=="insufficient_quota")throw ModelProtocolError("Chat provider reported insufficient quota");
                 if(code=="concurrency_limit_exceeded")throw ModelProtocolError("Chat provider reported a concurrency limit");
