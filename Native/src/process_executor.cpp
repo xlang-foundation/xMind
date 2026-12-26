@@ -327,12 +327,12 @@ std::string ProcessExecutor::execute_claimed(const std::string& id,const std::st
     try {
         OutputJournal output(store_,run,id,profile);OutputArtifactWriter artifact(store_,run,id);
         ProcessResult result;
-        try {result=ForegroundProcess::run(launch,cancel,[&](bool error,std::string_view bytes){artifact.append(error,bytes);output.append(error,bytes);},[&]{
+        try {result=ForegroundProcess::run(launch,cancel,[&](bool error,std::string_view bytes){artifact.append(error,bytes);output.append(error,bytes);},[&](bool root_exited){
             if(persistent||intentional_stop)return; // Background jobs have their own status API.
             // Job accounting verified a live process. This is not tool output.
             const auto at=std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();
-            store_.append_event(run,"process.status",Json{{"operation_id",id},{"state","running"},{"at_ms",at}}.dump()).get();
+            store_.append_event(run,"process.status",Json{{"operation_id",id},{"state",root_exited?"waiting_for_children":"running"},{"at_ms",at}}.dump()).get();
         });}
         catch(const ProcessBeforeDispatchError&){(void)artifact.finish(true);finish(OperationState::failed,R"({"reason":"process_not_dispatched"})");throw;}
         catch(const std::invalid_argument&){(void)artifact.finish(true);finish(OperationState::failed,R"({"reason":"invalid_process_before_dispatch"})");throw;}

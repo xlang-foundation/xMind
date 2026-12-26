@@ -60,6 +60,6 @@ public:
     // the job and reports effect uncertainty.
     static ProcessResult run(const ProcessConfiguration& configuration,
         std::stop_token cancel={},OutputObserver observer={},
-        std::function<void()> on_running={});
+        std::function<void(bool root_exited)> on_running={});
 };
 }

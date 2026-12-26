@@ -1349,6 +1349,9 @@ test('a fresh window restores the executing command clock without counting appro
    assert.doesNotMatch(row.textContent,/Process confirmed/);
    event('process.status',{state:'running',at_ms:65000});tick();
    assert.match(row.textContent,/Process confirmed running 35s ago/);
+   event('process.status',{state:'waiting_for_children',at_ms:66000});tick();
+   assert.match(row.textContent,/Command exited · Waiting for child processes/);
+   assert.doesNotMatch(row.textContent,/Process confirmed running/);
    const stream=doc.createElement('section');stream.dataset.operationId='op';
    doc.getElementById('process-streams').append(stream);
    event('process.output',{at_ms:70000});tick();

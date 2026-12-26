@@ -35,7 +35,10 @@ int wmain(int argc,wchar_t** argv){
             config.working_directory_id=ForegroundProcess::directory_identity(config.working_directory);
             config.arguments={helper.string()};
             config.timeout=4s;
-            const auto result=ForegroundProcess::run(config);
+            bool observed_exit=false;
+            const auto result=ForegroundProcess::run(config,{},{},[&](bool exited){observed_exit|=exited;});
+            if(expected==ProcessTermination::timed_out&&!observed_exit)
+                throw std::runtime_error("Exited root reported as live during descendant wait");
             if(result.termination!=expected||result.exit_code!=0)
                 throw std::runtime_error("Unexpected helper retirement for "+helper.string());
             // The OS can release the image mapping shortly after job exit.

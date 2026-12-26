@@ -559,7 +559,7 @@
         const timing=row.executingSince?'Executing '+seconds(time-row.executingSince):
           row.executionObserved?'Observed '+seconds(time-row.executionObserved):'';
         const quietLabel=silent>=15000?'No update for '+seconds(silent):'';
-        row.duration.textContent=[timing,row.commandLimit,row.progressLabel,row.lastCheck?'Process confirmed running '+seconds(time-row.lastCheck)+' ago':'',quietLabel].filter(Boolean).join(' · ');
+        row.duration.textContent=[timing,row.commandLimit,row.progressLabel,row.waitingForChildren?'Command exited · Waiting for child processes':row.lastCheck?'Process confirmed running '+seconds(time-row.lastCheck)+' ago':'',quietLabel].filter(Boolean).join(' · ');
         continue;
       }
       row.duration.textContent=seconds(time-row.started)+(silent>=15000 && row.card.dataset.phase==='working'?' · No update for '+seconds(silent):'');
@@ -1249,7 +1249,7 @@
       if(Number.isSafeInteger(event.seq))modelSequence=event.seq;
     }
     if(kind==='process.status'){
-      if(late||data.state!=='running'||!data.operation_id||!Number.isSafeInteger(data.at_ms))return;
+      if(late||!['running','waiting_for_children'].includes(data.state)||!data.operation_id||!Number.isSafeInteger(data.at_ms))return;
       const rows=[...activityRows.values()].filter(row=>row.scope===scope&&executingCommand(row)&&
         row.boundId===data.operation_id&&row.operationId===data.operation_id);
       if(rows.length!==1)return;
@@ -1258,6 +1258,7 @@
       recordCommandUpdate(row,data,now);
       if(row.commandUpdate!==data.at_ms)return;
       row.lastCheck=data.at_ms;
+      row.waitingForChildren=data.state==='waiting_for_children';
       lastUpdate=Math.max(lastUpdate||0,data.at_ms);
       syncActivity();
       return;
