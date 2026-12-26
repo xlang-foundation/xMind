@@ -134,6 +134,14 @@ int main(int argc,char** argv) {
                 require(options&&options->messages.back().content.find(R"(["search","sample-project","lookup"])")!=std::string::npos&&
                         options->messages.back().content.find(R"(["search","sample-project","open_file"])")==std::string::npos,
                         "Repeated member calls did not produce a distinct observed search candidate");
+                auto again=calls.messages.back();
+                again.tool_call_id="again";
+                calls.messages.push_back({MessageRole::assistant,"",{{"again","read_file",R"({"path":"sample-project/spec.cc","offset":1,"limit":40})"}}});
+                calls.messages.push_back(again);
+                Json fresh;
+                require(cantorserve::project_review(calls,cmake_profiles,nullptr,&fresh)&&
+                        fresh==Json::array({Json::array({"search","sample-project","lookup("})}),
+                        "Repeated source page did not isolate an untried call search");
             }
             for(const auto* id:{"miss1","miss2"}){
                 loop.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/tests","query":"some_target"})"}}});
