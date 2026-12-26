@@ -157,7 +157,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     std::optional<cantorserve::ReviewPage> review_page;
     bool pending_repair=false;
     ReviewStep step;
-    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu,&review_page,&pending_repair):std::nullopt;
+    auto review=process_request?project_review(request,review_programs,&step,&inspection_menu,&review_page,&pending_repair,mode==Exchange::text_document):std::nullopt;
     if(review&&mode==Exchange::text_stream&&request.prior_test_diagnostic.empty())
         review_dialogue(request,*review,review_programs,std::move(step));
     if(review){
@@ -177,15 +177,16 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     Json verification_profiles;
     if(review){
         wire=std::move(*review);
-        if(mode==Exchange::text_document&&!inspection_menu.is_null()){
+        const bool needs_hint=mode==Exchange::text_document&&!(review_page&&review_page->line_recovery);
+        if(needs_hint&&!inspection_menu.is_null()){
             wire->messages.back().content+="\nThe last selection was invalid. No tool ran. ";
             wire->messages.back().content+=inspection_menu.size()==1?
                 "The only listed inspection is 1. Return 1 alone to select it.":
                 "Return one listed number from 1 to "+std::to_string(inspection_menu.size())+" only.";
         }
-        else if(mode==Exchange::text_document&&review_page&&!review_page->correction().empty())
+        else if(needs_hint&&review_page&&!review_page->correction().empty())
             wire->messages.back().content+=review_page->correction();
-        else if(mode==Exchange::text_document){
+        else if(needs_hint){
             wire->messages.back().content+="\nNo action ran from the rejected reply. Return one flat JSON array. The first item must be an action name, never another array. "
                 "Print the array literally in the final answer. Do not invoke functions. If blocked, state why.";
         }
@@ -294,7 +295,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         text_mode && guard_build_proposal(offered));
     if(wire)display.guard_command(request,*wire);
     ModelCompletion result;
-    if(mode==Exchange::text_document||mode==Exchange::text_followup){
+    if(mode==Exchange::text_document||mode==Exchange::text_followup||
+       (mode==Exchange::text_stream&&config.complete_verification_reply&&document_retry_supported(config,original))){
         auto document=nlohmann::json::parse(body);
         document["stream"]=false;
         document.erase("stream_options");
@@ -400,6 +402,29 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     // The agent/tool layer must validate each argument against its schema and
     // authorize execution. This provider adapter never invokes a tool.
     return result;
+}
+// A failed verification needs an atomic next action. Avoid token-by-token
+// forwarding on this step, without retrying an uncertain request or effect.
+bool prefer_complete_verification_reply(const ChatProviderConfig& config,const ModelRequest& request){
+    if(config.document_after_empty_stream||!cantorserve::document_retry_supported(config,request)||
+       request.answer_only||request.recovery_read||!request.unfinished_file.empty())return false;
+    const auto& messages=request.messages;
+    for(auto i=messages.size();i>=2;i-=2){
+        const auto& result=messages[i-1];
+        const auto& prompt=messages[i-2];
+        if(result.role!=MessageRole::tool||prompt.role!=MessageRole::assistant||prompt.tool_calls.size()!=1)return false;
+        const auto& call=prompt.tool_calls.front();
+        if(call.id.empty()||call.id!=result.tool_call_id)return false;
+        if(i==messages.size()){
+            if(call.name!="run_process")return false;
+            const auto data=nlohmann::json::parse(result.content,nullptr,false);
+            if(!data.contains("termination")||data["termination"]!="exited"||!data.contains("exit_code")||
+               !data["exit_code"].is_number_integer()||data["exit_code"]==0||data.contains("error"))return false;
+        }else if(call.name=="edit_file"){
+            return cantorserve::confirmed_write(call.arguments_json,result.content);
+        }
+    }
+    return false;
 }
 bool supports_empty_stream_recovery(const ChatProviderConfig& config,const ModelRequest& request){
     return cantorserve::document_retry_supported(config,request);

@@ -81,6 +81,8 @@ struct ChatProviderConfig {
     std::function<void()> observe_stream_comment;
     std::function<bool()> first_output_expired;
     bool document_after_empty_stream=false;
+    // A first attempt with a complete response, not a correction or retry.
+    bool complete_verification_reply=false;
     std::optional<std::uint32_t> max_input_tokens() const {
         if(wire!=ProviderWire::chat_completions)return std::nullopt;
         const auto limit=model_input_limits.find(model);
@@ -118,6 +120,7 @@ std::string serialize_anthropic_request(const ChatProviderConfig& config,const M
 // Transport-backed provider adapter. Credentials remain caller/backend owned.
 // Available on Windows until other native transport implementations are added.
 bool supports_empty_stream_recovery(const ChatProviderConfig&,const ModelRequest&);
+bool prefer_complete_verification_reply(const ChatProviderConfig&,const ModelRequest&);
 ModelCompletion complete_chat(const ChatProviderConfig& config,const ModelRequest& request,
     const SecretBytes* bearer,ChatCompletionStream::Sink sink,std::stop_token cancel={});
 ModelCompletion complete_model(const ChatProviderConfig& config,const ModelRequest& request,

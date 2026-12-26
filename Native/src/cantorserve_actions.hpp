@@ -6274,6 +6274,15 @@ struct ReviewPage {
     Json navigation=nullptr;
     bool fragment_repair=false;
     std::uint64_t first_line=0;
+    bool line_recovery=false;
+    std::string recovery_instructions(){
+        if(!fragment_repair||!first_line||content.empty())throw IncompleteAction("Invalid review choice");
+        line_recovery=true;
+        return "\nNo action ran. Switch to numbered line replacement. Return only [\"lines\",[number,\"complete new line\"],...] with one to eight changed rows in ascending order. "
+               "Use only numbered rows of the current source. Omit indentation and old text. Existing indentation is preserved. "
+               "No unchanged rows, deletions, comments or extra arrays. Keep unrelated behavior and tests intact. "
+               "For more evidence use [\"read\",file,firstLine] or [\"search\",path,literal]. If blocked, return BLOCKED and the reason.";
+    }
     Json fragment_edit(const Json& action) const {
         const IncompleteAction invalid("Invalid review choice");
         if(!fragment_repair||!first_line||action.size()<2||action.size()>9)throw invalid;
@@ -6283,14 +6292,11 @@ struct ReviewPage {
         std::size_t pos=0;
         for(std::size_t i=1;i<action.size();++i){
             const auto& item=action[i];
-            if(!item.is_array()||item.size()!=3||!item[0].is_number_unsigned()||
-               !item[1].is_string()||!item[2].is_string())throw invalid;
+            if(!item.is_array()||item.size()!=(line_recovery?2u:3u)||!item[0].is_number_unsigned()||
+               !item[1].is_string()||!item.back().is_string())throw invalid;
             const auto number=item[0].get<std::uint64_t>();
-            const auto& old=item[1].get_ref<const std::string&>();
-            const auto& next=item[2].get_ref<const std::string&>();
-            if(number<row||old==next||old.find_first_not_of(" \t")==old.npos||
-               old.find_first_of("\r\n")!=old.npos||old.find('\0')!=old.npos||
-               next.find('\0')!=next.npos||next.size()>4096)throw invalid;
+            std::string_view next=item.back().get_ref<const std::string&>();
+            if(number<row||next.find('\0')!=next.npos||next.size()>4096)throw invalid;
             while(row<number){
                 const auto split=content.find('\n',pos);
                 if(split==content.npos)throw invalid;
@@ -6300,6 +6306,16 @@ struct ReviewPage {
             auto stop=content.find_first_of("\r\n",pos);
             if(stop==content.npos)stop=content.size();
             const auto line=std::string_view(content).substr(pos,stop-pos);
+            std::string_view old=item[1].get_ref<const std::string&>();
+            if(line_recovery){
+                const auto indent=line.find_first_not_of(" \t");
+                if(indent==line.npos||next.empty()||next.find_first_of(" \t\r\n")==0||
+                   next.find_first_of("\r\n")!=next.npos)throw invalid;
+                old=line.substr(indent);
+                if(old.substr(0,old.find_last_not_of(" \t")+1)==next.substr(0,next.find_last_not_of(" \t")+1))throw invalid;
+            }
+            if(old==next||old.find_first_not_of(" \t")==old.npos||
+               old.find_first_of("\r\n")!=old.npos||old.find('\0')!=old.npos)throw invalid;
             const auto at=line.find(old);
             if(at==line.npos||at!=line.rfind(old))throw invalid;
             if(begin==content.npos)begin=pos;
@@ -6331,6 +6347,14 @@ struct ReviewPage {
     void resolve_proposal(ModelCompletion& result) const {
         if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty())return;
         const auto first=result.content.find_first_not_of(" \t\r\n");
+        if(line_recovery){
+            const auto choice=Json::parse(result.content,nullptr,false);
+            if(first!=std::string::npos&&result.content.compare(first,8,"BLOCKED ")==0)return;
+            if(!choice.is_array()||choice.empty())throw IncompleteAction("Invalid review choice");
+            if(choice.front()=="lines")result.content=fragment_edit(choice).dump();
+            else if(choice.front()!="read"&&choice.front()!="search")throw IncompleteAction("Invalid review choice");
+            return;
+        }
         if(first!=std::string::npos&&result.content.compare(first,5,"EDIT ")==0&&
            (result.content.find("\nOLD\n```")!=std::string::npos||result.content.find("\nNEW\n```")!=std::string::npos)&&
            content.find("```")==content.npos){
@@ -6373,7 +6397,7 @@ struct ReviewPage {
     }
 };
 inline std::optional<ModelRequest> project_review(const ModelRequest& source,Json& programs,ReviewStep* delta=nullptr,Json* menu=nullptr,
-                                                   std::optional<ReviewPage>* focused_page=nullptr,bool* pending_repair=nullptr){
+                                                   std::optional<ReviewPage>* focused_page=nullptr,bool* pending_repair=nullptr,bool recover_rows=false){
     if(pending_repair)*pending_repair=false;
     if(focused_page)focused_page->reset();
     if(menu)*menu=nullptr;
@@ -6599,7 +6623,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         const auto at=before.find(old);
                         if(!old.empty()&&at!=before.npos&&at==before.rfind(old)&&!numbered_excerpt(prior,before).empty()){
                             const auto line=prior["offset"].get<std::uint64_t>()+std::count(before.begin(),before.begin()+at,'\n');
-                            revisit=Json::array({"read",prior["path"],line>8?line-8:1});
+                            revisit=Json::array({"read",prior["path"],line>20?line-20:1});
                             saved_fragment=change["new_text"].get<std::string>();
                         }
                     }
@@ -6810,7 +6834,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 ". If a different failure needs investigation, choose [\"search\",path,literal] instead. Preserve tests. "
                 "If blocked, return BLOCKED and the reason. No function calls.";
             return review;
-        }else if(history.size()==checkpoint+2&&history.back().action.starts_with("read_file ")&&
+        }else if(history.size()>checkpoint+1&&history.back().action.starts_with("read_file ")&&
                  latest.contains("path")&&latest["path"]==revisit[1]&&latest.contains("offset")&&latest["offset"]==revisit[2]&&
                  latest.contains("content")&&latest["content"].is_string()&&!saved_fragment.empty()){
             const auto& current=latest["content"].get_ref<const std::string&>();
@@ -6823,8 +6847,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     "\nFailed verification: "+history[checkpoint].detail+
                     "\nFresh source "+latest["path"].dump()+":\n"+numbered+
                     "\nEnd of source. Check operations in execution order. Which one first processes the failing input? "
-                    "If the change was ineffective, remove it while correcting the underlying cause. Preserve tests and unrelated behavior. "
-                    "Return one JSON array [\"replace\",[line,\"old fragment\",\"new fragment\"],...] using up to eight numbered rows in ascending order, "
+                    "If the change was ineffective, remove it while correcting the underlying cause. Preserve tests and unrelated behavior.";
+                if(recover_rows&&focused_page)text+=focused_page->value().recovery_instructions();
+                else text+=" Return one JSON array [\"replace\",[line,\"old fragment\",\"new fragment\"],...] using up to eight numbered rows in ascending order, "
                     "one unique exact fragment per row. If more evidence is needed, return [\"read\",file,firstLine] or [\"search\",path,literal]. "
                     "Do not claim success before rebuilding and retesting. If blocked, return BLOCKED with the reason.";
                 return review;
@@ -6889,8 +6914,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         "\nEnd of source. Failed command (untrusted): "+history[checkpoint].detail+
                         caller_reference(body,target,first)+
                         "\nFocus on the result of "+Json(target).dump()+" and the operations that consume it. Compare the actual representation returned with what each receiving API expects by default on the failing platform. "
-                        "Fix the earliest failing boundary and any equivalent uses in this caller together. Preserve unrelated behavior, platform branches and tests. "
-                        "Return one JSON array only. For one change: [\"replace\",line,\"old fragment\",\"new fragment\"]. "
+                        "Fix the earliest failing boundary and any equivalent uses in this caller together. Preserve unrelated behavior, platform branches and tests.";
+                    if(recover_rows&&focused_page)text+=focused_page->value().recovery_instructions();
+                    else text+=" Return one JSON array only. For one change: [\"replace\",line,\"old fragment\",\"new fragment\"]. "
                         "For multiple changes group the triples in one array, for example [\"replace\",[10,\"x + 1\",\"x + 2\"],[12,\"y + 1\",\"y + 2\"]]. "
                         "Use actual numbered caller lines, in order, up to eight. Copy only each changed expression, matching once on its line. "
                         "Skip unchanged lines entirely. No comments, disabled code, Markdown or explanations. Tests still need to run."
@@ -7103,6 +7129,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     // When a model reads the same partial page again or loses its edit
     // hypothesis, surface a real continuation instead of another copy of
     // that page. Never advance across a command, write, or user message.
+    Json continuation;
     if(failed_check&&(repeated||history.back().action.starts_with("DENIED edit_file "))){
         for(auto i=history.size();i>checkpoint;){
             const auto& item=history[--i];
@@ -7124,6 +7151,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(seen_page.contains("path")&&seen_page["path"]==next[1]&&
                    seen_page.contains("offset")&&seen_page["offset"]==next[2]){visited=true;break;}
             }
+            if(!visited&&repeated)continuation=next;
             if(!visited)text+="\nThe code continues beyond the inspected page. To check adjacent definitions and consumers, use "+next.dump()+".";
             break;
         }
@@ -7231,7 +7259,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             registration_miss=scope==folder+"/tests"||scope==folder+"/test"||scope==folder+"/spec";
         }
     }
-    if(failed_check&&(registration_miss||!callers.empty()||!filename_step.is_null()||!found_reads.empty()||(test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&intersection))))){
+    if(failed_check&&(registration_miss||!callers.empty()||!filename_step.is_null()||!found_reads.empty()||(test_page&&!edited&&!call_choices.empty())||linked_call||!consumers.empty()||(repeated&&(repeated_search||!call_choices.empty()||(repeated_read&&(intersection||!continuation.is_null()||(failed_original_suite&&!revisit.is_null()))))))){
         Json choices=Json::array();
         const auto offer=[&](const Json& choice){
             if(choice.is_null()||choices.size()>=4||std::ranges::find(choices,choice)!=choices.end())return;
@@ -7257,6 +7285,10 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }
             choices.push_back(choice);
         };
+        if(repeated){
+            if(failed_original_suite&&!denied_edit)offer(revisit);
+            offer(continuation);
+        }
         for(const auto& choice:callers)offer(choice);
         offer(filename_step);
         for(const auto& choice:found_reads)offer(choice);

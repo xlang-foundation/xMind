@@ -134,22 +134,45 @@ int main(int argc,char** argv) {
                             "Pre-edit failure still blocked the requested rebuild or lost pending suite");
                     saved.messages.push_back({MessageRole::assistant,"",{{"retry","run_process",R"({"profile":"cmake","arguments":["--build","sample-project/build"]})"}}});
                     saved.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"retry"});
+                    ChatProviderConfig route;
+                    route.endpoint="https://serve.cantorai.com/v1/chat/completions";
+                    route.model="gpt-oss-120b-4080x2";
+                    route.tools=Capability::supported;
+                    require(prefer_complete_verification_reply(route,saved)&&!prefer_complete_verification_reply(route,repair),
+                            "Atomic transport must distinguish post-edit failure from baseline");
+                    auto unrelated=saved;
+                    unrelated.messages.back().content=R"({"exit_code":0,"termination":"exited"})";
+                    require(!prefer_complete_verification_reply(route,unrelated),"Successful command switched response transport");
+                    unrelated=saved;
+                    unrelated.messages.back().tool_call_id="different";
+                    require(!prefer_complete_verification_reply(route,unrelated),"Unmatched failure changed transport");
+                    route.document_after_empty_stream=true;
+                    require(!prefer_complete_verification_reply(route,saved),"Verification replaced an active recovery");
+                    route.document_after_empty_stream=false;
+                    route.endpoint="https://example.invalid/v1/chat/completions";
+                    require(!prefer_complete_verification_reply(route,saved),"Unsupported provider changed transport");
                     next=cantorserve::project_review(saved,ids,nullptr,nullptr,nullptr,&due);
                     require(next&&due&&next->messages.back().content.find("failure predates the saved edit")==std::string::npos&&
                             next->messages.back().content.find("after a failed check")!=std::string::npos,
                             "A fresh build failure did not restore diagnosis");
                     saved.messages[saved.messages.size()-2].tool_calls.front().arguments_json=Json{{"profile","ctest"},{"arguments",suite}}.dump();
                     next=cantorserve::project_review(saved,ids);
-                    require(next&&next->messages.back().content.find(R"(["read","sample-project/lib.cpp",23])")!=std::string::npos&&
+                    require(next&&next->messages.back().content.find(R"(["read","sample-project/lib.cpp",11])")!=std::string::npos&&
                             next->messages.back().content.find("trace its registration")==std::string::npos&&
                             next->messages.back().content.find("Same suite after that change")!=std::string::npos,
                             "Missing fresh source suggestion after a failed repair");
-                    page("refresh",23,"after");
+                    page("loop-a",1,"earlier");
+                    page("loop-b",1,"earlier");
+                    Json recovery_choices;
+                    next=cantorserve::project_review(saved,ids,nullptr,&recovery_choices);
+                    require(next&&recovery_choices==Json::array({Json::array({"read","sample-project/lib.cpp",11})}),
+                            "Repeated inspection did not switch to the unvisited repair location");
+                    page("refresh",11,"after");
                     std::optional<cantorserve::ReviewPage> refreshed;
                     next=cantorserve::project_review(saved,ids,nullptr,nullptr,&refreshed);
-                    require(next&&refreshed&&refreshed->fragment_repair&&refreshed->content=="after"&&refreshed->first_line==23,
+                    require(next&&refreshed&&refreshed->fragment_repair&&refreshed->content=="after"&&refreshed->first_line==11,
                             "Fresh repair read did not restore bounded edit review");
-                    saved.messages.back().content=R"({"path":"sample-project/lib.cpp","offset":23,"lines_read":1,"content":"different"})";
+                    saved.messages.back().content=R"({"path":"sample-project/lib.cpp","offset":11,"lines_read":1,"content":"different"})";
                     refreshed.reset();
                     next=cantorserve::project_review(saved,ids,nullptr,nullptr,&refreshed);
                     require(next&&!refreshed,"Stale edit location enabled a new repair");
@@ -551,6 +574,33 @@ int main(int argc,char** argv) {
                         require(change[2]=="  a = 1;\r\n  // middle\r\n  b = 2;"&&
                                 change[3]=="  a = 4;\r\n  // middle\r\n  b = 3;",
                                 "Fragment edit changed indentation, intervening text or line endings");
+                        auto retry=crlf;
+                        retry.recovery_instructions();
+                        ModelCompletion lines{R"(["lines",[30,"a = 4;"],[32,"b = 3;"]])","","stop"};
+                        retry.resolve_proposal(lines);
+                        require(Json::parse(lines.content)==change,"Line recovery did not preserve the exact edit contract");
+                        for(const auto* bad:{R"(["lines",[30,"a = 1;"]])",R"(["lines",[29,"outside"]])",
+                                R"(["lines",[30,"a"],[30,"b"]])",R"(["lines",[31,"a\nb"]])",R"(["lines",[30,""]])",
+                                R"(["process","cmake","--build"])",R"(["edit","x","y","z"])",R"(["lines",[30," x"]])"}){
+                            ModelCompletion attempt{bad,"","stop"};
+                            bool rejected=false;
+                            try{retry.resolve_proposal(attempt);}catch(const cantorserve::IncompleteAction&){rejected=true;}
+                            require(rejected,"Recovery accepted an invalid row or a different effect");
+                        }
+                        std::optional<cantorserve::ReviewPage> alternate;
+                        auto alternate_request=cantorserve::project_review(wide,ids,nullptr,nullptr,&alternate,nullptr,true);
+                        require(alternate_request&&alternate&&alternate->line_recovery&&
+                                alternate_request->messages.back().content.find("numbered line replacement")!=std::string::npos&&
+                                alternate_request->messages.back().content.find("old fragment")==std::string::npos,
+                                "Recovery offered competing edit formats");
+                        ModelCompletion proposed{R"act(["lines",[276,"emit(value);"]])act","","stop"};
+                        alternate->resolve_proposal(proposed);
+                        cantorserve::review_proposal(proposed,ids);
+                        cantorserve::decode_action(proposed,wide,"recovery");
+                        alternate->check(proposed);
+                        require(proposed.tool_calls.size()==1&&proposed.tool_calls.front().name=="edit_file"&&
+                                Json::parse(proposed.tool_calls.front().arguments_json)==Json{{"path",alternate->path},{"old_text","use(value);"},{"new_text","emit(value);"}},
+                                "Recovery did not produce the normal scoped edit proposal");
                     }
                     require(fragments(R"(["replace",275,"consume","read"])")==fragments(R"(["replace",[275,"consume","read"]])"),
                             "Single fragment did not follow the grouped validation path");

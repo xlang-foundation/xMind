@@ -109,7 +109,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
     const ModelRequest& offered=projected?*projected:request;
-    const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(selected.document_after_empty_stream?"document:"+bytes:bytes)};check();store_.claim_agent_worker_model(claim).get();
+    selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
+    const bool complete_reply=selected.document_after_empty_stream||selected.complete_verification_reply;
+    const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(complete_reply?"document:"+bytes:bytes)};check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
     bool visible_output=false;
@@ -129,7 +131,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             store_.append_event(lease_.owner_run_id,"agent.model_call_limits",
                 Json{{"attempt_id",attempt},{"remaining_ms",remaining.count()},{"run_ms",wall},
                      {"deadline_ms",selected.deadline.count()},{"idle_ms",selected.idle_timeout.count()},
-                     {"response_format",selected.document_after_empty_stream?"json":"stream"}}.dump()).get();
+                     {"response_format",complete_reply?"json":"stream"}}.dump()).get();
             check();
         }
         independent_request_deadline=selected.deadline<remaining;
