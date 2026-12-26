@@ -475,7 +475,9 @@ int main(int argc,char** argv) {
                     require(seen&&focus_view&&focus_view->content.find("auto value = consume();\nuse(value);")!=std::string::npos&&
                             focus_view->content.find("unrelated")==std::string::npos&&
                             seen->messages.back().content.find("unrelated tail")==std::string::npos&&
-                            seen->messages.back().content.find("line 269:")!=std::string::npos,
+                            seen->messages.back().content.find("Preceding context (read only):\ncontext\n")!=std::string::npos&&
+                            focus_view->content.find("context")==std::string::npos&&
+                            seen->messages.back().content.find("line 275:")!=std::string::npos,
                             "Caller review did not center the observed use or bound editable text");
                     require(seen->messages.back().content.find("275 | auto value = consume();")!=std::string::npos&&
                             seen->messages.back().content.find("exit_code")!=std::string::npos,
