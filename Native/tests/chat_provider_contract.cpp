@@ -111,6 +111,25 @@ int main(int argc,char** argv) {
                 catch(const cantorserve::IncompleteAction&){rejected=true;}
                 require(rejected,"Unsupported success accepted after a failed test");
                 cantorserve::check_pending_repair(ModelCompletion{"BLOCKED Missing dependency.","","stop"},pending());
+                {
+                    auto saved=repair;
+                    const Json change={{"path","sample-project/lib.cpp"},{"old_text","before"},{"new_text","after"}};
+                    const Json receipt={{"path",change["path"]},{"content_sha256",std::string(64,'a')},{"operation_id","saved"}};
+                    saved.messages.push_back({MessageRole::assistant,"",{{"save","edit_file",change.dump()}}});
+                    saved.messages.push_back({MessageRole::tool,receipt.dump(),{},"save"});
+                    Json ids;
+                    bool due=false;
+                    auto next=cantorserve::project_review(saved,ids,nullptr,nullptr,nullptr,&due);
+                    require(next&&due&&next->messages.back().content.find("failure predates the saved edit")!=std::string::npos&&
+                            next->messages.back().content.find("Diagnose it before another build")==std::string::npos,
+                            "Pre-edit failure still blocked the requested rebuild or lost pending suite");
+                    saved.messages.push_back({MessageRole::assistant,"",{{"retry","run_process",R"({"profile":"cmake","arguments":["--build","sample-project/build"]})"}}});
+                    saved.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"retry"});
+                    next=cantorserve::project_review(saved,ids,nullptr,nullptr,nullptr,&due);
+                    require(next&&due&&next->messages.back().content.find("failure predates the saved edit")==std::string::npos&&
+                            next->messages.back().content.find("after a failed check")!=std::string::npos,
+                            "A fresh build failure did not restore diagnosis");
+                }
                 record("build-ok","cmake",Json::array({"--build","sample-project/build"}),0,0);
                 require(pending(),"Compilation alone cleared failed tests");
                 record("filtered","ctest",Json::array({"-R","single"}),0,1);

@@ -6384,6 +6384,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     struct Observation { std::string action,detail; bool inspection; };
     std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
+    std::size_t last_save=0;
     bool test_pending=false;
     Json failed_suite;
     std::uint64_t failed_total=0;
@@ -6540,7 +6541,15 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }
             if(call.name=="edit_file"&&!confirmed_write(call.arguments_json,value))return {};
             if(call.name=="run_process"&&(!data.contains("termination")||data["termination"]!="exited"))return {};
-            if(call.name=="edit_file"){edited=true;verified=false;stage=CMakeStage::unknown;}
+            if(call.name=="edit_file"){
+                // A confirmed save supersedes the diagnosis prompt, not the
+                // obligation to verify the originally failing suite.
+                last_save=history.size()+1;
+                edited=true;
+                failed_check=false;
+                verified=false;
+                stage=CMakeStage::unknown;
+            }
             if(call.name=="run_process"&&data.contains("exit_code")){
                 failed_check=data["exit_code"]!=0;
                 if(failed_check)checkpoint=history.size();
@@ -6675,7 +6684,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     for(std::size_t index=0;index<history.size();++index){
         const auto& item=history[index];
         if(item.action.empty())continue;
-        if(failed_check&&index<checkpoint&&item.inspection)continue;
+        if(item.inspection&&(index<last_save||(failed_check&&index<checkpoint)))continue;
         if(failed_check&&item.action.starts_with("search_files ")&&item.detail.starts_with("[]")){
             const auto args=Json::parse(item.action.substr(13),nullptr,false);
             if(args.contains("path")&&args.contains("query")){
@@ -6952,6 +6961,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                          "Do not propose the denied source span again. Inspect a different implementation or report BLOCKED.";
     if(!failed_check&&!edited)text+="\nWork is pending. Return one flat JSON action array, never a list of arrays or a set of instructions for the user. "
         "Use the available process action for requested verification. If blocked, explain the concrete blocker.";
+    if(edited&&!verified&&!failed_check&&test_pending)
+        text+="\nThe failure predates the saved edit. If requested and permitted, rebuild now using a successful build command from the observations when applicable. Then request the full failing suite again. Do not treat pre-edit results as evidence about the change.";
     if(stage==CMakeStage::configured)text+="\nThe last successful command only configured CMake. If a build was requested, next use cmake --build on the configured directory before testing.";
     if(stage==CMakeStage::built)text+="\nCompilation succeeded. For requested CTest verification use ctest --test-dir on the build directory with -C for the configuration and --output-on-failure. CTest -S runs dashboard scripts.";
     if(verified&&!test_pending&&stage==CMakeStage::unknown)text+="\nIf every requested check has passed since the last edit, summarize the verified outcome as plain text.";
