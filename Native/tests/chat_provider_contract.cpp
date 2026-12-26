@@ -477,13 +477,40 @@ int main(int argc,char** argv) {
                             seen->messages.back().content.find("unrelated tail")==std::string::npos&&
                             seen->messages.back().content.find("line 269:")!=std::string::npos,
                             "Caller review did not center the observed use or bound editable text");
-                    require(seen->messages.back().content.find("EDIT sample-project/src/two.cpp\nOLD\n")!=std::string::npos&&
+                    require(seen->messages.back().content.find("275 | auto value = consume();")!=std::string::npos&&
                             seen->messages.back().content.find("exit_code")!=std::string::npos,
                             "Failed caller review lost the repair contract");
-                    require(focus_view->correction().find("END_EDIT")!=std::string::npos&&
-                            focus_view->correction().find("JSON")==std::string::npos&&
+                    require(focus_view->correction().find("JSON replace")!=std::string::npos&&
+                            focus_view->correction().find("END_EDIT")==std::string::npos&&
                             trace_page->correction().find("Reply with 1")!=std::string::npos,
                             "Corrective reply contradicted the offered response format");
+                    const auto fragments=[&](const std::string& text){
+                        ModelCompletion edit{text,"","stop"};
+                        focus_view->resolve_proposal(edit);
+                        cantorserve::review_proposal(edit,ids);
+                        cantorserve::decode_action(edit,wide,"draft");
+                        focus_view->check(edit);
+                        return Json::parse(edit.tool_calls.at(0).arguments_json);
+                    };
+                    {
+                        const cantorserve::ReviewPage crlf{"demo.cc","  a = 1;\r\n  // middle\r\n  b = 2;\r\n",nullptr,true,30};
+                        auto change=crlf.fragment_edit(Json::parse(R"(["replace",[30,"1","4"],[32,"2","3"]])"));
+                        require(change[2]=="  a = 1;\r\n  // middle\r\n  b = 2;"&&
+                                change[3]=="  a = 4;\r\n  // middle\r\n  b = 3;",
+                                "Fragment edit changed indentation, intervening text or line endings");
+                    }
+                    auto exact=fragments(R"act(["replace",[275,"consume()","normalize(consume())"],[276,"use","emit"]])act");
+                    require(exact==Json{{"path","sample-project/src/two.cpp"},{"old_text","auto value = consume();\nuse(value);"},
+                                        {"new_text","auto value = normalize(consume());\nemit(value);"}},
+                            "Fragment edit did not preserve surrounding text");
+                    for(auto bad:{R"(["replace",[274,"consume","read"]])",R"(["replace",[270,"context","x"]])",
+                                  R"(["replace",[275,"value","v"],[275,"consume","read"]])",
+                                  R"(["replace",[275,"value","v"],[999,"use","emit"]])",
+                                  R"(["replace",[275,"value","value"]])",R"(["replace",[275,"","oops"]])"}){
+                        bool rejected=false;
+                        try{(void)fragments(bad);}catch(const cantorserve::IncompleteAction&){rejected=true;}
+                        require(rejected,"Invalid fragment proposal accepted");
+                    }
                     ModelCompletion draft{"EDIT sample-project/src/two.cpp\nOLD\nauto value = consume();\nNEW\nauto value = normalize(consume());\nEND_EDIT","","stop"};
                     cantorserve::review_proposal(draft,ids);
                     cantorserve::decode_action(draft,wide,"draft");
@@ -521,7 +548,7 @@ int main(int argc,char** argv) {
                         refresh.messages.push_back({MessageRole::assistant,"",{{"fresh","read_file",R"({"path":"sample-project/tests/input.cc","offset":1,"limit":40})"}}});
                         refresh.messages.push_back({MessageRole::tool,receipt,{},"fresh"});
                         auto resumed=cantorserve::project_review(refresh,ids,nullptr,nullptr,&focus_view);
-                        require(resumed&&focus_view&&focus_view->literal_repair&&
+                        require(resumed&&focus_view&&focus_view->fragment_repair&&
                                 focus_view->path=="sample-project/src/two.cpp"&&
                                 resumed->messages.back().content.find("unchanged")!=std::string::npos,
                                 "Repeated test read discarded the pending caller review");
@@ -532,7 +559,7 @@ int main(int argc,char** argv) {
                     }
                     wide.messages.front().content="Inspect the code in sample-project.";
                     seen=cantorserve::project_review(wide,ids);
-                    require(seen&&seen->messages.back().content.find("END_EDIT")==std::string::npos,
+                    require(seen&&seen->messages.back().content.find("Only numbered caller lines")==std::string::npos,
                             "Inspection-only request was routed to a repair draft");
                 }
                 auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
