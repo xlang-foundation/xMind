@@ -134,6 +134,33 @@ int main(int argc,char** argv) {
                             "Pre-edit failure still blocked the requested rebuild or lost pending suite");
                     saved.messages.push_back({MessageRole::assistant,"",{{"retry","run_process",R"({"profile":"cmake","arguments":["--build","sample-project/build"]})"}}});
                     saved.messages.push_back({MessageRole::tool,R"({"exit_code":1,"termination":"exited"})",{},"retry"});
+                    {
+                        auto stages=saved;
+                        stages.tools.back().input_schema_json=R"({"properties":{"profile":{"enum":["cmake","ctest"]}}})";
+                        stages.messages.resize(3);
+                        const auto add_process=[&](std::string id,Json command,int code){
+                            stages.messages.push_back({MessageRole::assistant,"",{{id,"run_process",command.dump()}}});
+                            stages.messages.push_back({MessageRole::tool,Json{{"termination","exited"},{"exit_code",code}}.dump(),{},id});
+                        };
+                        const Json compile={{"profile","cmake"},{"arguments",{"--build","sample-project/bin","--config","Debug"}}};
+                        const Json tests={{"profile","ctest"},{"arguments",{"--test-dir","sample-project/bin","-C","Debug","--output-on-failure"}}};
+                        add_process("compile",compile,0);
+                        add_process("suite",tests,8);
+                        stages.messages.insert(stages.messages.end(),saved.messages.end()-4,saved.messages.end()-2);
+                        auto stage=cantorserve::project_review(stages,ids);
+                        require(stage&&stage->messages.back().content.find(R"(["process","cmake","--build","sample-project/bin","--config","Debug"])")!=std::string::npos,
+                                "Post-edit review lost the observed build");
+                        add_process("new-build",compile,0);
+                        stage=cantorserve::project_review(stages,ids);
+                        require(stage&&stage->messages.back().content.find(R"(["process","ctest","--test-dir","sample-project/bin","-C","Debug","--output-on-failure"])")!=std::string::npos,
+                                "Post-build review lost the failing suite");
+                        auto mismatch=compile;
+                        mismatch["arguments"][3]="Release";
+                        add_process("other-build",mismatch,0);
+                        stage=cantorserve::project_review(stages,ids);
+                        require(stage&&stage->messages.back().content.find("Verification pending.")==std::string::npos,
+                                "A mismatched configuration suggested stale verification");
+                    }
                     ChatProviderConfig route;
                     route.endpoint="https://serve.cantorai.com/v1/chat/completions";
                     route.model="gpt-oss-120b-4080x2";

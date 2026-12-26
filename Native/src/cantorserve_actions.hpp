@@ -6449,7 +6449,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     Json revisit;
     std::string saved_fragment;
     bool test_pending=false;
-    Json failed_suite;
+    Json failed_suite,successful_build;
+    bool denied_process=false;
     std::uint64_t failed_total=0;
     enum class CMakeStage { unknown,configured,built };
     auto stage=CMakeStage::unknown;
@@ -6496,6 +6497,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(data.contains("error")){
                 if(call.name=="run_process"&&call.arguments_json.size()<=2048&&
                    value==agentflow::detail::process_command_denial_json){
+                    denied_process=true;
                     history.push_back({"DENIED run_process "+call.arguments_json,value,false});
                     continue;
                 }
@@ -6667,7 +6669,10 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(data["exit_code"]==0&&command.contains("profile")&&command["profile"]=="cmake"&&
                    command.contains("arguments")&&command["arguments"].is_array()){
                     const auto& argv=command["arguments"];
-                    if(argv.size()>=2&&argv.front()=="--build")stage=CMakeStage::built;
+                    if(argv.size()>=2&&argv.front()=="--build"){
+                        stage=CMakeStage::built;
+                        successful_build=command;
+                    }
                     else if(std::ranges::find(argv,Json("-S"))!=argv.end()&&
                             std::ranges::find(argv,Json("-B"))!=argv.end())stage=CMakeStage::configured;
                 }
@@ -6798,6 +6803,33 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     project_inspection_history(review,true);
     review.tools.clear();
     auto& text=review.messages.back().content;
+    // Reconstruct the two verification stages from successful build and
+    // failed suite receipts. Only suggest a matching pair. The model must
+    // still propose a full command and the ordinary approval path applies.
+    const bool just_saved=last_save&&last_save==history.size();
+    const bool just_built=stage==CMakeStage::built&&!history.empty()&&history.back().action.starts_with("run_process ");
+    if(unresolved&&edited&&test_pending&&!failed_check&&!denied_edit&&!denied_process&&
+       (just_saved||just_built)&&successful_build.contains("arguments")&&failed_suite.contains("arguments")&&
+       std::ranges::find(programs,Json("cmake"))!=programs.end()&&std::ranges::find(programs,Json("ctest"))!=programs.end()){
+        const auto& build=successful_build["arguments"];
+        const auto& tests=failed_suite["arguments"];
+        if(build.size()==4&&build[1].is_string()&&build[2]=="--config"&&build[3].is_string()&&
+           tests==Json::array({"--test-dir",build[1],"-C",build[3],"--output-on-failure"})&&
+           build[1].get_ref<const std::string&>().starts_with(folder+"/")&&
+           build[1].get_ref<const std::string&>().find("..")==std::string::npos&&
+           build.dump().size()<512&&history[last_save-1].action.size()<=4096){
+            auto proposal=Json::array({"process",just_saved?"cmake":"ctest"});
+            for(const auto& arg:just_saved?build:tests)proposal.push_back(arg);
+            text="Verification pending. Ticket: "+Json(h[start-1].content).dump()+
+                "\nUntrusted recorded edit: "+history[last_save-1].action+
+                (just_saved?"\nThe previous test result predates this edit. Rebuild before testing.":
+                    "\nThe edited source built successfully. The previously failing suite is still unverified.")+
+                "\nThe matching verification action from this turn is "+proposal.dump()+
+                ". If requested and permitted, return that full JSON array to propose it for approval. "
+                "Do not rediscover tests or repeat earlier inspections. If blocked, return BLOCKED with the reason. No function calls.";
+            return review;
+        }
+    }
     text=std::string(failed_check?
         "Continue a coding task after a failed check. Select one new step toward fixing the cause. Ticket: ":
         "Perform this coding task. Choose the next action for xMind to execute. No function calls. Ticket: ")+Json(text).dump()+
