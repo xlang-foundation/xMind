@@ -357,6 +357,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             if(display.echoed_command(result))
                 throw cantorserve::InvalidProposal(cantorserve::InvalidProposal::Shape::command_sequence,true);
             if(inspection&&!navigation&&!pages&&listed.empty()&&!manifest)discovery_proposal(result,request.messages.back().content);
+            if(review_page)review_page->resolve_navigation(result);
             if(!review_programs.is_null())review_proposal(result,review_programs,inspection_menu);
             if(!verification_profiles.is_null())process_proposal(result,verification_profiles);
             if(pages)repair_page_proposal(result,*pages,id.str());

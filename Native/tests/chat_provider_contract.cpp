@@ -357,6 +357,21 @@ int main(int argc,char** argv) {
                     linked.messages.push_back({MessageRole::assistant,"",{{id,"search_files",args.dump()}}});
                     linked.messages.push_back({MessageRole::tool,R"hit({"matches":[{"path":"sample-project/src/one.cpp","line":12,"text":"load_data(v)"},{"path":"sample-project/src/two.cpp","line":70,"text":"return normalize(load_data(v));"}]})hit",{},id});
                 };
+                {
+                    auto near=cmake_project;
+                    near.messages.back().content=R"({"exit_code":1,"termination":"exited","stdout":"unexpected encoding","stderr":""})";
+                    near.messages.push_back({MessageRole::assistant,"",{{"lookup","search_files",R"args({"path":"sample-project/src","query":"load_data(","limit":12,"case_sensitive":false})args"}}});
+                    near.messages.push_back({MessageRole::tool,R"hit({"matches":[{"path":"sample-project/src/example.cpp","line":31,"text":"auto tmp = load_data(v);"},{"path":"sample-project/src/example.cpp","line":70,"text":"return normalize(load_data(v));"}]})hit",{},"lookup"});
+                    Json ids,options;
+                    auto selected=cantorserve::project_review(near,ids,nullptr,&options);
+                    require(selected&&options.is_array()&&!options.empty()&&
+                            options.front()==Json::array({"read","sample-project/src/example.cpp",30,80})&&
+                            selected->messages.back().content.find("1. "+options.front().dump()+" (untrusted line 70:")!=std::string::npos&&
+                            selected->messages.back().content.find("untrusted line 31")==std::string::npos,
+                            "Earlier match obscured the selected consumer");
+                    require(selected->messages.back().content.find("unexpected encoding")!=std::string::npos,
+                            "Inspection lost the failed command evidence");
+                }
                 find("first","normalize");
                 find("second","load_data(");
                 cantorserve::ReviewStep delta;
@@ -390,7 +405,23 @@ int main(int argc,char** argv) {
                 auto flow=focus;
                 const std::string impl="int produce() {\n  return 2;\n}\nint consume() {\n  return wrap(produce());\n}\n";
                 flow.messages.back().content=Json{{"path","sample-project/src/two.cpp"},{"offset",30},{"lines_read",6},{"content",impl}}.dump();
-                auto trace=cantorserve::project_review(flow,ids);
+                std::optional<cantorserve::ReviewPage> trace_page;
+                auto trace=cantorserve::project_review(flow,ids,nullptr,nullptr,&trace_page);
+                require(trace&&trace_page&&trace->messages.back().content.find("just 1 to inspect callers")!=std::string::npos,
+                        "Missing local caller shortcut");
+                ModelCompletion navigate{"1","","stop"};
+                trace_page->resolve_navigation(navigate);
+                cantorserve::review_proposal(navigate,ids);
+                require(navigate.content.starts_with("ACTION ")&&
+                        Json::parse(navigate.content.substr(7)).at("arguments")==Json{{"path","sample-project/src/two.cpp"},{"query","consume("},{"limit",12},{"case_sensitive",false}},
+                        "Caller shortcut changed the local search scope");
+                ModelCompletion incomplete{"1","","length"};
+                trace_page->resolve_navigation(incomplete);
+                require(incomplete.content=="1","Truncated reply became navigation");
+                ModelCompletion invalid{"2","","stop"};
+                bool rejected_number=false;
+                try{trace_page->resolve_navigation(invalid);}catch(const cantorserve::IncompleteAction&){rejected_number=true;}
+                require(rejected_number,"Unlisted caller choice accepted");
                 require(trace&&trace->messages.back().content.find(R"hint(["search","sample-project/src/two.cpp","consume("])hint")!=std::string::npos,
                         "Missing local return-flow navigation");
                 require(cantorserve::local_return_chain("int produce() {\n}\nint consume() {\n  return reproduce();\n}","a.cpp",{}).empty(),
