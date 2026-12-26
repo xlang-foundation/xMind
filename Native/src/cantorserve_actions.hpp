@@ -6131,8 +6131,50 @@ inline std::string local_return_chain(std::string_view body,const std::string& p
     return result;
 }
 
+// A directory lookup can return a definition just read and a distant
+// use in that same file. Require the actual definition line and a second
+// site. Never infer a binding from the spelling of a symbol alone.
+inline std::string observed_caller_file(const Json& prior,const Json& args,const Json& result){
+    if(!prior.contains("path")||!prior["path"].is_string()||
+       !prior.contains("offset")||!prior["offset"].is_number_unsigned()||
+       !prior.contains("lines_read")||!prior["lines_read"].is_number_unsigned()||
+       !prior.contains("content")||!prior["content"].is_string()||
+       !args.contains("path")||!args["path"].is_string()||
+       !args.contains("query")||!args["query"].is_string()||
+       !args.contains("limit")||args["limit"]!=12||
+       !result.contains("matches")||!result["matches"].is_array()||
+       result["matches"].size()<2||result["matches"].size()>12)return {};
+    const auto& file=prior["path"].get_ref<const std::string&>();
+    const auto& name=args["query"].get_ref<const std::string&>();
+    if(!file.starts_with(args["path"].get<std::string>()+"/")||name.size()<3||name.size()>81||
+       name.back()!='('||name.substr(0,name.size()-1).find_first_not_of(
+           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")!=name.npos)return {};
+    const auto start=prior["offset"].get<std::uint64_t>();
+    const auto count=prior["lines_read"].get<std::uint64_t>();
+    const auto& body=prior["content"].get_ref<const std::string&>();
+    bool definition=false,other=false;
+    for(const auto& hit:result["matches"]){
+        if(!hit.contains("path")||hit["path"]!=file||!hit.contains("line")||
+           !hit["line"].is_number_unsigned()||!hit.contains("text")||!hit["text"].is_string())return {};
+        const auto line=hit["line"].get<std::uint64_t>();
+        const auto& text=hit["text"].get_ref<const std::string&>();
+        if(!line||text.find(name)==text.npos)continue;
+        if(line<start||line-start>=count)other=true;
+        else if(text.find(" "+name)!=text.npos&&text.find(") {")!=text.npos){
+            std::string_view page(body);
+            for(auto row=start;row<line;++row){
+                const auto split=page.find('\n');
+                if(split==page.npos)return {};
+                page.remove_prefix(split+1);
+            }
+            if(page.substr(0,page.find_first_of("\r\n")).find(text)!=page.npos)definition=true;
+        }
+    }
+    return definition&&other?file:std::string{};
+}
+
 // Retain one read-only page across read -> local search -> caller read.
-// Never reuse observations across effects, turns or different search scopes.
+// Never reuse observations across effects, turns or different source files.
 inline std::string caller_context(const ModelRequest& source,std::size_t start,const Json& latest){
     const auto& h=source.messages;
     if(h.size()<start+6)return {};
@@ -6145,10 +6187,12 @@ inline std::string caller_context(const ModelRequest& source,std::size_t start,c
        h[h.size()-3].role!=MessageRole::tool||h[h.size()-3].tool_call_id!=lookup.tool_calls.front().id)return {};
     const auto args=Json::parse(lookup.tool_calls.front().arguments_json,nullptr,false);
     const auto prev=Json::parse(receipt.content,nullptr,false);
-    if(!args.contains("path")||args["path"]!=latest["path"]||!args.contains("query")||
+    if(!args.contains("path")||!args.contains("query")||
        !args["query"].is_string()||!prev.contains("path")||prev["path"]!=latest["path"]||
        !prev.contains("content")||!prev["content"].is_string()||!prev.contains("offset")||
        !prev["offset"].is_number_unsigned()||prev["offset"]==latest["offset"])return {};
+    if(args["path"]!=latest["path"]&&
+       observed_caller_file(prev,args,Json::parse(h[h.size()-3].content,nullptr,false))!=latest["path"].get_ref<const std::string&>())return {};
     const auto& symbol=args["query"].get_ref<const std::string&>();
     const auto& body=prev["content"].get_ref<const std::string&>();
     if(symbol.size()<=2||symbol.size()>81||symbol.back()!='('||body.size()>4096||
@@ -6710,6 +6754,13 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
         if(args.contains("path")&&args["path"].is_string()&&read_paths.contains(args["path"].get<std::string>()))
             direct_file=args["path"].get<std::string>();
+    }
+    if(direct_file.empty()&&failed_check&&focus_literal.ends_with('(')&&h.size()>=start+4&&
+       h[h.size()-4].tool_calls.size()==1&&h[h.size()-4].tool_calls.front().name=="read_file"&&
+       h[h.size()-4].tool_calls.front().id==h[h.size()-3].tool_call_id&&h[h.size()-3].content.size()<=16384){
+        const auto prior=Json::parse(h[h.size()-3].content,nullptr,false);
+        const auto args=Json::parse(h[h.size()-2].tool_calls.back().arguments_json,nullptr,false);
+        direct_file=observed_caller_file(prior,args,latest);
     }
     const Location* intersection=nullptr;
     if(failed_check&&direct_file.empty()&&terms.size()>1){

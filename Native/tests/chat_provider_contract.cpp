@@ -428,6 +428,32 @@ int main(int argc,char** argv) {
                         "Identifier suffix invented a producer");
                 flow.messages.push_back({MessageRole::assistant,"",{{"usage","search_files",R"arg({"path":"sample-project/src/two.cpp","query":"consume(","case_sensitive":false,"limit":12})arg"}}});
                 flow.messages.push_back({MessageRole::tool,R"hit({"matches":[{"path":"sample-project/src/two.cpp","line":33,"text":"int consume() {"},{"path":"sample-project/src/two.cpp","line":275,"text":"auto value = consume();"}],"first_match_context":{"line":30,"content":"int produce() {"}})hit",{},"usage"});
+                {
+                    auto wide=flow;
+                    wide.messages[wide.messages.size()-2].tool_calls.front().arguments_json=
+                        R"args({"path":"sample-project/src","query":"consume(","case_sensitive":false,"limit":12})args";
+                    wide.messages.back().content=R"hit({"matches":[{"path":"sample-project/src/two.cpp","line":33,"text":"int consume() {"},{"path":"sample-project/src/two.cpp","line":275,"text":"auto value = consume();"}]})hit";
+                    Json options;
+                    require(cantorserve::project_review(wide,ids,nullptr,&options)&&
+                            options==Json::array({Json::array({"read","sample-project/src/two.cpp",235,80})}),
+                            "Directory search lost an observed same-file caller");
+                    auto mixed=wide;
+                    auto hits=Json::parse(mixed.messages.back().content);
+                    hits["matches"][0]["line"]=31;
+                    mixed.messages.back().content=hits.dump();
+                    require(cantorserve::project_review(mixed,ids,nullptr,&options)&&options.is_null(),
+                            "Unmatched source line treated as the observed definition");
+                    hits["matches"][0]["line"]=33;
+                    hits["matches"][1]["path"]="sample-project/src/other.cpp";
+                    mixed.messages.back().content=hits.dump();
+                    require(cantorserve::project_review(mixed,ids,nullptr,&options)&&options.is_null(),
+                            "Mixed search selected an unrelated implementation");
+                    wide.messages.push_back({MessageRole::assistant,"",{{"view","read_file",R"({"path":"sample-project/src/two.cpp","offset":235,"limit":80})"}}});
+                    wide.messages.push_back({MessageRole::tool,R"hit({"path":"sample-project/src/two.cpp","offset":235,"content":"auto value = consume();"})hit",{},"view"});
+                    auto seen=cantorserve::project_review(wide,ids);
+                    require(seen&&seen->messages.back().content.find("int consume() {")!=std::string::npos,
+                            "Lost the matched definition after a directory lookup");
+                }
                 auto usages=cantorserve::project_review(flow,ids,nullptr,&choices);
                 require(usages&&choices.is_array()&&!choices.empty()&&choices.front()==Json::array({"read","sample-project/src/two.cpp",235,80}),
                         "Direct caller search repeated the previously read definition");
