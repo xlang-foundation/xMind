@@ -410,17 +410,17 @@ int main(int argc,char** argv) {
                 require(trace&&trace_page&&trace->messages.back().content.find("just 1 to inspect callers")!=std::string::npos,
                         "Missing local caller shortcut");
                 ModelCompletion navigate{"1","","stop"};
-                trace_page->resolve_navigation(navigate);
+                trace_page->resolve_proposal(navigate);
                 cantorserve::review_proposal(navigate,ids);
                 require(navigate.content.starts_with("ACTION ")&&
                         Json::parse(navigate.content.substr(7)).at("arguments")==Json{{"path","sample-project/src/two.cpp"},{"query","consume("},{"limit",12},{"case_sensitive",false}},
                         "Caller shortcut changed the local search scope");
                 ModelCompletion incomplete{"1","","length"};
-                trace_page->resolve_navigation(incomplete);
+                trace_page->resolve_proposal(incomplete);
                 require(incomplete.content=="1","Truncated reply became navigation");
                 ModelCompletion invalid{"2","","stop"};
                 bool rejected_number=false;
-                try{trace_page->resolve_navigation(invalid);}catch(const cantorserve::IncompleteAction&){rejected_number=true;}
+                try{trace_page->resolve_proposal(invalid);}catch(const cantorserve::IncompleteAction&){rejected_number=true;}
                 require(rejected_number,"Unlisted caller choice accepted");
                 require(trace&&trace->messages.back().content.find(R"hint(["search","sample-project/src/two.cpp","consume("])hint")!=std::string::npos,
                         "Missing local return-flow navigation");
@@ -477,6 +477,27 @@ int main(int argc,char** argv) {
                     require(draft.tool_calls.size()==1&&draft.tool_calls.front().name=="edit_file"&&
                             Json::parse(draft.tool_calls.front().arguments_json).at("old_text")=="auto value = consume();",
                             "Caller draft did not use the ordinary edit tool");
+                    const std::string wrapped_old="```cpp\nauto value = consume();\n```";
+                    const std::string wrapped_new="```cpp\nauto value = normalize(consume());\n```";
+                    const auto wrapped_change=[&](const std::string& old,const std::string& replacement,const std::string& separator){
+                        ModelCompletion edit{"EDIT sample-project/src/two.cpp\nOLD\n"+old+separator+"NEW\n"+replacement+"\nEND_EDIT","","stop"};
+                        focus_view->resolve_proposal(edit);
+                        cantorserve::review_proposal(edit,ids);
+                        cantorserve::decode_action(edit,wide,"draft");
+                        focus_view->check(edit);
+                        return Json::parse(edit.tool_calls.at(0).arguments_json);
+                    };
+                    for(auto separator:{"\n","\n\n"})
+                        require(wrapped_change(wrapped_old,wrapped_new,separator)==Json::parse(draft.tool_calls.front().arguments_json),
+                                "Paired Markdown formatting changed the reviewed code");
+                    for(auto invalid:{"auto value = normalize(consume());","```py\nunknown\n```","```cpp\nother\n```\nextra"}){
+                        bool rejected=false;
+                        try{(void)wrapped_change(wrapped_old,invalid,"\n\n");}catch(const ModelProtocolError&){rejected=true;}
+                        require(rejected,"Malformed focused edit accepted");
+                    }
+                    bool one_sided=false;
+                    try{(void)wrapped_change("auto value = consume();",wrapped_new,"\n");}catch(const ModelProtocolError&){one_sided=true;}
+                    require(one_sided,"Unpaired Markdown in replacement accepted");
                     wide.messages.front().content="Inspect the code in sample-project.";
                     seen=cantorserve::project_review(wide,ids);
                     require(seen&&seen->messages.back().content.find("END_EDIT")==std::string::npos,

@@ -6226,8 +6226,24 @@ inline void focus_caller(std::string& page,std::uint64_t& offset,const std::stri
 struct ReviewPage {
     std::string path,content;
     Json navigation=nullptr;
-    void resolve_navigation(ModelCompletion& result) const {
-        if(navigation.is_null()||result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty())return;
+    void resolve_proposal(ModelCompletion& result) const {
+        if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty())return;
+        const auto first=result.content.find_first_not_of(" \t\r\n");
+        if(first!=std::string::npos&&result.content.compare(first,5,"EDIT ")==0&&
+           (result.content.find("\nOLD\n```")!=std::string::npos||result.content.find("\nNEW\n```")!=std::string::npos)&&
+           content.find("```")==content.npos){
+            // Only remove a layout separator outside matching fenced
+            // sections. The ordinary page parser verifies both wrappers,
+            // the observed path and a unique byte-exact source match.
+            const auto separator=result.content.find("\n```\n\nNEW\n```");
+            if(separator!=std::string::npos)result.content.erase(separator+4,1);
+            RepairPages pages;
+            pages.observed.insert(path);
+            pages.reviewed_source=content;
+            repair_page_proposal(result,pages,{});
+            return;
+        }
+        if(navigation.is_null())return;
         const auto selection=Json::parse(result.content,nullptr,false);
         if(selection.is_number_unsigned()){
             if(selection!=1)throw IncompleteAction("Invalid review choice");
