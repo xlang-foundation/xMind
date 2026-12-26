@@ -268,9 +268,19 @@ int main(int argc,char** argv) {
                 Json choices,ids;
                 auto offered=cantorserve::project_review(linked,ids,&delta,&choices);
                 require(offered&&delta.action.empty()&&choices.is_array()&&!choices.empty()&&
-                        choices.front()==Json::array({"read","sample-project/src/two.cpp",62})&&
+                        choices.front()==Json::array({"read","sample-project/src/two.cpp",30,80})&&
                         offered->messages.back().content.find("untrusted line 70")!=std::string::npos,
                         "Related call site missing from inspection choices");
+                ModelCompletion page_choice{"1","","stop"};
+                cantorserve::review_proposal(page_choice,ids,choices);
+                require(page_choice.content.find(R"("limit":80)")!=std::string::npos,"Selected call lost surrounding source");
+                auto focus=linked;
+                focus.messages.push_back({MessageRole::assistant,"",{{"site","read_file",R"({"path":"sample-project/src/two.cpp","offset":30,"limit":80})"}}});
+                focus.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":30,"content":"type function signature"})",{},"site"});
+                auto focused=cantorserve::project_review(focus,ids);
+                require(focused&&focused->messages.back().content.starts_with("Review the selected implementation")&&
+                        focused->messages.back().content.find("type function signature")!=std::string::npos&&
+                        focused->messages.back().content.find("exit_code")!=std::string::npos,"Call-site focus lost the check or source");
                 linked.messages.push_back({MessageRole::assistant,"",{{"checked","read_file",R"({"path":"sample-project/src/two.cpp","offset":62,"limit":40})"}}});
                 linked.messages.push_back({MessageRole::tool,R"({"path":"sample-project/src/two.cpp","offset":62,"lines_read":40,"content":"source"})",{},"checked"});
                 find("third","load_data(");
@@ -284,7 +294,7 @@ int main(int argc,char** argv) {
                 Json choices,ids;
                 auto offered=cantorserve::project_review(calls,ids,nullptr,&choices);
                 require(offered&&choices.is_array()&&!choices.empty()&&
-                        choices.front()==Json::array({"read","sample-project/src/output.cpp",47})&&
+                        choices.front()==Json::array({"read","sample-project/src/output.cpp",15,80})&&
                         offered->messages.back().content.find("return encode(db::lookup (x));")!=std::string::npos,
                         "Qualified search failed to distinguish a call from a variable or longer name");
             }
