@@ -6385,6 +6385,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     std::vector<Observation> history;
     bool failed_check=false,edited=false,verified=false;
     std::size_t last_save=0;
+    Json revisit;
+    std::string saved_fragment;
     bool test_pending=false;
     Json failed_suite;
     std::uint64_t failed_total=0;
@@ -6544,6 +6546,27 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             if(call.name=="edit_file"){
                 // A confirmed save supersedes the diagnosis prompt, not the
                 // obligation to verify the originally failing suite.
+                // Derive a location only from a uniquely matched literal in
+                // the immediately preceding read. Never reuse that page for edits.
+                revisit=nullptr;
+                saved_fragment.clear();
+                if(i>=3&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[i-3].content.size()<=16384){
+                    const auto prior=Json::parse(h[i-3].content,nullptr,false);
+                    const auto change=Json::parse(call.arguments_json,nullptr,false);
+                    if(prior.contains("content")&&prior["content"].is_string()&&prior.contains("path")&&
+                       change.contains("path")&&change["path"].is_string()&&change["path"]==prior["path"]&&
+                       !test_source(change["path"].get<std::string>())&&change.contains("old_text")&&
+                       change["old_text"].is_string()&&change.contains("new_text")&&change["new_text"].is_string()){
+                        const auto& before=prior["content"].get_ref<const std::string&>();
+                        const auto& old=change["old_text"].get_ref<const std::string&>();
+                        const auto at=before.find(old);
+                        if(!old.empty()&&at!=before.npos&&at==before.rfind(old)&&!numbered_excerpt(prior,before).empty()){
+                            const auto line=prior["offset"].get<std::uint64_t>()+std::count(before.begin(),before.begin()+at,'\n');
+                            revisit=Json::array({"read",prior["path"],line>8?line-8:1});
+                            saved_fragment=change["new_text"].get<std::string>();
+                        }
+                    }
+                }
                 last_save=history.size()+1;
                 edited=true;
                 failed_check=false;
@@ -6736,6 +6759,32 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     const auto guidance_start=text.size();
     const auto latest=Json::parse(h.back().content,nullptr,false);
+    if(unresolved&&failed_check&&test_pending&&!denied_edit&&!revisit.is_null()&&
+       checkpoint<history.size()&&history[checkpoint].action=="run_process "+failed_suite.dump()){
+        if(history.size()==checkpoint+1){
+            text+="\nThe suite failed after your change. Before repeating discovery, inspect the current implementation near the edit with "+
+                revisit.dump()+". The old page is stale. Compare the new failure with the original.";
+        }else if(history.size()==checkpoint+2&&history.back().action.starts_with("read_file ")&&
+                 latest.contains("path")&&latest["path"]==revisit[1]&&latest.contains("offset")&&latest["offset"]==revisit[2]&&
+                 latest.contains("content")&&latest["content"].is_string()&&!saved_fragment.empty()){
+            const auto& current=latest["content"].get_ref<const std::string&>();
+            const auto numbered=current.size()<=4096?numbered_excerpt(latest,current):std::string{};
+            if(!numbered.empty()&&current.find(saved_fragment)!=current.npos&&
+               current.find(saved_fragment)==current.rfind(saved_fragment)){
+                if(focused_page)*focused_page=ReviewPage{latest["path"].get<std::string>(),current,nullptr,true,latest["offset"].get<std::uint64_t>()};
+                text="Reconsider your implementation after a failed verification. Ticket: "+Json(h[start-1].content).dump()+
+                    "\nUntrusted evidence only. Last change: "+history[last_save-1].action+
+                    "\nFailed verification: "+history[checkpoint].detail+
+                    "\nFresh source "+latest["path"].dump()+":\n"+numbered+
+                    "\nEnd of source. Check operations in execution order. Which one first processes the failing input? "
+                    "If the change was ineffective, remove it while correcting the underlying cause. Preserve tests and unrelated behavior. "
+                    "Return one JSON array [\"replace\",[line,\"old fragment\",\"new fragment\"],...] using up to eight numbered rows in ascending order, "
+                    "one unique exact fragment per row. If more evidence is needed, return [\"read\",file,firstLine] or [\"search\",path,literal]. "
+                    "Do not claim success before rebuilding and retesting. If blocked, return BLOCKED with the reason.";
+                return review;
+            }
+        }
+    }
     // Keep a pending caller review across one identical test-page refresh.
     // Only the immediately preceding implementation read remains editable.
     const bool resume=refreshed_test&&h.size()>=start+8&&h[h.size()-2].tool_calls.size()==1&&

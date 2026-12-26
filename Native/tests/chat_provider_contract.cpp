@@ -115,6 +115,15 @@ int main(int argc,char** argv) {
                     auto saved=repair;
                     const Json change={{"path","sample-project/lib.cpp"},{"old_text","before"},{"new_text","after"}};
                     const Json receipt={{"path",change["path"]},{"content_sha256",std::string(64,'a')},{"operation_id","saved"}};
+                    const auto page=[&](std::string id,int offset,std::string body){
+                        const Json args={{"path",change["path"]},{"offset",offset},{"limit",40}};
+                        Json result=args;
+                        result["content"]=body;
+                        result["lines_read"]=1;
+                        saved.messages.push_back({MessageRole::assistant,"",{{id,"read_file",args.dump()}}});
+                        saved.messages.push_back({MessageRole::tool,result.dump(),{},id});
+                    };
+                    page("before",31,"before");
                     saved.messages.push_back({MessageRole::assistant,"",{{"save","edit_file",change.dump()}}});
                     saved.messages.push_back({MessageRole::tool,receipt.dump(),{},"save"});
                     Json ids;
@@ -129,6 +138,19 @@ int main(int argc,char** argv) {
                     require(next&&due&&next->messages.back().content.find("failure predates the saved edit")==std::string::npos&&
                             next->messages.back().content.find("after a failed check")!=std::string::npos,
                             "A fresh build failure did not restore diagnosis");
+                    saved.messages[saved.messages.size()-2].tool_calls.front().arguments_json=Json{{"profile","ctest"},{"arguments",suite}}.dump();
+                    next=cantorserve::project_review(saved,ids);
+                    require(next&&next->messages.back().content.find(R"(["read","sample-project/lib.cpp",23])")!=std::string::npos,
+                            "Missing fresh source suggestion after a failed repair");
+                    page("refresh",23,"after");
+                    std::optional<cantorserve::ReviewPage> refreshed;
+                    next=cantorserve::project_review(saved,ids,nullptr,nullptr,&refreshed);
+                    require(next&&refreshed&&refreshed->fragment_repair&&refreshed->content=="after"&&refreshed->first_line==23,
+                            "Fresh repair read did not restore bounded edit review");
+                    saved.messages.back().content=R"({"path":"sample-project/lib.cpp","offset":23,"lines_read":1,"content":"different"})";
+                    refreshed.reset();
+                    next=cantorserve::project_review(saved,ids,nullptr,nullptr,&refreshed);
+                    require(next&&!refreshed,"Stale edit location enabled a new repair");
                 }
                 record("build-ok","cmake",Json::array({"--build","sample-project/build"}),0,0);
                 require(pending(),"Compilation alone cleared failed tests");
