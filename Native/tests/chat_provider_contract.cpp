@@ -499,11 +499,13 @@ int main(int argc,char** argv) {
                                 change[3]=="  a = 4;\r\n  // middle\r\n  b = 3;",
                                 "Fragment edit changed indentation, intervening text or line endings");
                     }
+                    require(fragments(R"(["replace",275,"consume","read"])")==fragments(R"(["replace",[275,"consume","read"]])"),
+                            "Single fragment did not follow the grouped validation path");
                     auto exact=fragments(R"act(["replace",[275,"consume()","normalize(consume())"],[276,"use","emit"]])act");
                     require(exact==Json{{"path","sample-project/src/two.cpp"},{"old_text","auto value = consume();\nuse(value);"},
                                         {"new_text","auto value = normalize(consume());\nemit(value);"}},
                             "Fragment edit did not preserve surrounding text");
-                    for(auto bad:{R"(["replace",[274,"consume","read"]])",R"(["replace",[270,"context","x"]])",
+                    for(auto bad:{R"(["replace",274,"consume","read"])",R"(["replace",275,"consume","read"] ["replace",276,"use","emit"])",R"(["replace",[274,"consume","read"]])",R"(["replace",[270,"context","x"]])",
                                   R"(["replace",[275,"value","v"],[275,"consume","read"]])",
                                   R"(["replace",[275,"value","v"],[999,"use","emit"]])",
                                   R"(["replace",[275,"value","value"]])",R"(["replace",[275,"","oops"]])"}){
