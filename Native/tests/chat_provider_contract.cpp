@@ -814,6 +814,9 @@ int main(int argc,char** argv) {
                         ModelCompletion lines{R"(["lines",[30,"a = 4;"],[32,"b = 3;"]])","","stop"};
                         retry.resolve_proposal(lines);
                         require(Json::parse(lines.content)==change,"Line recovery did not preserve the exact edit contract");
+                        ModelCompletion labeled{R"(["lines","demo.cc",[30,"  a = 4;"],[32,"  b = 3;"]])","","stop"};
+                        retry.resolve_proposal(labeled);
+                        require(Json::parse(labeled.content)==change,"Exact file label changed the line edit contract");
                         ModelCompletion named_rows{R"(["edit","demo.cc",[[30,"a = 4;"],[32,"b = 3;"]]])","","stop"};
                         retry.resolve_proposal(named_rows);
                         require(Json::parse(named_rows.content)==change,"Named rows changed the exact edit contract");
@@ -825,6 +828,8 @@ int main(int argc,char** argv) {
                                 R"(["lines",[30,"x"]],["lines",[32,"y"]])",R"(["lines",[30,"x"]] text])",
                                 R"(["lines",[30,"a = 1;"]])",R"(["lines",[29,"outside"]])",
                                 R"(["lines",[30,"a"],[30,"b"]])",R"(["lines",[31,"a\nb"]])",R"(["lines",[30,""]])",
+                                R"(["lines","other.cc",[30,"a = 4;"]])",R"(["lines","demo.cc",[29,"x"]])",
+                                R"(["lines","demo.cc",[30,"x"],[30,"y"]])",R"(["lines","demo.cc","demo.cc",[30,"x"]])",
                                 R"(["edit","other.cc",[[30,"a = 4;"]]])",R"(["edit","demo.cc",[[29,"x"]]])",
                                 R"(["edit","demo.cc",[[30,"x"],[30,"y"]]])",R"(["edit","demo.cc",[]])",
                                 R"(["edit","demo.cc",[[30,"x"]],"extra"])",R"(["edit","demo.cc",[[30,"x"]]]])",

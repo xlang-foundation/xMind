@@ -6590,6 +6590,9 @@ struct ReviewPage {
                 for(const auto& row:choice[2])rows.push_back(row);
                 choice=std::move(rows);
             }
+            if(choice.size()>=3&&choice.size()<=42&&choice.front()=="lines"&&
+               choice[1].is_string()&&choice[1]==path&&result.content.size()<=16384)
+                choice.erase(choice.begin()+1);
             if(choice.front()=="lines")result.content=fragment_edit(choice).dump();
             else if(choice.front()!="read"&&choice.front()!="search")throw IncompleteAction("Invalid review choice");
             return;
