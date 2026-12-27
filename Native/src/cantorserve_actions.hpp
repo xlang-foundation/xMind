@@ -6618,6 +6618,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     };
     std::string test_setup;
     bool refreshed_test=false,full_test=false;
+    // Only skip one effect-free lookup of a different file. Keep the same
+    // source boundary for both edit validation and post-edit diagnosis.
+    std::size_t missed_read_end=0;
     // Preserve intersections even when old search pages leave the review window.
     struct Location { std::string path,text; std::uint64_t line; std::string query; };
     std::vector<Location> locations;
@@ -6674,6 +6677,13 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(data.size()!=1||!error.contains("code")||
                    (error["code"]!="file_error"&&error["code"]!="repository_instructions_required"))return {};
                 const bool paused=error["code"]=="repository_instructions_required";
+                if(!paused&&call.name=="read_file"&&step.tool_calls.size()==1&&i>=start+8&&
+                   h[i-4].tool_calls.size()==1&&h[i-4].tool_calls.front().name=="read_file"){
+                    const auto missing=Json::parse(call.arguments_json,nullptr,false);
+                    const auto prior=Json::parse(h[i-3].content,nullptr,false);
+                    if(missing.contains("path")&&missing["path"].is_string()&&prior.contains("path")&&
+                       prior["path"]!=missing["path"]&&prior.contains("content"))missed_read_end=i;
+                }
                 history.push_back({(paused?"PAUSED ":"")+call.name+" "+call.arguments_json,
                                    "No read result: "+error["code"].dump(),true});
                 searched_read_name=false;
@@ -6774,8 +6784,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 saved_fragment.clear();
                 repair_history.clear();
                 original_fragment.clear();
-                if(i>=3&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[i-3].content.size()<=16384){
-                    const auto prior=Json::parse(h[i-3].content,nullptr,false);
+                const auto read_end=i-2-(missed_read_end&&missed_read_end==i-2?2:0);
+                if(read_end&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[read_end-1].content.size()<=16384){
+                    const auto prior=Json::parse(h[read_end-1].content,nullptr,false);
                     const auto change=Json::parse(call.arguments_json,nullptr,false);
                     if(prior.contains("content")&&prior["content"].is_string()&&prior.contains("path")&&
                        change.contains("path")&&change["path"].is_string()&&change["path"]==prior["path"]&&
@@ -6790,7 +6801,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                             saved_fragment=change["new_text"].get<std::string>();
                             // Keep evidence from this diagnosis separate from all edit anchors.
                             // Neither the definition nor the test is assumed current after a command.
-                            if(i>=4&&step.tool_calls.size()==1&&h[i-4].tool_calls.size()==1){
+                            if(read_end>=2&&step.tool_calls.size()==1&&h[read_end-2].tool_calls.size()==1){
                                 std::string symbol;
                                 reversed_repair=failed_check&&failed_recheck&&!failed_rebuild&&test_pending&&
                                     previous_page==revisit&&saved_line==line&&old==previous_fragment&&
@@ -6808,7 +6819,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                                 if((reversed_repair||linked)&&prior_test.empty()){
                                     repair_history=previous_history;
                                     producer_read=previous_producer;
-                                }else repair_history=prior_test+caller_context(source,start,i-2,prior,symbol,&producer_read);
+                                }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read);
                             }
                         }
                     }
@@ -7115,9 +7126,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }
         }
     }
-    // Keep a pending caller review across one identical test-page refresh.
+    // Preserve a caller review across one redundant or unsuccessful lookup.
     // Only the immediately preceding implementation read remains editable.
-    const bool resume=refreshed_test&&h.size()>=start+8&&h[h.size()-2].tool_calls.size()==1&&
+    const bool resume=(refreshed_test||missed_read_end==h.size())&&h.size()>=start+8&&h[h.size()-2].tool_calls.size()==1&&
         h[h.size()-4].tool_calls.size()==1&&h[h.size()-4].tool_calls.front().name=="read_file";
     const auto end=resume?h.size()-2:h.size();
     const auto previous=resume?Json::parse(h[end-1].content,nullptr,false):Json{};
@@ -7192,7 +7203,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         "Skip unchanged lines entirely. No comments, disabled code, Markdown or explanations. Tests still need to run."
                         "\nIf the evidence is insufficient, return one targeted [\"read\",file,firstLine] or [\"search\",path,literal] instead. "
                         "If blocked, return BLOCKED and the reason. No function calls.";
-                    if(resume)text+="\nThe requested test page is unchanged and shown above. Do not reopen it. Resolve this caller review or identify a different missing dependency.";
+                    if(resume&&missed_read_end==h.size())text+="\nThe additional file lookup failed (file_error). No new source was observed. Use the evidence above or search for an exact symbol before trying another file.";
+                    else if(resume)text+="\nThe requested test page is unchanged and shown above. Do not reopen it. Resolve this caller review or identify a different missing dependency.";
                     return review;
                 }
                 if(!resume){

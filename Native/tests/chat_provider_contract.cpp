@@ -831,6 +831,17 @@ int main(int argc,char** argv) {
                     try{(void)wrapped_change("auto value = consume();",wrapped_new,"\n");}catch(const ModelProtocolError&){one_sided=true;}
                     require(one_sided,"Unpaired Markdown in replacement accepted");
                     {
+                        auto miss=wide;
+                        miss.messages.push_back({MessageRole::assistant,"",{{"miss","read_file",R"({"path":"sample-project/src/missing.cc","offset":1,"limit":40})"}}});
+                        miss.messages.push_back({MessageRole::tool,R"({"error":{"code":"file_error"}})",{},"miss"});
+                        auto retry=cantorserve::project_review(miss,ids,nullptr,nullptr,&focus_view);
+                        require(retry&&focus_view&&focus_view->fragment_repair&&
+                                focus_view->path=="sample-project/src/two.cpp"&&
+                                retry->messages.back().content.find("lookup failed")!=std::string::npos,
+                                "Missing dependency discarded caller evidence");
+                        miss.messages[miss.messages.size()-2].tool_calls.front().arguments_json=R"({"path":"sample-project/src/two.cpp","offset":1,"limit":40})";
+                        retry=cantorserve::project_review(miss,ids,nullptr,nullptr,&focus_view);
+                        require(!focus_view,"Failed refresh of caller restored stale source");
                         auto refresh=wide;
                         auto original=std::ranges::find_if(refresh.messages,[](const auto& m){return m.tool_call_id=="input";});
                         require(original!=refresh.messages.end(),"Missing test read fixture");
