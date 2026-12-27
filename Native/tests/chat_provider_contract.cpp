@@ -721,6 +721,15 @@ int main(int argc,char** argv) {
                                 boundaries.find("20 |")==std::string::npos&&
                                 cantorserve::declaration_boundaries(definitions,"auto x = left();\nOther y = obj.left();",{"left"},1).empty(),
                                 "Conversion evidence missed a typed local or invented a type");
+                        constexpr auto sample="auto output = lib::encode(load(value));";
+                        const auto comparison=cantorserve::differing_consumers(sample,
+                            "#if FLAG\nreturn send(lib::copy(load(value)));\n#else\nreturn lib::encode(load(value));\n#endif",80);
+                        require(comparison.find("Row 81: load(value) passed to lib::copy here, versus lib::encode")!=std::string::npos&&
+                                comparison.find("Row 83")==std::string::npos&&
+                                cantorserve::differing_consumers(sample,"// copy(load(value))\ncopy(load(other))\ncopy(reload(value))",1).empty()&&
+                                cantorserve::differing_consumers("a(load(value)); b(load(value));","copy(load(value))",1).empty()&&
+                                cantorserve::differing_consumers(sample,"obj.copy(load(value))",1).empty(),
+                                "Consumer comparison confused different expressions, ambiguous calls or comments");
                         constexpr auto chain="int input = left();\nBox box = right();\nconst Box second(input);\nint output = box.value();";
                         require(cantorserve::related_calls(definitions,chain,20,23).find("Earlier conversion candidates: 21, 22.")!=std::string::npos&&
                                 cantorserve::related_calls(definitions,chain,20,21).find("Earlier conversion candidates")==std::string::npos&&

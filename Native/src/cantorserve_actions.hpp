@@ -6426,6 +6426,52 @@ inline std::string related_calls(std::string_view definitions,std::string_view c
     return {};
 }
 
+// Compare simple nested calls across two observed source excerpts. This
+// is textual evidence only: neither bindings nor equivalence are assumed.
+inline std::string differing_consumers(std::string_view saved,std::string_view fresh,std::uint64_t row){
+    if(saved.empty()||saved.size()>1024||fresh.size()>4096)return {};
+    constexpr std::string_view id="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
+    const auto scan=[&](std::string_view line,auto emit){
+        line=line.substr(0,line.find_first_of("/\"'"));
+        for(auto open=line.find('(');open!=line.npos;open=line.find('(',open+1)){
+            const auto inner=line.find_first_not_of(id,open+1);
+            if(!open||inner==line.npos||inner==open+1||line[inner]!='(')continue;
+            const auto close=line.find_first_not_of(id,inner+1);
+            if(close==line.npos||!line.substr(close).starts_with("))")||close-open>128)continue;
+            auto prefix=line.substr(0,open);
+            const auto sep=prefix.find_last_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:");
+            if(sep!=prefix.npos){
+                if(prefix[sep]=='.'||prefix[sep]=='>')continue;
+                prefix.remove_prefix(sep+1);
+            }
+            if(prefix.empty()||prefix.size()>96||prefix=="if"||prefix=="while"||prefix=="switch")continue;
+            emit(line.substr(open+1,close-open),prefix);
+        }
+    };
+    std::map<std::string_view,std::string_view> observed;
+    while(!saved.empty()){
+        const auto end=saved.find('\n');
+        scan(saved.substr(0,end),[&](auto call,auto consumer){
+            auto [it,added]=observed.emplace(call,consumer);
+            if(!added&&it->second!=consumer)it->second={};
+        });
+        saved=end==saved.npos?std::string_view{}:saved.substr(end+1);
+    }
+    std::string evidence;
+    for(;!fresh.empty()&&!observed.empty();++row){
+        const auto end=fresh.find('\n');
+        scan(fresh.substr(0,end),[&](auto call,auto consumer){
+            auto it=observed.find(call);
+            if(it==observed.end()||it->second.empty()||consumer==it->second||evidence.size()>440)return;
+            evidence+="\nRow "+std::to_string(row)+": "+std::string(call)+" passed to "+std::string(consumer)+
+                      " here, versus "+std::string(it->second)+" in the saved caller.";
+        });
+        fresh=end==fresh.npos?std::string_view{}:fresh.substr(end+1);
+    }
+    return evidence.empty()?evidence:"\nSame expression with different consumers (untrusted source):"+evidence+
+        "\nCheck the applicable branch and whether those consumers interpret the input differently.";
+}
+
 struct ReviewPage {
     std::string path,content;
     Json navigation=nullptr;
@@ -6885,7 +6931,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                                     if(linked&&!reversed_repair&&!failed_rebuild&&producer_read.is_array()&&producer_read[2]!=revisit[2]&&
                                        previous_fragment.size()<=1024&&
                                        (earlier+previous_fragment.size()<=at||at+old.size()<=earlier))
-                                        linked_change=Json(previous_fragment).dump();
+                                        linked_change=previous_fragment;
                                 }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read);
                             }
                         }
@@ -7155,10 +7201,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 text="Review the definition used by the edited caller. Ticket: "+Json(h[start-1].content).dump()+
                     "\nUntrusted observations only. Previous edit: "+history[last_save-1].action+
                     (linked_change.empty()?std::string{}:
-                        "\nEarlier caller change observed before this edit (historical, read only): "+linked_change+
+                        "\nEarlier caller change observed before this edit (historical, read only): "+Json(linked_change).dump()+
                         "\nCompare these changes to the operations still performed inside the definition, including fallback branches.")+
                     "\nFailed verification: "+history[checkpoint].detail+
                     "\nFresh definition page "+latest["path"].dump()+":\n"+numbered+
+                    differing_consumers(linked_change,current,latest["offset"].get<std::uint64_t>())+
                     "\nEnd of source. Check where the returned value is constructed. If the fault is in the caller, inspect "+
                     revisit.dump()+" instead. Preserve tests and unrelated behavior.";
                 if(recover_rows&&focused_page)text+=focused_page->value().recovery_instructions();
