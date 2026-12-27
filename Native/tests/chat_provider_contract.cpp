@@ -751,6 +751,21 @@ int main(int argc,char** argv) {
                                 current->content=="auto value = consume();\nuse(value);"&&
                                 review->messages.back().content.find("int consume() {")!=std::string::npos,
                                 "Narrow caller reread dropped the observed definition or widened the editable region");
+                        auto overlap=narrow;
+                        overlap.messages.insert(overlap.messages.end()-2,{
+                            {MessageRole::assistant,"",{{"absent","read_file",R"({"path":"sample-project/src/absent.cpp","offset":1,"limit":40})"}}},
+                            {MessageRole::tool,R"({"error":{"code":"file_error"}})",{},"absent"}});
+                        overlap.messages.back().content=R"src({"path":"sample-project/src/two.cpp","offset":275,"lines_read":3,"content":"auto value = consume();\nuse(value);\nextra();"})src";
+                        review=cantorserve::project_review(overlap,ids,nullptr,nullptr,&current);
+                        require(review&&(!current||!current->fragment_repair),"Mismatched overlap reused earlier source");
+                        auto shorter=long_page;
+                        shorter["content"]=many.substr(0,many.find("use(value);")+11);
+                        shorter["lines_read"]=42;
+                        overlap.messages[overlap.messages.size()-5].content=shorter.dump();
+                        review=cantorserve::project_review(overlap,ids,nullptr,nullptr,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==275&&
+                                current->content.ends_with("extra();")&&review->messages.back().content.find("int consume() {")!=std::string::npos,
+                                "Corrected read lost producer or did not use the fresh page");
                         narrow.messages.back().content=R"src({"path":"sample-project/src/two.cpp","offset":275,"lines_read":2,"content":"auto value = consume();\nuse(other);"})src";
                         current.reset();
                         review=cantorserve::project_review(narrow,ids,nullptr,nullptr,&current);
@@ -1046,6 +1061,19 @@ int main(int argc,char** argv) {
             require(resumed.content.starts_with("ACTION ")&&Json::parse(resumed.content.substr(7))==
                     Json{{"tool","read_file"},{"arguments",Json::parse(paused.arguments_json)}},
                     "Paused read changed on resubmission");
+            for(const auto size:{1,40,80,100,200}){
+                ModelCompletion sized{Json::array({"read","sample-project/src/b.cpp",8,size}).dump(),"","stop"};
+                cantorserve::review_proposal(sized,programs);
+                require(Json::parse(sized.content.substr(7))==Json{{"tool","read_file"},{"arguments",
+                        Json{{"path","sample-project/src/b.cpp"},{"offset",8},{"limit",std::min(80,size)}}}},
+                        "Bounded read changed the file, offset or widened the requested range");
+            }
+            for(const auto* invalid:{"0","-1","1.5","true","null","\"100\"","100,200"}){
+                ModelCompletion bad{std::string(R"(["read","sample-project/src/b.cpp",8,)")+invalid+"]","","stop"};
+                bool refused=false;
+                try{cantorserve::review_proposal(bad,programs);}catch(const cantorserve::IncompleteAction&){refused=true;}
+                require(refused,"Malformed review read limit accepted");
+            }
             paused.name="list_files";
             require(cantorserve::project_review(project,programs).has_value(),"Guidance refresh lost compact review");
             project.messages[project.messages.size()-2].tool_calls.front().name="edit_file";

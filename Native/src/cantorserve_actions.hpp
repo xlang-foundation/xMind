@@ -6184,10 +6184,14 @@ inline std::string observed_caller_file(const Json& prior,const Json& args,const
 
 // Retain one read-only page across read -> local search -> caller read.
 // Never reuse observations across effects, turns or different source files.
-inline std::string caller_context(const ModelRequest& source,std::size_t start,std::size_t end,const Json& latest,std::string& target,Json* origin=nullptr){
+inline std::string caller_context(const ModelRequest& source,std::size_t start,std::size_t end,const Json& latest,std::string& target,Json* origin=nullptr,std::size_t missed_read_end=0){
     const auto& h=source.messages;
     if(end<start+6)return {};
-    // A narrower reread of the caller can retain its producer. Check the
+    // The history scanner verified a single file_error for a different
+    // file. Skip its request and receipt when comparing overlapping reads.
+    if(end>=start+10&&missed_read_end==end-2&&h[end-2].tool_calls.size()==1&&
+       h[end-2].tool_calls.front().name=="read_file")end-=2;
+    // An overlapping reread of the caller can retain its producer. Check the
     // exact bytes at the reported offset, never authorize from the older page.
     if(end>=start+8&&h[end-4].tool_calls.size()==1&&h[end-4].tool_calls.front().name=="read_file"){
         const auto& earlier=h[end-3];
@@ -6206,8 +6210,10 @@ inline std::string caller_context(const ModelRequest& source,std::size_t start,s
             prior.remove_prefix(split+1);
         }
         const auto& fresh=latest["content"].get_ref<const std::string&>();
-        if(fresh.empty()||!prior.starts_with(fresh)||
-           (fresh.size()<prior.size()&&!fresh.ends_with('\n')&&prior[fresh.size()]!='\n'&&prior[fresh.size()]!='\r'))return {};
+        const auto overlap=std::min(prior.size(),fresh.size());
+        const std::string_view longer=fresh.size()>prior.size()?std::string_view(fresh):prior;
+        if(!overlap||prior.substr(0,overlap)!=std::string_view(fresh).substr(0,overlap)||
+           (overlap<longer.size()&&longer[overlap-1]!='\n'&&longer[overlap]!='\n'&&longer[overlap]!='\r'))return {};
         end-=2;
     }
     const auto& lookup=h[end-4];
@@ -6932,7 +6938,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                                        previous_fragment.size()<=1024&&
                                        (earlier+previous_fragment.size()<=at||at+old.size()<=earlier))
                                         linked_change=previous_fragment;
-                                }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read);
+                                }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read,missed_read_end);
                             }
                         }
                     }
@@ -7260,7 +7266,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         Json origin;
         const auto definition=call.name=="read_file"&&candidate.contains("path")&&candidate["path"].is_string()&&
             candidate.contains("offset")&&candidate["offset"].is_number_unsigned()?
-            caller_context(source,start,end,candidate,target,&origin):std::string{};
+            caller_context(source,start,end,candidate,target,&origin,missed_read_end):std::string{};
         if(call.name=="read_file"&&a.contains("limit")&&(a["limit"]==80||(a["limit"]==40&&!definition.empty()))&&a.contains("path")&&
            a["path"].is_string()&&candidate.contains("path")&&candidate["path"]==a["path"]&&
            a.contains("offset")&&candidate.contains("offset")&&a["offset"]==candidate["offset"]){
@@ -7891,8 +7897,10 @@ inline void review_proposal(ModelCompletion& result,const Json& programs,const J
         name="find_files";args["query"]=a[2];args["limit"]=12;
     }else if(a[0]=="search"&&a.size()==3&&a[2].is_string()){
         name="search_files";args["query"]=a[2];args["limit"]=12;args["case_sensitive"]=false;
-    }else if(a[0]=="read"&&a.size()==4&&a[2].is_number_unsigned()&&a[2]>0&&a[3]==80){
-        name="read_file";args["offset"]=a[2];args["limit"]=80;
+    }else if(a[0]=="read"&&a.size()==4&&a[2].is_number_unsigned()&&a[2]>0&&a[3].is_number_unsigned()&&a[3]>0){
+        // Page size is an upper bound. Never widen an inspection or
+        // change its file or starting line to recover an oversized read.
+        name="read_file";args["offset"]=a[2];args["limit"]=std::min<std::uint64_t>(80,a[3].get<std::uint64_t>());
     }else if(a[0]=="read"&&a.size()==3&&a[2].is_number_unsigned()&&a[2]>0){
         name="read_file";args["offset"]=a[2];args["limit"]=40;
     }else if(a[0]=="edit"&&a.size()==4&&a[2].is_string()&&a[3].is_string()){
