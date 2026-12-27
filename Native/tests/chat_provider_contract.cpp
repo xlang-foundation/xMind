@@ -224,6 +224,18 @@ int main(int argc,char** argv) {
                             require(proposed&&inspections.is_array()&&!inspections.empty()&&
                                     inspections[0]==Json::array({"read","sample-project/lib.cpp",1,80}),
                                     "Missed diagnostic did not offer fresh producer inspection");
+                            auto upstream=miss;
+                            upstream.messages.push_back({MessageRole::assistant,"",{{"upstream","read_file",R"({"path":"sample-project/lib.cpp","offset":1,"limit":80})"}}});
+                            upstream.messages.push_back({MessageRole::tool,R"src({"path":"sample-project/lib.cpp","offset":1,"lines_read":1,"content":"int produce() { return 9; }"})src",{},"upstream"});
+                            std::optional<cantorserve::ReviewPage> current;
+                            proposed=cantorserve::project_review(upstream,ids,nullptr,nullptr,&current);
+                            require(proposed&&current&&current->line_recovery&&current->content=="int produce() { return 9; }"&&
+                                    proposed->messages.back().content.find("return 7;")==std::string::npos,
+                                    "Fresh producer inspection reused stale pre-edit source");
+                            upstream.messages.back().content=R"src({"path":"sample-project/lib.cpp","offset":1,"lines_read":1,"historical_excerpt":true,"content":"stale"})src";
+                            current.reset();
+                            proposed=cantorserve::project_review(upstream,ids,nullptr,nullptr,&current);
+                            require(proposed&&!current,"Historical excerpt became editable upstream source");
                             miss.messages[miss.messages.size()-2].tool_calls.front().arguments_json=R"({"path":"sample-project","query":"unrelated","limit":12,"case_sensitive":false})";
                             inspections=nullptr;
                             proposed=cantorserve::project_review(miss,ids,nullptr,&inspections);
@@ -677,6 +689,12 @@ int main(int argc,char** argv) {
                             "Caller hint confused a comparison, member, comment or partial identifier with a local reference");
                     {
                         constexpr auto definitions="int prepare() {\n}\nint left() {\n return prepare();\n}\nint right() {\n return prepare();\n}\n";
+                        const auto boundaries=cantorserve::related_calls(definitions,
+                            "int input = left();\nlib::Box box = right();\nconst lib::Box second(input);\nint output = box.value();",20);
+                        require(boundaries.find("21 | right (int) -> box (lib::Box)\n22 | input (int) -> second (lib::Box)\n23 | box (lib::Box) -> output (int)")!=std::string::npos&&
+                                boundaries.find("20 |")==std::string::npos&&
+                                cantorserve::declaration_boundaries(definitions,"auto x = left();\nOther y = obj.left();",{"left"},1).empty(),
+                                "Conversion evidence missed a typed local or invented a type");
                         const auto clues=cantorserve::related_calls(definitions,"auto a = right();\nauto b = left();\n",20);
                         require(clues.find("right at line 20, left at line 21")!=std::string::npos&&
                                 clues.find("prepare()")!=std::string::npos&&
