@@ -6359,6 +6359,30 @@ inline std::string declaration_boundaries(std::string_view definitions,std::stri
 // A single searched symbol can be one of several inputs to the same
 // operation. Group nearby calls only when observed definitions return
 // through the same local helper. These are textual clues, never edit anchors.
+// Reuse only complete, unique top-level definitions in the observed
+// excerpt. A partial function or overload is not a resolved dependency.
+inline std::string_view observed_helper(std::string_view page,const std::string& name){
+    if(page.size()>8192||name.empty()||name.size()>80)return {};
+    const auto needle=" "+name+"(";
+    std::string_view result;
+    while(!page.empty()){
+        const auto end=page.find('\n');
+        if(end==page.npos)break;
+        const auto line=page.substr(0,end);
+        const auto hit=line.find(needle);
+        if(hit!=line.npos&&hit&&line.find_first_of(" \t")!=0&&
+           line.substr(0,hit).find_first_of("=;/(){}") == line.npos&&line.ends_with(") {")){
+            if(!result.empty())return {};
+            const auto close=page.find("\n}",end);
+            if(close==page.npos||close+2>768||
+               (close+2<page.size()&&page[close+2]!='\n'))return {};
+            result=page.substr(0,close+2);
+        }
+        page.remove_prefix(end+1);
+    }
+    return result;
+}
+
 inline std::string related_calls(std::string_view definitions,std::string_view caller,std::uint64_t first){
     if(definitions.empty()||definitions.size()>8192||caller.size()>8192)return {};
     if(const auto marker=definitions.rfind("\nEarlier same-file context");marker!=definitions.npos)
@@ -6386,8 +6410,12 @@ inline std::string related_calls(std::string_view definitions,std::string_view c
         }
         if(found.size()>1){
             rows.pop_back();
+            const auto observed=observed_helper(definitions,helper);
+            const auto evidence=observed.empty()?std::string{}:
+                "\nShared helper already defined in the same observed file (untrusted, read only):\n"+
+                std::string(observed)+"\nEnd of helper. No lookup needed for "+helper+"().";
             return "\nRelated calls (untrusted source):"+rows+". Their observed return expressions use "+
-                helper+"(). Trace each input through its first conversion and the final result. "
+                helper+"()."+evidence+" Compare the representation it returns with each receiving API's default on the failing platform. Trace each input through its first conversion and the final result. "
                 "Review all required corrections together."+declaration_boundaries(definitions,caller,found,first);
         }
     }

@@ -689,6 +689,11 @@ int main(int argc,char** argv) {
                             "Caller hint confused a comparison, member, comment or partial identifier with a local reference");
                     {
                         constexpr auto definitions="int prepare() {\n}\nint left() {\n return prepare();\n}\nint right() {\n return prepare();\n}\n";
+                        require(cantorserve::observed_helper(definitions,"prepare")=="int prepare() {\n}"&&
+                                cantorserve::observed_helper("int f() {\n}\nint f(int n) {\n}","f").empty()&&
+                                cantorserve::observed_helper("int f() {\n return 1;","f").empty()&&
+                                cantorserve::observed_helper("// int f() {\n}","f").empty(),
+                                "Helper evidence included incomplete or ambiguous source");
                         const auto boundaries=cantorserve::related_calls(definitions,
                             "int input = left();\nlib::Box box = right();\nconst lib::Box second(input);\nint output = box.value();",20);
                         require(boundaries.find("21 | right (int) -> box (lib::Box)\n22 | input (int) -> second (lib::Box)\n23 | box (lib::Box) -> output (int)")!=std::string::npos&&
@@ -697,7 +702,7 @@ int main(int argc,char** argv) {
                                 "Conversion evidence missed a typed local or invented a type");
                         const auto clues=cantorserve::related_calls(definitions,"auto a = right();\nauto b = left();\n",20);
                         require(clues.find("right at line 20, left at line 21")!=std::string::npos&&
-                                clues.find("prepare()")!=std::string::npos&&
+                                clues.find("No lookup needed for prepare()")!=std::string::npos&&
                                 cantorserve::related_calls(definitions,"auto x = left();\n// b = right();\nb = bright();\nc = lib.right();\nd = left();",1).empty(),
                                 "Shared return helper clues lost a call or included unrelated references");
                     }
