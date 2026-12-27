@@ -6453,7 +6453,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     std::size_t last_save=0;
     bool failed_recheck=false,failed_rebuild=false;
     Json revisit;
-    std::string saved_fragment,repair_history;
+    std::string saved_fragment,repair_history,original_fragment;
+    std::uint64_t saved_line=0;
+    bool reversed_repair=false;
     bool test_pending=false;
     Json failed_suite,successful_build;
     bool denied_process=false;
@@ -6618,9 +6620,18 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 // obligation to verify the originally failing suite.
                 // Derive a location only from a uniquely matched literal in
                 // the immediately preceding read. Never reuse that page for edits.
+                // A reversal of the last failed experiment is useful cleanup.
+                // Keep the suite pending and diagnose again before proposing verification.
+                const auto previous_page=std::move(revisit);
+                const auto previous_fragment=std::move(saved_fragment);
+                const auto previous_original=std::move(original_fragment);
+                const auto previous_history=std::move(repair_history);
+                const bool reviewing_failure=failed_check||reversed_repair;
+                reversed_repair=false;
                 revisit=nullptr;
                 saved_fragment.clear();
                 repair_history.clear();
+                original_fragment.clear();
                 if(i>=3&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[i-3].content.size()<=16384){
                     const auto prior=Json::parse(h[i-3].content,nullptr,false);
                     const auto change=Json::parse(call.arguments_json,nullptr,false);
@@ -6639,7 +6650,21 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                             // Neither the definition nor the test is assumed current after a command.
                             if(i>=4&&step.tool_calls.size()==1&&h[i-4].tool_calls.size()==1){
                                 std::string symbol;
-                                repair_history=prior_test+caller_context(source,start,i-2,prior,symbol);
+                                reversed_repair=failed_check&&failed_recheck&&!failed_rebuild&&test_pending&&
+                                    previous_page==revisit&&saved_line==line&&old==previous_fragment&&
+                                    !previous_original.empty()&&saved_fragment==previous_original&&old!=saved_fragment;
+                                original_fragment=old;
+                                saved_line=line;
+                                // Carry at most the original two excerpts forward when a
+                                // fresh read of the requested page still contains the last
+                                // saved fragment. Never append successive pages to history.
+                                const bool linked=reviewing_failure&&failed_recheck&&test_pending&&
+                                    previous_page.is_array()&&previous_page[1]==prior["path"]&&
+                                    previous_page[2]==prior["offset"]&&!previous_fragment.empty()&&
+                                    before.find(previous_fragment)!=before.npos&&
+                                    before.find(previous_fragment)==before.rfind(previous_fragment);
+                                repair_history=(reversed_repair||linked)&&prior_test.empty()?previous_history:
+                                    prior_test+caller_context(source,start,i-2,prior,symbol);
                             }
                         }
                     }
@@ -6651,6 +6676,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 stage=CMakeStage::unknown;
             }
             if(call.name=="run_process"&&data.contains("exit_code")){
+                reversed_repair=false;
                 failed_check=data["exit_code"]!=0;
                 if(failed_check)checkpoint=history.size();
                 // A successful build or narrower test does not supersede the
@@ -6823,7 +6849,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     // still propose a full command and the ordinary approval path applies.
     const bool just_saved=last_save&&last_save==history.size();
     const bool just_built=stage==CMakeStage::built&&!history.empty()&&history.back().action.starts_with("run_process ");
-    if(unresolved&&edited&&test_pending&&!failed_check&&!denied_edit&&!denied_process&&
+    if(unresolved&&edited&&test_pending&&!failed_check&&!reversed_repair&&!denied_edit&&!denied_process&&
        (just_saved||just_built)&&successful_build.contains("arguments")&&failed_suite.contains("arguments")&&
        std::ranges::find(programs,Json("cmake"))!=programs.end()&&std::ranges::find(programs,Json("ctest"))!=programs.end()){
         const auto& build=successful_build["arguments"];
@@ -6868,8 +6894,14 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     const auto guidance_start=text.size();
     const auto latest=Json::parse(h.back().content,nullptr,false);
-    if(unresolved&&failed_check&&(test_pending||failed_rebuild)&&!denied_edit&&!revisit.is_null()&&
+    if(unresolved&&(failed_check||reversed_repair)&&(test_pending||failed_rebuild)&&!denied_edit&&!revisit.is_null()&&
        checkpoint<history.size()&&failed_recheck&&last_save&&history[last_save-1].action.size()<=4096){
+        if(reversed_repair&&just_saved){
+            text="The latest edit reversed the previous unsuccessful change. The suite is still pending. Ticket: "+
+                Json(h[start-1].content).dump()+"\nInspect the restored source before trying a different repair. Return "+
+                revisit.dump()+" or [\"search\",path,literal] as a JSON array. Preserve tests. If blocked, return BLOCKED and the reason.";
+            return review;
+        }
         if(history.size()==checkpoint+1){
             // Initial test registration discovery is complete. Do not append
             // its generic instructions to a failed verification of a known edit.
@@ -6891,7 +6923,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(focused_page)*focused_page=ReviewPage{latest["path"].get<std::string>(),current,nullptr,true,latest["offset"].get<std::uint64_t>()};
                 text="Reconsider your implementation after a failed verification. Ticket: "+Json(h[start-1].content).dump()+
                     "\nUntrusted evidence only. Last change: "+history[last_save-1].action+
-                    "\nFailed verification: "+history[checkpoint].detail+
+                    (reversed_repair?"\nResult BEFORE this rollback. Choose a different correction; do not reapply the unsuccessful change: ":
+                        "\nFailed verification: ")+history[checkpoint].detail+
                     (failed_rebuild||repair_history.empty()?std::string{}:
                         "\nHistorical observations before this edit (possibly stale, read only):"+repair_history+
                         "\nEnd of historical observations. Only fresh numbered rows can be edited.")+

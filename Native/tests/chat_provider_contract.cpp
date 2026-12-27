@@ -212,6 +212,45 @@ int main(int argc,char** argv) {
                             next->messages.back().content.find("trace its registration")==std::string::npos&&
                             next->messages.back().content.find("Same suite after that change")!=std::string::npos,
                             "Missing fresh source suggestion after a failed repair");
+                    {
+                        const auto old_size=saved.messages.size();
+                        page("restored-anchor",31,"after");
+                        const Json undo={{"path",change["path"]},{"old_text","after"},{"new_text","before"}};
+                        saved.messages.push_back({MessageRole::assistant,"",{{"undo","edit_file",undo.dump()}}});
+                        saved.messages.push_back({MessageRole::tool,Json{{"path",change["path"]},{"content_sha256",std::string(64,'b')},{"operation_id","undo"}}.dump(),{},"undo"});
+                        bool outstanding=false;
+                        next=cantorserve::project_review(saved,ids,nullptr,nullptr,nullptr,&outstanding);
+                        require(next&&outstanding&&next->messages.back().content.find("reversed the previous")!=std::string::npos,
+                                "Rollback proposed verification instead of retaining diagnosis");
+                        page("after-undo",11,"before");
+                        std::optional<cantorserve::ReviewPage> restored;
+                        next=cantorserve::project_review(saved,ids,nullptr,nullptr,&restored);
+                        require(next&&restored&&restored->content=="before"&&
+                                next->messages.back().content.find("test_input_marker")!=std::string::npos&&
+                                next->messages.back().content.find("BEFORE this rollback")!=std::string::npos,
+                                "Rollback failed to separate history from restored source");
+                        const Json other={{"path",change["path"]},{"old_text","before"},{"new_text","alternative"}};
+                        saved.messages.push_back({MessageRole::assistant,"",{{"other","edit_file",other.dump()}}});
+                        saved.messages.push_back({MessageRole::tool,Json{{"path",change["path"]},{"content_sha256",std::string(64,'c')},{"operation_id","other"}}.dump(),{},"other"});
+                        const Json check_again={{"profile","ctest"},{"arguments",suite}};
+                        saved.messages.push_back({MessageRole::assistant,"",{{"check-again","run_process",check_again.dump()}}});
+                        saved.messages.push_back({MessageRole::tool,R"({"exit_code":8,"termination":"exited"})",{},"check-again"});
+                        page("after-other",1,"alternative");
+                        restored.reset();
+                        next=cantorserve::project_review(saved,ids,nullptr,nullptr,&restored);
+                        require(next&&restored&&restored->content=="alternative"&&
+                                next->messages.back().content.find("test_input_marker")!=std::string::npos&&
+                                next->messages.back().content.find("int produce()")!=std::string::npos&&
+                                next->messages.back().content.find("BEFORE this rollback")==std::string::npos,
+                                "Second repair lost diagnosis or inherited rollback state");
+                        saved.messages.resize(old_size+4);
+                        saved.messages[old_size].tool_calls.front().arguments_json=R"({"path":"sample-project/lib.cpp","offset":32,"limit":40})";
+                        saved.messages[old_size+1].content=R"({"path":"sample-project/lib.cpp","offset":32,"lines_read":1,"content":"after"})";
+                        next=cantorserve::project_review(saved,ids);
+                        require(next&&next->messages.back().content.find("reversed the previous")==std::string::npos,
+                                "Unrelated edit misclassified as a rollback");
+                        saved.messages.resize(old_size);
+                    }
                     page("loop-a",1,"earlier");
                     page("loop-b",1,"earlier");
                     Json recovery_choices;
