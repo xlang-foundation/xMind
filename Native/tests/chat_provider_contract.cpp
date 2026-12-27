@@ -232,6 +232,27 @@ int main(int argc,char** argv) {
                             require(proposed&&current&&current->line_recovery&&current->content=="int produce() { return 9; }"&&
                                     proposed->messages.back().content.find("return 7;")==std::string::npos,
                                     "Fresh producer inspection reused stale pre-edit source");
+                            auto pair=saved;
+                            pair.messages.push_back({MessageRole::assistant,"",{{"second-page","read_file",R"({"path":"sample-project/lib.cpp","offset":11,"limit":40})"}}});
+                            pair.messages.push_back({MessageRole::tool,R"({"path":"sample-project/lib.cpp","offset":11,"lines_read":2,"content":"after\nsecond"})",{},"second-page"});
+                            pair.messages.push_back({MessageRole::assistant,"",{{"second","edit_file",R"({"path":"sample-project/lib.cpp","old_text":"second","new_text":"another"})"}}});
+                            pair.messages.push_back({MessageRole::tool,Json{{"path",change["path"]},{"content_sha256",std::string(64,'d')},{"operation_id","second"}}.dump(),{},"second"});
+                            pair.messages.push_back({MessageRole::assistant,"",{{"suite2","run_process",Json{{"profile","ctest"},{"arguments",suite}}.dump()}}});
+                            pair.messages.push_back({MessageRole::tool,R"({"exit_code":8,"termination":"exited"})",{},"suite2"});
+                            proposed=cantorserve::project_review(pair,ids);
+                            require(proposed&&proposed->messages.back().content.find("Two distinct changes")==std::string::npos,
+                                    "Same starting point redirected caller review");
+                            pair.messages[pair.messages.size()-5].content=Json{{"path",change["path"]},{"offset",11},
+                                {"lines_read",22},{"content",std::string(20,'\n')+"after produce()\nsecond"}}.dump();
+                            proposed=cantorserve::project_review(pair,ids);
+                            require(proposed&&proposed->messages.back().content.find(R"(["read","sample-project/lib.cpp",1,80])")!=std::string::npos,
+                                    "Distinct unsuccessful edits did not offer upstream review");
+                            pair.messages.insert(pair.messages.end(),upstream.messages.end()-2,upstream.messages.end());
+                            proposed=cantorserve::project_review(pair,ids,nullptr,nullptr,&current);
+                            require(proposed&&current&&current->content=="int produce() { return 9; }"&&
+                                    proposed->messages.back().content.find("read only): \"after\"")!=std::string::npos&&
+                                    proposed->messages.back().content.find("another")!=std::string::npos,
+                                    "Upstream review lost either change or exposed stale edit anchors");
                             upstream.messages.back().content=R"src({"path":"sample-project/lib.cpp","offset":1,"lines_read":1,"historical_excerpt":true,"content":"stale"})src";
                             current.reset();
                             proposed=cantorserve::project_review(upstream,ids,nullptr,nullptr,&current);

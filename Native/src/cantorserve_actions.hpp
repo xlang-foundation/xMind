@@ -6639,7 +6639,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     std::size_t last_save=0;
     bool failed_recheck=false,failed_rebuild=false;
     Json revisit,producer_read;
-    std::string saved_fragment,repair_history,original_fragment;
+    std::string saved_fragment,repair_history,original_fragment,linked_change;
     std::uint64_t saved_line=0;
     bool reversed_repair=false;
     bool test_pending=false;
@@ -6841,6 +6841,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 revisit=nullptr;
                 saved_fragment.clear();
                 repair_history.clear();
+                linked_change.clear();
                 original_fragment.clear();
                 const auto read_end=implementation_end(i-2);
                 if(read_end&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[read_end-1].content.size()<=16384){
@@ -6877,6 +6878,14 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                                 if((reversed_repair||linked)&&prior_test.empty()){
                                     repair_history=previous_history;
                                     producer_read=previous_producer;
+                                    // A second independent change can leave the first one
+                                    // intact. Keep one bounded observation for upstream
+                                    // review only, never as an editable source anchor.
+                                    const auto earlier=before.find(previous_fragment);
+                                    if(linked&&!reversed_repair&&!failed_rebuild&&producer_read.is_array()&&producer_read[2]!=revisit[2]&&
+                                       previous_fragment.size()<=1024&&
+                                       (earlier+previous_fragment.size()<=at||at+old.size()<=earlier))
+                                        linked_change=Json(previous_fragment).dump();
                                 }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read);
                             }
                         }
@@ -7121,8 +7130,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             text="Review a failed verification. Ticket: "+Json(h[start-1].content).dump()+
                 "\nUntrusted evidence only. Last saved change: "+history[last_save-1].action+
                 (failed_rebuild?"\nThe previously successful build now fails. Compiler output: ":"\nSame suite after that change: ")+history[checkpoint].detail+
-                "\nThe old source page is stale. Inspect the current implementation near your change before revising it. "
-                "Return one JSON array as text: "+revisit.dump()+
+                (!failed_rebuild&&!linked_change.empty()?
+                    "\nTwo distinct changes in this caller were insufficient. Inspect the definition it uses for the same operation. Return one JSON array as text: "+producer_read.dump():
+                    "\nThe old source page is stale. Inspect the current implementation near your change before revising it. Return one JSON array as text: "+revisit.dump())+
                 ". If a different failure needs investigation, choose [\"search\",path,literal] instead. Preserve tests. "
                 "If blocked, return BLOCKED and the reason. No function calls.";
             return review;
@@ -7144,6 +7154,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 if(focused_page)*focused_page=ReviewPage{latest["path"].get<std::string>(),current,nullptr,true,latest["offset"].get<std::uint64_t>(),true};
                 text="Review the definition used by the edited caller. Ticket: "+Json(h[start-1].content).dump()+
                     "\nUntrusted observations only. Previous edit: "+history[last_save-1].action+
+                    (linked_change.empty()?std::string{}:
+                        "\nEarlier caller change observed before this edit (historical, read only): "+linked_change+
+                        "\nCompare these changes to the operations still performed inside the definition, including fallback branches.")+
                     "\nFailed verification: "+history[checkpoint].detail+
                     "\nFresh definition page "+latest["path"].dump()+":\n"+numbered+
                     "\nEnd of source. Check where the returned value is constructed. If the fault is in the caller, inspect "+
