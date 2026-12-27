@@ -214,6 +214,22 @@ int main(int argc,char** argv) {
                             "Missing fresh source suggestion after a failed repair");
                     {
                         const auto old_size=saved.messages.size();
+                        {
+                            auto miss=saved;
+                            miss.messages.back().content=R"({"exit_code":8,"termination":"exited","stdout":"Failed: example_io_test","stderr":""})";
+                            miss.messages.push_back({MessageRole::assistant,"",{{"miss","search_files",R"({"path":"sample-project","query":"io_test","limit":12,"case_sensitive":false})"}}});
+                            miss.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},"miss"});
+                            Json inspections;
+                            auto proposed=cantorserve::project_review(miss,ids,nullptr,&inspections);
+                            require(proposed&&inspections.is_array()&&!inspections.empty()&&
+                                    inspections[0]==Json::array({"read","sample-project/lib.cpp",1,80}),
+                                    "Missed diagnostic did not offer fresh producer inspection");
+                            miss.messages[miss.messages.size()-2].tool_calls.front().arguments_json=R"({"path":"sample-project","query":"unrelated","limit":12,"case_sensitive":false})";
+                            inspections=nullptr;
+                            proposed=cantorserve::project_review(miss,ids,nullptr,&inspections);
+                            require(proposed&&proposed->messages.back().content.find("inspect the earlier definition")==std::string::npos,
+                                    "Unrelated miss redirected diagnosis to a stale definition");
+                        }
                         page("restored-anchor",31,"after");
                         const Json undo={{"path",change["path"]},{"old_text","after"},{"new_text","before"}};
                         saved.messages.push_back({MessageRole::assistant,"",{{"undo","edit_file",undo.dump()}}});
@@ -648,6 +664,14 @@ int main(int argc,char** argv) {
                             cantorserve::caller_reference("obj.x = get();\nuse(x);","get(",2).empty()&&
                             cantorserve::caller_reference("x = get();\nother_x();","get(",2).empty(),
                             "Caller hint confused a comparison, member, comment or partial identifier with a local reference");
+                    {
+                        constexpr auto definitions="int prepare() {\n}\nint left() {\n return prepare();\n}\nint right() {\n return prepare();\n}\n";
+                        const auto clues=cantorserve::related_calls(definitions,"auto a = right();\nauto b = left();\n",20);
+                        require(clues.find("right at line 20, left at line 21")!=std::string::npos&&
+                                clues.find("prepare()")!=std::string::npos&&
+                                cantorserve::related_calls(definitions,"auto x = left();\n// b = right();\nb = bright();\nc = lib.right();\nd = left();",1).empty(),
+                                "Shared return helper clues lost a call or included unrelated references");
+                    }
                     require(focus_view->correction().find("JSON replace")!=std::string::npos&&
                             focus_view->correction().find("must differ")!=std::string::npos&&
                             focus_view->correction().find("END_EDIT")==std::string::npos&&
