@@ -6193,7 +6193,10 @@ inline std::string caller_context(const ModelRequest& source,std::size_t start,s
        h[end-2].tool_calls.front().name=="read_file")end-=2;
     // An overlapping reread of the caller can retain its producer. Check the
     // exact bytes at the reported offset, never authorize from the older page.
-    if(end>=start+8&&h[end-4].tool_calls.size()==1&&h[end-4].tool_calls.front().name=="read_file"){
+    // Compare each intervening page directly to the latest editable bytes.
+    // Never infer agreement transitively through a sequence of shifted reads.
+    for(unsigned depth=0;depth<3&&end>=start+8&&h[end-4].tool_calls.size()==1&&
+        h[end-4].tool_calls.front().name=="read_file";++depth){
         const auto& earlier=h[end-3];
         if(earlier.role!=MessageRole::tool||earlier.tool_call_id!=h[end-4].tool_calls.front().id||
            earlier.content.size()>16384||!latest.contains("offset")||!latest["offset"].is_number_unsigned())return {};
@@ -7332,6 +7335,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         "Skip unchanged lines entirely. No comments, disabled code, Markdown or explanations. Tests still need to run."
                         "\nIf the evidence is insufficient, return one targeted [\"read\",file,firstLine] or [\"search\",path,literal] instead. "
                         "If blocked, return BLOCKED and the reason. No function calls.";
+                    if(repeated&&!resume)
+                        text+="\nYou already inspected this unchanged excerpt. Use the definition above to decide the edit, or inspect a different dependency if essential. Do not request this page again.";
                     if(resume&&missed_read_end==end+2){
                         if(focused_page)focused_page->value().failed_lookup=missed_path;
                         text+="\nFile lookup failed (file_error) for untrusted path "+Json(missed_path).dump()+

@@ -751,6 +751,18 @@ int main(int argc,char** argv) {
                                 current->content=="auto value = consume();\nuse(value);"&&
                                 review->messages.back().content.find("int consume() {")!=std::string::npos,
                                 "Narrow caller reread dropped the observed definition or widened the editable region");
+                        auto twice=narrow;
+                        twice.messages.push_back({MessageRole::assistant,"",{{"again","read_file",narrow.messages[narrow.messages.size()-2].tool_calls.front().arguments_json}}});
+                        twice.messages.push_back({MessageRole::tool,narrow.messages.back().content,{},"again"});
+                        review=cantorserve::project_review(twice,ids,nullptr,nullptr,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==275&&
+                                current->content==R"(auto value = consume();
+use(value);)"&&review->messages.back().content.find("int consume() {")!=std::string::npos&&
+                                review->messages.back().content.find("already inspected")!=std::string::npos,
+                                "Second matching read lost the definition or repeated the original instructions");
+                        twice.messages[twice.messages.size()-3].content="{}";
+                        review=cantorserve::project_review(twice,ids,nullptr,nullptr,&current);
+                        require(review&&(!current||!current->fragment_repair),"Repeated read skipped invalid evidence");
                         auto overlap=narrow;
                         overlap.messages.insert(overlap.messages.end()-2,{
                             {MessageRole::assistant,"",{{"absent","read_file",R"({"path":"sample-project/src/absent.cpp","offset":1,"limit":40})"}}},
