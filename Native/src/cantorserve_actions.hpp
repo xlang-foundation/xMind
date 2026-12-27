@@ -6358,12 +6358,18 @@ struct ReviewPage {
             std::string_view old=item[1].get_ref<const std::string&>();
             if(line_recovery){
                 const auto indent=line.find_first_not_of(" \t");
-                if(indent==line.npos||next.empty()||next.find_first_of(" \t\r\n")==0||
+                if(indent==line.npos)throw invalid;
+                // A copied complete row may include the exact observed indentation
+                // and one terminator. Always emit the source's own line endings.
+                if(next.ends_with("\r\n"))next.remove_suffix(2);
+                else if(next.ends_with('\n'))next.remove_suffix(1);
+                if(next.starts_with(line.substr(0,indent)))next.remove_prefix(indent);
+                if(next.empty()||next.find_first_of(" \t\r\n")==0||
                    next.find_first_of("\r\n")!=next.npos)throw invalid;
                 old=line.substr(indent);
-                if(old.substr(0,old.find_last_not_of(" \t")+1)==next.substr(0,next.find_last_not_of(" \t")+1))throw invalid;
+                if(old!=next&&old.substr(0,old.find_last_not_of(" \t")+1)==next.substr(0,next.find_last_not_of(" \t")+1))throw invalid;
             }
-            if(old==next||old.find_first_not_of(" \t")==old.npos||
+            if((!line_recovery&&old==next)||old.find_first_not_of(" \t")==old.npos||
                old.find_first_of("\r\n")!=old.npos||old.find('\0')!=old.npos)throw invalid;
             const auto at=line.find(old);
             if(at==line.npos||at!=line.rfind(old))throw invalid;
@@ -6397,8 +6403,17 @@ struct ReviewPage {
         if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty())return;
         const auto first=result.content.find_first_not_of(" \t\r\n");
         if(line_recovery){
-            const auto choice=Json::parse(result.content,nullptr,false);
+            auto choice=Json::parse(result.content,nullptr,false);
             if(first!=std::string::npos&&result.content.compare(first,8,"BLOCKED ")==0)return;
+            // Accept exactly one redundant closing bracket after a complete
+            // lines array. Never truncate text, join actions or repair strings.
+            if(choice.is_discarded()&&result.content.size()<=16384){
+                const auto end=result.content.find_last_not_of(" \t\r\n");
+                if(end!=std::string::npos&&result.content[end]==']'){
+                    auto rows=Json::parse(result.content.substr(0,end),nullptr,false);
+                    if(rows.is_array()&&!rows.empty()&&rows.front()=="lines")choice=std::move(rows);
+                }
+            }
             if(!choice.is_array()||choice.empty())throw IncompleteAction("Invalid review choice");
             if(choice.front()=="lines")result.content=fragment_edit(choice).dump();
             else if(choice.front()!="read"&&choice.front()!="search")throw IncompleteAction("Invalid review choice");

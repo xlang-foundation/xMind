@@ -696,7 +696,13 @@ int main(int argc,char** argv) {
                         ModelCompletion lines{R"(["lines",[30,"a = 4;"],[32,"b = 3;"]])","","stop"};
                         retry.resolve_proposal(lines);
                         require(Json::parse(lines.content)==change,"Line recovery did not preserve the exact edit contract");
-                        for(const auto* bad:{R"(["lines",[30,"a = 1;"]])",R"(["lines",[29,"outside"]])",
+                        ModelCompletion copied{R"(["lines",[30,"  a = 4;\n"],[31,"  // middle\r\n"],[32,"  b = 3;\n"]]])","","stop"};
+                        retry.resolve_proposal(copied);
+                        require(Json::parse(copied.content)==change,"Copied rows did not preserve the observed source boundaries");
+                        for(const auto* bad:{R"(["lines",[30,"  a = 1;\n"],[32,"  b = 2;\n"]]])",
+                                R"(["lines",[30,"  x\n\n"]]])",R"(["lines",[30,"x"]]]])",R"(["read","x",1]])",
+                                R"(["lines",[30,"x"]],["lines",[32,"y"]])",R"(["lines",[30,"x"]] text])",
+                                R"(["lines",[30,"a = 1;"]])",R"(["lines",[29,"outside"]])",
                                 R"(["lines",[30,"a"],[30,"b"]])",R"(["lines",[31,"a\nb"]])",R"(["lines",[30,""]])",
                                 R"(["process","cmake","--build"])",R"(["edit","x","y","z"])",R"(["lines",[30," x"]])"}){
                             ModelCompletion attempt{bad,"","stop"};
