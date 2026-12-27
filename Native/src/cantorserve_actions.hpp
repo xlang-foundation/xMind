@@ -6651,11 +6651,16 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                file.find("/test/")!=file.npos||file.find("/spec/")!=file.npos);
     };
     std::string test_setup;
-    bool refreshed_test=false,full_test=false;
-    // Only skip one effect-free lookup of a different file. Keep the same
-    // source boundary for both edit validation and post-edit diagnosis.
-    std::size_t missed_read_end=0;
+    bool full_test=false;
+    // At most one missing dependency and one identical test refresh may
+    // intervene. Share the same boundary with post-edit diagnosis.
+    std::size_t missed_read_end=0,refresh_end=0;
     std::string missed_path;
+    const auto implementation_end=[&](std::size_t end){
+        if(refresh_end&&end==refresh_end)end-=2;
+        if(missed_read_end&&end==missed_read_end)end-=2;
+        return end;
+    };
     // Preserve intersections even when old search pages leave the review window.
     struct Location { std::string path,text; std::uint64_t line; std::string query; };
     std::vector<Location> locations;
@@ -6732,7 +6737,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             std::string detail=value;
             searched_read_name=false;
             const auto prior_test=call.name=="edit_file"?std::move(test_setup):std::string{};
-            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;test_setup.clear();refreshed_test=full_test=false;read_names.clear();references.clear();locations.clear();inspected.clear();terms.clear();read_paths.clear();symbol_file.clear();checked_local=false;}
+            if(call.name=="edit_file"||call.name=="run_process"){page=nullptr;test_setup.clear();full_test=false;read_names.clear();references.clear();locations.clear();inspected.clear();terms.clear();read_paths.clear();symbol_file.clear();checked_local=false;}
             if(call.name=="read_file"&&data.contains("content")&&data["content"].is_string()){
                 const auto args=Json::parse(call.arguments_json,nullptr,false);
                 if(args.contains("path")&&args["path"].is_string()){
@@ -6750,7 +6755,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                                    content.substr(0,count)+"\nEnd of test excerpt.";
                         const bool complete=count==content.size()&&args.contains("limit")&&args["limit"]==40&&
                             !data.contains("historical_excerpt")&&!content.empty();
-                        refreshed_test=i==h.size()&&complete&&full_test&&excerpt==test_setup;
+                        if(complete&&full_test&&excerpt==test_setup&&step.tool_calls.size()==1&&
+                           i>=start+8&&h[i-4].tool_calls.size()==1&&h[i-4].tool_calls.front().name=="read_file")
+                            refresh_end=i;
                         full_test=complete;
                         test_setup=std::move(excerpt);
                     }
@@ -6823,7 +6830,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 saved_fragment.clear();
                 repair_history.clear();
                 original_fragment.clear();
-                const auto read_end=i-2-(missed_read_end&&missed_read_end==i-2?2:0);
+                const auto read_end=implementation_end(i-2);
                 if(read_end&&!history.empty()&&history.back().action.starts_with("read_file ")&&h[read_end-1].content.size()<=16384){
                     const auto prior=Json::parse(h[read_end-1].content,nullptr,false);
                     const auto change=Json::parse(call.arguments_json,nullptr,false);
@@ -7165,11 +7172,8 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }
         }
     }
-    // Preserve a caller review across one redundant or unsuccessful lookup.
-    // Only the immediately preceding implementation read remains editable.
-    const bool resume=(refreshed_test||missed_read_end==h.size())&&h.size()>=start+8&&h[h.size()-2].tool_calls.size()==1&&
-        h[h.size()-4].tool_calls.size()==1&&h[h.size()-4].tool_calls.front().name=="read_file";
-    const auto end=resume?h.size()-2:h.size();
+    const auto end=implementation_end(h.size());
+    const bool resume=end!=h.size();
     const auto previous=resume?Json::parse(h[end-1].content,nullptr,false):Json{};
     const auto& candidate=resume?previous:latest;
     if(failed_check&&!edited&&!denied_edit&&candidate.contains("content")&&candidate["content"].is_string()&&
@@ -7177,9 +7181,10 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         const auto& call=h[end-2].tool_calls.front();
         const auto a=Json::parse(call.arguments_json,nullptr,false);
         std::string target;
+        Json origin;
         const auto definition=call.name=="read_file"&&candidate.contains("path")&&candidate["path"].is_string()&&
             candidate.contains("offset")&&candidate["offset"].is_number_unsigned()?
-            caller_context(source,start,end,candidate,target):std::string{};
+            caller_context(source,start,end,candidate,target,&origin):std::string{};
         if(call.name=="read_file"&&a.contains("limit")&&(a["limit"]==80||(a["limit"]==40&&!definition.empty()))&&a.contains("path")&&
            a["path"].is_string()&&candidate.contains("path")&&candidate["path"]==a["path"]&&
            a.contains("offset")&&candidate.contains("offset")&&a["offset"]==candidate["offset"]){
@@ -7242,12 +7247,14 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         "Skip unchanged lines entirely. No comments, disabled code, Markdown or explanations. Tests still need to run."
                         "\nIf the evidence is insufficient, return one targeted [\"read\",file,firstLine] or [\"search\",path,literal] instead. "
                         "If blocked, return BLOCKED and the reason. No function calls.";
-                    if(resume&&missed_read_end==h.size()){
+                    if(resume&&missed_read_end==end+2){
                         if(focused_page)focused_page->value().failed_lookup=missed_path;
                         text+="\nFile lookup failed (file_error) for untrusted path "+Json(missed_path).dump()+
                               ". Do not read that path again. Use the caller above or search for an exact symbol to locate its declaration.";
                     }
-                    else if(resume)text+="\nThe requested test page is unchanged and shown above. Do not reopen it. Resolve this caller review or identify a different missing dependency.";
+                    if(resume&&refresh_end==h.size())text+="\nThe requested test page is unchanged and shown above. Do not reopen it.";
+                    if(resume&&origin.is_array())
+                        text+="\nResolve the numbered caller review. If the earlier definition needs a change instead, request its editable source with "+origin.dump()+".";
                     return review;
                 }
                 if(!resume){

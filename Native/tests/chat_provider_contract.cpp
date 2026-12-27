@@ -868,7 +868,21 @@ int main(int argc,char** argv) {
                                 focus_view->path=="sample-project/src/two.cpp"&&
                                 resumed->messages.back().content.find("unchanged")!=std::string::npos,
                                 "Repeated test read discarded the pending caller review");
+                        auto combined=refresh;
+                        combined.messages.insert(combined.messages.end()-2,miss.messages.back());
+                        combined.messages.insert(combined.messages.end()-3,
+                            {MessageRole::assistant,"",{{"miss","read_file",R"({"path":"sample-project/src/absent.cc","offset":1,"limit":40})"}}});
+                        auto continued=cantorserve::project_review(combined,ids,nullptr,nullptr,&focus_view);
+                        require(continued&&focus_view&&focus_view->fragment_repair&&
+                                focus_view->path=="sample-project/src/two.cpp"&&
+                                focus_view->failed_lookup=="sample-project/src/absent.cc"&&
+                                continued->messages.back().content.find("unchanged")!=std::string::npos&&
+                                continued->messages.back().content.find("editable source")!=std::string::npos,
+                                "Missing dependency followed by identical test discarded caller evidence");
                         refresh.messages.back().content=R"({"path":"sample-project/tests/input.cc","offset":1,"content":"different trigger"})";
+                        combined.messages.back().content=refresh.messages.back().content;
+                        continued=cantorserve::project_review(combined,ids,nullptr,nullptr,&focus_view);
+                        require(!focus_view,"Changed test after failed lookup restored stale caller");
                         resumed=cantorserve::project_review(refresh,ids,nullptr,nullptr,&focus_view);
                         require(resumed&&!focus_view&&resumed->messages.back().content.find("different trigger")!=std::string::npos,
                                 "Changed test content restored stale caller review");
