@@ -683,6 +683,21 @@ int main(int argc,char** argv) {
                                 cantorserve::related_calls(definitions,"auto x = left();\n// b = right();\nb = bright();\nc = lib.right();\nd = left();",1).empty(),
                                 "Shared return helper clues lost a call or included unrelated references");
                     }
+                    {
+                        auto narrow=wide;
+                        narrow.messages.push_back({MessageRole::assistant,"",{{"closer","read_file",R"({"path":"sample-project/src/two.cpp","offset":275,"limit":40})"}}});
+                        narrow.messages.push_back({MessageRole::tool,R"src({"path":"sample-project/src/two.cpp","offset":275,"lines_read":2,"content":"auto value = consume();\nuse(value);"})src",{},"closer"});
+                        std::optional<cantorserve::ReviewPage> current;
+                        auto review=cantorserve::project_review(narrow,ids,nullptr,nullptr,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==275&&
+                                current->content=="auto value = consume();\nuse(value);"&&
+                                review->messages.back().content.find("int consume() {")!=std::string::npos,
+                                "Narrow caller reread dropped the observed definition or widened the editable region");
+                        narrow.messages.back().content=R"src({"path":"sample-project/src/two.cpp","offset":275,"lines_read":2,"content":"auto value = consume();\nuse(other);"})src";
+                        current.reset();
+                        review=cantorserve::project_review(narrow,ids,nullptr,nullptr,&current);
+                        require(review&&(!current||!current->fragment_repair),"Changed caller reread restored stale review");
+                    }
                     require(focus_view->correction().find("JSON replace")!=std::string::npos&&
                             focus_view->correction().find("must differ")!=std::string::npos&&
                             focus_view->correction().find("END_EDIT")==std::string::npos&&

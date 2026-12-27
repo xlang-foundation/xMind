@@ -6187,6 +6187,29 @@ inline std::string observed_caller_file(const Json& prior,const Json& args,const
 inline std::string caller_context(const ModelRequest& source,std::size_t start,std::size_t end,const Json& latest,std::string& target,Json* origin=nullptr){
     const auto& h=source.messages;
     if(end<start+6)return {};
+    // A narrower reread of the caller can retain its producer. Check the
+    // exact bytes at the reported offset, never authorize from the older page.
+    if(end>=start+8&&h[end-4].tool_calls.size()==1&&h[end-4].tool_calls.front().name=="read_file"){
+        const auto& earlier=h[end-3];
+        if(earlier.role!=MessageRole::tool||earlier.tool_call_id!=h[end-4].tool_calls.front().id||
+           earlier.content.size()>16384||!latest.contains("offset")||!latest["offset"].is_number_unsigned())return {};
+        const auto page=Json::parse(earlier.content,nullptr,false);
+        if(!page.contains("path")||page["path"]!=latest["path"]||!page.contains("offset")||
+           !page["offset"].is_number_unsigned()||!page.contains("content")||!page["content"].is_string()||
+           page.contains("historical_excerpt")||latest.contains("historical_excerpt"))return {};
+        const auto from=page["offset"].get<std::uint64_t>(),to=latest["offset"].get<std::uint64_t>();
+        if(!from||to<from||to-from>=80)return {};
+        std::string_view prior=page["content"].get_ref<const std::string&>();
+        for(auto row=from;row<to;++row){
+            const auto split=prior.find('\n');
+            if(split==prior.npos)return {};
+            prior.remove_prefix(split+1);
+        }
+        const auto& fresh=latest["content"].get_ref<const std::string&>();
+        if(fresh.empty()||!prior.starts_with(fresh)||
+           (fresh.size()<prior.size()&&!fresh.ends_with('\n')&&prior[fresh.size()]!='\n'&&prior[fresh.size()]!='\r'))return {};
+        end-=2;
+    }
     const auto& lookup=h[end-4];
     const auto& prior=h[end-6];
     const auto& receipt=h[end-5];
@@ -7021,7 +7044,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
        candidate["content"].get_ref<const std::string&>().size()<=8192&&h[end-2].tool_calls.size()==1){
         const auto& call=h[end-2].tool_calls.front();
         const auto a=Json::parse(call.arguments_json,nullptr,false);
-        if(call.name=="read_file"&&a.contains("limit")&&a["limit"]==80&&a.contains("path")&&
+        std::string target;
+        const auto definition=call.name=="read_file"&&candidate.contains("path")&&candidate["path"].is_string()&&
+            candidate.contains("offset")&&candidate["offset"].is_number_unsigned()?
+            caller_context(source,start,end,candidate,target):std::string{};
+        if(call.name=="read_file"&&a.contains("limit")&&(a["limit"]==80||(a["limit"]==40&&!definition.empty()))&&a.contains("path")&&
            a["path"].is_string()&&candidate.contains("path")&&candidate["path"]==a["path"]&&
            a.contains("offset")&&candidate.contains("offset")&&a["offset"]==candidate["offset"]){
             std::string receipts;
@@ -7048,8 +7075,6 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                 }
                 if(!alternatives.empty())alternatives="\nOther uninspected matches from the same search (untrusted). If this code is unrelated, choose a relevant read below instead of repeating the search or reopening the test:"+alternatives;
                 Json navigation;
-                std::string target;
-                const auto definition=caller_context(source,start,end,candidate,target);
                 auto body=candidate["content"].get<std::string>();
                 auto first=offset;
                 const auto preceding=definition.empty()?std::string{}:focus_caller(body,first,target);
