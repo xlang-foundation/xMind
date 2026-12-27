@@ -751,6 +751,34 @@ int main(int argc,char** argv) {
                                 current->content=="auto value = consume();\nuse(value);"&&
                                 review->messages.back().content.find("int consume() {")!=std::string::npos,
                                 "Narrow caller reread dropped the observed definition or widened the editable region");
+                        auto reverse=wide;
+                        reverse.messages.push_back({MessageRole::assistant,"",{{"back","read_file",R"({"path":"sample-project/src/two.cpp","offset":30,"limit":80})"}}});
+                        reverse.messages.push_back({MessageRole::tool,flow.messages[flow.messages.size()-3].content,{},"back"});
+                        review=cantorserve::project_review(reverse,ids,nullptr,&options,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==30&&current->content==impl&&
+                                review->messages.back().content.find("auto value = consume();")!=std::string::npos,
+                                "Fresh definition review lost the caller or widened its editable scope");
+                        auto returned=reverse;
+                        returned.messages.push_back({MessageRole::assistant,"",{{"return","read_file",wide.messages[wide.messages.size()-2].tool_calls.front().arguments_json}}});
+                        returned.messages.push_back({MessageRole::tool,wide.messages.back().content,{},"return"});
+                        review=cantorserve::project_review(returned,ids,nullptr,&options,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==275&&
+                                review->messages.back().content.find("int consume() {")!=std::string::npos,
+                                "Reopening a caller after inspecting its definition lost the link");
+                        auto stalled_after_refresh=reverse;
+                        for(int i=0;i<4;++i){
+                            const auto id="lookup"+std::to_string(i);
+                            stalled_after_refresh.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/src","query":"unknown","case_sensitive":false,"limit":12})"}}});
+                            stalled_after_refresh.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
+                        }
+                        review=cantorserve::project_review(stalled_after_refresh,ids,nullptr,&options,&current);
+                        require(review&&!current&&options.size()==2&&options[0][2]==235&&options[1][2]==30,
+                                "Identical definition refresh hid the earlier caller after a detour");
+                        auto new_definition=Json::parse(reverse.messages.back().content);
+                        new_definition["content"]="other();";
+                        reverse.messages.back().content=new_definition.dump();
+                        review=cantorserve::project_review(reverse,ids,nullptr,&options,&current);
+                        require(!current||!current->fragment_repair,"Changed definition reused the old review");
                         auto detour=wide;
                         for(int i=0;i<4;++i){
                             const auto id="detour"+std::to_string(i);

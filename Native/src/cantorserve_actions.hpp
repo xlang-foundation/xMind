@@ -7299,7 +7299,19 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             for(auto i=n;i+2<h.size();i+=2){
                 if(h[i].tool_calls.front().name!="read_file")continue;
                 const auto intervening=Json::parse(h[i+1].content,nullptr,false);
-                if(intervening.contains("path")&&intervening["path"]==page["path"]){superseded=true;break;}
+                if(!intervening.contains("path")||intervening["path"]!=page["path"])continue;
+                // An identical definition refresh does not invalidate the
+                // earlier caller, even if other files were inspected later.
+                if(intervening.contains("offset")&&intervening["offset"]==origin[2]&&
+                   !intervening.contains("historical_excerpt")&&intervening.contains("content")&&
+                   intervening["content"].is_string()&&h[n-5].content.size()<=16384){
+                    const auto original=Json::parse(h[n-5].content,nullptr,false);
+                    if(original.contains("path")&&original["path"]==origin[1]&&
+                       original.contains("content")&&original["content"]==intervening["content"]&&
+                       original.contains("offset")&&original["offset"]==origin[2]&&!original.contains("historical_excerpt"))continue;
+                }
+                superseded=true;
+                break;
             }
             if(superseded)break;
             if(latest.contains("path")&&latest["path"]==page["path"]&&latest.contains("offset")&&latest["offset"]==page["offset"]){
@@ -7309,6 +7321,41 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     recalled_origin=origin;
                 }
                 break;
+            }
+            if(latest.contains("path")&&latest["path"]==origin[1]&&latest.contains("offset")&&latest["offset"]==origin[2]){
+                // Returning to the definition reverses the review: only the
+                // newly fetched definition is editable, never the earlier call.
+                const auto& fetch=h[h.size()-2].tool_calls.front();
+                const auto original=Json::parse(h[n-5].content,nullptr,false);
+                if(fetch.name!="read_file"||Json::parse(fetch.arguments_json,nullptr,false)!=
+                   Json{{"path",origin[1]},{"offset",origin[2]},{"limit",80}}||
+                   !original.contains("path")||original["path"]!=origin[1]||!original.contains("offset")||original["offset"]!=origin[2]||
+                   !original.contains("content")||original.contains("historical_excerpt")||
+                   !latest.contains("content")||latest["content"]!=original["content"]||
+                   latest.contains("historical_excerpt")||
+                   (latest.contains("truncated_lines")&&latest["truncated_lines"]!=Json::array()))break;
+                const auto& body=latest["content"].get_ref<const std::string&>();
+                const auto numbered=numbered_excerpt(latest,body);
+                if(numbered.empty())break;
+                auto context=page["content"].get<std::string>();
+                auto offset=page["offset"].get<std::uint64_t>();
+                focus_caller(context,offset,symbol);
+                if(context.size()>4096)break;
+                const auto first=origin[2].get<std::uint64_t>();
+                if(focused_page)*focused_page=ReviewPage{origin[1].get<std::string>(),body,nullptr,true,first,true};
+                text="Review the definition you reopened. Ticket: "+Json(h[start-1].content).dump()+
+                    "\nUntrusted evidence only. Failed command: "+history[checkpoint].detail+test_setup+
+                    "\nEarlier caller (read only):\n"+context+
+                    "\nFresh definition page "+origin[1].dump()+":\n"+numbered+
+                    "\nEnd of source. Trace the value from its construction through each return path and the caller. "
+                    "Check implicit conversions and fallback branches. Fix the earliest incorrect operation on the numbered page. "
+                    "If the caller needs a change, read it with "+Json::array({"read",page["path"],page["offset"],80}).dump()+
+                    ". Preserve tests and unrelated behavior.";
+                if(recover_rows&&focused_page)text+=focused_page->value().recovery_instructions();
+                else text+=" Return [\"lines\",[number,\"complete new line\"],...] for up to eight changed rows in ascending order, "
+                    "without indentation. For missing evidence use [\"read\",file,firstLine] or [\"search\",path,literal]. "
+                    "If blocked return BLOCKED with the reason.";
+                return review;
             }
             if(!stalled||h.size()-n<8||latest.contains("error"))break;
             const auto caller=Json::array({"read",page["path"],page["offset"],80});
