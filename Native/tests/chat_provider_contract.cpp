@@ -397,6 +397,17 @@ int main(int argc,char** argv) {
                         alternatives==Json::array({Json::array({"search","sample-project/CMakeLists.txt","some_target"}),
                                                    Json::array({"search","sample-project","some_target"})}),
                         "Test-directory miss should offer registration and project scope immediately");
+                auto registered=first;
+                registered.messages.push_back({MessageRole::assistant,"",{{"root-hit","search_files",R"({"path":"sample-project","query":"some_target"})"}}});
+                registered.messages.push_back({MessageRole::tool,R"({"matches":[{"path":"sample-project/CMakeLists.txt","line":15,"text":"add_test(NAME some_target"}]})",{},"root-hit"});
+                Json target_menu;
+                require(cantorserve::project_review(registered,cmake_profiles,nullptr,&target_menu)&&
+                        target_menu.is_array()&&!target_menu.empty()&&target_menu.front()==alternatives.front(),
+                        "Project hit discarded the matching test registration");
+                registered.messages.back().content=R"({"matches":[{"path":"sample-project/CMakeLists.txt","line":15,"text":"add_test(NAME some_target_other"}]})";
+                target_menu=nullptr;
+                require(cantorserve::project_review(registered,cmake_profiles,nullptr,&target_menu)&&target_menu.is_null(),
+                        "Partial registration name constrained the model to a different test");
                 first.messages[first.messages.size()-2].tool_calls.front().arguments_json=
                     R"({"path":"sample-project/src","query":"some_target"})";
                 Json unrelated;
@@ -691,6 +702,25 @@ int main(int argc,char** argv) {
                         require(change[2]=="  a = 1;\r\n  // middle\r\n  b = 2;"&&
                                 change[3]=="  a = 4;\r\n  // middle\r\n  b = 3;",
                                 "Fragment edit changed indentation, intervening text or line endings");
+                        {
+                            cantorserve::ReviewPage context{"demo.cc","",nullptr,true,20,true};
+                            auto proposal=Json::array({"lines"});
+                            for(unsigned i=0;i<10;++i){
+                                const auto row="value"+std::to_string(i);
+                                context.content+="  "+row+"\r\n";
+                                proposal.push_back(Json::array({20u+i,"  "+row}));
+                            }
+                            proposal[6][1]="  changed";
+                            const auto one=context.fragment_edit(proposal);
+                            require(one[2]=="  value5"&&one[3]=="  changed","Copied context widened a single-row edit");
+                            for(unsigned i=1;i<=8;++i)proposal[i][1]="updated";
+                            require(context.fragment_edit(proposal)[3].get<std::string>().ends_with("updated"),
+                                    "Valid eight-row change with context rejected");
+                            proposal[9][1]="ninth";
+                            bool over=false;
+                            try{context.fragment_edit(proposal);}catch(const cantorserve::IncompleteAction&){over=true;}
+                            require(over,"Copied context bypassed the eight-change limit");
+                        }
                         auto retry=crlf;
                         retry.recovery_instructions();
                         ModelCompletion lines{R"(["lines",[30,"a = 4;"],[32,"b = 3;"]])","","stop"};
