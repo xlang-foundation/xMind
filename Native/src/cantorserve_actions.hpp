@@ -6184,19 +6184,21 @@ inline std::string observed_caller_file(const Json& prior,const Json& args,const
 
 // Retain one read-only page across read -> local search -> caller read.
 // Never reuse observations across effects, turns or different source files.
-inline std::string caller_context(const ModelRequest& source,std::size_t start,std::size_t end,const Json& latest,std::string& target,Json* origin=nullptr,std::size_t missed_read_end=0){
+inline std::string caller_context(const ModelRequest& source,std::size_t start,std::size_t end,const Json& latest,std::string& target,Json* origin=nullptr,const std::set<std::size_t>& missing_reads={}){
     const auto& h=source.messages;
     if(end<start+6)return {};
-    // The history scanner verified a single file_error for a different
-    // file. Skip its request and receipt when comparing overlapping reads.
-    if(end>=start+10&&missed_read_end==end-2&&h[end-2].tool_calls.size()==1&&
-       h[end-2].tool_calls.front().name=="read_file")end-=2;
     // An overlapping reread of the caller can retain its producer. Check the
     // exact bytes at the reported offset, never authorize from the older page.
     // Compare each intervening page directly to the latest editable bytes.
     // Never infer agreement transitively through a sequence of shifted reads.
     for(unsigned depth=0;depth<3&&end>=start+8&&h[end-4].tool_calls.size()==1&&
         h[end-4].tool_calls.front().name=="read_file";++depth){
+        // Only skip a validated no-result lookup following a successful
+        // read of another path. It consumes the same bounded lookback.
+        if(end>=start+10&&missing_reads.contains(end-2)){
+            end-=2;
+            continue;
+        }
         const auto& earlier=h[end-3];
         if(earlier.role!=MessageRole::tool||earlier.tool_call_id!=h[end-4].tool_calls.front().id||
            earlier.content.size()>16384||!latest.contains("offset")||!latest["offset"].is_number_unsigned())return {};
@@ -6722,8 +6724,9 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     };
     std::string test_setup;
     bool full_test=false;
-    // At most one missing dependency and one identical test refresh may
-    // intervene. Share the same boundary with post-edit diagnosis.
+    // Keep the latest failed dependency and identical test refresh for
+    // resumption. Earlier misses may separate overlapping caller pages.
+    std::set<std::size_t> missing_reads;
     std::size_t missed_read_end=0,refresh_end=0;
     std::string missed_path;
     const auto implementation_end=[&](std::size_t end){
@@ -6795,6 +6798,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                        prior["path"]!=missing["path"]&&prior.contains("content")&&
                        missing["path"]!=""&&missing["path"].get_ref<const std::string&>().size()<=1024){
                         missed_read_end=i;
+                        missing_reads.insert(i);
                         missed_path=missing["path"].get<std::string>();
                     }
                 }
@@ -6944,7 +6948,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                                        previous_fragment.size()<=1024&&
                                        (earlier+previous_fragment.size()<=at||at+old.size()<=earlier))
                                         linked_change=previous_fragment;
-                                }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read,missed_read_end);
+                                }else repair_history=prior_test+caller_context(source,start,read_end,prior,symbol,&producer_read,missing_reads);
                             }
                         }
                     }
@@ -7262,6 +7266,64 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     }
     const auto end=implementation_end(h.size());
     const bool resume=end!=h.size();
+    // Recover a previously observed call after a read-only detour. Never
+    // offer an edit from history. A fresh, identical page can reuse the
+    // producer as read-only context, even if other files intervened.
+    const auto stalled=repeated||(latest.contains("matches")&&latest["matches"].is_array()&&latest["matches"].empty());
+    std::string recalled_symbol,recalled_definition;
+    Json recalled_origin;
+    if(failed_check&&!edited&&!denied_edit&&!resume&&checkpoint<history.size()&&
+       (stalled||latest.contains("content"))){
+        for(auto n=h.size();n>=start+8&&h.size()-n<24;n-=2){
+            const auto& request=h[n-2];
+            if(request.role!=MessageRole::assistant||request.tool_calls.size()!=1||
+               h[n-1].role!=MessageRole::tool||h[n-1].tool_call_id!=request.tool_calls.front().id)break;
+            const auto& step=request.tool_calls.front();
+            if(step.name!="read_file"&&step.name!="search_files"&&step.name!="find_files"&&step.name!="list_files")break;
+            if(h[n-1].content.size()>16384)break;
+            const auto page=Json::parse(h[n-1].content,nullptr,false);
+            if(page.contains("error")&&!missing_reads.contains(n))break;
+            if(step.name!="read_file"||n==h.size()||!page.contains("content")||!page["content"].is_string()||
+               !page.contains("offset")||!page["offset"].is_number_unsigned()||page["offset"]==0||
+               !page.contains("path")||!page["path"].is_string()||page.contains("historical_excerpt")||
+               test_source(page["path"].get_ref<const std::string&>()))continue;
+            const auto args=Json::parse(step.arguments_json,nullptr,false);
+            if(!args.contains("limit")||args["limit"]!=80||!args.contains("path")||args["path"]!=page["path"]||
+               !args.contains("offset")||args["offset"]!=page["offset"])continue;
+            std::string symbol;
+            Json origin;
+            auto definition=caller_context(source,start,n,page,symbol,&origin);
+            if(definition.empty()||!origin.is_array()||page["path"]!=origin[1])continue;
+            // A more recent read of either site supersedes this pair.
+            bool superseded=false;
+            for(auto i=n;i+2<h.size();i+=2){
+                if(h[i].tool_calls.front().name!="read_file")continue;
+                const auto intervening=Json::parse(h[i+1].content,nullptr,false);
+                if(intervening.contains("path")&&intervening["path"]==page["path"]){superseded=true;break;}
+            }
+            if(superseded)break;
+            if(latest.contains("path")&&latest["path"]==page["path"]&&latest.contains("offset")&&latest["offset"]==page["offset"]){
+                if(latest.contains("content")&&latest["content"]==page["content"]&&!latest.contains("historical_excerpt")){
+                    recalled_symbol=symbol;
+                    recalled_definition=definition;
+                    recalled_origin=origin;
+                }
+                break;
+            }
+            if(!stalled||h.size()-n<8||latest.contains("error"))break;
+            const auto caller=Json::array({"read",page["path"],page["offset"],80});
+            const auto options=Json::array({caller,origin});
+            if(menu)*menu=options;
+            text="An inspection repeated or found no matches. Revisit a previously observed call or its definition with a fresh read. "
+                 "Choose the most useful one for this ticket: "+Json(h[start-1].content).dump()+
+                 "\nUntrusted evidence only. Failed check: "+history[checkpoint].detail+
+                 "\nEarlier call: "+Json(symbol).dump()+" in "+page["path"].dump()+
+                 "\n1. Caller: "+caller.dump()+"\n2. Definition: "+origin.dump()+
+                 "\nReply with one number only. Editing requires fresh source and normal permissions.";
+            return review;
+        }
+    }
+
     const auto previous=resume?Json::parse(h[end-1].content,nullptr,false):Json{};
     const auto& candidate=resume?previous:latest;
     if(failed_check&&!edited&&!denied_edit&&candidate.contains("content")&&candidate["content"].is_string()&&
@@ -7270,9 +7332,14 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
         const auto a=Json::parse(call.arguments_json,nullptr,false);
         std::string target;
         Json origin;
-        const auto definition=call.name=="read_file"&&candidate.contains("path")&&candidate["path"].is_string()&&
+        auto definition=call.name=="read_file"&&candidate.contains("path")&&candidate["path"].is_string()&&
             candidate.contains("offset")&&candidate["offset"].is_number_unsigned()?
-            caller_context(source,start,end,candidate,target,&origin,missed_read_end):std::string{};
+            caller_context(source,start,end,candidate,target,&origin,missing_reads):std::string{};
+        if(definition.empty()&&!recalled_definition.empty()){
+            target=recalled_symbol;
+            origin=recalled_origin;
+            definition=recalled_definition;
+        }
         if(call.name=="read_file"&&a.contains("limit")&&(a["limit"]==80||(a["limit"]==40&&!definition.empty()))&&a.contains("path")&&
            a["path"].is_string()&&candidate.contains("path")&&candidate["path"]==a["path"]&&
            a.contains("offset")&&candidate.contains("offset")&&a["offset"]==candidate["offset"]){

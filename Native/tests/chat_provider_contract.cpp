@@ -751,6 +751,40 @@ int main(int argc,char** argv) {
                                 current->content=="auto value = consume();\nuse(value);"&&
                                 review->messages.back().content.find("int consume() {")!=std::string::npos,
                                 "Narrow caller reread dropped the observed definition or widened the editable region");
+                        auto detour=wide;
+                        for(int i=0;i<4;++i){
+                            const auto id="detour"+std::to_string(i);
+                            detour.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"path":"sample-project/src","query":"absent","case_sensitive":false,"limit":12})"}}});
+                            detour.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},id});
+                        }
+                        review=cantorserve::project_review(detour,ids,nullptr,&options,&current);
+                        require(review&&!current&&options.size()==2&&options[0]==Json::array({"read","sample-project/src/two.cpp",235,80})&&
+                                options[1][0]=="read","Lost the observed call after a read-only detour");
+                        detour.messages.push_back({MessageRole::assistant,"",{{"refetch","read_file",wide.messages[wide.messages.size()-2].tool_calls.front().arguments_json}}});
+                        detour.messages.push_back({MessageRole::tool,wide.messages.back().content,{},"refetch"});
+                        review=cantorserve::project_review(detour,ids,nullptr,&options,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==275&&
+                                review->messages.back().content.find("int consume() {")!=std::string::npos,
+                                "Fresh caller was not reconnected to its definition");
+                        auto changed=long_page;
+                        changed["content"]="new();";
+                        detour.messages.back().content=changed.dump();
+                        review=cantorserve::project_review(detour,ids,nullptr,&options,&current);
+                        require(!current||!current->fragment_repair,"Changed caller revived prior review");
+                        auto chain=narrow;
+                        chain.messages.insert(chain.messages.end()-2,{
+                            {MessageRole::assistant,"",{{"missing1","read_file",R"({"path":"sample-project/src/absent.cc","offset":1,"limit":40})"}}},
+                            {MessageRole::tool,R"({"error":{"code":"file_error"}})",{},"missing1"}});
+                        chain.messages.push_back({MessageRole::assistant,"",{{"missing2","read_file",R"({"path":"sample-project/src/other.cc","offset":1,"limit":40})"}}});
+                        chain.messages.push_back({MessageRole::tool,R"({"error":{"code":"file_error"}})",{},"missing2"});
+                        review=cantorserve::project_review(chain,ids,nullptr,nullptr,&current);
+                        require(review&&current&&current->fragment_repair&&current->first_line==275&&
+                                current->failed_lookup=="sample-project/src/other.cc"&&
+                                review->messages.back().content.find("int consume() {")!=std::string::npos,
+                                "A second failed dependency lookup erased the verified caller");
+                        chain.messages[chain.messages.size()-5].content=R"({"error":{"code":"repository_instructions_required"}})";
+                        review=cantorserve::project_review(chain,ids,nullptr,nullptr,&current);
+                        require(!current||!current->fragment_repair,"Skipped mandatory guidance as a missing dependency");
                         auto twice=narrow;
                         twice.messages.push_back({MessageRole::assistant,"",{{"again","read_file",narrow.messages[narrow.messages.size()-2].tool_calls.front().arguments_json}}});
                         twice.messages.push_back({MessageRole::tool,narrow.messages.back().content,{},"again"});
