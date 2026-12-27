@@ -478,6 +478,28 @@ public:
     ModelCompletion complete(const ChatProviderConfig& config,const ModelRequest& request,
         ChatCompletionStream::Sink sink,std::stop_token)override{
         const auto turn=++calls;
+        if(mode=="cap"){
+            require(config.document_after_empty_stream==(turn%2==0),"A new step must start in normal mode");
+            if(turn%2==0)return {"","","tool_calls","{}",{{"inspect-"+std::to_string(turn),"list_files",
+                Json{{"path","step-"+std::to_string(turn)}}.dump()}},"[]"};
+            sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
+            sink({"model.http_first_body","{}"});
+            sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
+            throw ModelProtocolError("Invalid review choice");
+        }
+        if(mode=="progress"){
+            require(config.document_after_empty_stream==(turn==2||turn==4),"Retry format leaked between steps");
+            if(turn==2)return {"","","tool_calls","{}",{{"progress-write","create_file",R"({"path":"progress.txt","content":"once"})"}},"[]"};
+            if(turn>=3){
+                require(request.messages.back().role==MessageRole::tool&&request.messages.back().tool_call_id=="progress-write",
+                        "Second correction lost the approved operation");
+                if(turn==4)return {"Finished.","","stop","{}",{},"[]"};
+                sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
+                sink({"model.http_first_body","{}"});
+                sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
+                throw ModelProtocolError("Invalid review choice");
+            }
+        }
         if(mode=="after"&&turn==1)
             return {"","","tool_calls","{}",{{"write-once","create_file",R"({"path":"once.txt","content":"once"})"}},"[]"};
         const auto first=mode=="after"?2u:1u;
@@ -526,7 +548,9 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     // Inject the gateway, never contact the public endpoint.
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
-    for(const std::string mode:{"before","after","twice","partial","invalid","invalid-partial","proposal","proposal-partial"}){
+    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","invalid-partial","proposal","proposal-partial"}){
+        if(mode=="cap")for(int turn:{2,4,6})
+            std::filesystem::create_directories(std::filesystem::u8path(*settings.workspace)/("step-"+std::to_string(turn)));
         const auto root="empty-"+mode,session=root+"-session";
         const auto gateway=std::make_shared<EmptyReplyProvider>(mode);
         store.create_session(session,"Empty model reply").get();
@@ -537,14 +561,14 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
         const auto until=std::chrono::steady_clock::now()+10s;
         while(!service.idle()&&std::chrono::steady_clock::now()<until){
             for(const auto& op:store.operations(root).get())if(op.state==OperationState::awaiting_approval){
-                require(mode=="after"&&op.spec.tool=="create_file","Unexpected operation");
+                require((mode=="after"||mode=="progress")&&op.spec.tool=="create_file","Unexpected operation");
                 store.decide_operation(op.id,OperationDecision::allow,"fixture-controller").get();
             }
             std::this_thread::sleep_for(5ms);
         }
         const auto events=store.events(root).get();
-        const auto expected=mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
-        const auto success=mode=="before"||mode=="after"||mode=="invalid"||mode=="proposal";
+        const auto expected=mode=="cap"?7:mode=="progress"?4:mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
+        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="proposal";
         if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){
             std::cerr<<mode<<" calls "<<gateway->calls<<std::endl;
             for(const auto& e:events)std::cerr<<e.kind<<" ";
@@ -553,11 +577,11 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
         require(service.idle()&&service.healthy()&&store.root_budget(root).get().model_calls_reserved==expected,
                 "Every request needs a distinct funded attempt and a terminal worker");
         require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.model.rejected";})==
-                ((mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?0:1),"Only a proven rejection without output may recover once");
+                (mode=="cap"?3:mode=="progress"?2:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?0:1),"Only proven rejections without output may recover within the cap");
         require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_call_limits";})==expected,
                 "Each attempt must publish its own clock");
         const auto ops=store.operations(root).get();
-        require(mode=="after"?(ops.size()==1&&ops.front().state==OperationState::succeeded):ops.empty(),
+        require((mode=="after"||mode=="progress")?(ops.size()==1&&ops.front().state==OperationState::succeeded):ops.empty(),
                 "Recovery must not replay an approved effect");
     }
 }

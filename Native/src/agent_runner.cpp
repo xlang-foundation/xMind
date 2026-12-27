@@ -807,7 +807,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         std::vector<std::string> joined_process_notes;
         std::unique_ptr<ContextManager> context_manager;
         if(settings_.context)context_manager=std::make_unique<ContextManager>(journal_,context_journal_,*model_gateway_,provider,*settings_.context,message);
-        bool chat_input_recovered=false,empty_recovered=false;
+        bool chat_input_recovered=false;
         for(std::size_t turn=0;turn<settings_.max_turns;++turn) {
             cancelled(token);
             if(!leaf&&budget&&delegation_&&!delegation_->healthy())throw DelegationOutcomeUnrecorded("Native delegation owner is faulted");
@@ -873,6 +873,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 planning_continuation.clear();
             }
             ModelCompletion response;Json reply;
+            bool empty_recovered=false; // At most one correction of this inference step.
             bool durable_output=false,attempt_finished=false,rebuild_used=false;
             auto finish_context_attempt=[&](InferenceAttemptOutcome outcome,const std::optional<std::string>& actual={},const std::string& error_code={}){
                 try{journal_.finish_inference_attempt({prepared_context->inference_step_id,reservation->attempt_id,outcome,

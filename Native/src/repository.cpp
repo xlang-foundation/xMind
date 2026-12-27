@@ -4168,8 +4168,18 @@ bool worker_can_reject_chat_input(Repository& repository,XlangSqlite& db,const A
     const auto provider=Json::parse(lease.spec.provider_identity_json);
     if(provider.at("wire")!="chat-completions"||provider.contains("chat_dialect"))return false;
     if(worker_attempt_generation(db,spec.root_run_id,spec.owner_run_id,spec.attempt_id)!=spec.generation)return false;
-    if(empty&&!db.execute("SELECT seq FROM events WHERE run_id=? AND kind='worker.model.rejected' AND json_extract(payload,'$.failure_code')='provider_invalid_action' LIMIT 1",{spec.root_run_id}).rows.empty())return false;
-    if(!db.execute("SELECT seq FROM events WHERE run_id=? AND kind='worker.model.rejected' AND json_extract(payload,'$.failure_code')=? LIMIT 1",{spec.root_run_id,std::string(empty?"provider_empty_stream":"provider_input_limit")}).rows.empty())return false;
+    if(empty){
+        // A successful tool separates independent model mistakes. Require its
+        // durable receipt after the last correction, even across worker restarts.
+        // Every correction still reserves a new call against the root budget.
+        const auto prior=db.execute("SELECT seq FROM events WHERE run_id=? AND kind='worker.model.rejected' "
+            "AND json_extract(payload,'$.failure_code') IN ('provider_invalid_action','provider_empty_stream') "
+            "ORDER BY seq DESC LIMIT 3",{spec.root_run_id}).rows;
+        if(prior.size()>=3)return false;
+        if(!prior.empty()&&db.execute("SELECT 1 FROM events WHERE run_id=? AND kind='tool.completed' AND seq>? LIMIT 1",
+            {spec.owner_run_id,integer(prior.front().front())}).rows.empty())return false;
+    }else if(!db.execute("SELECT seq FROM events WHERE run_id=? AND kind='worker.model.rejected' "
+        "AND json_extract(payload,'$.failure_code')='provider_input_limit' LIMIT 1",{spec.root_run_id}).rows.empty())return false;
     const auto call=db.execute("SELECT 1 FROM agent_model_call_reservations WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? "
         "AND state='started' AND role='parent' AND purpose='inference' AND inference_step_id IS NULL AND actual_assistant_json IS NULL",
         {spec.root_run_id,spec.attempt_id,spec.owner_run_id}).rows;
