@@ -6663,6 +6663,33 @@ test('saved model discovery honours Retry-After without locking drafts or sendin
  }finally{r.dom.window.close();}
 });
 
+test('Activity heading uses only the selected final protocol failure, in either render order',()=>{
+ const r=renderer(),doc=r.dom.window.document,session_id='saved',run_id='1'.repeat(32);
+ try{
+  r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Saved'}]});
+  r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+  const history=['user','tool','user','tool'].map((role,i)=>({id:'msg_'+(i+1),seq:i+1,role,data:{content:'Check'}}));
+  const turnMetrics=[run_id,'2'.repeat(32)].map((id,i)=>({first:1+2*i,last:2+2*i,session_id,run_id:id,
+    state:'failed',failure_reason:'provider_failure',requests:[{status:'unconfirmed'}]}));
+  const render=()=>r.send({type:'transcript',history,turnMetrics});
+  const labels=()=>[...doc.querySelectorAll('#history .turn-activity > summary')].map(el=>el.textContent);
+  render();
+  let seq=0;
+  const event=(kind,data)=>r.send({type:'event',event:{run_id,seq:++seq,kind,data}});
+  const binding={attempt_id:'3'.repeat(32),generation:'4'.repeat(32)};
+  event('budget.model_call.started',binding);
+  event('worker.model.dispatching',binding);
+  event('model.provider_error',{code:'chat_review_choice_invalid'});
+  event('budget.model_call.interrupted',binding);
+  assert.doesNotMatch(labels()[0],/Invalid project action/);
+  event('run.failed',{reason:'provider_failure'});
+  for(const rows of [labels(),(render(),labels())]){
+    assert.match(rows[0],/1 tool result in chat · Invalid project action/);
+    assert.match(rows[1],/provider could not complete/);
+  }
+ }finally{r.dom.window.close();}
+});
+
 test('unavailable tool diagnostics are scoped to the current request',()=>{
  const r=renderer(),doc=r.dom.window.document,run_id='1'.repeat(32);
  try{

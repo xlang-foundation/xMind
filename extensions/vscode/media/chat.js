@@ -1994,7 +1994,12 @@ function renderTranscript(history,records){
          turn.first>0&&item.id==='msg_'+turn.last&&key==='msg_'+turn.first){
         if(activity){
           const n=body.querySelectorAll(':scope > article.message.tool').length;
-          activity.firstElementChild.textContent='Activity · '+(n?n+' tool result'+(n===1?'':'s')+' in chat · ':'')+reason;
+          const prefix='Activity · '+(n?n+' tool result'+(n===1?'':'s')+' in chat · ':'');
+          activity.firstElementChild.textContent=prefix+reason;
+          if(turn.failure_reason==='provider_failure'){
+            providerSummaries.set(turn.run_id,{summary:activity.firstElementChild,prefix});
+            updateProviderSummary(turn.run_id);
+          }
         }else container.append(node('p',reason,'usage-caption turn-stop'));
       }
       const notice=denialNotice(previous,item,turn);
@@ -2673,11 +2678,19 @@ function appendRecordedActions(target,runId,actions){
 // Operation pages belong to the selected run. Anchor them only to an
 // unambiguous saved reply, final denial or cancelled turn boundary.
 const completedCards=new Map();
+const providerSummaries=new Map();
+function updateProviderSummary(runId){
+  const row=providerSummaries.get(runId),fact=modelRequestFacts.get(runId);
+  if(!row||!fact?.protocol||!fact.terminalProtocol)return;
+  const label=streamFailureLabels.get(fact.providerErrorCode);
+  if(label)row.summary.textContent=row.prefix+label;
+}
 let completedPanel,completedSignature;
 function clearCompletedActions(){
   completedPanel?.remove();
   completedPanel=completedSignature=undefined;
   completedCards.clear();
+  providerSummaries.clear();
 }
 function syncCompletedActions(){
   syncTurnResult();
@@ -2769,8 +2782,11 @@ function runFailure(data,runId,seq){
   }
   showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);
-  if(data?.reason==='provider_failure'&&observed?.protocol&&seq>observed.seq)
+  if(data?.reason==='provider_failure'&&observed?.protocol&&seq>observed.seq){
+    observed.terminalProtocol=true;
+    updateProviderSummary(runId);
     data={reason:'model_protocol_error',protocol_error_code:observed.providerErrorCode};
+  }
   if(data?.reason==='provider_failure'&&observed?.availability)
     data={reason:'provider_http_error',status:observed.status,provider_error_code:observed.providerErrorCode,retry_at_ms:observed.retryAtMs};
   const status=data?.status;
