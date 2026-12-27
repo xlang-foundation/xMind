@@ -6400,6 +6400,7 @@ struct ReviewPage {
     bool fragment_repair=false;
     std::uint64_t first_line=0;
     bool line_recovery=false;
+    std::string failed_lookup{};
     std::string recovery_instructions(){
         if(!fragment_repair||!first_line||content.empty())throw IncompleteAction("Invalid review choice");
         line_recovery=true;
@@ -6533,6 +6534,11 @@ struct ReviewPage {
     }
     void check(const ModelCompletion& result) const {
         for(const auto& call:result.tool_calls){
+            if(call.name=="read_file"&&!failed_lookup.empty()){
+                const auto args=Json::parse(call.arguments_json,nullptr,false);
+                if(args.contains("path")&&args["path"]==failed_lookup)
+                    throw IncompleteAction("Invalid review choice");
+            }
             if(call.name!="edit_file")continue;
             const auto change=Json::parse(call.arguments_json,nullptr,false);
             if(!change.contains("path")||change["path"]!=path||
@@ -6621,6 +6627,7 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
     // Only skip one effect-free lookup of a different file. Keep the same
     // source boundary for both edit validation and post-edit diagnosis.
     std::size_t missed_read_end=0;
+    std::string missed_path;
     // Preserve intersections even when old search pages leave the review window.
     struct Location { std::string path,text; std::uint64_t line; std::string query; };
     std::vector<Location> locations;
@@ -6682,7 +6689,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                     const auto missing=Json::parse(call.arguments_json,nullptr,false);
                     const auto prior=Json::parse(h[i-3].content,nullptr,false);
                     if(missing.contains("path")&&missing["path"].is_string()&&prior.contains("path")&&
-                       prior["path"]!=missing["path"]&&prior.contains("content"))missed_read_end=i;
+                       prior["path"]!=missing["path"]&&prior.contains("content")&&
+                       missing["path"]!=""&&missing["path"].get_ref<const std::string&>().size()<=1024){
+                        missed_read_end=i;
+                        missed_path=missing["path"].get<std::string>();
+                    }
                 }
                 history.push_back({(paused?"PAUSED ":"")+call.name+" "+call.arguments_json,
                                    "No read result: "+error["code"].dump(),true});
@@ -7203,7 +7214,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
                         "Skip unchanged lines entirely. No comments, disabled code, Markdown or explanations. Tests still need to run."
                         "\nIf the evidence is insufficient, return one targeted [\"read\",file,firstLine] or [\"search\",path,literal] instead. "
                         "If blocked, return BLOCKED and the reason. No function calls.";
-                    if(resume&&missed_read_end==h.size())text+="\nThe additional file lookup failed (file_error). No new source was observed. Use the evidence above or search for an exact symbol before trying another file.";
+                    if(resume&&missed_read_end==h.size()){
+                        if(focused_page)focused_page->value().failed_lookup=missed_path;
+                        text+="\nFile lookup failed (file_error) for untrusted path "+Json(missed_path).dump()+
+                              ". Do not read that path again. Use the caller above or search for an exact symbol to locate its declaration.";
+                    }
                     else if(resume)text+="\nThe requested test page is unchanged and shown above. Do not reopen it. Resolve this caller review or identify a different missing dependency.";
                     return review;
                 }

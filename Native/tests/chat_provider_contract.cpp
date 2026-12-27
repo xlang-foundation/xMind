@@ -839,6 +839,15 @@ int main(int argc,char** argv) {
                                 focus_view->path=="sample-project/src/two.cpp"&&
                                 retry->messages.back().content.find("lookup failed")!=std::string::npos,
                                 "Missing dependency discarded caller evidence");
+                        require(retry->messages.back().content.find("sample-project/src/missing.cc")!=std::string::npos,
+                                "Missing dependency was not identified");
+                        ModelCompletion duplicate_read{"","","stop"};
+                        duplicate_read.tool_calls=miss.messages[miss.messages.size()-2].tool_calls;
+                        bool refused=false;
+                        try{focus_view->check(duplicate_read);}catch(const cantorserve::IncompleteAction&){refused=true;}
+                        require(refused,"Repeated failed lookup was dispatched");
+                        duplicate_read.tool_calls.front().arguments_json=R"({"path":"sample-project/src/other.cc","offset":1,"limit":40})";
+                        focus_view->check(duplicate_read);
                         miss.messages[miss.messages.size()-2].tool_calls.front().arguments_json=R"({"path":"sample-project/src/two.cpp","offset":1,"limit":40})";
                         retry=cantorserve::project_review(miss,ids,nullptr,nullptr,&focus_view);
                         require(!focus_view,"Failed refresh of caller restored stale source");
