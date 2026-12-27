@@ -6663,6 +6663,34 @@ test('saved model discovery honours Retry-After without locking drafts or sendin
  }finally{r.dom.window.close();}
 });
 
+test('A bound model timeout explains only its own deadline with and without tool results',()=>{
+ for(const tools of [true,false]){
+  const r=renderer(),doc=r.dom.window.document,session_id='saved',run_id='1'.repeat(32);
+  try{
+   r.send({type:'sessions',selected:session_id,sessions:[{id:session_id,title:'Saved'}]});
+   r.send({type:'runs',selected:run_id,runs:[{id:run_id,state:'failed'}]});
+   const history=(tools?['user','tool']:['user']).map((role,i)=>({id:'msg_'+(i+1),seq:i+1,role,data:{content:'Check'}}));
+   const turnMetrics=[{first:1,last:history.length,session_id,run_id,state:'failed',failure_reason:'deadline',requests:[{status:'unconfirmed'}]}];
+   const render=()=>r.send({type:'transcript',history,turnMetrics});
+   const caption=()=>doc.querySelector('#history .turn-activity > summary,#history .turn-stop').textContent;
+   render();
+   let seq=0;
+   const event=(kind,data)=>r.send({type:'event',event:{run_id,seq:++seq,kind,data}});
+   const binding={attempt_id:'3'.repeat(32),generation:'4'.repeat(32)};
+   event('budget.model_call.started',binding);
+   event('worker.model.dispatching',binding);
+   event('worker.model.request_timeout',{...binding,source:'deadline',phase:'response_headers'});
+   event('budget.model_call.interrupted',binding);
+   assert.match(caption(),/turn reached its time limit/);
+   event('run.failed',{reason:'deadline'});
+   assert.equal(doc.querySelector('#failure-notice span').textContent,'Model request timed out');
+   assert.match(caption(),/waiting for response headers/);
+   render();
+   assert.match(caption(),/waiting for response headers/);
+  }finally{r.dom.window.close();}
+ }
+});
+
 test('Activity heading uses only the selected final protocol failure, in either render order',()=>{
  const r=renderer(),doc=r.dom.window.document,session_id='saved',run_id='1'.repeat(32);
  try{

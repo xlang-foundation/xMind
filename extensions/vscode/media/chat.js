@@ -1996,11 +1996,12 @@ function renderTranscript(history,records){
           const n=body.querySelectorAll(':scope > article.message.tool').length;
           const prefix='Activity · '+(n?n+' tool result'+(n===1?'':'s')+' in chat · ':'');
           activity.firstElementChild.textContent=prefix+reason;
-          if(turn.failure_reason==='provider_failure'){
-            providerSummaries.set(turn.run_id,{summary:activity.firstElementChild,prefix});
-            updateProviderSummary(turn.run_id);
-          }
-        }else container.append(node('p',reason,'usage-caption turn-stop'));
+          bindProviderSummary(turn,activity.firstElementChild,prefix);
+        }else{
+          const summary=node('p',reason,'usage-caption turn-stop');
+          container.append(summary);
+          bindProviderSummary(turn,summary,'');
+        }
       }
       const notice=denialNotice(previous,item,turn);
       if(notice){
@@ -2679,9 +2680,21 @@ function appendRecordedActions(target,runId,actions){
 // unambiguous saved reply, final denial or cancelled turn boundary.
 const completedCards=new Map();
 const providerSummaries=new Map();
+function bindProviderSummary(turn,summary,prefix){
+  const reason=turn.failure_reason;
+  if(reason!=='provider_failure'&&reason!=='deadline')return;
+  providerSummaries.set(turn.run_id,{summary,prefix,reason});
+  updateProviderSummary(turn.run_id);
+}
 function updateProviderSummary(runId){
   const row=providerSummaries.get(runId),fact=modelRequestFacts.get(runId);
-  if(!row||!fact?.protocol||!fact.terminalProtocol)return;
+  if(!row)return;
+  if(row.reason==='deadline'){
+    if(fact?.terminalTimeout&&fact.requestTimeoutMessage)
+      row.summary.textContent=row.prefix+fact.requestTimeoutMessage;
+    return;
+  }
+  if(!fact?.protocol||!fact.terminalProtocol)return;
   const label=streamFailureLabels.get(fact.providerErrorCode);
   if(label)row.summary.textContent=row.prefix+label;
 }
@@ -2795,7 +2808,11 @@ function runFailure(data,runId,seq){
     Number.isSafeInteger(seq)&&seq>observed?.seq?observed.timing:undefined;
   const notice=byId('failure-notice'),label=notice.querySelector('span');
   label.setAttribute('role','status');
-  label.textContent=failureSummary(data,timing);
+  if(data?.reason==='deadline'&&observed?.requestTimeoutMessage){
+    observed.terminalTimeout=true;
+    updateProviderSummary(runId);
+    label.textContent='Model request timed out';
+  }else label.textContent=failureSummary(data,timing);
   notice.hidden=false;
   const protocolFailure=data?.reason==='model_protocol_error'||data?.reason==='provider_protocol_error';
   const streamMessage=protocolFailure&&chatStreamMessages.get(data.protocol_error_code);
