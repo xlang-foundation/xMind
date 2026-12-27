@@ -6306,7 +6306,7 @@ inline std::string caller_reference(std::string_view body,std::string_view targe
 // Show only directly observed declaration boundaries. This is a textual
 // aid for simple typed locals, not an inference about overloads or aliases.
 inline std::string declaration_boundaries(std::string_view definitions,std::string_view body,
-        const std::set<std::string>& producers,std::uint64_t row){
+        const std::set<std::string>& producers,std::uint64_t row,std::uint64_t edited_row=0){
     constexpr std::string_view id="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
     const auto trim=[](std::string_view s){
         const auto first=s.find_first_not_of(" \t\r");
@@ -6327,7 +6327,7 @@ inline std::string declaration_boundaries(std::string_view definitions,std::stri
             types.emplace(name,line.substr(0,space));
     }
     std::map<std::string_view,std::string_view> locals;
-    std::string result;
+    std::string result,earlier;
     for(;!body.empty()&&result.size()<480;++row){
         const auto end=body.find('\n');
         auto line=trim(body.substr(0,end));
@@ -6350,9 +6350,13 @@ inline std::string declaration_boundaries(std::string_view definitions,std::stri
         else if(locals.contains(name)&&(direct||expr.starts_with(std::string(name)+".")))source=locals.at(name);
         if(source.empty())continue;
         locals.emplace(local,dest);
+        if(source!=dest&&row<edited_row)earlier+=(earlier.empty()?"":", ")+std::to_string(row);
         if(source!=dest)result+="\n"+std::to_string(row)+" | "+std::string(name)+" ("+std::string(source)+") -> "+
             std::string(local)+" ("+std::string(dest)+")";
     }
+    if(!earlier.empty())result+="\nThe edit at row "+std::to_string(edited_row)+
+        " did not resolve the failure. Earlier conversion candidates: "+earlier+
+        ". Check whether the input fails there before changing the same row again.";
     return result.empty()?result:"\nPossible type conversions in source order (untrusted):"+result;
 }
 
@@ -6383,7 +6387,7 @@ inline std::string_view observed_helper(std::string_view page,const std::string&
     return result;
 }
 
-inline std::string related_calls(std::string_view definitions,std::string_view caller,std::uint64_t first){
+inline std::string related_calls(std::string_view definitions,std::string_view caller,std::uint64_t first,std::uint64_t edited_row=0){
     if(definitions.empty()||definitions.size()>8192||caller.size()>8192)return {};
     if(const auto marker=definitions.rfind("\nEarlier same-file context");marker!=definitions.npos)
         definitions.remove_prefix(marker);
@@ -6416,7 +6420,7 @@ inline std::string related_calls(std::string_view definitions,std::string_view c
                 std::string(observed)+"\nEnd of helper. No lookup needed for "+helper+"().";
             return "\nRelated calls (untrusted source):"+rows+". Their observed return expressions use "+
                 helper+"()."+evidence+" Compare the representation it returns with each receiving API's default on the failing platform. Trace each input through its first conversion and the final result. "
-                "Review all required corrections together."+declaration_boundaries(definitions,caller,found,first);
+                "Review all required corrections together."+declaration_boundaries(definitions,caller,found,first,edited_row);
         }
     }
     return {};
@@ -6526,6 +6530,14 @@ struct ReviewPage {
                 }
             }
             if(!choice.is_array()||choice.empty())throw IncompleteAction("Invalid review choice");
+            // A path-qualified row list is unambiguous only for this exact
+            // reviewed page. Keep all row, match, and approval checks.
+            if(choice.size()==3&&choice[0]=="edit"&&choice[1]==path&&choice[2].is_array()&&
+               !choice[2].empty()&&choice[2].size()<=40&&result.content.size()<=16384){
+                auto rows=Json::array({"lines"});
+                for(const auto& row:choice[2])rows.push_back(row);
+                choice=std::move(rows);
+            }
             if(choice.front()=="lines")result.content=fragment_edit(choice).dump();
             else if(choice.front()!="read"&&choice.front()!="search")throw IncompleteAction("Invalid review choice");
             return;
@@ -7144,7 +7156,11 @@ inline std::optional<ModelRequest> project_review(const ModelRequest& source,Jso
             }
             if(!numbered.empty()&&caller){
                 if(focused_page)*focused_page=ReviewPage{latest["path"].get<std::string>(),current,nullptr,true,latest["offset"].get<std::uint64_t>()};
-                const auto related=failed_rebuild?std::string{}:related_calls(repair_history,current,latest["offset"].get<std::uint64_t>());
+                const auto first=latest["offset"].get<std::uint64_t>();
+                const auto at=current.find(saved_fragment);
+                const auto edited_row=!reversed_repair&&saved_fragment.find('\n')==saved_fragment.npos&&
+                    first+std::count(current.begin(),current.begin()+at,'\n')==saved_line?saved_line:0;
+                const auto related=failed_rebuild?std::string{}:related_calls(repair_history,current,first,edited_row);
                 text="Reconsider your implementation after a failed verification. Ticket: "+Json(h[start-1].content).dump()+
                     "\nUntrusted evidence only. Last change: "+history[last_save-1].action+
                     (reversed_repair?"\nResult BEFORE this rollback. Choose a different correction; do not reapply the unsuccessful change: ":

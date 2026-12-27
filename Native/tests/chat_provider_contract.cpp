@@ -700,6 +700,11 @@ int main(int argc,char** argv) {
                                 boundaries.find("20 |")==std::string::npos&&
                                 cantorserve::declaration_boundaries(definitions,"auto x = left();\nOther y = obj.left();",{"left"},1).empty(),
                                 "Conversion evidence missed a typed local or invented a type");
+                        constexpr auto chain="int input = left();\nBox box = right();\nconst Box second(input);\nint output = box.value();";
+                        require(cantorserve::related_calls(definitions,chain,20,23).find("Earlier conversion candidates: 21, 22.")!=std::string::npos&&
+                                cantorserve::related_calls(definitions,chain,20,21).find("Earlier conversion candidates")==std::string::npos&&
+                                boundaries.find("Earlier conversion candidates")==std::string::npos,
+                                "Failed edit analysis confused later conversions with earlier ones");
                         const auto clues=cantorserve::related_calls(definitions,"auto a = right();\nauto b = left();\n",20);
                         require(clues.find("right at line 20, left at line 21")!=std::string::npos&&
                                 clues.find("No lookup needed for prepare()")!=std::string::npos&&
@@ -764,6 +769,9 @@ int main(int argc,char** argv) {
                         ModelCompletion lines{R"(["lines",[30,"a = 4;"],[32,"b = 3;"]])","","stop"};
                         retry.resolve_proposal(lines);
                         require(Json::parse(lines.content)==change,"Line recovery did not preserve the exact edit contract");
+                        ModelCompletion named_rows{R"(["edit","demo.cc",[[30,"a = 4;"],[32,"b = 3;"]]])","","stop"};
+                        retry.resolve_proposal(named_rows);
+                        require(Json::parse(named_rows.content)==change,"Named rows changed the exact edit contract");
                         ModelCompletion copied{R"(["lines",[30,"  a = 4;\n"],[31,"  // middle\r\n"],[32,"  b = 3;\n"]]])","","stop"};
                         retry.resolve_proposal(copied);
                         require(Json::parse(copied.content)==change,"Copied rows did not preserve the observed source boundaries");
@@ -772,6 +780,9 @@ int main(int argc,char** argv) {
                                 R"(["lines",[30,"x"]],["lines",[32,"y"]])",R"(["lines",[30,"x"]] text])",
                                 R"(["lines",[30,"a = 1;"]])",R"(["lines",[29,"outside"]])",
                                 R"(["lines",[30,"a"],[30,"b"]])",R"(["lines",[31,"a\nb"]])",R"(["lines",[30,""]])",
+                                R"(["edit","other.cc",[[30,"a = 4;"]]])",R"(["edit","demo.cc",[[29,"x"]]])",
+                                R"(["edit","demo.cc",[[30,"x"],[30,"y"]]])",R"(["edit","demo.cc",[]])",
+                                R"(["edit","demo.cc",[[30,"x"]],"extra"])",R"(["edit","demo.cc",[[30,"x"]]]])",
                                 R"(["process","cmake","--build"])",R"(["edit","x","y","z"])",R"(["lines",[30," x"]])"}){
                             ModelCompletion attempt{bad,"","stop"};
                             bool rejected=false;
