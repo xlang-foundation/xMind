@@ -1,4 +1,5 @@
 #pragma once
+#include "agentflow/agent_discovery_history.hpp"
 #include "agentflow/agent_model_gateway.hpp"
 #include "agentflow/agent_worker_records.hpp"
 #include "agentflow/agent_worker_model_admission.hpp"
@@ -45,6 +46,7 @@ private:
     ChatProviderConfig provider_;
     bool document_pending_=false, invalid_action_pending_=false;
     std::size_t inspection_rounds_=0;
+    DiscoveryHistory discovery_;
     bool length_pending_=false, length_retried_=false;
     std::vector<ModelToolDefinition> tools_;
     AgentWorkerModelPolicy policy_;

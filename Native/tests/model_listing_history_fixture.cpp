@@ -1,3 +1,4 @@
+#include "agentflow/agent_discovery_history.hpp"
 #include "agentflow/agent_length_recovery.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
@@ -463,6 +464,27 @@ void contract(){
                 "An already bounded inspection window must remain stable");
     }
     {
+        ModelCompletion blank;
+        blank.finish_reason="stop";blank.content=" \n";
+        require(blank_model_stop(blank),"Whitespace cannot complete a coding task");
+        blank.refusal="no";require(!blank_model_stop(blank),"Preserve refusal");
+        blank.refusal.clear();blank.provider_items_json="[{}]";
+        require(!blank_model_stop(blank),"Preserve opaque continuation");
+        blank.provider_items_json="[]";blank.tool_calls={{"x","search_files","{}"}};
+        require(!blank_model_stop(blank),"Never retry an action");
+        blank.finish_reason="tool_calls";
+        DiscoveryHistory history;
+        history.observe(blank);history.observe(blank);
+        require(!history.paused(),"Allow a second search");
+        blank.tool_calls.front().name="read_file";history.observe(blank);
+        blank.tool_calls.front().name="search_files";history.observe(blank);
+        require(history.paused(),"Detect recurrence across focused reads");
+        auto two=history;
+        blank.tool_calls.front().name="run_process";history.observe(blank);
+        require(!history.paused(),"Execution invalidates the trail");
+        blank.tool_calls.front().name="read_file";two.observe(blank);
+        require(two.paused(),"Do not immediately return to discovery");
+        two.observe(blank);require(!two.paused(),"Restore broad search");
         ModelCompletion truncated;
         truncated.finish_reason="length";
         require(retry_truncated_turn(truncated,false)&&!retry_truncated_turn(truncated,true),

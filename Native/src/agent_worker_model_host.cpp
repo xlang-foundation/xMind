@@ -113,7 +113,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(length_pending_){
         length_pending_=false;
         if(!projected)projected=request;
-        constexpr auto hint="The last generation hit its length limit. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
+        constexpr auto hint="The last response was empty or cut short. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+std::string(hint);
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
@@ -124,6 +124,13 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
           [](const auto& t){return t.name=="run_process";})){
         auto candidate=request;
         discovery_paused=pause_repeated_discovery(candidate,inspection_rounds_);
+        if(!discovery_paused&&discovery_.paused()&&!candidate.canonical_window&&!candidate.recovery_read&&
+           !candidate.messages.empty()&&candidate.messages.front().role==MessageRole::system&&
+           std::any_of(candidate.tools.begin(),candidate.tools.end(),[](const auto& t){return t.name=="read_file";})&&
+           std::erase_if(candidate.tools,[](const auto& t){return DiscoveryHistory::broad(t.name);})){
+            discovery_paused=true;
+            candidate.messages.front().content+="\nEarlier searches repeated. Use the matching locations already returned for a focused read, or act on verified evidence. Broad search will return after this short pause.";
+        }
         const auto window=selected.max_input_tokens();
         if(!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
             findings=offer_inspection_findings(candidate);
@@ -283,12 +290,16 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}
     try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}
     rearm_after_complete_turn(response,length_retried_);
-    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read&&retry_truncated_turn(response,length_retried_)){
+    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read&&
+       (retry_truncated_turn(response,length_retried_)||(!length_retried_&&blank_model_stop(response)))){
         length_pending_=true;
         length_retried_=true;
     }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
+    {
+        discovery_.observe(response);
         inspection_rounds_=inspection_only_round(response)?inspection_rounds_+1:0;
+    }
     return response;
 }
 }

@@ -943,6 +943,13 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                     else budget->finish(*reservation);}
                 std::rethrow_exception(failure);}
             cancelled(token);
+            if(coding_workspace_&&read_workspace_&&reservation&&!prepared_context&&!request.canonical_window&&
+               !request.recovery_read&&blank_model_stop(response)){
+                if(retried_truncation||turn+1>=settings_.max_turns)
+                    throw ModelProtocolError("Empty text action response");
+                retried_truncation=true;
+                continue;
+            }
             if(response.finish_reason=="stop"){
                 if(coding_workspace_&&coding_workspace_->join_background(reservation?reservation->attempt_id:std::to_string(turn),token))continue;
                 if(process_){const auto joined=process_->join_run(id,token);if(!joined.empty()){
