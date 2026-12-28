@@ -1282,6 +1282,11 @@ bool pause_repeated_discovery(ModelRequest& request){
                      feedback.at("revisited_inspections")==true;
         }
     }
+    // Commands may change the workspace. Never drop their results or
+    // deduplicate a subsequent read. Use recurrence only for a one-turn
+    // change of focus, and only after a complete inspection response.
+    std::size_t rounds=0,commands=0,reads=0,duplicates=0;
+    std::set<std::string> recent;
     std::size_t scans=0;
     std::set<std::string> replies;
     for(auto i=request.messages.rbegin();i!=request.messages.rend();++i){
@@ -1291,18 +1296,36 @@ bool pause_repeated_discovery(ModelRequest& request){
             continue;
         }
         if(i->role!=MessageRole::assistant||i->tool_calls.empty()||replies.size()!=i->tool_calls.size())return false;
-        for(const auto& call:i->tool_calls)
-            if((!discovery(call.name)&&!(repeated&&call.name=="read_file"))||!replies.erase(call.id))return false;
-        if(++scans==3){
+        bool command=false,scan_only=true;
+        for(const auto& call:i->tool_calls){
+            if(!replies.erase(call.id))return false;
+            if(call.name=="run_process"){
+                command=true;
+                scan_only=false;
+            }else if(call.name=="read_file"||discovery(call.name)){
+                scan_only&=discovery(call.name);
+                ++reads;
+                if(call.arguments_json.size()<=2048&&call.arguments_json!="{}"&&
+                   !recent.insert(call.name+" "+call.arguments_json).second)++duplicates;
+            }else return false;
+        }
+        if(!rounds&&command)return false;
+        ++rounds;
+        if(command)++commands;
+        if(scan_only&&rounds==scans+1)++scans;
+        const bool mixed=rounds>=7&&commands&&reads>=4&&duplicates>=2;
+        if(mixed)repeated=true;
+        if(mixed||(repeated&&rounds==3&&!commands)||scans==3){
             if(!std::erase_if(request.tools,[&](const auto& t){return discovery(t.name)||(repeated&&t.name=="read_file");}))return false;
             const std::string note=repeated?
-                "Recent inspections revisit the same requests. File inspection is paused for this response. Synthesize the evidence already collected. For a requested repair, make a minimal supported edit or run a focused diagnostic that distinguishes possible causes. Do not substitute a shell search or repeat a completed command. If read-only or blocked, report the evidence and any specific uncertainty.":
+                "Recent inspections revisit the same requests. File inspection is paused for this response. Synthesize the evidence already collected. If the user requested execution, use the corresponding configured process profile directly. For a reproduced failure, make a minimal supported edit or run a focused diagnostic that distinguishes possible causes. Do not substitute a shell search or repeat a completed command. If read-only or blocked, report the evidence and any specific uncertainty.":
                 "Three consecutive discovery rounds completed. Broad search is paused for this response. Use a targeted read, run a requested check if ready, or answer from the evidence. Do not change files merely to make progress.";
             if(!request.messages.empty()&&request.messages.front().role==MessageRole::system)
                 request.messages.front().content+="\n"+note;
             else request.messages.insert(request.messages.begin(),ModelMessage{MessageRole::system,note});
             return true;
         }
+        if(rounds==12)return false;
     }
     return false;
 }
@@ -1948,7 +1971,7 @@ bool add_native_process_failure_feedback(ModelRequest& request,const std::vector
 }
 std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t inspections){
     if(remaining_ms<0)remaining_ms=0;
-    return "\n\nNative execution budget snapshot: remaining_active_ms="+std::to_string(remaining_ms)+"; inspection_calls_completed="+std::to_string(inspections)+". This is time already available, not an extension. Batch independent inspections. Once existing observations are sufficient, perform the user's pending changes and validation instead of gathering more broad context. If validation has passed, report its actual results immediately. If time is insufficient, report remaining work honestly; never claim an unrun check passed.";
+    return "\n\nNative execution budget snapshot: remaining_active_ms="+std::to_string(remaining_ms)+"; inspection_calls_completed="+std::to_string(inspections)+". This is time already available, not an extension. Prefer configured command profiles over searching the shell PATH. For build and repair work, get a baseline early. Use failing diagnostics to guide a focused inspection, make the smallest justified change, then rebuild and run the requested checks. Batch independent inspections. Once existing observations are sufficient, perform the user's pending changes and validation instead of gathering more broad context. If validation has passed, report its actual results immediately. If time is insufficient, report remaining work honestly; never claim an unrun check passed.";
 }
 static Json recovery_read_json(const ModelRecoveryRead& read){
     const auto valid=[](const std::string& value,std::size_t limit){

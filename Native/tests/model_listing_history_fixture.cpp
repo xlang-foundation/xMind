@@ -383,6 +383,16 @@ void contract(){
                 mixed.messages[49+2*i].content=R"({"path":"source","content":"text"})";
             }else call.arguments_json=Json{{"query",std::to_string(i)}}.dump();
         }
+        auto interleaved=mixed;
+        for(int i=0;i<10;i+=2){
+            interleaved.messages[48+2*i].tool_calls.front().name="run_process";
+            interleaved.messages[49+2*i].content=R"({"exit_code":0})";
+        }
+        auto boundary=interleaved;
+        boundary.messages[60].tool_calls.front().name="edit_file";
+        require(!pause_repeated_discovery(boundary),"Never count inspections across edits");
+        require(pause_repeated_discovery(interleaved)&&interleaved.tools.size()==1&&
+                interleaved.messages[65].content==R"({"exit_code":0})","Preserve commands while breaking interleaved rereads");
         auto pages=mixed;
         for(int i=1;i<10;i+=2)
             pages.messages[48+2*i].tool_calls.front().arguments_json=Json{{"path","source"},{"offset",i}}.dump();
