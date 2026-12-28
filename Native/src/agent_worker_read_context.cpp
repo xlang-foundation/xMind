@@ -104,8 +104,10 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         if(provider_limit&&(!input_limit||*provider_limit<*input_limit))input_limit=provider_limit;
         const bool small_chat=native_&&!policy_.context&&policy_.history_provider->wire==ProviderWire::chat_completions&&
             input_limit&&*input_limit<=4096;
+        const bool bounded_coding_history=native_&&!policy_.context&&native_read_offered&&
+            policy_.native_process_failure_feedback&&input_limit&&*input_limit>4096&&*input_limit<=32768;
         const bool bounded=bound_historical_file_reads(result.request,&projected,&result.repeated_reads,
-            compact||policy_.compact_process_tool.has_value(),small_chat?&scope:nullptr);
+            compact||policy_.compact_process_tool.has_value(),small_chat?&scope:nullptr,bounded_coding_history);
         if(result.repeated_reads.paging_progress_ready&&has_trusted_instructions){
             auto& trusted=result.request.messages.front();
             if(trusted.role==MessageRole::system&&trusted.content.size()<=65536-paging_progress_note.size()){

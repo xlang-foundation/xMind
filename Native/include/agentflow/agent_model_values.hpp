@@ -49,7 +49,7 @@ bool compact_prior_inspections(ModelRequest&);
 // stored results. Remap protected provider-message positions when supplied.
 bool bound_historical_file_reads(ModelRequest&,std::vector<std::size_t>* protected_indices=nullptr,
                                  RepeatedFileReadProjection* repeated_reads=nullptr,bool compact_history=false,
-                                 const SmallChatHistoryScope* small_chat=nullptr);
+                                 const SmallChatHistoryScope* small_chat=nullptr, bool bounded_coding_history=false);
 struct RecoveredLiteralEditProjection {
     std::size_t prior_omitted_pairs=0;
     std::size_t current_omitted_pairs=0;

@@ -335,6 +335,12 @@ void contract(){
     ModelRequest request;request.messages.push_back({MessageRole::user,"Implement the requested feature."});
     const auto position=append(request,"list_files","large-list",listing);const auto source=request;const auto original=encode_agent_model_request(source);
     require(bound_historical_file_reads(request),"Large native directory listings must be bounded before the REST model request");
+    auto limited=source;
+    require(bound_historical_file_reads(limited,nullptr,nullptr,false,nullptr,true)&&
+            limited.messages[position].content.size()<request.messages[position].content.size()&&
+            Json::parse(limited.messages[position].content).at("entries").size()>0&&
+            encode_agent_model_request(source)==original,
+            "Limited coding history must show a smaller nonempty excerpt without mutating the journal");
     const auto output=Json::parse(request.messages[position].content);const auto kept=output.at("entries").size();
     require(kept>0&&kept<rows.size()&&output.at("entries")==Json(rows.begin(),rows.begin()+kept),"Listing excerpts must retain whole original rows in source order");
     require(output.at("historical_listing_excerpt")==true&&output.at("truncated")==true&&output.at("original_truncated")==false&&output.at("original_result_count")==400&&output.at("omitted_result_count")==400-kept,"Listing excerpts must distinguish model omissions from original source coverage");

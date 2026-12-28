@@ -1275,7 +1275,7 @@ bool compact_prior_inspections(ModelRequest& request){
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
                                   RepeatedFileReadProjection* repeated_reads,bool compact_history,
-                                  const SmallChatHistoryScope* small_chat){
+                                  const SmallChatHistoryScope* small_chat, bool bounded_coding_history){
     if(repeated_reads)*repeated_reads={};
     if(request.canonical_window)return false;
     std::size_t latest_user=0;for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
@@ -1283,7 +1283,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     bool changed=small_chat&&small_chat->native_process_offered&&
         reference_corrected_powershell_commands(request,*small_chat,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    if(reference_previous_inspections(request,latest_user,protected_indices,compact_history?1024:32*1024)){
+    if(reference_previous_inspections(request,latest_user,protected_indices,(compact_history||bounded_coding_history)?1024:32*1024)){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
@@ -1358,7 +1358,10 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     const bool bounded_parallel=small_chat&&bound_parallel_small_reads(request,reads,active,*small_chat,
         compact_history&&!repeated.feedback_observations);
     changed|=bounded_parallel;
-    std::size_t previous_remaining=8*1024,current_remaining=32*1024;
+    // Keep inspection history from crowding out the next tool call. Only
+    // the model projection is shortened. The journal retains the full results.
+    std::size_t previous_remaining=bounded_coding_history?2048:8*1024;
+    std::size_t current_remaining=bounded_coding_history?12*1024:32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
     bool latest_read_is_bounded=false;
     for(auto entry=reads.rbegin();entry!=reads.rend();++entry){
@@ -1423,7 +1426,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // Listing/search rows share their own model-view allowance. Charge the
     // escaped JSON that will actually appear inside the REST content string,
     // and keep complete rows so paths, line numbers and match text stay paired.
-    std::size_t prior_listing_remaining=4096,current_listing_remaining=16*1024;
+    std::size_t prior_listing_remaining=bounded_coding_history?1024:4096;
+    std::size_t current_listing_remaining=bounded_coding_history?4096:16*1024;
     std::size_t earlier_small_listing_remaining=320,latest_small_listing_remaining=768;
     for(auto entry=listings.rbegin();entry!=listings.rend();++entry){
         auto& message=request.messages[entry->index];auto& value=entry->value;
@@ -1460,7 +1464,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // Small windows prefer exit status and a short diagnostic. Cap the variable
     // log text, and retain exact small receipts when metadata would cost more.
     std::size_t prior_process_remaining=compact_history?128:4096;
-    std::size_t current_process_remaining=compact_history?512:16*1024;
+    std::size_t current_process_remaining=compact_history?512:(bounded_coding_history?6144:16*1024);
     const std::size_t per_process=compact_history?256:8192;
     std::size_t complete_native_stream_bytes=512;
     for(auto entry=processes.rbegin();entry!=processes.rend();++entry){
