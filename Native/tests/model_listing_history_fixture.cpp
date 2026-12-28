@@ -528,6 +528,17 @@ void contract(){
         ModelCompletion blank;
         blank.finish_reason="stop";blank.content=" \n";
         require(blank_model_stop(blank),"Whitespace cannot complete a coding task");
+        auto progress=blank;progress.content="Let me inspect the parser implementation.";
+        unsigned count=0;
+        require(!recover_incomplete_reply(progress,count)&&recover_incomplete_reply(progress,count,true)&&
+                !recover_incomplete_reply(progress,count,true),"Only recover an announcement once after work starts");
+        for(auto text:{"Let me know if you need more.","I will check if you approve.","I checked the parser.",
+                       "Let me check the parser. All tests passed.","I will inspect it if you agree."}){
+            progress.content=text;
+            require(!inspection_announcement(progress),"Preserve answers and permission questions");
+        }
+        progress.content="Let me check the build.";progress.refusal="declined";
+        require(!inspection_announcement(progress),"Respect refusal");
         unsigned failures=0;
         require(recover_incomplete_reply(blank,failures)&&recover_incomplete_reply(blank,failures)&&
                 !recover_incomplete_reply(blank,failures)&&failures==2,"Bound empty reply retries");

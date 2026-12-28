@@ -113,7 +113,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(length_pending_){
         length_pending_=false;
         if(!projected)projected=request;
-        const auto hint=incomplete_replies_==2?
+        const auto hint=announcement_pending_?
+            "Your last reply only announced a next step. Continue the original task now using an available tool. If unable to proceed, report the specific blocker and verified results.":
+            incomplete_replies_==2?
             "Recovery: two responses produced no usable action. No tools ran from those replies. Return one valid tool call directly with no preamble. Choose a new diagnostic or a verified repair using the recorded results. If no action is needed, give a concise factual answer.":
             "The last response was empty or cut short. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
@@ -299,7 +301,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}
     try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
-        length_pending_=recover_incomplete_reply(response,incomplete_replies_);
+    {
+        length_pending_=recover_incomplete_reply(response,incomplete_replies_,saw_tool_turn_);
+        announcement_pending_=length_pending_&&inspection_announcement(response);
+        if(response.finish_reason=="tool_calls"&&!response.tool_calls.empty())saw_tool_turn_=true;
+    }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
         discovery_.observe(response);

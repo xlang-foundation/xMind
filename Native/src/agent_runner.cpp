@@ -945,8 +945,9 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
             cancelled(token);
             if(coding_workspace_&&read_workspace_&&reservation&&!prepared_context&&!request.canonical_window&&
                !request.recovery_read){
-                if(turn+1<settings_.max_turns&&recover_incomplete_reply(response,incomplete_replies))continue;
+                if(turn+1<settings_.max_turns&&recover_incomplete_reply(response,incomplete_replies,turn>0))continue;
                 if(blank_model_stop(response))throw ModelProtocolError("Empty text action response");
+                if(turn>0&&inspection_announcement(response))throw ModelProtocolError("Incomplete progress-only response");
             }
             if(response.finish_reason=="stop"){
                 if(coding_workspace_&&coding_workspace_->join_background(reservation?reservation->attempt_id:std::to_string(turn),token))continue;
