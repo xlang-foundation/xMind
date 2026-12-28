@@ -369,6 +369,7 @@ void contract(){
                 history.messages.size()==18&&history.messages[3].tool_call_id=="protected"&&
                 history.messages[5].tool_call_id=="failure"&&history.messages[7].tool_call_id=="effect"&&
                 history.messages[9].tool_call_id=="scan25"&&history.messages.back().tool_call_id=="scan29"&&
+                Json::parse(history.messages.back().content).at("native_progress_feedback").at("consecutive_inspection_turns")==30&&
                 history.messages.front().content.find("archived")!=std::string::npos&&before.messages.size()==68,
                 "Bound active inspections without losing protected, failed or effectful calls");
         require(!bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true),

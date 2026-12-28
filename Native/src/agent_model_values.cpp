@@ -1301,6 +1301,20 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
+    // Count only consecutive inspections in the current user turn, before
+    // dropping closed batches. Never derive trusted guidance from file content.
+    std::size_t inspection_streak=0;
+    if(bounded_coding_history){
+        for(std::size_t pos=request.messages.size();pos>latest_user+1;){
+            const auto& msg=request.messages[--pos];
+            if(msg.role==MessageRole::tool)continue;
+            if(msg.role!=MessageRole::assistant||msg.tool_calls.empty()||msg.provider_items_json!="[]"||
+               !std::all_of(msg.tool_calls.begin(),msg.tool_calls.end(),[](const auto& call){
+                   return inspection_result_field(call.name)!=nullptr;
+               }))break;
+            ++inspection_streak;
+        }
+    }
     if(bounded_coding_history&&reference_inspections(request,latest_user,protected_indices,0,true)){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
@@ -1594,6 +1608,23 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         if(repeated_reads){
             if(outcome==EarlierReadProjection::bounded_page)++repeated_reads->earlier_pages_bounded;
             if(outcome==EarlierReadProjection::empty_reference&&!superseded.contains(read.index))++repeated_reads->empty_read_references;
+        }
+    }
+    if(inspection_streak>=4&&!request.messages.empty()&&!protected_message(request.messages.size()-1)){
+        auto& last=request.messages.back();
+        const auto pending_call=std::find_if(request.messages.rbegin(),request.messages.rend(),
+            [](const auto& msg){return msg.role==MessageRole::assistant;});
+        if(last.role==MessageRole::tool&&last.provider_items_json=="[]"&&pending_call!=request.messages.rend()&&
+           !protected_message(static_cast<std::size_t>(pending_call.base()-request.messages.begin()-1))){
+            const auto call=std::find_if(pending_call->tool_calls.begin(),pending_call->tool_calls.end(),
+                [&](const auto& item){return item.id==last.tool_call_id;});
+            auto value=Json::parse(last.content,nullptr,false);
+            if(call!=pending_call->tool_calls.end()&&value.is_object()&&!value.contains("native_progress_feedback")&&
+               inspection_result_field(call->name)&&inspection_result(value,inspection_result_field(call->name))){
+                value["native_progress_feedback"]={{"consecutive_inspection_turns",inspection_streak},
+                    {"guidance","Pause the search. If the user requested execution and the entry point is known, run the requested build or test now. If a failure was observed, use a focused reproduction or make an evidence-backed repair and verify it. For read-only tasks report findings when sufficient. Do not repeat broad discovery."}};
+                last.content=value.dump();changed=true;
+            }
         }
     }
     if(!superseded.empty()){
