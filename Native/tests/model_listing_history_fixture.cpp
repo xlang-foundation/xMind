@@ -363,6 +363,13 @@ void contract(){
         pair("failure","read_file",R"({"error":"missing"})");
         pair("effect","run_process",R"({"exit_code":1})");
         for(int i=0;i<30;++i)pair("scan"+std::to_string(i),"search_files",R"({"matches":[]})");
+        auto narrated=history;
+        narrated.messages[8].content="Inspecting the source.";
+        std::vector<std::size_t> anchors{2,3};
+        require(bound_historical_file_reads(narrated,&anchors,nullptr,false,nullptr,true)&&
+                narrated.messages.size()==19&&narrated.messages[8].content=="Inspecting the source."&&
+                narrated.messages[8].tool_calls.empty()&&narrated.messages[10].tool_call_id=="scan25"&&
+                history.messages[8].tool_calls.size()==1,"Preserve narrated progress while retiring closed inspection pairs");
         const auto before=history;
         std::vector<std::size_t> pinned{2,3};
         require(bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true)&&

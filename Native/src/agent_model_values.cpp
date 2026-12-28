@@ -52,12 +52,12 @@ bool inspection_result(const Json& value,const char* field){
     return value[field].is_array();
 }
 bool reference_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices,
-                                    std::size_t limit,bool active=false){
+                                    std::size_t limit,bool active=false,bool preserve_text=false){
     const auto stop=active?request.messages.size():latest_user;
     std::vector<std::pair<std::size_t,std::size_t>> groups;std::size_t bytes=0,read_calls=0;
     for(std::size_t index=active?latest_user+1:0;index<stop;++index){
         const auto& assistant=request.messages[index];const auto count=assistant.tool_calls.size();
-        if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||!count||count>=stop-index)continue;
+        if(assistant.role!=MessageRole::assistant||(!preserve_text&&!assistant.content.empty())||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||!count||count>=stop-index)continue;
         if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
             [&](auto pos){return pos>=index&&pos<=index+count;}))continue;
         std::map<std::string,std::string> names;bool eligible=true;
@@ -89,6 +89,15 @@ bool reference_inspections(ModelRequest& request,std::size_t latest_user,std::ve
         const auto& message=request.messages[index];omitted[index]=true;
         const auto original=Json{{"role",role(message.role)},{"content",message.content},{"tool_calls",calls(message.tool_calls)},{"tool_call_id",message.tool_call_id},{"refusal",message.refusal},{"provider_items_json",message.provider_items_json}}.dump();
         proof.push_back({{"index",index},{"sha256",context_digest(original)}});
+    }
+    // A progress message alongside an inspection is not itself a tool result.
+    // Keep it at its original position without dangling calls or orphaned replies.
+    if(preserve_text)for(const auto& group:groups){
+        auto& assistant=request.messages[group.first];
+        if(!assistant.content.empty()){
+            assistant.tool_calls.clear();
+            omitted[group.first]=false;
+        }
     }
     // Replace whole closed groups so obsolete tool-call patterns do not remain
     // in the next task's model window. Original records are never rewritten.
@@ -1297,7 +1306,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     bool changed=small_chat&&small_chat->native_process_offered&&
         reference_corrected_powershell_commands(request,*small_chat,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    if(reference_inspections(request,latest_user,protected_indices,(compact_history||bounded_coding_history)?1024:32*1024)){
+    if(reference_inspections(request,latest_user,protected_indices,(compact_history||bounded_coding_history)?1024:32*1024,false,bounded_coding_history)){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
@@ -1315,7 +1324,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             ++inspection_streak;
         }
     }
-    if(bounded_coding_history&&reference_inspections(request,latest_user,protected_indices,0,true)){
+    if(bounded_coding_history&&reference_inspections(request,latest_user,protected_indices,0,true,true)){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
@@ -1405,7 +1414,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // Keep inspection history from crowding out the next tool call. Only
     // the model projection is shortened. The journal retains the full results.
     std::size_t previous_remaining=bounded_coding_history?2048:8*1024;
-    std::size_t current_remaining=bounded_coding_history?12*1024:32*1024;
+    std::size_t current_remaining=bounded_coding_history?8*1024:32*1024;
     std::size_t earlier_small_read_remaining=768,latest_small_read_remaining=2048;
     bool latest_read_is_bounded=false;
     for(auto entry=reads.rbegin();entry!=reads.rend();++entry){
@@ -1471,7 +1480,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // escaped JSON that will actually appear inside the REST content string,
     // and keep complete rows so paths, line numbers and match text stay paired.
     std::size_t prior_listing_remaining=bounded_coding_history?1024:4096;
-    std::size_t current_listing_remaining=bounded_coding_history?4096:16*1024;
+    std::size_t current_listing_remaining=bounded_coding_history?3072:16*1024;
     std::size_t earlier_small_listing_remaining=320,latest_small_listing_remaining=768;
     for(auto entry=listings.rbegin();entry!=listings.rend();++entry){
         auto& message=request.messages[entry->index];auto& value=entry->value;
