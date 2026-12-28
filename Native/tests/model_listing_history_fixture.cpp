@@ -351,6 +351,29 @@ void contract(){
                 clipped["result"]["exit_code"]==1&&clipped["result"]["historical_process_excerpt"]==true&&
                 wait.messages.back().content.size()<12000,"Wait projection must preserve the envelope and exit code");
     }
+    {
+        ModelRequest history;
+        history.messages.push_back({MessageRole::system,"Instructions"});
+        history.messages.push_back({MessageRole::user,"Investigate"});
+        auto pair=[&](std::string id,std::string name,std::string result){
+            history.messages.push_back({MessageRole::assistant,"",{{id,name,"{}"}}});
+            history.messages.push_back({MessageRole::tool,result,{},id});
+        };
+        pair("protected","list_files",R"({"entries":[]})");
+        pair("failure","read_file",R"({"error":"missing"})");
+        pair("effect","run_process",R"({"exit_code":1})");
+        for(int i=0;i<30;++i)pair("scan"+std::to_string(i),"search_files",R"({"matches":[]})");
+        const auto before=history;
+        std::vector<std::size_t> pinned{2,3};
+        require(bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true)&&
+                history.messages.size()==18&&history.messages[3].tool_call_id=="protected"&&
+                history.messages[5].tool_call_id=="failure"&&history.messages[7].tool_call_id=="effect"&&
+                history.messages[9].tool_call_id=="scan25"&&history.messages.back().tool_call_id=="scan29"&&
+                history.messages.front().content.find("archived")!=std::string::npos&&before.messages.size()==68,
+                "Bound active inspections without losing protected, failed or effectful calls");
+        require(!bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true),
+                "An already bounded inspection window must remain stable");
+    }
     auto limited=source;
     require(bound_historical_file_reads(limited,nullptr,nullptr,false,nullptr,true)&&
             limited.messages[position].content.size()<request.messages[position].content.size()&&

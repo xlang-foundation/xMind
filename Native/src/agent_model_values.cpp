@@ -51,12 +51,15 @@ bool inspection_result(const Json& value,const char* field){
     if(std::string_view(field)=="content")return value[field].is_string()&&value.contains("path")&&value["path"].is_string();
     return value[field].is_array();
 }
-bool reference_previous_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices,
-                                    std::size_t limit){
+bool reference_inspections(ModelRequest& request,std::size_t latest_user,std::vector<std::size_t>* protected_indices,
+                                    std::size_t limit,bool active=false){
+    const auto stop=active?request.messages.size():latest_user;
     std::vector<std::pair<std::size_t,std::size_t>> groups;std::size_t bytes=0,read_calls=0;
-    for(std::size_t index=0;index<latest_user;++index){
+    for(std::size_t index=active?latest_user+1:0;index<stop;++index){
         const auto& assistant=request.messages[index];const auto count=assistant.tool_calls.size();
-        if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||!count||count>=latest_user-index)continue;
+        if(assistant.role!=MessageRole::assistant||!assistant.content.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||!count||count>=stop-index)continue;
+        if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
+            [&](auto pos){return pos>=index&&pos<=index+count;}))continue;
         std::map<std::string,std::string> names;bool eligible=true;
         for(const auto& call:assistant.tool_calls){
             if(!inspection_result_field(call.name)||!names.emplace(call.id,call.name).second){eligible=false;break;}
@@ -72,7 +75,15 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
         }
         if(eligible){groups.emplace_back(index,index+count);bytes+=group_bytes;read_calls+=count;index+=count;}
     }
-    if(bytes<=limit)return false;
+    if(active){
+        // Bound even tiny results: repeated call JSON and metadata also consume context.
+        // Keep recent batches intact, including the latest observation used for edits.
+        constexpr std::size_t keep=5;
+        if(groups.size()<=keep)return false;
+        groups.resize(groups.size()-keep);
+        read_calls=0;
+        for(const auto& [begin,end]:groups)read_calls+=end-begin;
+    }else if(bytes<=limit)return false;
     const auto original_size=request.messages.size();std::vector<bool> omitted(original_size,false);Json proof=Json::array();
     for(const auto& [begin,end]:groups)for(auto index=begin;index<=end;++index){
         const auto& message=request.messages[index];omitted[index]=true;
@@ -82,7 +93,10 @@ bool reference_previous_inspections(ModelRequest& request,std::size_t latest_use
     // Replace whole closed groups so obsolete tool-call patterns do not remain
     // in the next task's model window. Original records are never rewritten.
     const auto note="Native model-history reference: "+Json{{"policy","native.inspection-groups.v1"},{"closed_read_only_groups",groups.size()},{"read_calls",read_calls},{"source_groups_sha256",context_digest(proof.dump())},{"stored_originals_preserved",true}}.dump();
-    return reference_history_groups(request,omitted,note,protected_indices);
+    return reference_history_groups(request,omitted,active?note+
+        " Older successful inspections are archived. Use recent evidence and failing command output. "
+        "If searches are repeating, trace the failing operation from its entry point or run a focused diagnostic. "
+        "Once the cause is supported, make the smallest relevant change and verify it.":note,protected_indices);
 }
 const ModelToolCall* plain_tool_pair(const ModelMessage& assistant,const ModelMessage& result,std::string_view name,
                                     bool allow_assistant_text=false){
@@ -1270,7 +1284,7 @@ bool compact_prior_inspections(ModelRequest& request){
     if(request.canonical_window)return false;
     for(auto i=request.messages.size();i>0;--i)
         if(request.messages[i-1].role==MessageRole::user)
-            return reference_previous_inspections(request,i-1,nullptr,1024);
+            return reference_inspections(request,i-1,nullptr,1024);
     return false;
 }
 bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>* protected_indices,
@@ -1283,7 +1297,11 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     bool changed=small_chat&&small_chat->native_process_offered&&
         reference_corrected_powershell_commands(request,*small_chat,protected_indices);
     if(changed)for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
-    if(reference_previous_inspections(request,latest_user,protected_indices,(compact_history||bounded_coding_history)?1024:32*1024)){
+    if(reference_inspections(request,latest_user,protected_indices,(compact_history||bounded_coding_history)?1024:32*1024)){
+        changed=true;
+        for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
+    }
+    if(bounded_coding_history&&reference_inspections(request,latest_user,protected_indices,0,true)){
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
