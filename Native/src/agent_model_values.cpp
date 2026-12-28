@@ -1286,7 +1286,7 @@ bool offer_inspection_findings(ModelRequest& request){
         auto schema=Json::parse(tool.input_schema_json);
         schema["properties"]["previous_finding"]={{"type","string"},{"maxLength",160},
             {"description","One public fact established by previous results, with a file or symbol if relevant. No plans, reasoning or secrets. Empty if nothing new."}};
-        schema["required"].push_back("previous_finding");
+        // Keep observations optional. A plain inspection needs no synthetic progress message.
         tool.input_schema_json=schema.dump();
         offered=true;
     }
@@ -1468,6 +1468,49 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             reference_history_groups(request,drop,"Repeated command results: "+std::to_string(count)+
                 " identical successful foreground exchanges archived. Each command already ran. "
                 "Use the retained output and switch to a different diagnostic or advance the requested work.",protected_indices);
+            changed=true;
+            latest_user=0;
+            for(std::size_t i=0;i<request.messages.size();++i)
+                if(request.messages[i].role==MessageRole::user)latest_user=i;
+        }
+    }
+    // Keep the active diagnosis small even when every diagnostic is different.
+    // Preserve recent exchanges by category, all edits, active work, protected
+    // messages and opaque provider continuations. Older command statuses remain
+    // in chronological order without lifting any output into trusted instructions.
+    if(bounded_coding_history&&request.messages.size()>latest_user+12){
+        std::vector<bool> drop(request.messages.size(),false);
+        std::size_t guidance=0,failed_reads=0,commands=0,removed=0;
+        std::vector<std::int64_t> statuses;
+        for(auto pos=request.messages.size();pos>latest_user+2;--pos){
+            const auto& proposal=request.messages[pos-2];
+            const auto& reply=request.messages[pos-1];
+            if(proposal.tool_calls.size()!=1)continue;
+            const auto& name=proposal.tool_calls.front().name;
+            if(name!="run_process"&&name!="read_repository_instructions"&&!inspection_result_field(name))continue;
+            if(!plain_tool_pair(proposal,reply,name,true))continue;
+            if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
+                [&](auto i){return i==pos-1||i==pos-2;}))continue;
+            const auto value=Json::parse(reply.content,nullptr,false);
+            if(!value.is_object())continue;
+            if(name=="run_process"){
+                const auto args=Json::parse(proposal.tool_calls.front().arguments_json,nullptr,false);
+                if(!matches_native_foreground_process(args,value)||++commands<=3)continue;
+                statuses.push_back(value.at("exit_code").get<std::int64_t>());
+            }else if(value.contains("error")){
+                if(++failed_reads<=2)continue;
+            }else if(name!="read_repository_instructions"||++guidance<=2)continue;
+            drop[pos-1]=true;
+            auto& previous=request.messages[pos-2];
+            if(previous.content.empty()||previous.content.starts_with("Observation: "))drop[pos-2]=true;
+            else previous.tool_calls.clear();
+            ++removed;
+        }
+        if(removed){
+            std::reverse(statuses.begin(),statuses.end());
+            reference_history_groups(request,drop,"History checkpoint: "+std::to_string(removed)+
+                " older tool results archived. Earlier foreground exit codes in order: "+Json(statuses).dump()+
+                ". Original records remain stored. Continue from the latest diagnostics. Do not restart completed work.",protected_indices);
             changed=true;
             latest_user=0;
             for(std::size_t i=0;i<request.messages.size();++i)

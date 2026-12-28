@@ -60,6 +60,14 @@ void repeated_file_read_projection_contract(){
                 commands.messages[3].tool_call_id=="a"&&commands.messages[5].tool_call_id=="c"&&
                 commands.messages.front().content.find("identical successful")!=std::string::npos,
                 "Collapse only adjacent identical successful exchanges");
+        commands=source;commands.messages.resize(2);
+        for(int i=0;i<12;++i)add_command("run"+std::to_string(i),std::to_string(i));
+        std::vector<std::size_t> anchors4{3};
+        require(bound_historical_file_reads(commands,&anchors4,nullptr,false,nullptr,true)&&
+                commands.messages.size()==10&&commands.messages[3].tool_call_id=="run0"&&
+                commands.messages[5].tool_call_id=="run9"&&commands.messages.back().tool_call_id=="run11"&&
+                commands.messages.front().content.find("[0,0,0,0,0,0,0,0]")!=std::string::npos,
+                "Preserve protected and newest foreground pairs and archive only closed work");
         auto guidance=source;guidance.messages.resize(2);
         const auto append=[&](std::string id,std::string value){
             guidance.messages.push_back({MessageRole::assistant,"",{{id,"read_repository_instructions","{}"}}});
@@ -427,7 +435,14 @@ void contract(){
         annotated.tools.front().input_schema_json=R"({"properties":{"path":{"type":"string"}},"required":["path"]})";
         annotated.tools[1].input_schema_json=R"({"properties":{}})";
         require(offer_inspection_findings(annotated)&&annotated.tools.back().input_schema_json=="{}"&&
-                Json::parse(annotated.tools.front().input_schema_json).at("required").size()==2,"Annotate only inspection schemas");
+                Json::parse(annotated.tools.front().input_schema_json).at("required")==Json::array({"path"})&&
+                Json::parse(annotated.tools.front().input_schema_json).at("properties").contains("previous_finding"),
+                "Observations are optional and only available on inspections");
+        ModelCompletion ordinary;ordinary.finish_reason="tool_calls";
+        ordinary.tool_calls={{"normal","read_file",R"({"path":"plain"})"}};
+        collect_inspection_findings(ordinary);
+        require(ordinary.content.empty()&&ordinary.tool_calls.front().arguments_json==R"({"path":"plain"})",
+                "Unannotated reads remain unchanged");
         ModelCompletion observation;
         observation.finish_reason="tool_calls";
         observation.tool_calls={{"r","read_file",R"({"path":"src/a","previous_finding":"Found the entry point."})"},
