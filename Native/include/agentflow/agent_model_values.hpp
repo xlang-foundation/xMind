@@ -3,6 +3,7 @@
 #include <string_view>
 namespace agentflow {
 struct Message;
+bool pause_repeated_discovery(ModelRequest&);
 struct WorkspaceToolFolder;
 // One shared history projection for the native loop and backend-owned windows.
 ModelMessage model_message_from_history(const Message&);

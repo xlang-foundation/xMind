@@ -372,6 +372,14 @@ void contract(){
                 narrated.messages.size()==19&&narrated.messages[8].content=="Inspecting the source."&&
                 narrated.messages[8].tool_calls.empty()&&narrated.messages[10].tool_call_id=="scan25"&&
                 history.messages[8].tool_calls.size()==1,"Preserve narrated progress while retiring closed inspection pairs");
+        auto scanning=history;
+        scanning.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"run_process","execute","{}"}};
+        auto incomplete=scanning;incomplete.messages.pop_back();
+        require(!pause_repeated_discovery(incomplete),"Do not alter an incomplete batch");
+        auto focused=scanning;focused.messages[66].tool_calls.front().name="read_file";
+        require(!pause_repeated_discovery(focused),"Targeted reads restore normal search");
+        require(pause_repeated_discovery(scanning)&&scanning.tools.size()==2&&scanning.tools.front().name=="read_file"&&
+                scanning.tools.back().name=="run_process","Break a scan-only loop for one response");
         const auto before=history;
         std::vector<std::size_t> pinned{2,3};
         require(bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true)&&

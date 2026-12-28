@@ -405,7 +405,10 @@ int run_server(int argc,char** argv) {
             settings.delegated_execution=agentflow::make_agent_worker_delegated_executor(persistence,worker_image);
             if(!process_worker)return;
             settings.graph_execution=agentflow::make_agent_worker_graph_executor(persistence,worker_image);
-            if(process_code){settings.run_timeout=coding_turn_timeout;settings.process_profiles=process_profiles;settings.tool_allowlist.reset();return;}
+            if(process_code){
+                settings.run_timeout=coding_turn_timeout;
+                if(settings.run_timeout>std::chrono::minutes(10))settings.max_turns=96;
+                settings.process_profiles=process_profiles;settings.tool_allowlist.reset();return;}
             settings.a2a_enabled=false;if(!settings.workspace){settings.tool_allowlist=std::vector<std::string>{};return;}settings.tool_allowlist=std::vector<std::string>{"read_file","list_files","search_files","find_files","glob_files","plan_tasks","revise_plan","inspect_plan"};
             settings.tool_allowlist->push_back("delegate_tasks");
         };
@@ -432,7 +435,13 @@ int run_server(int argc,char** argv) {
             if(options.contains("--models")) {std::istringstream configured(options.at("--models"));std::string model;while(std::getline(configured,model,',')){if(model.empty())throw std::invalid_argument("Empty configured model");settings.selectable_models.push_back(model);}if(options.at("--models").empty() || options.at("--models").back()==',')throw std::invalid_argument("Empty configured model");}
             if(options.contains("--model-stream-usage")) settings.provider.stream_usage=options.at("--model-stream-usage")=="supported"?agentflow::Capability::supported:(options.at("--model-stream-usage")=="unsupported"?agentflow::Capability::unsupported:agentflow::Capability::unknown);
             if(options.contains("--model-tools")) settings.provider.tools=options.at("--model-tools")=="supported"?agentflow::Capability::supported:(options.at("--model-tools")=="unsupported"?agentflow::Capability::unsupported:agentflow::Capability::unknown);
-            if(settings.workspace&&settings.provider.tools==agentflow::Capability::supported){settings.delegation=agentflow::AgentDelegationPolicy{};if(process_worker)settings.planning.emplace();}
+            if(settings.workspace&&settings.provider.tools==agentflow::Capability::supported){settings.delegation=agentflow::AgentDelegationPolicy{};if(process_worker){
+                settings.planning.emplace();
+                if(process_code){
+                    settings.planning->max_parent_turns=settings.max_turns;
+                    settings.delegation->max_model_calls=settings.max_turns;
+                }
+            }}
             const auto purpose=provider_purpose(settings.provider.endpoint);
             const auto* key=std::getenv("XMIND_API_KEY");
             if(key && *key) {
@@ -462,7 +471,13 @@ int run_server(int argc,char** argv) {
             // The configured profile generation enables the registered leaf
             // policy only when its actual workspace/model tools are eligible.
             configure_execution_mode(settings);
-            if(settings.workspace){settings.delegation=agentflow::AgentDelegationPolicy{};if(process_worker)settings.planning.emplace();}
+            if(settings.workspace){settings.delegation=agentflow::AgentDelegationPolicy{};if(process_worker){
+                settings.planning.emplace();
+                if(process_code){
+                    settings.planning->max_parent_turns=settings.max_turns;
+                    settings.delegation->max_model_calls=settings.max_turns;
+                }
+            }}
             std::vector<agentflow::ProviderProfileExecutionPolicy> policies;
             std::vector<agentflow::ProviderProfileRoute> routes;
             const auto add=[&](std::string id,std::string provider,std::string endpoint,agentflow::ProviderWire wire,std::string catalogue,agentflow::ProviderCatalogueFormat format,agentflow::ChatDialect dialect=agentflow::ChatDialect::openai){

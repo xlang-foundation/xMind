@@ -107,7 +107,7 @@ void bounded_identity(const std::string& value,std::size_t limit=128){
 Json budget_provider_identity(const RootBudgetSpec& spec){
     const bool context=spec.policy_id=="native.context",graph=spec.policy_id=="native.graph-context",direct=spec.policy_id=="native.direct-agent";
     if((!context&&!graph&&!direct&&spec.policy_id!="native.delegation" && spec.policy_id!="native.dynamic-plan") || spec.policy_revision!=1 || spec.workspace_identity.empty() || spec.workspace_identity.size()>4096 || spec.workspace_identity.find('\0')!=std::string::npos ||
-        ((context||direct)?(spec.max_children!=0||spec.max_parallel!=0):(spec.max_children<1 || spec.max_children>8 || spec.max_parallel<1 || spec.max_parallel>2)) || spec.max_model_calls<1 || spec.max_model_calls>32 || spec.wall_limit_ms<1 || spec.wall_limit_ms>3600000 || spec.provider_identity_json.size()>4096)
+        ((context||direct)?(spec.max_children!=0||spec.max_parallel!=0):(spec.max_children<1 || spec.max_children>8 || spec.max_parallel<1 || spec.max_parallel>2)) || spec.max_model_calls<1 || spec.max_model_calls>((direct||spec.policy_id=="native.dynamic-plan")?96:32) || spec.wall_limit_ms<1 || spec.wall_limit_ms>3600000 || spec.provider_identity_json.size()>4096)
         throw std::invalid_argument("Invalid native execution budget policy");
     const auto identity=Json::parse(object_json(spec.provider_identity_json));
     if(identity.size()==6){(void)provider_context(identity);return identity;}
@@ -424,7 +424,7 @@ DynamicPlanCapabilities dynamic_caps(const std::string& source){
 }
 void validate_dynamic_caps(const DynamicPlanCapabilities& c,const RootBudgetSpec& b,bool finalized){
     private_identity(c.backend_identity);if(c.revision!=1||c.catalogue_finalized!=finalized||c.workspace_identity!=b.workspace_identity||Json::parse(object_json(c.provider_identity_json))!=budget_provider_identity(b)||b.policy_id!="native.dynamic-plan"||
-        c.max_nodes<1||c.max_nodes>32||c.max_revisions<1||c.max_revisions>16||c.max_humans<1||c.max_humans>8||c.change_bytes<1||c.change_bytes>262144||c.human_expiry_ms<1||c.human_expiry_ms>3600000||c.max_parent_turns<1||c.max_parent_turns>32||c.presets.empty()||c.presets.size()>2)throw std::invalid_argument("Invalid dynamic capability admission");
+        c.max_nodes<1||c.max_nodes>32||c.max_revisions<1||c.max_revisions>16||c.max_humans<1||c.max_humans>8||c.change_bytes<1||c.change_bytes>262144||c.human_expiry_ms<1||c.human_expiry_ms>3600000||c.max_parent_turns<1||c.max_parent_turns>96||c.presets.empty()||c.presets.size()>2)throw std::invalid_argument("Invalid dynamic capability admission");
     (void)object_json(c.tool_catalog_json,262144);std::set<std::string> ids;
     for(const auto& p:c.presets){if(!ids.insert(p.id).second||(p.id!="workspace.inspect"&&p.id!="workspace.coding")||p.revision!=1||p.readonly!=(p.id=="workspace.inspect")||p.turn_limit<1||p.turn_limit>(p.readonly?4:16))throw std::invalid_argument("Invalid dynamic registered preset");
         if(finalized)private_identity(p.backend_identity);else if(!p.backend_identity.empty())private_identity(p.backend_identity);
@@ -713,7 +713,7 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
     auto& db=impl_->database; Transaction transaction(db);
     const auto version=integer(db.execute("PRAGMA user_version").rows.at(0).at(0));
     const auto application=integer(db.execute("PRAGMA application_id").rows.at(0).at(0));
-    if(version>36)throw DatabaseError("Database schema requires a newer xMind runtime");
+    if(version>37)throw DatabaseError("Database schema requires a newer xMind runtime");
     if((version==0 && application!=0) || (version!=0 && application!=0x584d494e))
         throw DatabaseError("Database is not the target xMind repository");
     // Reject a closed or malformed durable owner before schema writes. Direct
@@ -742,7 +742,7 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
             "CREATE INDEX session_messages ON messages(session_id,seq)",
             "CREATE TABLE information(category TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(category,id))",
             "PRAGMA application_id=0x584d494e", "PRAGMA user_version=1"}) db.execute(sql);
-    } else if(version<1 || version>36) throw DatabaseError("Unsupported target repository version");
+    } else if(version<1 || version>37) throw DatabaseError("Unsupported target repository version");
     if(version<2) {
         db.execute("CREATE TABLE credentials(scope TEXT NOT NULL,id TEXT NOT NULL,purpose TEXT NOT NULL,label TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),protection TEXT NOT NULL,ciphertext BLOB NOT NULL CHECK(length(ciphertext)>0),PRIMARY KEY(scope,id))");
         db.execute("CREATE TABLE retired_credentials(scope TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(scope,id))");
@@ -1201,6 +1201,22 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
         if(std::none_of(columns.begin(),columns.end(),[](const auto& row){return text(row[1])=="prior_failure";}))
             db.execute("ALTER TABLE session_inbox ADD COLUMN prior_failure INTEGER NOT NULL DEFAULT 0 CHECK(prior_failure IN (0,1))");
         db.execute("PRAGMA user_version=36");
+    }
+    if(version<37){
+        // Only new direct and planned coding runs can request a larger budget.
+        // Preserve every existing reservation and its originally admitted limit.
+        db.execute("PRAGMA defer_foreign_keys=ON");
+        const auto budget_triggers=db.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND instr(sql,'agent_execution_budgets')>0 ORDER BY name").rows;
+        for(const auto& row:budget_triggers){const auto name=text(row[0]);if(name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")!=std::string::npos)throw DatabaseError("Invalid direct-agent budget migration trigger identity");db.execute("DROP TRIGGER \""+name+"\"");}
+        db.execute("CREATE TABLE extended_budget_replacement(root_run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id),policy_id TEXT NOT NULL,policy_revision INTEGER NOT NULL CHECK(policy_revision>0),workspace_identity TEXT NOT NULL,provider_identity_json TEXT NOT NULL CHECK(json_valid(provider_identity_json) AND json_type(provider_identity_json)='object'),max_children INTEGER NOT NULL CHECK(max_children BETWEEN 0 AND 8),max_parallel INTEGER NOT NULL CHECK(max_parallel BETWEEN 0 AND 2),max_model_calls INTEGER NOT NULL CHECK(max_model_calls BETWEEN 1 AND CASE WHEN policy_id IN ('native.direct-agent','native.dynamic-plan') THEN 96 ELSE 32 END),wall_limit_ms INTEGER NOT NULL CHECK(wall_limit_ms BETWEEN 1 AND 3600000),children_admitted INTEGER NOT NULL DEFAULT 0 CHECK(children_admitted BETWEEN 0 AND max_children),model_calls_reserved INTEGER NOT NULL DEFAULT 0 CHECK(model_calls_reserved BETWEEN 0 AND max_model_calls),parent_calls_held INTEGER NOT NULL DEFAULT 0 CHECK(parent_calls_held>=0),revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),planned_children_reserved INTEGER NOT NULL DEFAULT 0 CHECK(planned_children_reserved>=0 AND planned_children_reserved+children_admitted<=max_children),CHECK(model_calls_reserved+parent_calls_held<=max_model_calls),CHECK((policy_id IN ('native.context','native.direct-agent') AND max_children=0 AND max_parallel=0) OR (policy_id IN ('native.delegation','native.dynamic-plan','native.graph-context') AND max_children BETWEEN 1 AND 8 AND max_parallel BETWEEN 1 AND 2)))");
+        db.execute("INSERT INTO extended_budget_replacement SELECT root_run_id,policy_id,policy_revision,workspace_identity,provider_identity_json,max_children,max_parallel,max_model_calls,wall_limit_ms,children_admitted,model_calls_reserved,parent_calls_held,revision,planned_children_reserved FROM agent_execution_budgets");
+        db.execute("DROP TABLE agent_execution_budgets");
+        db.execute("ALTER TABLE extended_budget_replacement RENAME TO agent_execution_budgets");
+        for(const auto& row:budget_triggers)db.execute(text(row[1]));
+        if(!db.execute("PRAGMA foreign_key_check").rows.empty())throw DatabaseError("Coding budget migration did not preserve ownership");
+        db.execute("PRAGMA defer_foreign_keys=OFF");
+        if(integer(db.execute("PRAGMA defer_foreign_keys").rows.at(0).at(0))!=0||integer(db.execute("PRAGMA foreign_keys").rows.at(0).at(0))!=1)throw DatabaseError("Coding budget migration foreign key enforcement differs");
+        db.execute("PRAGMA user_version=37");
     }
     // Per-fragment ordinals must count only this dispatch. Index just the
     // immutable worker receipts, keeping the existing schema and ordinal rules.
@@ -2321,7 +2337,7 @@ ModelCallReservation Repository::reserve_model_call(const std::string& root,cons
         if(role==ModelCallRole::parent&&!db.execute("SELECT id FROM dynamic_plan_calls WHERE root_run_id=? AND state IN ('accepted','report_ready') OR (root_run_id=? AND state='turn_committed' AND continuation_attempt_id IS NULL)",{root,root}).rows.empty())throw Conflict("Parent must use its exact dynamic continuation");}
     const auto signed_holds=integer(db.execute("SELECT count(*) FROM dynamic_plan_calls WHERE root_run_id=? AND state IN ('accepted','report_ready','turn_committed') AND continuation_attempt_id IS NULL",{root}).rows.at(0).at(0));
     const auto held=role==ModelCallRole::parent&&budget.parent_calls_held>signed_holds?1:0;
-    if(role==ModelCallRole::parent&&budget.parent_model_calls_reserved+budget.parent_calls_held-held>=(dynamic?dynamic_capabilities(root).max_parent_turns:32))throw RootBudgetExhausted("Durable parent-turn allowance exhausted");
+    if(role==ModelCallRole::parent&&budget.parent_model_calls_reserved+budget.parent_calls_held-held>=(dynamic?dynamic_capabilities(root).max_parent_turns:budget.spec.max_model_calls))throw RootBudgetExhausted("Durable parent-turn allowance exhausted");
     if(budget.model_calls_reserved+budget.parent_calls_held-held>=budget.spec.max_model_calls)throw RootBudgetExhausted("Root model-call allowance exhausted");
     if(budget.revision>=9007199254740991)throw std::overflow_error("Root budget revision exhausted");
     changed_one(db.execute("UPDATE agent_execution_budgets SET model_calls_reserved=model_calls_reserved+1,parent_calls_held=parent_calls_held-?,revision=revision+1 WHERE root_run_id=? AND revision=?",{static_cast<std::int64_t>(held),root,budget.revision}));

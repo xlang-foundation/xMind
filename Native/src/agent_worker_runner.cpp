@@ -16,7 +16,7 @@ static AgentWorkerRunResult execute_workspace_root(AgentWorkerClientContext& pee
     if(!admission.owned_request_window)throw Conflict("Worker execution requires backend-owned request windows");
     std::shared_ptr<AgentWorkerOrdinaryJournal> journal=coding?make_agent_worker_coding_journal(peer,cancel):make_agent_worker_ordinary_journal(peer,cancel);
     const auto budget=journal->root_budget(peer.scope().root_id).get();
-    if(budget.spec.max_model_calls<1||budget.spec.max_model_calls>32||budget.spec.wall_limit_ms<1||budget.spec.wall_limit_ms>3600000)
+    if(budget.spec.max_model_calls<1||budget.spec.max_model_calls>((coding&&(budget.spec.policy_id=="native.direct-agent"||budget.spec.policy_id=="native.dynamic-plan"))?96:32)||budget.spec.wall_limit_ms<1||budget.spec.wall_limit_ms>3600000)
         throw Conflict("Worker execution limits are outside ordinary root admission");
     auto workspace=coding?std::shared_ptr<AgentRunnerReadWorkspace>{}:make_agent_worker_read_workspace(peer,journal);
     auto coding_workspace=coding?make_agent_worker_coding_workspace(peer,journal):std::shared_ptr<AgentRunnerCodingWorkspace>{};

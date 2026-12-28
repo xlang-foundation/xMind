@@ -153,11 +153,11 @@ AgentRunner::AgentRunner(AgentRunJournal& journal,AgentContextJournal& context_j
     for(const auto& server:settings_.mcp_servers){if(server.id.empty() || server.revision<=0 || !mcp_ids.insert(server.id).second)throw std::invalid_argument("Invalid registered MCP configuration");if(server.enabled && !workspace_)throw std::invalid_argument("MCP execution requires a verified workspace and model tool capability");}
     if(settings_.selectable_models.size()>64) throw std::invalid_argument("Model catalogue exceeds limits");
     for(const auto& model:models()) if(model.empty() || model.size()>256 || model.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid configured model ID");
-    if(settings_.delegation){const auto& policy=*settings_.delegation;if(!workspace_||policy.preset_id!="workspace.inspect"||policy.preset_revision!=1||policy.max_children<1||policy.max_children>8||policy.max_parallel<1||policy.max_parallel>2||policy.max_model_calls<1||policy.max_model_calls>32||policy.max_leaf_turns<1||policy.max_leaf_turns>4)throw std::invalid_argument("Invalid registered agent delegation policy");}
+    if(settings_.delegation){const auto& policy=*settings_.delegation;if(!workspace_||policy.preset_id!="workspace.inspect"||policy.preset_revision!=1||policy.max_children<1||policy.max_children>8||policy.max_parallel<1||policy.max_parallel>2||policy.max_model_calls<1||policy.max_model_calls>(settings_.planning?96u:32u)||policy.max_leaf_turns<1||policy.max_leaf_turns>4)throw std::invalid_argument("Invalid registered agent delegation policy");}
     if(settings_.planning){auto& policy=*settings_.planning;
         if(!workspace_||!planning_||policy.max_nodes<1||policy.max_nodes>32||policy.max_revisions<1||policy.max_revisions>16||
             policy.max_humans<1||policy.max_humans>8||policy.change_bytes<1||policy.change_bytes>262144||
-            policy.human_expiry_ms<1||policy.human_expiry_ms>900000||policy.max_parent_turns<1||policy.max_parent_turns>32)throw std::invalid_argument("Invalid registered dynamic planning policy");
+            policy.human_expiry_ms<1||policy.human_expiry_ms>900000||policy.max_parent_turns<1||policy.max_parent_turns>96)throw std::invalid_argument("Invalid registered dynamic planning policy");
         // Offering planning must not halve the ordinary coding allowance.
         // Honor both registered limits; all parent/child attempts still share
         // the root's separate total-call budget. Children preserve the frozen
@@ -214,11 +214,11 @@ std::optional<RootBudgetSpec> AgentRunner::execution_budget(const std::string& m
         if(policy=="native.delegation"){const auto budget=read_workspace_->captured_budget();if(!budget||budget->policy_id!=policy||budget->policy_revision!=1||budget->workspace_identity!=read_workspace_->workspace_id()||Json::parse(budget->provider_identity_json)!=identity||budget->max_children<1||budget->max_children>8||budget->max_parallel<1||budget->max_parallel>2||budget->max_model_calls!=static_cast<std::int64_t>(settings_.max_turns)||budget->wall_limit_ms!=settings_.run_timeout.count())throw Conflict("Worker delegation budget differs from captured policy");return budget;}
         if(policy!="native.direct-agent"&&policy!="native.context")throw Conflict("Unsupported captured worker execution policy");
         return RootBudgetSpec{policy,1,read_workspace_->workspace_id(),captured,0,0,
-            static_cast<std::int64_t>(std::min(settings_.max_turns,std::size_t{32})),settings_.run_timeout.count()};
+            static_cast<std::int64_t>(std::min(settings_.max_turns,std::size_t{policy=="native.direct-agent"?96u:32u})),settings_.run_timeout.count()};
     }
     if((!settings_.delegation||!delegation_)&&(!settings_.planning||!planning_)){
         if(!settings_.context)return RootBudgetSpec{"native.direct-agent",1,read_workspace_?read_workspace_->workspace_id():(workspace_?workspace_->identity():"workspace:none"),
-            execution_identity(settings_,model_id),0,0,static_cast<std::int64_t>(std::min(settings_.max_turns,std::size_t{32})),settings_.run_timeout.count()};
+            execution_identity(settings_,model_id),0,0,static_cast<std::int64_t>(std::min(settings_.max_turns,std::size_t{96})),settings_.run_timeout.count()};
         return RootBudgetSpec{"native.context",1,workspace_?workspace_->identity():"workspace:none",
             execution_identity(settings_,model_id),0,0,32,settings_.run_timeout.count()};
     }

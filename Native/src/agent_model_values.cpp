@@ -1265,6 +1265,36 @@ bool project_compact_native_coding_palette(ModelRequest& request,const ModelTool
     return true;
 }
 
+// A short interruption breaks scan-only loops without executing an action or
+// changing the saved tool catalogue. A focused read restores discovery.
+bool pause_repeated_discovery(ModelRequest& request){
+    if(request.canonical_window||request.recovery_read)return false;
+    const auto discovery=[](const std::string& name){
+        return name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";
+    };
+    if(std::none_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="read_file";}))return false;
+    std::size_t scans=0;
+    std::set<std::string> replies;
+    for(auto i=request.messages.rbegin();i!=request.messages.rend();++i){
+        if(i->provider_items_json!="[]"||!i->refusal.empty())return false;
+        if(i->role==MessageRole::tool){
+            if(!replies.insert(i->tool_call_id).second)return false;
+            continue;
+        }
+        if(i->role!=MessageRole::assistant||i->tool_calls.empty()||replies.size()!=i->tool_calls.size())return false;
+        for(const auto& call:i->tool_calls)
+            if(!discovery(call.name)||!replies.erase(call.id))return false;
+        if(++scans==3){
+            if(!std::erase_if(request.tools,[&](const auto& t){return discovery(t.name);}))return false;
+            const std::string note="Three consecutive discovery rounds completed. Broad search is paused for this response. Use a targeted read, run a requested check if ready, or answer from the evidence. Do not change files merely to make progress.";
+            if(!request.messages.empty()&&request.messages.front().role==MessageRole::system)
+                request.messages.front().content+="\n"+note;
+            else request.messages.insert(request.messages.begin(),ModelMessage{MessageRole::system,note});
+            return true;
+        }
+    }
+    return false;
+}
 ModelMessage model_message_from_history(const Message& stored) {
     const auto data=Json::parse(stored.json);
     if(!data.is_object() || !data.contains("content") || !data["content"].is_string()) throw ModelProtocolError("Unsupported stored conversation content");
