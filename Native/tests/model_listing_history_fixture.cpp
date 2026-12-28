@@ -355,6 +355,7 @@ void contract(){
     require(bound_historical_file_reads(limited,nullptr,nullptr,false,nullptr,true)&&
             limited.messages[position].content.size()<request.messages[position].content.size()&&
             Json::parse(limited.messages[position].content).at("entries").size()>0&&
+            Json::parse(limited.messages[position].content).at("guidance").get<std::string>().size()<80&&
             encode_agent_model_request(source)==original,
             "Limited coding history must show a smaller nonempty excerpt without mutating the journal");
     const auto output=Json::parse(request.messages[position].content);const auto kept=output.at("entries").size();

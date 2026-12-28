@@ -1398,7 +1398,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         }else remaining-=end;
         if(end==text.size())continue;
         const bool previous=value.contains("historical_excerpt")&&value["historical_excerpt"]==true;
-        Json excerpt={{"path",value["path"]},{"content",text.substr(0,end)},{"historical_excerpt",true},{"truncated",true},{"original_content_bytes",previous?value.at("original_content_bytes"):Json(text.size())},{"original_observation_sha256",previous?value.at("original_observation_sha256"):Json(context_digest(message.content))},{"guidance",tight?"Small-window excerpt. Use a focused read_file page for omitted code.":
+        Json excerpt={{"path",value["path"]},{"content",text.substr(0,end)},{"historical_excerpt",true},{"truncated",true},{"original_content_bytes",previous?value.at("original_content_bytes"):Json(text.size())},{"original_observation_sha256",previous?value.at("original_observation_sha256"):Json(context_digest(message.content))},{"guidance",(tight||bounded_coding_history)?"Small-window excerpt. Use a focused read_file page for omitted code.":
              "Excerpt of a file observation, not a current file snapshot. File contents share separate allowances: 8 KiB for earlier turns and 32 KiB for the active turn, newest first. Exact originals remain stored. Use search_files or a focused read_file page for omitted code."}};
         for(const auto* field:{"folder_id","workspace_id","workspace_revision"})if(value.contains(field))excerpt[field]=value[field];
         for(const auto* field:{"offset","lines_read","next_offset","truncated_lines"})if(value.contains(field))excerpt[std::string("original_")+field]=value[field];
@@ -1465,7 +1465,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         value[entry->field]=Json(rows.begin(),rows.begin()+count);
         value["historical_listing_excerpt"]=true;value["truncated"]=true;value["original_result_count"]=original_count;
         value["retained_result_count"]=count;value["omitted_result_count"]=original_count-count;
-        value["guidance"]=scoped!=ActiveInspection::ordinary?"Small-window prefix of a stored observation. Narrow the query for omitted rows.":
+        value["guidance"]=bounded_coding_history?"Stored prefix. Narrow the query for missing rows.":
+            scoped!=ActiveInspection::ordinary?"Small-window prefix of a stored observation. Narrow the query for omitted rows.":
             "Model-only prefix of a stored directory/search observation, not complete coverage or a fresh query. Original counts, source limits and records remain stored; original_truncated describes the source result. Complete rows share 4 KiB for earlier turns and 16 KiB for the active turn, newest first, up to 8 KiB per result, charged as JSON-escaped row bytes. Narrow search_files by path/include/limit or use a focused read_file page for omitted source; do not repeat an identical broad listing.";
         auto projected=value.dump();
         if(scoped!=ActiveInspection::ordinary&&encoded_text_bytes(projected)>=encoded_text_bytes(message.content)){
