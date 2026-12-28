@@ -1,3 +1,4 @@
+#include "agentflow/agent_length_recovery.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/invalid_tool_arguments.hpp"
@@ -808,6 +809,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         std::unique_ptr<ContextManager> context_manager;
         if(settings_.context)context_manager=std::make_unique<ContextManager>(journal_,context_journal_,*model_gateway_,provider,*settings_.context,message);
         bool chat_input_recovered=false;
+        bool retried_truncation=false;
         for(std::size_t turn=0;turn<settings_.max_turns;++turn) {
             cancelled(token);
             if(!leaf&&budget&&delegation_&&!delegation_->healthy())throw DelegationOutcomeUnrecorded("Native delegation owner is faulted");
@@ -958,6 +960,13 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 }
                 stop_mcp_observers();
                 return journal_.complete_run(id,reply.dump()).get();
+            }
+            // The prior attempt has already been recorded and charged. Re-enter
+            // the ordinary funded loop, never dispatch or append the partial reply.
+            if(coding_workspace_&&read_workspace_&&reservation&&!prepared_context&&!request.canonical_window&&
+               !request.recovery_read&&turn+1<settings_.max_turns&&retry_truncated_turn(response,retried_truncation)){
+                retried_truncation=true;
+                continue;
             }
             if(response.finish_reason=="length")throw ModelProtocolError("Model output token limit reached before completing the agent turn");
             if(response.finish_reason!="tool_calls" || (!workspace_&&!read_workspace_&&xlang_tools.empty())) throw ModelProtocolError("Model did not produce a complete supported turn");

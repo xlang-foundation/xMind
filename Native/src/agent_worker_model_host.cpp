@@ -1,3 +1,4 @@
+#include "agentflow/agent_length_recovery.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_worker_model_host.hpp"
 #include "agentflow/agent_model_values.hpp"
@@ -108,6 +109,15 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             projected->messages.front().content+="\n"+std::string(hint);
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
+    const bool prior_projection=static_cast<bool>(projected);
+    if(length_pending_){
+        length_pending_=false;
+        if(!projected)projected=request;
+        constexpr auto hint="The last generation hit its length limit. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
+        if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
+            projected->messages.front().content+="\n"+std::string(hint);
+        else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
+    }
     const ModelRequest& offered=projected?*projected:request;
     selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
     const bool complete_reply=selected.document_after_empty_stream||selected.complete_verification_reply;
@@ -163,7 +173,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             store_.record_agent_worker_model_event(claim,event.kind,event.json).get();
             if(event.kind.starts_with("model."))sink(event);
         },linked.get_token());
-        if(projected&&std::any_of(response.tool_calls.begin(),response.tool_calls.end(),
+        if(prior_projection&&std::any_of(response.tool_calls.begin(),response.tool_calls.end(),
             [](const auto& call){return call.name=="inspect_plan";}))
             throw ModelProtocolError("Model repeated an unavailable empty plan inspection");
         validate_model_recovery_read(request,response);
@@ -256,6 +266,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     const auto actual=encode_agent_model_completion(response);std::string assistant;
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}
-    try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}return response;
+    try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}
+    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read&&retry_truncated_turn(response,length_retried_)){
+        length_pending_=true;
+        length_retried_=true;
+    }
+    return response;
 }
 }

@@ -1,3 +1,4 @@
+#include "agentflow/agent_length_recovery.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/context_records.hpp"
 #include "agentflow/responses_context.hpp"
@@ -381,6 +382,18 @@ void contract(){
                 "Bound active inspections without losing protected, failed or effectful calls");
         require(!bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true),
                 "An already bounded inspection window must remain stable");
+    }
+    {
+        ModelCompletion truncated;
+        truncated.finish_reason="length";
+        require(retry_truncated_turn(truncated,false)&&!retry_truncated_turn(truncated,true),
+                "Truncation recovery must be bounded");
+        truncated.tool_calls.push_back({"partial","edit_file","{"});
+        require(!retry_truncated_turn(truncated,false),"A partial action cannot be retried");
+        truncated.tool_calls.clear();truncated.refusal="declined";
+        require(!retry_truncated_turn(truncated,false),"Never retry refusal");
+        truncated.refusal.clear();truncated.provider_items_json="[{}]";
+        require(!retry_truncated_turn(truncated,false),"Keep opaque provider continuations intact");
     }
     auto limited=source;
     require(bound_historical_file_reads(limited,nullptr,nullptr,false,nullptr,true)&&
