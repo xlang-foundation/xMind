@@ -1311,7 +1311,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     struct Listing {std::size_t index;Json value;const char* field;};
     std::vector<Listing> listings;
     std::vector<ReadObservation> reads;
-    struct ProcessObservation {std::size_t index;Json value;bool compact_native_receipt;};
+    struct ProcessObservation {std::size_t index;Json value;bool compact_native_receipt;bool nested=false;};
     std::vector<ProcessObservation> processes;
     for(std::size_t index=0;index<request.messages.size();++index){
         const auto& message=request.messages[index];
@@ -1326,6 +1326,18 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         auto value=Json::parse(message.content,nullptr,false);
         if(listing_field){if(value.is_object()&&!value.contains("error")&&value.contains(listing_field)&&value[listing_field].is_array())listings.push_back({index,std::move(value),listing_field});continue;}
         if(process){
+            // A completed wait wraps the command receipt in result. Keep the
+            // envelope and job identity intact while sharing the stream budget.
+            if(name=="wait_process"&&value.is_object()&&value.contains("result")&&
+               value["result"].is_object()&&value.contains("job_id")&&value["job_id"].is_string()&&
+               value.contains("operation_id")&&value["operation_id"]==value["job_id"]&&
+               value["result"].contains("operation_id")&&value["result"]["operation_id"]==value["job_id"]&&
+               !value.contains("error")&&!protected_message(index)&&!protected_message(assistant_index)){
+                const auto args=Json::parse(call->arguments_json,nullptr,false);
+                if(args.is_object()&&args.contains("job_id")&&args["job_id"]==value["job_id"])
+                    processes.push_back({index,std::move(value),false,true});
+                continue;
+            }
             if(!value.is_object()||value.contains("error")||(!value.contains("stdout")&&!value.contains("stderr")))continue;
             const auto& assistant=request.messages[assistant_index];
             if(compact_history&&(name!="run_process"||
@@ -1469,7 +1481,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::size_t complete_native_stream_bytes=512;
     for(auto entry=processes.rbegin();entry!=processes.rend();++entry){
         auto& message=request.messages[entry->index];
-        auto& value=entry->value;
+        auto& value=entry->nested?entry->value["result"]:entry->value;
         auto& remaining=entry->index<latest_user?prior_process_remaining:current_process_remaining;
         if(entry->compact_native_receipt&&entry->index>latest_user){
             // Try a complete receipt before truncating output to the ordinary
@@ -1497,7 +1509,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             value["guidance"]="Model-only excerpts of captured command logs. data is the captured prefix; tail_data is the captured suffix, with omitted_data_bytes between them. Capture counts, exit status, ownership and original operation output remain unchanged. Use a narrowed diagnostic if the omitted middle is needed; do not repeat an identical command merely to repeat its result.";
         }
         value["historical_process_excerpt"]=true;
-        auto projected=value.dump();
+        auto projected=entry->value.dump();
         if(compact_history&&entry->compact_native_receipt){
             auto receipt=compact_process_receipt(value,true);
             const auto receipt_bytes=encoded_text_bytes(receipt);

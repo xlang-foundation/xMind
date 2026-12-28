@@ -335,6 +335,22 @@ void contract(){
     ModelRequest request;request.messages.push_back({MessageRole::user,"Implement the requested feature."});
     const auto position=append(request,"list_files","large-list",listing);const auto source=request;const auto original=encode_agent_model_request(source);
     require(bound_historical_file_reads(request),"Large native directory listings must be bounded before the REST model request");
+    {
+        ModelRequest wait;
+        wait.messages.push_back({MessageRole::user,"Check the job."});
+        wait.messages.push_back({MessageRole::assistant,"",{{"wait","wait_process",R"({"job_id":"job"})"}}});
+        Json result={{"operation_id","job"},{"exit_code",1},{"stdout",{{"encoding","utf-8"},{"data",std::string(43078,'x')}}}};
+        Json envelope={{"job_id","job"},{"operation_id","job"},{"state","succeeded"},{"result",result}};
+        wait.messages.push_back({MessageRole::tool,envelope.dump(),{},"wait"});
+        auto other=wait;
+        other.messages.back().content=Json{{"job_id","other"},{"operation_id","other"},{"result",result}}.dump();
+        require(!bound_historical_file_reads(other),"Foreign job must not be projected");
+        require(bound_historical_file_reads(wait),"Bound nested background command output");
+        auto clipped=Json::parse(wait.messages.back().content);
+        require(clipped["job_id"]=="job"&&clipped["state"]=="succeeded"&&
+                clipped["result"]["exit_code"]==1&&clipped["result"]["historical_process_excerpt"]==true&&
+                wait.messages.back().content.size()<12000,"Wait projection must preserve the envelope and exit code");
+    }
     auto limited=source;
     require(bound_historical_file_reads(limited,nullptr,nullptr,false,nullptr,true)&&
             limited.messages[position].content.size()<request.messages[position].content.size()&&
