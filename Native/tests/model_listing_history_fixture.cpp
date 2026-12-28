@@ -393,6 +393,16 @@ void contract(){
         require(!pause_repeated_discovery(boundary),"Never count inspections across edits");
         require(pause_repeated_discovery(interleaved)&&interleaved.tools.size()==1&&
                 interleaved.messages[65].content==R"({"exit_code":0})","Preserve commands while breaking interleaved rereads");
+        auto clipped=mixed;
+        clipped.messages.resize(2);
+        ModelCompletion inspection;
+        inspection.tool_calls={{"a","read_file","{}"},{"b","search_files","{}"}};
+        require(inspection_only_round(inspection)&&!pause_repeated_discovery(clipped,11)&&
+                pause_repeated_discovery(clipped,12)&&clipped.tools.size()==1&&clipped.tools.front().name=="run_process",
+                "Worker inspection checkpoint survives history pruning");
+        inspection.tool_calls.push_back({"c","run_process","{}"});
+        require(!inspection_only_round(inspection)&&!inspection_only_round(ModelCompletion{}),
+                "A command or final response resets the inspection counter");
         auto pages=mixed;
         for(int i=1;i<10;i+=2)
             pages.messages[48+2*i].tool_calls.front().arguments_json=Json{{"path","source"},{"offset",i}}.dump();

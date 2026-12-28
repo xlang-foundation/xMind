@@ -44,6 +44,7 @@ private:
     AgentWorkerLeaseSpec lease_;
     ChatProviderConfig provider_;
     bool document_pending_=false, invalid_action_pending_=false;
+    std::size_t inspection_rounds_=0;
     bool length_pending_=false, length_retried_=false;
     std::vector<ModelToolDefinition> tools_;
     AgentWorkerModelPolicy policy_;

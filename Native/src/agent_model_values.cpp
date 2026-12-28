@@ -1265,14 +1265,34 @@ bool project_compact_native_coding_palette(ModelRequest& request,const ModelTool
     return true;
 }
 
+bool inspection_only_round(const ModelCompletion& completion){
+    return !completion.tool_calls.empty()&&std::all_of(completion.tool_calls.begin(),completion.tool_calls.end(),
+        [](const auto& call){return inspection_result_field(call.name)!=nullptr;});
+}
 // A short interruption breaks scan-only loops without executing an action or
 // changing the saved tool catalogue. Detect mixed loops before compaction.
-bool pause_repeated_discovery(ModelRequest& request){
+bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_rounds){
     if(request.canonical_window||request.recovery_read)return false;
     const auto discovery=[](const std::string& name){
         return name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";
     };
     if(std::none_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="read_file";}))return false;
+    // This count belongs to the worker lease. Unlike projected tool pairs,
+    // it survives compaction and changes to search spelling or page offsets.
+    if(inspection_rounds>=12&&std::any_of(request.tools.begin(),request.tools.end(),
+            [](const auto& t){return t.name=="run_process";})){
+        std::erase_if(request.tools,[&](const auto& t){
+            return discovery(t.name)||t.name=="read_file"||t.name=="plan_tasks";
+        });
+        const std::string note="Inspection checkpoint. After twelve inspection rounds, pause file discovery for this response. "
+            "Use the evidence to advance the requested task. If execution was requested, run the pending validation or a focused experiment, "
+            "not another search through a shell. If a repair is justified, apply the smallest change and verify it. "
+            "For read-only work or insufficient evidence, give the concrete findings and any remaining blocker. Never guess an edit.";
+        if(!request.messages.empty()&&request.messages.front().role==MessageRole::system)
+            request.messages.front().content+="\n"+note;
+        else request.messages.insert(request.messages.begin(),ModelMessage{MessageRole::system,note});
+        return true;
+    }
     bool repeated=false;
     if(!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
         const auto result=Json::parse(request.messages.back().content,nullptr,false);

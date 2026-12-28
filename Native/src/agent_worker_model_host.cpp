@@ -123,7 +123,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
        selected.chat_dialect==ChatDialect::openai&&std::any_of(request.tools.begin(),request.tools.end(),
           [](const auto& t){return t.name=="run_process";})){
         auto candidate=request;
-        if(pause_repeated_discovery(candidate)){
+        if(pause_repeated_discovery(candidate,inspection_rounds_)){
             discovery_paused=true;
             projected=std::move(candidate);
         }
@@ -284,6 +284,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         length_pending_=true;
         length_retried_=true;
     }
+    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
+        inspection_rounds_=inspection_only_round(response)?inspection_rounds_+1:0;
     return response;
 }
 }
