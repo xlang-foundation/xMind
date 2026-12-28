@@ -40,6 +40,26 @@ void repeated_file_read_projection_contract(){
     const auto source_bytes=encode_agent_model_request(source);
 
     {
+        auto commands=source;commands.messages.resize(2);
+        const auto add_command=[&](std::string id,std::string output){
+            const auto capture=[](const std::string& text){return Json{{"encoding","utf-8"},{"data",text},
+                {"byte_count",text.size()},{"retained_bytes",text.size()}};};
+            Json receipt={{"profile_id","inspect"},{"operation_id",id},{"job_id",id},{"process_tree_retired",true},
+                {"exit_code",0},{"termination","exited"},{"truncated",false},{"elapsed_ms",5},{"pid",1},
+                {"independently_verified",true},{"stdout",capture(output)},{"stderr",capture("")},
+                {"output_artifact",{{"operation_id",id},{"state","complete"},{"stdout_bytes",output.size()},{"stderr_bytes",0}}}};
+            commands.messages.push_back({MessageRole::assistant,"",{{id,"run_process",R"({"profile":"inspect"})"}}});
+            commands.messages.push_back({MessageRole::tool,receipt.dump(),{},id});
+        };
+        add_command("a","first");add_command("b","second");add_command("c","second");
+        auto pinned_commands=commands;
+        std::vector<std::size_t> keep_command{4};
+        bound_historical_file_reads(pinned_commands,&keep_command,nullptr,false,nullptr,true);
+        require(pinned_commands.messages.size()==8,"Keep protected commands");
+        require(bound_historical_file_reads(commands,nullptr,nullptr,false,nullptr,true)&&commands.messages.size()==6&&
+                commands.messages[3].tool_call_id=="a"&&commands.messages[5].tool_call_id=="c"&&
+                commands.messages.front().content.find("identical successful")!=std::string::npos,
+                "Collapse only adjacent identical successful exchanges");
         auto guidance=source;guidance.messages.resize(2);
         const auto append=[&](std::string id,std::string value){
             guidance.messages.push_back({MessageRole::assistant,"",{{id,"read_repository_instructions","{}"}}});

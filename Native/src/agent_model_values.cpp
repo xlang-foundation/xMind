@@ -1443,6 +1443,37 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
+    // Only collapse complete, successful, identical foreground exchanges.
+    // Every execution remains journaled. A changed capture or action is a boundary.
+    if(bounded_coding_history){
+        std::vector<bool> drop(request.messages.size(),false);
+        std::string previous;
+        std::size_t count=0;
+        for(auto pos=request.messages.size();pos>latest_user+2;){
+            const auto& reply=request.messages[pos-1];
+            const auto* call=plain_tool_pair(request.messages[pos-2],reply,"run_process");
+            if(!call){previous.clear();--pos;continue;}
+            pos-=2;
+            if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
+                [&](auto i){return i==pos||i==pos+1;})){previous.clear();continue;}
+            const auto result=Json::parse(reply.content,nullptr,false);
+            if(!matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),result)||
+               !complete_native_process_receipt(result)){previous.clear();continue;}
+            const auto fingerprint=context_digest(Json::array({call->arguments_json,result["stdout"],result["stderr"],
+                result["independently_verified"]}).dump());
+            if(previous==fingerprint){drop[pos]=drop[pos+1]=true;++count;}
+            previous=fingerprint;
+        }
+        if(count){
+            reference_history_groups(request,drop,"Repeated command results: "+std::to_string(count)+
+                " identical successful foreground exchanges archived. Each command already ran. "
+                "Use the retained output and switch to a different diagnostic or advance the requested work.",protected_indices);
+            changed=true;
+            latest_user=0;
+            for(std::size_t i=0;i<request.messages.size();++i)
+                if(request.messages[i].role==MessageRole::user)latest_user=i;
+        }
+    }
     // Repository guidance is already delivered with the trusted scope. Repeated
     // identical tool results can otherwise consume most of a small window.
     // Keep the newest pair and any changed, opaque or protected observations.
