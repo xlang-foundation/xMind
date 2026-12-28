@@ -2060,7 +2060,7 @@ struct HttpServer::Impl {
         }
         server.Post(R"(/v1/operations/([A-Za-z0-9_-]+)/reconcile)",guarded([this](const Request& request,Response& response) {
             if(request.target.find('?')!=std::string::npos||!request.params.empty()||request.body.size()>4096)throw std::invalid_argument("Process reconciliation request exceeds limits");
-            const auto value=body(request,{"note","acknowledge_possible_side_effects","expected_tool","expected_run_id"});
+            const auto value=body(request,{"note","acknowledge_possible_side_effects","expected_tool","expected_run_id","owner_checked_stop_and_accepts_lost_output"});
             if(!value.contains("acknowledge_possible_side_effects")||!value["acknowledge_possible_side_effects"].is_boolean()||!value["acknowledge_possible_side_effects"].get<bool>())throw std::invalid_argument("Explicit acknowledgment of possible side effects is required");
             const auto note=string_field(value,"note",1024);
             const auto id=identifier(request.matches[1]);const auto observed=persistence.operation(id).get();
@@ -2072,6 +2072,13 @@ struct HttpServer::Impl {
                 throw Conflict("Operation does not match the requested recovery tool");
             if(value.contains("expected_run_id")&&string_field(value,"expected_run_id",128)!=observed.spec.run_id)
                 throw Conflict("Operation does not belong to the reviewed run");
+            if(value.contains("owner_checked_stop_and_accepts_lost_output")){
+                if(expected!="run_process"||!value.contains("expected_tool")||!value.contains("expected_run_id")||
+                   value.at("owner_checked_stop_and_accepts_lost_output")!=true)
+                    throw std::invalid_argument("Bind the stop and output-loss acknowledgment to a process and run");
+                reply(response,encode(persistence.acknowledge_lost_process(id,"local-owner",note,observed.spec.run_id).get()));
+                return;
+            }
             if(expected=="xlang3_tool"){
                 reply(response,encode(persistence.reconcile_retired_xlang_worker(id,"local-owner",note).get()));
                 return;

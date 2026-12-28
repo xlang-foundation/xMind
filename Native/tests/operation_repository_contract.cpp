@@ -176,6 +176,36 @@ int main(int argc,char** argv) {
          require(upgraded.credentials("local").size()==1,"v2 migration must preserve encrypted credential metadata");
 #endif
          XlangSqlite inspect(legacy,roots);require(std::get<std::int64_t>(inspect.execute("PRAGMA user_version").rows[0][0])==37,"Operation schema migration must advance to current version");}
+        {
+            using Json=nlohmann::json;
+            const auto path=(folder.path/"lost-process.sqlite").string();
+            BackendLease lease(path);
+            Repository store(path,roots);
+            const std::string note="Verified job exit and checked workspace changes.";
+            for(const std::string id:{"lost","persistent","foreground","missing"}){
+                start(store,id);
+                OperationSpec effect{id,"workspace-"+id,"run_process",
+                    Json{{"background",id!="foreground"},{"persistent",id=="persistent"}}.dump(),{}};
+                store.request_operation(id,effect,expiry());
+                store.decide_operation(id,OperationDecision::allow,"controller");
+                store.claim_operation(id,effect);
+                if(id!="missing")store.begin_process_output(id,id);
+            }
+            rejects<Conflict>([&]{store.acknowledge_lost_process("lost","local-owner",note,"lost");});
+            store.recover_interrupted(lease);
+            for(const std::string id:{"persistent","foreground","missing"})
+                rejects<Conflict>([&]{store.acknowledge_lost_process(id,"local-owner",note,id);});
+            rejects<Conflict>([&]{store.reconcile_interrupted_process("lost","local-owner",note);});
+            rejects<Conflict>([&]{store.acknowledge_lost_process("lost","local-owner",note,"other");});
+            rejects<Conflict>([&]{store.acknowledge_lost_process("lost","worker",note,"lost");});
+            rejects<std::invalid_argument>([&]{store.acknowledge_lost_process("lost","local-owner","short","lost");});
+            const auto reviewed=store.acknowledge_lost_process("lost","local-owner",note,"lost");
+            const auto result=Json::parse(reviewed.result_json);
+            require(reviewed.state==OperationState::failed&&result.at("reason")=="server_restart"&&
+                    !result.contains("process_tree_retired")&&result.at("reconciliation").at("output_incomplete")==true&&
+                    result.at("reconciliation").at("note")==note,"Lost output must never become a verified result");
+            rejects<Conflict>([&]{store.acknowledge_lost_process("lost","local-owner",note,"lost");});
+        }
         const auto worker_database=(folder.path/"worker-recovery.sqlite").string();
         {
             Repository store(worker_database,roots);using Json=nlohmann::json;

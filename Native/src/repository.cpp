@@ -5092,6 +5092,41 @@ McpInputRequest Repository::retire_mcp_input_request(const std::string& id,const
     const std::string next=reason=="expired"?"expired":"cancelled";const auto event=impl_->event(request.run_id,"mcp.input."+next,Json{{"request_id",id},{"operation_id",request.operation_id},{"reason",reason}}.dump());
     changed_one(db.execute("UPDATE mcp_input_requests SET state=?,settled_event_seq=? WHERE id=? AND state='waiting'",{next,event.sequence,id}));request.state=next;request.answered_event_seq=event.sequence;transaction.commit();return request;
 }
+// A local owner can attest an external stop check after losing the backend.
+// This is a failed operation with incomplete evidence, never a process receipt.
+Operation Repository::acknowledge_lost_process(const std::string& id,const std::string& actor,const std::string& note,const std::string& run_id) {
+    if(actor!="local-owner")throw Conflict("Restart review requires the local owner");
+    identifier(id);identifier(run_id);
+    if(note.size()<16||note.size()>1024||note.find_first_of("\r\n")!=std::string::npos||note.find('\0')!=std::string::npos)
+        throw std::invalid_argument("Record a single-line review of 16 to 1024 bytes");
+    try{(void)Json(note).dump();}catch(const Json::exception&){throw std::invalid_argument("Invalid review text");}
+    auto& db=impl_->database;
+    Transaction transaction(db);
+    auto result=operation(id);
+    if(result.spec.run_id!=run_id||result.state!=OperationState::uncertain||result.spec.tool!="run_process"||
+       run(run_id).state!=RunState::failed)throw Conflict("Expected a failed run with an uncertain process");
+    const auto args=Json::parse(result.spec.arguments_json,nullptr,false);
+    auto receipt=Json::parse(result.result_json,nullptr,false);
+    if(receipt!=Json{{"reason","server_restart"}}||!args.is_object()||!args.contains("background")||
+       args.at("background")!=true||!args.contains("persistent")||args.at("persistent")!=false)
+        throw Conflict("Only nonpersistent background commands lost during restart can be reviewed");
+    if(db.execute("SELECT 1 FROM events WHERE run_id=? AND kind='run.failed' AND json_extract(payload,'$.reason')='server_restart'",{run_id}).rows.empty()||
+       db.execute("SELECT 1 FROM process_output_artifacts WHERE operation_id=? AND run_id=? AND state='incomplete'",{id,run_id}).rows.size()!=1)
+        throw Conflict("No matching restart and incomplete capture");
+    const auto timestamp=now_ms();
+    receipt["reconciliation"]={{"kind","owner_reviewed_lost_output"},{"actor",actor},{"note",note},
+        {"owner_checked_process_stop",true},{"output_incomplete",true},{"acknowledges_possible_side_effects",true},
+        {"reconciled_unix_ms",timestamp}};
+    const auto encoded=receipt.dump();
+    changed_one(db.execute("UPDATE operations SET state='failed',result=? WHERE id=? AND run_id=? AND state='uncertain'",{encoded,id,run_id}));
+    result.state=OperationState::failed;
+    result.result_json=encoded;
+    impl_->operation_state_event(result);
+    impl_->event(run_id,"operation.reconciled",Json{{"operation_id",id},{"tool","run_process"},{"actor",actor},
+        {"kind","owner_reviewed_lost_output"},{"reconciled_unix_ms",timestamp},{"acknowledges_possible_side_effects",true}}.dump());
+    transaction.commit();
+    return result;
+}
 Operation Repository::reconcile_interrupted_process(const std::string& id,const std::string& actor,const std::string& note) {
     identifier(actor);if(actor.size()>4096)throw std::invalid_argument("Controller identity exceeds its limit");
     if(note.size()<16||note.size()>1024||note.find_first_of("\r\n")!=std::string::npos||note.find('\0')!=std::string::npos)throw std::invalid_argument("Reconciliation note must be 16 to 1,024 characters on one line");

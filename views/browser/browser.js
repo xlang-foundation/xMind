@@ -959,7 +959,7 @@ class BrowserController {
 
     if(message.type==='copy')return copyToClipboard(message,this.copy,receipt=>{if(!this.disposed)this.post(receipt);});
     if(message.type==='openLink'){const url=new URL(message.url);if(!['http:','https:'].includes(url.protocol))throw new Error('Only HTTP/HTTPS links are supported');this.link(url.href);return;}
-    if(['decide','check-decision','review','inspect-edit','restore-operation','inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task','process-output','reconcile-process','reconcile-mcp-error','review-browser-dispatch','reconcile-worker'].includes(message.type)){const observed=this.operations.get(message.id),sessionPermission=this.sessionPermissionRequests.get(message.id);if(!observed||observed.run_id!==this.runId&&!this.children.has(observed.run_id)&&!(sessionPermission&&['decide','check-decision','review'].includes(message.type)))throw new Error('Select an observed operation');const current=await this.client.operation(message.id,{session_id:this.session,run_id:observed.run_id});if(!this.current(version))return;
+    if(['decide','check-decision','review','inspect-edit','restore-operation','inspect-a2a-task','resubscribe-a2a-task','cancel-a2a-task','follow-up-a2a-task','process-output','review-lost-process','reconcile-process','reconcile-mcp-error','review-browser-dispatch','reconcile-worker'].includes(message.type)){const observed=this.operations.get(message.id),sessionPermission=this.sessionPermissionRequests.get(message.id);if(!observed||observed.run_id!==this.runId&&!this.children.has(observed.run_id)&&!(sessionPermission&&['decide','check-decision','review'].includes(message.type)))throw new Error('Select an observed operation');const current=await this.client.operation(message.id,{session_id:this.session,run_id:observed.run_id});if(!this.current(version))return;
       if(message.type==='check-decision'){
         if(!ApprovalHistory.sameProposal(observed,current,this.workspaceId)||
            !Number.isSafeInteger(current.expires_unix_ms)||Date.now()>=current.expires_unix_ms){
@@ -974,6 +974,15 @@ class BrowserController {
         if(!ApprovalHistory.sameProposal(observed,current,this.workspaceId))throw new Error('Operation changed · refresh before reviewing');
       }else for(const field of operationFields)if(current[field]!==observed[field])throw new Error('Operation changed · refresh before reviewing');
       if(message.type==='restore-operation'){if(!canRestoreFileOperation(current))throw new Error('Select a successful saved file change in the selected conversation.');const run=await this.client.restoreOperation(current.id,this.session);if(!this.current(version))return;this.stop();this.runId=run.id;this.cursor=0;this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.runs=[...this.runs.filter(value=>value.id!==run.id),run];this.present();this.remember();this.post({type:'status',text:'Restore started · review the proposed inverse in Operations'});this.watch();await this.poll();return;}
+      if(message.type==='review-lost-process'){
+        const args=JSON.parse(current.arguments_json),receipt=JSON.parse(current.result_json);
+        if(current.tool!=='run_process'||current.state!=='uncertain'||args?.background!==true||
+           args.persistent!==false||receipt?.reason!=='server_restart'||message.checkedStop!==true)
+          throw new Error('Select a background command lost on restart and verify it stopped.');
+        await this.client.reviewLostProcess(current.id,message.note,current.run_id);
+        if(this.current(version))await this.poll();
+        return;
+      }
       if(message.type==='reconcile-process'){if(current.state!=='uncertain'||current.tool!=='run_process')throw new Error('Select an uncertain process operation');const result=await this.client.reconcileProcess(current.id,message.note,current.run_id);if(!this.current(version))return;if(!result||result.id!==current.id||result.run_id!==current.run_id||result.state!=='failed')throw new Error('The native host did not confirm process reconciliation');await this.poll();return;}
       if(message.type==='reconcile-worker'){
         const receipt=JSON.parse(current.result_json);

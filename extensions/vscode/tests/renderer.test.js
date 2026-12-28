@@ -2183,6 +2183,24 @@ test('blocked operations explain the missing approval and distinguish ordinary c
   }
  }finally{r.dom.window.close();}
 });
+test('restart review binds a distinct stop and output loss decision to a nonpersistent background command',()=>{
+ const r=renderer(),doc=r.dom.window.document;
+ try{
+  const operation={...timedOutProcess(),result_json:JSON.stringify({reason:'server_restart'})};
+  const send=(background,persistent)=>r.send({type:'operations',operations:[{...operation,arguments_json:JSON.stringify({profile_id:'build',background,persistent})}]});
+  for(const args of [[true,true],[false,false],[true,undefined]]){
+   send(...args);assert.equal(doc.querySelector('#operations textarea[aria-label="Restart review note"]'),null);
+  }
+  send(true,false);
+  const card=doc.querySelector('#operations .operation'),note=card.querySelector('textarea[aria-label="Restart review note"]');
+  const button=[...card.querySelectorAll('button')].find(x=>x.textContent==='Record failed command and release block');
+  const ack=card.querySelector('input[type="checkbox"]');
+  assert.ok(button.disabled);note.value='Checked processes and workspace.';note.dispatchEvent(new r.dom.window.Event('input'));
+  assert.ok(button.disabled);ack.checked=true;ack.dispatchEvent(new r.dom.window.Event('change'));button.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(r.posted.at(-1))),{type:'review-lost-process',id:operation.id,note:note.value,checkedStop:true});
+  assert.ok(button.disabled);
+ }finally{r.dom.window.close();}
+});
 test('restart without a command receipt explains the missing release control',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{

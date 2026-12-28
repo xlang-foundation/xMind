@@ -545,6 +545,11 @@ std::future<void> PersistenceService::record_removal_rollback(std::string id,std
         repository.record_removal_rollback(id,workspace);
     });
 }
+std::future<Operation> PersistenceService::acknowledge_lost_process(std::string id,std::string actor,std::string note,std::string run_id) {
+    return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note),run_id=std::move(run_id)](Repository& repository){
+        return repository.acknowledge_lost_process(id,actor,note,run_id);
+    });
+}
 std::future<Operation> PersistenceService::reconcile_interrupted_process(std::string id,std::string actor,std::string note) {
     return impl_->submit([id=std::move(id),actor=std::move(actor),note=std::move(note)](Repository& repository){return repository.reconcile_interrupted_process(id,actor,note);});
 }

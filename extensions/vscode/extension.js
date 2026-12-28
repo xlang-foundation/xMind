@@ -1273,7 +1273,7 @@ async function activate(context) {
             throw new Error('Operation changed · refresh before reading saved output');
           if(page.run_id!==proposal.run_id||page.total_bytes!==artifact[message.channel+'_bytes'])throw new Error('The process output artifact changed.');
           post({type:'process-output-page',id:proposal.id,channel:message.channel,page});
-        } else if (['reconcile-process','reconcile-mcp-error','reconcile-worker'].includes(message.type) && typeof message.id === 'string') {
+        } else if (['review-lost-process','reconcile-process','reconcile-mcp-error','reconcile-worker'].includes(message.type) && typeof message.id === 'string') {
           if (!vscode.workspace.isTrusted) throw new Error('Trust the workspace before reconciling an external effect.');
           const proposal=reviewed.get(message.id);
           const mcp=message.type==='reconcile-mcp-error',worker=message.type==='reconcile-worker';
@@ -1285,7 +1285,13 @@ async function activate(context) {
                receipt.reason!=='trusted_callable_effect_uncertain'||receipt.worker_group_retired!==true)
               throw new Error('Select a stopped xlang3 worker.');
           }
-          const version=generation,result=await (worker?client.reconcileWorker(proposal.id,message.note,proposal.run_id):mcp?client.reconcileMcpError(proposal.id,message.note,proposal.run_id):client.reconcileProcess(proposal.id,message.note,proposal.run_id));
+          const lost=message.type==='review-lost-process';
+          if(lost){
+            const args=JSON.parse(proposal.arguments_json);
+            if(message.checkedStop!==true||args?.background!==true||args.persistent!==false||
+               JSON.parse(proposal.result_json)?.reason!=='server_restart')throw new Error('Verify the interrupted background command stopped.');
+          }
+          const version=generation,result=await (lost?client.reviewLostProcess(proposal.id,message.note,proposal.run_id):worker?client.reconcileWorker(proposal.id,message.note,proposal.run_id):mcp?client.reconcileMcpError(proposal.id,message.note,proposal.run_id):client.reconcileProcess(proposal.id,message.note,proposal.run_id));
           if(panel!==view||version!==generation||reviewed.get(proposal.id)!==proposal)return;
           if(!result||result.id!==proposal.id||result.run_id!==proposal.run_id||result.state!=='failed'||JSON.parse(result.result_json)?.reconciliation?.acknowledges_possible_side_effects!==true||(mcp&&JSON.parse(result.result_json)?.reconciliation?.kind!=='acknowledged_mcp_error'))throw new Error('The native host did not confirm reconciliation.');
           await poll();

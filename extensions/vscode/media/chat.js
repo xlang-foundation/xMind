@@ -3278,7 +3278,7 @@ function addEffectReview(section,item,type,noteLabel,acknowledgment,title){
     if(review.disabled)return;
     check.checked=false;
     update();
-    api.postMessage({type,id:item.id,note:note.value.trim()});
+    api.postMessage({type,id:item.id,note:note.value.trim(),...(type==='review-lost-process'?{checkedStop:true}:{})});
   };
   section.append(note,label,review);
 }
@@ -3498,7 +3498,12 @@ function operations(items){
       section.append(node('p',lostServer
         ?'The backend restarted and lost control of this server. It may still be running. Check which process owns the requested port before starting another server. xMind did not relaunch it.'
         :'Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));
-      if(!lostServer&&receipt?.reason==='server_restart'&&outcome?.output_artifact?.state!=='complete')
+      if(receipt?.reason==='server_restart'&&Object.keys(receipt).length===1&&plan?.background===true&&plan.persistent===false){
+        section.append(node('p','The backend restarted during this background command. Output is incomplete. Verify the command and its children stopped, then inspect workspace changes. An owner review records a failure and releases the block without retrying.','inspection-note command-restart'));
+        addEffectReview(section,item,'review-lost-process','Restart review note',
+          'I verified the process tree stopped, checked the workspace and accept missing output and possible side effects.',
+          'Record failed command and release block');
+      }else if(!lostServer&&receipt?.reason==='server_restart'&&outcome?.output_artifact?.state!=='complete')
         section.append(node('p','The backend restarted during this command. xMind cannot verify that all processes stopped or that all output was saved. Check running processes and workspace changes before continuing. Workspace release is unavailable without a verified stop and complete output.','inspection-note command-restart'));
       // Only the validated outcome for this operation and profile can justify review.
       if(outcome?.output_artifact?.state==='complete'){

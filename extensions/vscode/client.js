@@ -1343,15 +1343,17 @@ class BackendClient {
     return run;
   }
   reconcileWorker(id,note,runId) { return this.#reconcile(id,note,runId,'xlang3_tool'); }
+  reviewLostProcess(id,note,runId) { return this.#reconcile(id,note,runId,'run_process',true); }
   reconcileProcess(id,note,runId) { return this.#reconcile(id,note,runId,'run_process'); }
   reconcileMcpError(id,note,runId) { return this.#reconcile(id,note,runId,'mcp_tool'); }
   reviewBrowserDispatch(id,note,runId) { return this.#reconcile(id,note,runId,'browser_use'); }
-  #reconcile(id,note,runId,tool) {
+  #reconcile(id,note,runId,tool,lost=false) {
     executionIdentity(id);executionIdentity(runId);
     const bytes=typeof note==='string'?new TextEncoder().encode(note).length:0;
     if(bytes<16||bytes>1024||/[\r\n\0]/.test(note))throw new Error('Enter a one-line reconciliation note of 16–1,024 UTF-8 bytes.');
     return this.request(`/v1/operations/${encodeURIComponent(id)}/reconcile`,{
-      note,acknowledge_possible_side_effects:true,expected_tool:tool,expected_run_id:runId
+      note,acknowledge_possible_side_effects:true,expected_tool:tool,expected_run_id:runId,
+      ...(lost?{owner_checked_stop_and_accepts_lost_output:true}:{})
     }).then(result=>{
       let receipt;
       try{receipt=JSON.parse(result.result_json);}catch{}
@@ -1360,7 +1362,8 @@ class BackendClient {
       if(result?.id!==id||result.run_id!==runId||result.tool!==(browser?'mcp_tool':tool)||result.state!=='failed'||
          audit?.actor!=='local-owner'||audit.note!==note||audit.acknowledges_possible_side_effects!==true||
          !Number.isSafeInteger(audit.reconciled_unix_ms)||audit.reconciled_unix_ms<1||
-         (browser?(audit.kind!=='reviewed_browser_dispatch'||receipt.reason!=='unexpected_mcp_dispatch_failure'):
+         (lost?(audit.kind!=='owner_reviewed_lost_output'||receipt.reason!=='server_restart'||
+           audit.owner_checked_process_stop!==true||audit.output_incomplete!==true||receipt.process_tree_retired!==undefined):browser?(audit.kind!=='reviewed_browser_dispatch'||receipt.reason!=='unexpected_mcp_dispatch_failure'):
            tool==='xlang3_tool'?(audit.kind!=='retired_xlang_worker'||receipt.reason!=='trusted_callable_effect_uncertain'||
            receipt.worker_group_retired!==true||receipt.operation_id!==id):mcp?(audit.kind!=='acknowledged_mcp_error'||receipt.reason!=='mcp_peer_reported_tool_error'):
            (receipt.process_tree_retired!==true||receipt.output_artifact?.operation_id!==id||

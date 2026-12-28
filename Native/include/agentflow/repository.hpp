@@ -279,6 +279,7 @@ public:
     // The operator note is durable audit data; this never claims the command
     // had no side effects or retries it.
     Operation reconcile_interrupted_process(const std::string& id,const std::string& actor,const std::string& note);
+    Operation acknowledge_lost_process(const std::string& id,const std::string& actor,const std::string& note,const std::string& run_id);
     // Operator acknowledgment of an intact, correlated MCP error reply only.
     // Lost replies and other unknown effects remain quarantined; never replay.
     Operation reconcile_retired_xlang_worker(const std::string& id,const std::string& actor,const std::string& note);
