@@ -124,6 +124,13 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
           [](const auto& t){return t.name=="run_process";})){
         auto candidate=request;
         discovery_paused=pause_repeated_discovery(candidate,inspection_rounds_);
+        if(!discovery_paused&&discovery_.pivot()&&!candidate.canonical_window&&!candidate.recovery_read&&
+           !candidate.messages.empty()&&candidate.messages.front().role==MessageRole::system&&
+           std::any_of(candidate.tools.begin(),candidate.tools.end(),[](const auto& t){return t.name=="search_files";})&&
+           std::erase_if(candidate.tools,[](const auto& t){return t.name=="read_file";})){
+            discovery_paused=true;
+            candidate.messages.front().content+="\nSeveral requested pages overlap earlier reads. Direct reads pause for one response. Test a different hypothesis. Identify the earliest observed failure and search the whole source tree for the operation that could produce it. Check unexamined callers outside the familiar files. If the cause is established, apply and verify the minimal repair.";
+        }
         if(!discovery_paused&&discovery_.paused()&&!candidate.canonical_window&&!candidate.recovery_read&&
            !candidate.messages.empty()&&candidate.messages.front().role==MessageRole::system&&
            std::any_of(candidate.tools.begin(),candidate.tools.end(),[](const auto& t){return t.name=="read_file";})&&

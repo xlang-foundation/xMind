@@ -546,6 +546,22 @@ void contract(){
         blank.tool_calls.front().name="read_file";two.observe(blank);
         require(two.paused(),"Do not immediately return to discovery");
         two.observe(blank);require(!two.paused(),"Restore broad search");
+        DiscoveryHistory pages;
+        auto page=[&](unsigned offset){
+            blank.tool_calls.front().arguments_json=Json{{"path","src/file"},{"offset",offset},{"limit",100}}.dump();
+            pages.observe(blank);
+        };
+        page(1);page(101);page(201);
+        require(!pages.pivot(),"Do not interrupt sequential paging");
+        page(10);
+        require(!pages.pivot(),"Allow one overlapping read");
+        page(110);
+        require(pages.pivot(),"Recognize shifted reads of earlier ranges");
+        page(301);
+        require(!pages.pivot(),"Restore direct reads after one response");
+        page(301);blank.tool_calls.front().name="run_process";pages.observe(blank);
+        blank.tool_calls.front().name="read_file";page(301);page(301);
+        require(!pages.pivot(),"Do not count reads across execution");
         ModelCompletion truncated;
         truncated.finish_reason="length";
         require(retry_truncated_turn(truncated,false)&&!retry_truncated_turn(truncated,true),
