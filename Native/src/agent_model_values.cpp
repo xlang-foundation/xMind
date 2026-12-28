@@ -1771,7 +1771,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // escaped JSON that will actually appear inside the REST content string,
     // and keep complete rows so paths, line numbers and match text stay paired.
     std::size_t prior_listing_remaining=bounded_coding_history?1024:4096;
-    std::size_t current_listing_remaining=bounded_coding_history?3072:16*1024;
+    std::size_t current_listing_remaining=bounded_coding_history?6144:16*1024;
     std::size_t earlier_small_listing_remaining=320,latest_small_listing_remaining=768;
     for(auto entry=listings.rbegin();entry!=listings.rend();++entry){
         auto& message=request.messages[entry->index];auto& value=entry->value;
@@ -1782,6 +1782,29 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         const auto allowance=std::min(remaining,std::size_t{8192});const auto& rows=value[entry->field];
         std::size_t used=0,count=0;
         for(const auto& row:rows){const auto bytes=encoded_text_bytes(row.dump())+(count?1:0);if(bytes>allowance-used)break;used+=bytes;++count;}
+        Json sample=Json::array();
+        const bool diversify=bounded_coding_history&&entry->index>latest_user&&
+            std::string_view(entry->field)=="matches"&&count<rows.size()&&allowance;
+        if(diversify){
+            // Spread a limited preview across files. A minified first line
+            // or many hits in one file must not hide every other location.
+            std::set<std::string> seen;
+            std::vector<std::size_t> first,rest;
+            for(std::size_t i=0;i<rows.size();++i){
+                const auto& hit=rows[i];
+                const bool fresh=hit.is_object()&&hit.contains("path")&&hit["path"].is_string()&&
+                    seen.insert(hit["path"].get_ref<const std::string&>()).second;
+                (fresh?first:rest).push_back(i);
+            }
+            first.insert(first.end(),rest.begin(),rest.end());
+            used=0;
+            for(auto i:first){
+                const auto bytes=encoded_text_bytes(rows[i].dump())+(sample.empty()?0:1);
+                if(bytes>allowance-used)continue;
+                sample.push_back(rows[i]);used+=bytes;
+            }
+            count=sample.size();
+        }
         remaining-=used;if(count==rows.size())continue;
         const bool previous=value.contains("historical_listing_excerpt")&&value["historical_listing_excerpt"]==true;
         const auto original_count=previous?value.at("original_result_count").get<std::size_t>():rows.size();
@@ -1794,10 +1817,10 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             });
             value["original_directory_count"]=directories;
         }
-        value[entry->field]=Json(rows.begin(),rows.begin()+count);
+        value[entry->field]=diversify?std::move(sample):Json(rows.begin(),rows.begin()+count);
         value["historical_listing_excerpt"]=true;value["truncated"]=true;value["original_result_count"]=original_count;
         value["retained_result_count"]=count;value["omitted_result_count"]=original_count-count;
-        value["guidance"]=bounded_coding_history?"Stored prefix. Narrow the query for missing rows.":
+        value["guidance"]=diversify?"Partial sample across files, one per path first. Narrow by path for omitted matches.":bounded_coding_history?"Stored prefix. Narrow the query for missing rows.":
             scoped!=ActiveInspection::ordinary?"Small-window prefix of a stored observation. Narrow the query for omitted rows.":
             "Model-only prefix of a stored directory/search observation, not complete coverage or a fresh query. Original counts, source limits and records remain stored; original_truncated describes the source result. Complete rows share 4 KiB for earlier turns and 16 KiB for the active turn, newest first, up to 8 KiB per result, charged as JSON-escaped row bytes. Narrow search_files by path/include/limit or use a focused read_file page for omitted source; do not repeat an identical broad listing.";
         auto projected=value.dump();

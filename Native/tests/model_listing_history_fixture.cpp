@@ -68,6 +68,17 @@ void repeated_file_read_projection_contract(){
                 commands.messages[5].tool_call_id=="run9"&&commands.messages.back().tool_call_id=="run11"&&
                 commands.messages.front().content.find("[0,0,0,0,0,0,0,0]")!=std::string::npos,
                 "Preserve protected and newest foreground pairs and archive only closed work");
+        auto spread=source;spread.messages.resize(2);
+        Json hits5=Json::array();
+        for(int i=0;i<60;++i)hits5.push_back({{"path","file-a"},{"line",i+1},{"text",std::string(i?200:7000,'a')}});
+        hits5.push_back({{"path","file-b"},{"line",8},{"text","later match"}});
+        spread.messages.push_back({MessageRole::assistant,"",{{"search","search_files","{}"}}});
+        spread.messages.push_back({MessageRole::tool,Json{{"matches",hits5}}.dump(),{},"search"});
+        require(bound_historical_file_reads(spread,nullptr,nullptr,false,nullptr,true),"Bound long search");
+        const auto sample5=Json::parse(spread.messages.back().content);
+        require(sample5.at("matches").at(0)==hits5.back()&&sample5.at("matches").at(1)==hits5.at(1)&&
+                sample5.at("truncated")==true&&sample5.at("original_result_count")==61,
+                "A large first match cannot starve other paths");
         auto guidance=source;guidance.messages.resize(2);
         const auto append=[&](std::string id,std::string value){
             guidance.messages.push_back({MessageRole::assistant,"",{{id,"read_repository_instructions","{}"}}});
