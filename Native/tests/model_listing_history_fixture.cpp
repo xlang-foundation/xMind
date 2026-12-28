@@ -374,6 +374,23 @@ void contract(){
                 history.messages[8].tool_calls.size()==1,"Preserve narrated progress while retiring closed inspection pairs");
         auto scanning=history;
         scanning.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"run_process","execute","{}"}};
+        auto mixed=scanning;
+        for(int i=0;i<10;++i){
+            auto& call=mixed.messages[48+2*i].tool_calls.front();
+            if(i%2){
+                call.name="read_file";
+                call.arguments_json=R"({"path":"source","offset":1})";
+                mixed.messages[49+2*i].content=R"({"path":"source","content":"text"})";
+            }else call.arguments_json=Json{{"query",std::to_string(i)}}.dump();
+        }
+        auto pages=mixed;
+        for(int i=1;i<10;i+=2)
+            pages.messages[48+2*i].tool_calls.front().arguments_json=Json{{"path","source"},{"offset",i}}.dump();
+        require(bound_historical_file_reads(pages,nullptr,nullptr,false,nullptr,true)&&!pause_repeated_discovery(pages),
+                "Paging forward through a file is progress");
+        require(bound_historical_file_reads(mixed,nullptr,nullptr,false,nullptr,true)&&pause_repeated_discovery(mixed)&&
+                mixed.tools.size()==1&&mixed.tools.front().name=="run_process",
+                "Alternating search and duplicate reads are recognized after history compaction");
         auto incomplete=scanning;incomplete.messages.pop_back();
         require(!pause_repeated_discovery(incomplete),"Do not alter an incomplete batch");
         auto focused=scanning;focused.messages[66].tool_calls.front().name="read_file";

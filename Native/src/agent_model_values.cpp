@@ -1266,13 +1266,22 @@ bool project_compact_native_coding_palette(ModelRequest& request,const ModelTool
 }
 
 // A short interruption breaks scan-only loops without executing an action or
-// changing the saved tool catalogue. A focused read restores discovery.
+// changing the saved tool catalogue. Detect mixed loops before compaction.
 bool pause_repeated_discovery(ModelRequest& request){
     if(request.canonical_window||request.recovery_read)return false;
     const auto discovery=[](const std::string& name){
         return name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";
     };
     if(std::none_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="read_file";}))return false;
+    bool repeated=false;
+    if(!request.messages.empty()&&request.messages.back().role==MessageRole::tool){
+        const auto result=Json::parse(request.messages.back().content,nullptr,false);
+        if(result.is_object()&&result.contains("native_progress_feedback")){
+            const auto& feedback=result.at("native_progress_feedback");
+            repeated=feedback.is_object()&&feedback.contains("revisited_inspections")&&
+                     feedback.at("revisited_inspections")==true;
+        }
+    }
     std::size_t scans=0;
     std::set<std::string> replies;
     for(auto i=request.messages.rbegin();i!=request.messages.rend();++i){
@@ -1283,10 +1292,12 @@ bool pause_repeated_discovery(ModelRequest& request){
         }
         if(i->role!=MessageRole::assistant||i->tool_calls.empty()||replies.size()!=i->tool_calls.size())return false;
         for(const auto& call:i->tool_calls)
-            if(!discovery(call.name)||!replies.erase(call.id))return false;
+            if((!discovery(call.name)&&!(repeated&&call.name=="read_file"))||!replies.erase(call.id))return false;
         if(++scans==3){
-            if(!std::erase_if(request.tools,[&](const auto& t){return discovery(t.name);}))return false;
-            const std::string note="Three consecutive discovery rounds completed. Broad search is paused for this response. Use a targeted read, run a requested check if ready, or answer from the evidence. Do not change files merely to make progress.";
+            if(!std::erase_if(request.tools,[&](const auto& t){return discovery(t.name)||(repeated&&t.name=="read_file");}))return false;
+            const std::string note=repeated?
+                "Recent inspections revisit the same requests. File inspection is paused for this response. Synthesize the evidence already collected. For a requested repair, make a minimal supported edit or run a focused diagnostic that distinguishes possible causes. Do not substitute a shell search or repeat a completed command. If read-only or blocked, report the evidence and any specific uncertainty.":
+                "Three consecutive discovery rounds completed. Broad search is paused for this response. Use a targeted read, run a requested check if ready, or answer from the evidence. Do not change files merely to make progress.";
             if(!request.messages.empty()&&request.messages.front().role==MessageRole::system)
                 request.messages.front().content+="\n"+note;
             else request.messages.insert(request.messages.begin(),ModelMessage{MessageRole::system,note});
@@ -1679,6 +1690,18 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                 value["native_progress_feedback"]={{"consecutive_inspection_turns",inspection_streak},
                     {"guidance","Pause the search. If the user requested execution and the entry point is known, run the requested build or test now. If a failure was observed, use a focused reproduction or make an evidence-backed repair and verify it. For read-only tasks report findings when sufficient. Do not repeat broad discovery."}};
                 if(!inspection_trail.empty()){
+                    // Compare normalized requests before the oldest groups disappear.
+                    // Different pages of a file are distinct observations.
+                    if(inspection_streak>=8){
+                        std::set<std::string> seen;
+                        unsigned repeats=0;
+                        bool read=false;
+                        for(const auto& step:inspection_trail){
+                            read|=step.at("tool")=="read_file";
+                            if(!seen.insert(step.dump()).second)++repeats;
+                        }
+                        if(read&&repeats>=2)value["native_progress_feedback"]["revisited_inspections"]=true;
+                    }
                     value["native_progress_feedback"]["recent_inspection_requests_newest_first"]=inspection_trail;
                     value["native_progress_feedback"]["scope"]="Prior requests only, not proof of results. Avoid duplicating these unless the file changed or the previous result was incomplete.";
                 }
