@@ -1486,6 +1486,12 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     if(bounded_coding_history&&request.messages.size()>latest_user+12){
         std::vector<bool> drop(request.messages.size(),false);
         std::size_t guidance=0,failed_reads=0,commands=0,removed=0,progress_bytes=2048;
+        // Compare exact invocation arguments, including profile, scope and
+        // working directory. A successful probe with different arguments
+        // cannot supersede an earlier failure. Keep at most two distinct
+        // failed exchanges, never copying their output into trusted text.
+        std::set<std::string> seen_commands;
+        unsigned retained_failures=0;
         std::vector<std::int64_t> statuses;
         for(auto pos=request.messages.size();pos>latest_user+2;--pos){
             const auto& proposal=request.messages[pos-2];
@@ -1500,7 +1506,14 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             if(!value.is_object())continue;
             if(name=="run_process"){
                 const auto args=Json::parse(proposal.tool_calls.front().arguments_json,nullptr,false);
-                if(!matches_native_foreground_process(args,value)||++commands<=3)continue;
+                if(!matches_native_foreground_process(args,value))continue;
+                ++commands;
+                if(seen_commands.insert(context_digest(args.dump())).second&&
+                   value["exit_code"]!=0&&retained_failures<2){
+                    ++retained_failures;
+                    continue;
+                }
+                if(commands<=3)continue;
                 statuses.push_back(value.at("exit_code").get<std::int64_t>());
             }else if(value.contains("error")){
                 if(++failed_reads<=2)continue;
@@ -1516,7 +1529,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             std::reverse(statuses.begin(),statuses.end());
             reference_history_groups(request,drop,"History checkpoint: "+std::to_string(removed)+
                 " older tool results archived. Earlier foreground exit codes in order: "+Json(statuses).dump()+
-                ". Original records remain stored. Continue from the latest diagnostics. Do not restart completed work.",protected_indices);
+                ". Original records remain stored. Continue from the latest diagnostics. Do not restart completed work."+
+                (retained_failures?std::string(" A different successful command does not establish that an earlier failure is fixed. Compare the check, inputs and scope before reporting success."):std::string{}),protected_indices);
             changed=true;
             latest_user=0;
             for(std::size_t i=0;i<request.messages.size();++i)
@@ -1840,6 +1854,20 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     std::size_t prior_process_remaining=compact_history?128:4096;
     std::size_t current_process_remaining=compact_history?512:(bounded_coding_history?6144:16*1024);
     const std::size_t per_process=compact_history?256:8192;
+    // Reserve space for up to two recent failed commands within the same
+    // stream budget. Reorder allocations only, never the tool transcript.
+    std::set<std::size_t> priority;
+    if(bounded_coding_history&&!compact_history){
+        for(auto it=processes.rbegin();it!=processes.rend()&&it->index>latest_user;++it){
+            const auto& receipt=it->nested?it->value["result"]:it->value;
+            if(receipt.contains("exit_code")&&receipt["exit_code"].is_number_integer()&&receipt["exit_code"]!=0){
+                priority.insert(it->index);
+                if(priority.size()==2)break;
+            }
+        }
+        if(!priority.empty())std::stable_partition(processes.rbegin(),processes.rend(),
+            [&](const auto& item){return priority.contains(item.index);});
+    }
     std::size_t complete_native_stream_bytes=512;
     for(auto entry=processes.rbegin();entry!=processes.rend();++entry){
         auto& message=request.messages[entry->index];
@@ -1857,7 +1885,8 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                 continue;
             }
         }
-        const auto initial_allowance=std::min(remaining,per_process);
+        const auto initial_allowance=std::min(remaining,priority.contains(entry->index)?
+            std::min(per_process,std::size_t{1536}):per_process);
         auto allowance=initial_allowance;std::size_t original_cost=0;bool excerpted=false;
         // Keep short compiler errors before allocating the rest to stdout.
         for(const auto* stream:{"stderr","stdout"})if(value.contains(stream)){

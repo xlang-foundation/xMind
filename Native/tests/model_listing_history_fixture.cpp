@@ -68,6 +68,21 @@ void repeated_file_read_projection_contract(){
                 commands.messages[5].tool_call_id=="run9"&&commands.messages.back().tool_call_id=="run11"&&
                 commands.messages.front().content.find("[0,0,0,0,0,0,0,0]")!=std::string::npos,
                 "Preserve protected and newest foreground pairs and archive only closed work");
+        commands=source;commands.messages.resize(2);
+        add_command("suite",std::string(3500,'a')+"\ncase_alpha ***Failed\nexpected value missing\n"+std::string(3500,'b'));
+        commands.messages[2].tool_calls.front().arguments_json=R"({"profile":"inspect","arguments":["all"]})";
+        auto failed=Json::parse(commands.messages.back().content);failed["exit_code"]=8;
+        commands.messages.back().content=failed.dump();
+        for(int i=0;i<7;++i)add_command("probe"+std::to_string(i),std::to_string(i)+std::string(3000,'x'));
+        auto resolved=commands;
+        resolved.messages[4].tool_calls.front().arguments_json=resolved.messages[2].tool_calls.front().arguments_json;
+        require(bound_historical_file_reads(resolved,nullptr,nullptr,false,nullptr,true)&&
+                resolved.messages[3].tool_call_id!="suite","A later success for the same invocation supersedes the older failure");
+        require(bound_historical_file_reads(commands,nullptr,nullptr,false,nullptr,true)&&
+                commands.messages[3].tool_call_id=="suite"&&
+                commands.messages[3].content.find("expected value missing")!=std::string::npos&&
+                commands.messages.front().content.find("case_alpha")==std::string::npos&&
+                commands.messages.back().tool_call_id=="probe6","Keep failed test diagnostics after later commands");
         auto spread=source;spread.messages.resize(2);
         Json hits5=Json::array();
         for(int i=0;i<60;++i)hits5.push_back({{"path","file-a"},{"line",i+1},{"text",std::string(i?200:7000,'a')}});
