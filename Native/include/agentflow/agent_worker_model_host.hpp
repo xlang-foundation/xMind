@@ -47,7 +47,8 @@ private:
     bool document_pending_=false, invalid_action_pending_=false;
     std::size_t inspection_rounds_=0;
     DiscoveryHistory discovery_;
-    bool length_pending_=false, length_retried_=false;
+    bool length_pending_=false;
+    unsigned incomplete_replies_=0;
     std::vector<ModelToolDefinition> tools_;
     AgentWorkerModelPolicy policy_;
     std::shared_ptr<AgentModelGateway> gateway_;

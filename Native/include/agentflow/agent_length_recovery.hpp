@@ -20,4 +20,15 @@ inline bool retry_truncated_turn(const ModelCompletion& response,bool already_re
     return !already_retried&&response.finish_reason=="length"&&response.refusal.empty()&&
         response.tool_calls.empty()&&response.provider_items_json=="[]";
 }
+// Count only settled, non-action responses. A truncated generation gets
+// one retry. A blank stop can use a final, more constrained request.
+inline bool recover_incomplete_reply(const ModelCompletion& reply,unsigned& failures){
+    if(reply.finish_reason=="tool_calls"&&!reply.tool_calls.empty()&&reply.refusal.empty()){
+        failures=0;
+        return false;
+    }
+    if(!retry_truncated_turn(reply,failures!=0)&&!(failures<2&&blank_model_stop(reply)))return false;
+    ++failures;
+    return true;
+}
 }

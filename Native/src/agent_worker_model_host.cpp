@@ -113,7 +113,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(length_pending_){
         length_pending_=false;
         if(!projected)projected=request;
-        constexpr auto hint="The last response was empty or cut short. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
+        const auto hint=incomplete_replies_==2?
+            "Recovery: two responses produced no usable action. No tools ran from those replies. Return one valid tool call directly with no preamble. Choose a new diagnostic or a verified repair using the recorded results. If no action is needed, give a concise factual answer.":
+            "The last response was empty or cut short. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+std::string(hint);
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
@@ -296,12 +298,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}
     try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}
-    rearm_after_complete_turn(response,length_retried_);
-    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read&&
-       (retry_truncated_turn(response,length_retried_)||(!length_retried_&&blank_model_stop(response)))){
-        length_pending_=true;
-        length_retried_=true;
-    }
+    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
+        length_pending_=recover_incomplete_reply(response,incomplete_replies_);
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
         discovery_.observe(response);

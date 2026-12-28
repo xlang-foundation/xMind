@@ -752,12 +752,14 @@ function appendRunActivity(event){
     const current=!previous?.seq||!seq||seq>previous.seq;
     // Protocol events have no worker binding. Associate them only with
     // the active request in this run's ordered event stream.
-    const protocolFact=event.kind==='model.provider_error'&&
-      ['chat_action_unavailable','chat_content_missing','chat_action_fields_invalid','chat_review_choice_invalid','chat_proposal_rejected'].includes(detail?.code)&&
+    const emptyStop=event.kind==='model.finish'&&detail?.reason==='stop'&&
+      detail.empty_reply?.content_state==='null'&&detail.empty_reply?.auxiliary_output===true;
+    const protocolFact=(emptyStop||(event.kind==='model.provider_error'&&
+      ['chat_action_unavailable','chat_content_missing','chat_action_fields_invalid','chat_review_choice_invalid','chat_proposal_rejected'].includes(detail?.code)))&&
       seq&&previous?.seq&&previous.attempt&&!previous.closed&&
       (detail.attempt_id===undefined||attempt===previous.attempt)&&
       (detail.generation===undefined||detail.generation===previous.generation);
-    if(protocolFact)fact={providerErrorCode:detail.code,protocol:true};
+    if(protocolFact)fact={providerErrorCode:emptyStop?'chat_content_missing':detail.code,protocol:true,emptyStop};
     const matches=(!previous?.attempt||attempt===previous.attempt)&&
       (!previous?.generation||detail?.generation===previous.generation);
     const finished=event.kind==='budget.model_call.finished';
@@ -2828,7 +2830,8 @@ function runFailure(data,runId,seq){
   }
   showInterruptedReply(card,runId,data);
   const observed=modelRequestFacts.get(runId);
-  if(data?.reason==='provider_failure'&&observed?.protocol&&seq>observed.seq){
+  if((data?.reason==='provider_failure'||(data?.reason==='dispatch_error'&&observed?.emptyStop&&observed.closed))&&
+     observed?.protocol&&seq>observed.seq){
     observed.terminalProtocol=true;
     updateProviderSummary(runId);
     data={reason:'model_protocol_error',protocol_error_code:observed.providerErrorCode};

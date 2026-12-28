@@ -528,6 +528,15 @@ void contract(){
         ModelCompletion blank;
         blank.finish_reason="stop";blank.content=" \n";
         require(blank_model_stop(blank),"Whitespace cannot complete a coding task");
+        unsigned failures=0;
+        require(recover_incomplete_reply(blank,failures)&&recover_incomplete_reply(blank,failures)&&
+                !recover_incomplete_reply(blank,failures)&&failures==2,"Bound empty reply retries");
+        auto valid=blank;valid.finish_reason="tool_calls";valid.tool_calls={{"r","read_file","{}"}};
+        require(!recover_incomplete_reply(valid,failures)&&failures==0,"Never repeat a proposed action");
+        auto cut=blank;cut.finish_reason="length";
+        require(recover_incomplete_reply(cut,failures)&&!recover_incomplete_reply(cut,failures)&&
+                recover_incomplete_reply(blank,failures)&&!recover_incomplete_reply(blank,failures),
+                "Truncation and blank stops share a bounded sequence");
         blank.refusal="no";require(!blank_model_stop(blank),"Preserve refusal");
         blank.refusal.clear();blank.provider_items_json="[{}]";
         require(!blank_model_stop(blank),"Preserve opaque continuation");
