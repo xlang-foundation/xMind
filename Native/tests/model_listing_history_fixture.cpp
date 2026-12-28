@@ -364,6 +364,7 @@ void contract(){
         pair("failure","read_file",R"({"error":"missing"})");
         pair("effect","run_process",R"({"exit_code":1})");
         for(int i=0;i<30;++i)pair("scan"+std::to_string(i),"search_files",R"({"matches":[]})");
+        history.messages[66].tool_calls[0].arguments_json=R"({"path":"src","query":"sample","unexpected":"omit_me"})";
         auto narrated=history;
         narrated.messages[8].content="Inspecting the source.";
         std::vector<std::size_t> anchors{2,3};
@@ -380,6 +381,9 @@ void contract(){
                 Json::parse(history.messages.back().content).at("native_progress_feedback").at("consecutive_inspection_turns")==30&&
                 history.messages.front().content.find("archived")!=std::string::npos&&before.messages.size()==68,
                 "Bound active inspections without losing protected, failed or effectful calls");
+        const auto trail=Json::parse(history.messages.back().content).at("native_progress_feedback").at("recent_inspection_requests_newest_first");
+        require(trail.size()==1&&trail[0].at("query")=="sample"&&!trail[0].contains("unexpected")&&
+                history.messages[0].content.find("sample")==std::string::npos,"Inspection trail stays bounded and outside trusted instructions");
         require(!bound_historical_file_reads(history,&pinned,nullptr,false,nullptr,true),
                 "An already bounded inspection window must remain stable");
     }

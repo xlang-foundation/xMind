@@ -1312,6 +1312,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     }
     // Count only consecutive inspections in the current user turn, before
     // dropping closed batches. Never derive trusted guidance from file content.
+    // Keep untrusted paths and search terms in a tool result, never in a
+    // system instruction. No source lines, process arguments or opaque items.
+    Json inspection_trail=Json::array();
     std::size_t inspection_streak=0;
     if(bounded_coding_history){
         for(std::size_t pos=request.messages.size();pos>latest_user+1;){
@@ -1322,6 +1325,19 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                    return inspection_result_field(call.name)!=nullptr;
                }))break;
             ++inspection_streak;
+            if(protected_indices&&std::find(protected_indices->begin(),protected_indices->end(),pos)!=protected_indices->end())continue;
+            for(const auto& action:msg.tool_calls){
+                if(inspection_trail.size()>=12)break;
+                const auto args=Json::parse(action.arguments_json,nullptr,false);
+                if(!args.is_object())continue;
+                Json step={{"tool",action.name}};
+                for(const char* key:{"path","query","pattern","offset","limit"}){
+                    const auto it=args.find(key);
+                    if(it!=args.end()&&((it->is_string()&&it->get_ref<const std::string&>().size()<=120)||it->is_number_unsigned()))
+                        step[key]=*it;
+                }
+                if(step.size()>1&&step.dump().size()<=180)inspection_trail.push_back(std::move(step));
+            }
         }
     }
     if(bounded_coding_history&&reference_inspections(request,latest_user,protected_indices,0,true,true)){
@@ -1632,6 +1648,10 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                inspection_result_field(call->name)&&inspection_result(value,inspection_result_field(call->name))){
                 value["native_progress_feedback"]={{"consecutive_inspection_turns",inspection_streak},
                     {"guidance","Pause the search. If the user requested execution and the entry point is known, run the requested build or test now. If a failure was observed, use a focused reproduction or make an evidence-backed repair and verify it. For read-only tasks report findings when sufficient. Do not repeat broad discovery."}};
+                if(!inspection_trail.empty()){
+                    value["native_progress_feedback"]["recent_inspection_requests_newest_first"]=inspection_trail;
+                    value["native_progress_feedback"]["scope"]="Prior requests only, not proof of results. Avoid duplicating these unless the file changed or the previous result was incomplete.";
+                }
                 last.content=value.dump();changed=true;
             }
         }
