@@ -372,6 +372,19 @@ void contract(){
                 narrated.messages.size()==19&&narrated.messages[8].content=="Inspecting the source."&&
                 narrated.messages[8].tool_calls.empty()&&narrated.messages[10].tool_call_id=="scan25"&&
                 history.messages[8].tool_calls.size()==1,"Preserve narrated progress while retiring closed inspection pairs");
+        auto evidence=history;
+        for(int i=0;i<24;++i)
+            evidence.messages[9+i*2].content=Json{{"matches",Json::array({Json{{"path","src/a"},{"line",i+1},{"text","untrusted match"},{"extra","private"}}})}}.dump();
+        auto edited=evidence;
+        edited.messages[56].tool_calls.front().name="edit_file";
+        require(bound_historical_file_reads(edited,nullptr,nullptr,false,nullptr,true)&&
+                edited.messages.back().content.find("untrusted match")==std::string::npos,
+                "Do not carry stale search excerpts across a change");
+        require(bound_historical_file_reads(evidence,nullptr,nullptr,false,nullptr,true),"Project historical matches");
+        const auto hits=Json::parse(evidence.messages.back().content).at("native_progress_feedback").at("earlier_search_hits");
+        require(hits.size()==6&&hits.at(0).at("line")==24&&!hits.at(0).contains("extra")&&
+                evidence.messages.front().content.find("untrusted match")==std::string::npos,
+                "Keep bounded untrusted match references outside instructions");
         auto scanning=history;
         scanning.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"run_process","execute","{}"}};
         auto mixed=scanning;
