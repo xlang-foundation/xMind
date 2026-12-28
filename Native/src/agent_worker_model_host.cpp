@@ -118,15 +118,16 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             projected->messages.front().content+="\n"+std::string(hint);
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
-    bool discovery_paused=false;
+    bool discovery_paused=false,findings=false;
     if(policy_.request_context&&!projected&&selected.wire==ProviderWire::chat_completions&&
        selected.chat_dialect==ChatDialect::openai&&std::any_of(request.tools.begin(),request.tools.end(),
           [](const auto& t){return t.name=="run_process";})){
         auto candidate=request;
-        if(pause_repeated_discovery(candidate,inspection_rounds_)){
-            discovery_paused=true;
-            projected=std::move(candidate);
-        }
+        discovery_paused=pause_repeated_discovery(candidate,inspection_rounds_);
+        const auto window=selected.max_input_tokens();
+        if(!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
+            findings=offer_inspection_findings(candidate);
+        if(discovery_paused||findings)projected=std::move(candidate);
     }
     const ModelRequest& offered=projected?*projected:request;
     selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
@@ -183,6 +184,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             store_.record_agent_worker_model_event(claim,event.kind,event.json).get();
             if(event.kind.starts_with("model."))sink(event);
         },linked.get_token());
+        if(findings)collect_inspection_findings(response);
         if(discovery_paused&&std::any_of(response.tool_calls.begin(),response.tool_calls.end(),[&](const auto& call){
             return std::none_of(offered.tools.begin(),offered.tools.end(),[&](const auto& t){return t.name==call.name;});
         }))throw ModelProtocolError("Model requested a tool not offered on this turn");

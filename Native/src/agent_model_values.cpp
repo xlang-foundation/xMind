@@ -92,8 +92,11 @@ bool reference_inspections(ModelRequest& request,std::size_t latest_user,std::ve
     }
     // A progress message alongside an inspection is not itself a tool result.
     // Keep it at its original position without dangling calls or orphaned replies.
-    if(preserve_text)for(const auto& group:groups){
+    std::size_t observations=0;
+    if(preserve_text)for(auto it=groups.rbegin();it!=groups.rend();++it){
+        const auto& group=*it;
         auto& assistant=request.messages[group.first];
+        if(assistant.content.starts_with("Observation: ")&&++observations>6)continue;
         if(!assistant.content.empty()){
             assistant.tool_calls.clear();
             omitted[group.first]=false;
@@ -1265,6 +1268,49 @@ bool project_compact_native_coding_palette(ModelRequest& request,const ModelTool
     return true;
 }
 
+// Adapter-only metadata. The native tool never sees the annotation and
+// an unannotated proposal still follows the ordinary schema validation.
+bool offer_inspection_findings(ModelRequest& request){
+    if(request.canonical_window||request.recovery_read||request.messages.empty()||
+       request.messages.back().role!=MessageRole::tool)return false;
+    bool offered=false;
+    for(auto& tool:request.tools){
+        if(tool.name!="read_file"&&tool.name!="search_files")continue;
+        auto schema=Json::parse(tool.input_schema_json,nullptr,false);
+        if(!schema.is_object()||!schema.contains("properties")||!schema["properties"].is_object()||
+           schema["properties"].contains("previous_finding")||
+           (schema.contains("required")&&!schema["required"].is_array()))return false;
+    }
+    for(auto& tool:request.tools){
+        if(tool.name!="read_file"&&tool.name!="search_files")continue;
+        auto schema=Json::parse(tool.input_schema_json);
+        schema["properties"]["previous_finding"]={{"type","string"},{"maxLength",160},
+            {"description","One public fact established by previous results, with a file or symbol if relevant. No plans, reasoning or secrets. Empty if nothing new."}};
+        schema["required"].push_back("previous_finding");
+        tool.input_schema_json=schema.dump();
+        offered=true;
+    }
+    return offered;
+}
+void collect_inspection_findings(ModelCompletion& result){
+    if(result.finish_reason!="tool_calls"||result.provider_items_json!="[]"||!result.refusal.empty())return;
+    std::string finding;
+    for(auto& call:result.tool_calls){
+        if(call.name!="read_file"&&call.name!="search_files")continue;
+        if(call.arguments_json.find("previous_finding")==std::string::npos)continue;
+        auto args=parse(call.arguments_json,65536);
+        if(!args.is_object()||!args.contains("previous_finding"))continue;
+        const auto& note=args.at("previous_finding");
+        if(note.is_string()&&finding.empty()){
+            const auto& text=note.get_ref<const std::string&>();
+            if(!text.empty()&&text.size()<=320&&std::none_of(text.begin(),text.end(),[](unsigned char c){return c<32;}))
+                finding=text;
+        }
+        args.erase("previous_finding");
+        call.arguments_json=args.dump();
+    }
+    if(!finding.empty()&&result.content.empty())result.content="Observation: "+finding;
+}
 bool inspection_only_round(const ModelCompletion& completion){
     return !completion.tool_calls.empty()&&std::all_of(completion.tool_calls.begin(),completion.tool_calls.end(),
         [](const auto& call){return inspection_result_field(call.name)!=nullptr;});

@@ -3,6 +3,8 @@
 #include <string_view>
 namespace agentflow {
 struct Message;
+bool offer_inspection_findings(ModelRequest&);
+void collect_inspection_findings(ModelCompletion&);
 bool inspection_only_round(const ModelCompletion&);
 bool pause_repeated_discovery(ModelRequest&,std::size_t inspection_rounds=0);
 struct WorkspaceToolFolder;

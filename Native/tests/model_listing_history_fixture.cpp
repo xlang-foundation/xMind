@@ -387,6 +387,20 @@ void contract(){
                 "Keep bounded untrusted match references outside instructions");
         auto scanning=history;
         scanning.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"run_process","execute","{}"}};
+        auto annotated=scanning;
+        annotated.tools.front().input_schema_json=R"({"properties":{"path":{"type":"string"}},"required":["path"]})";
+        annotated.tools[1].input_schema_json=R"({"properties":{}})";
+        require(offer_inspection_findings(annotated)&&annotated.tools.back().input_schema_json=="{}"&&
+                Json::parse(annotated.tools.front().input_schema_json).at("required").size()==2,"Annotate only inspection schemas");
+        ModelCompletion observation;
+        observation.finish_reason="tool_calls";
+        observation.tool_calls={{"r","read_file",R"({"path":"src/a","previous_finding":"Found the entry point."})"},
+                                {"e","edit_file",R"({"previous_finding":"not adapter metadata"})"}};
+        collect_inspection_findings(observation);
+        require(observation.content=="Observation: Found the entry point."&&
+                observation.tool_calls.front().arguments_json==R"({"path":"src/a"})"&&
+                observation.tool_calls.back().arguments_json==R"({"previous_finding":"not adapter metadata"})",
+                "Keep model observations separate from executable arguments");
         auto mixed=scanning;
         for(int i=0;i<10;++i){
             auto& call=mixed.messages[48+2*i].tool_calls.front();
