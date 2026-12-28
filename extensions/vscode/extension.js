@@ -1288,8 +1288,8 @@ async function activate(context) {
           const lost=message.type==='review-lost-process';
           if(lost){
             const args=JSON.parse(proposal.arguments_json);
-            if(message.checkedStop!==true||args?.background!==true||args.persistent!==false||
-               JSON.parse(proposal.result_json)?.reason!=='server_restart')throw new Error('Verify the interrupted background command stopped.');
+            if(message.checkedStop!==true||typeof args?.background!=='boolean'||args.persistent!==false||
+               JSON.parse(proposal.result_json)?.reason!=='server_restart')throw new Error('Verify the interrupted nonpersistent command stopped.');
           }
           const version=generation,result=await (lost?client.reviewLostProcess(proposal.id,message.note,proposal.run_id):worker?client.reconcileWorker(proposal.id,message.note,proposal.run_id):mcp?client.reconcileMcpError(proposal.id,message.note,proposal.run_id):client.reconcileProcess(proposal.id,message.note,proposal.run_id));
           if(panel!==view||version!==generation||reviewed.get(proposal.id)!==proposal)return;

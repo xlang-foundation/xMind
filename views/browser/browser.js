@@ -976,9 +976,8 @@ class BrowserController {
       if(message.type==='restore-operation'){if(!canRestoreFileOperation(current))throw new Error('Select a successful saved file change in the selected conversation.');const run=await this.client.restoreOperation(current.id,this.session);if(!this.current(version))return;this.stop();this.runId=run.id;this.cursor=0;this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.post({type:'graph-clear'});this.post({type:'operations',operations:[]});this.runs=[...this.runs.filter(value=>value.id!==run.id),run];this.present();this.remember();this.post({type:'status',text:'Restore started · review the proposed inverse in Operations'});this.watch();await this.poll();return;}
       if(message.type==='review-lost-process'){
         const args=JSON.parse(current.arguments_json),receipt=JSON.parse(current.result_json);
-        if(current.tool!=='run_process'||current.state!=='uncertain'||args?.background!==true||
-           args.persistent!==false||receipt?.reason!=='server_restart'||message.checkedStop!==true)
-          throw new Error('Select a background command lost on restart and verify it stopped.');
+        if(current.tool!=='run_process'||current.state!=='uncertain'||typeof args?.background!=='boolean'||args.persistent!==false||receipt?.reason!=='server_restart'||message.checkedStop!==true)
+          throw new Error('Select a nonpersistent command lost on restart and verify it stopped.');
         await this.client.reviewLostProcess(current.id,message.note,current.run_id);
         if(this.current(version))await this.poll();
         return;
