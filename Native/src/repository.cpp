@@ -5108,8 +5108,8 @@ Operation Repository::acknowledge_lost_process(const std::string& id,const std::
     const auto args=Json::parse(result.spec.arguments_json,nullptr,false);
     auto receipt=Json::parse(result.result_json,nullptr,false);
     if(receipt!=Json{{"reason","server_restart"}}||!args.is_object()||!args.contains("background")||
-       args.at("background")!=true||!args.contains("persistent")||args.at("persistent")!=false)
-        throw Conflict("Only nonpersistent background commands lost during restart can be reviewed");
+       !args.at("background").is_boolean()||!args.contains("persistent")||args.at("persistent")!=false)
+        throw Conflict("Only nonpersistent commands lost during restart can be reviewed");
     if(db.execute("SELECT 1 FROM events WHERE run_id=? AND kind='run.failed' AND json_extract(payload,'$.reason')='server_restart'",{run_id}).rows.empty()||
        db.execute("SELECT 1 FROM process_output_artifacts WHERE operation_id=? AND run_id=? AND state='incomplete'",{id,run_id}).rows.size()!=1)
         throw Conflict("No matching restart and incomplete capture");

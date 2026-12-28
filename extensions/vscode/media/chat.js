@@ -3498,8 +3498,8 @@ function operations(items){
       section.append(node('p',lostServer
         ?'The backend restarted and lost control of this server. It may still be running. Check which process owns the requested port before starting another server. xMind did not relaunch it.'
         :'Possible command effects remain uncertain. Further effects in this workspace and through this profile are blocked; xMind will not retry the command.','inspection-note'));
-      if(receipt?.reason==='server_restart'&&Object.keys(receipt).length===1&&plan?.background===true&&plan.persistent===false){
-        section.append(node('p','The backend restarted during this background command. Output is incomplete. Verify the command and its children stopped, then inspect workspace changes. An owner review records a failure and releases the block without retrying.','inspection-note command-restart'));
+      if(receipt?.reason==='server_restart'&&Object.keys(receipt).length===1&&typeof plan?.background==='boolean'&&plan.persistent===false){
+        section.append(node('p','The backend restarted during this command. Output is incomplete. Verify the command and its children stopped, then inspect workspace changes. An owner review records a failure and releases the block without retrying.','inspection-note command-restart'));
         addEffectReview(section,item,'review-lost-process','Restart review note',
           'I verified the process tree stopped, checked the workspace and accept missing output and possible side effects.',
           'Record failed command and release block');

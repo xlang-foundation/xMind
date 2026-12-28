@@ -193,12 +193,14 @@ int main(int argc,char** argv) {
             }
             rejects<Conflict>([&]{store.acknowledge_lost_process("lost","local-owner",note,"lost");});
             store.recover_interrupted(lease);
-            for(const std::string id:{"persistent","foreground","missing"})
+            for(const std::string id:{"persistent","missing"})
                 rejects<Conflict>([&]{store.acknowledge_lost_process(id,"local-owner",note,id);});
             rejects<Conflict>([&]{store.reconcile_interrupted_process("lost","local-owner",note);});
             rejects<Conflict>([&]{store.acknowledge_lost_process("lost","local-owner",note,"other");});
             rejects<Conflict>([&]{store.acknowledge_lost_process("lost","worker",note,"lost");});
             rejects<std::invalid_argument>([&]{store.acknowledge_lost_process("lost","local-owner","short","lost");});
+            const auto foreground=store.acknowledge_lost_process("foreground","local-owner",note,"foreground");
+            require(foreground.state==OperationState::failed&&Json::parse(foreground.result_json).at("reconciliation").at("output_incomplete")==true,"Foreground review must retain failure and missing output");
             const auto reviewed=store.acknowledge_lost_process("lost","local-owner",note,"lost");
             const auto result=Json::parse(reviewed.result_json);
             require(reviewed.state==OperationState::failed&&result.at("reason")=="server_restart"&&

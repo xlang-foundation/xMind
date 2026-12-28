@@ -2183,14 +2183,16 @@ test('blocked operations explain the missing approval and distinguish ordinary c
   }
  }finally{r.dom.window.close();}
 });
-test('restart review binds a distinct stop and output loss decision to a nonpersistent background command',()=>{
+test('restart review binds a distinct stop and output loss decision to a nonpersistent command',()=>{
  const r=renderer(),doc=r.dom.window.document;
  try{
   const operation={...timedOutProcess(),result_json:JSON.stringify({reason:'server_restart'})};
   const send=(background,persistent)=>r.send({type:'operations',operations:[{...operation,arguments_json:JSON.stringify({profile_id:'build',background,persistent})}]});
-  for(const args of [[true,true],[false,false],[true,undefined]]){
+  for(const args of [[true,true],[false,true],[undefined,false],[true,undefined]]){
    send(...args);assert.equal(doc.querySelector('#operations textarea[aria-label="Restart review note"]'),null);
   }
+  send(false,false);
+  assert.ok(doc.querySelector('#operations textarea[aria-label="Restart review note"]'));
   send(true,false);
   const card=doc.querySelector('#operations .operation'),note=card.querySelector('textarea[aria-label="Restart review note"]');
   const button=[...card.querySelectorAll('button')].find(x=>x.textContent==='Record failed command and release block');
