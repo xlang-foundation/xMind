@@ -92,12 +92,17 @@ bool reference_inspections(ModelRequest& request,std::size_t latest_user,std::ve
     }
     // A progress message alongside an inspection is not itself a tool result.
     // Keep it at its original position without dangling calls or orphaned replies.
-    std::size_t observations=0;
+    // Keep only recent, complete progress messages in the model window.
+    // Archive old narration with its inspection, including non-prefixed text.
+    std::size_t observations=0,progress_bytes=4096;
     if(preserve_text)for(auto it=groups.rbegin();it!=groups.rend();++it){
         const auto& group=*it;
         auto& assistant=request.messages[group.first];
-        if(assistant.content.starts_with("Observation: ")&&++observations>6)continue;
         if(!assistant.content.empty()){
+            const auto cost=Json(assistant.content).dump().size();
+            if(cost>progress_bytes||observations>=6)continue;
+            progress_bytes-=cost;
+            ++observations;
             assistant.tool_calls.clear();
             omitted[group.first]=false;
         }
@@ -1480,7 +1485,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
     // in chronological order without lifting any output into trusted instructions.
     if(bounded_coding_history&&request.messages.size()>latest_user+12){
         std::vector<bool> drop(request.messages.size(),false);
-        std::size_t guidance=0,failed_reads=0,commands=0,removed=0;
+        std::size_t guidance=0,failed_reads=0,commands=0,removed=0,progress_bytes=2048;
         std::vector<std::int64_t> statuses;
         for(auto pos=request.messages.size();pos>latest_user+2;--pos){
             const auto& proposal=request.messages[pos-2];
@@ -1502,8 +1507,9 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
             }else if(name!="read_repository_instructions"||++guidance<=2)continue;
             drop[pos-1]=true;
             auto& previous=request.messages[pos-2];
-            if(previous.content.empty()||previous.content.starts_with("Observation: "))drop[pos-2]=true;
-            else previous.tool_calls.clear();
+            const auto cost=Json(previous.content).dump().size();
+            if(previous.content.empty()||previous.content.starts_with("Observation: ")||cost>progress_bytes)drop[pos-2]=true;
+            else {progress_bytes-=cost;previous.tool_calls.clear();}
             ++removed;
         }
         if(removed){

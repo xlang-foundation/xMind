@@ -427,6 +427,18 @@ void contract(){
                 narrated.messages.size()==19&&narrated.messages[8].content=="Inspecting the source."&&
                 narrated.messages[8].tool_calls.empty()&&narrated.messages[10].tool_call_id=="scan25"&&
                 history.messages[8].tool_calls.size()==1,"Preserve narrated progress while retiring closed inspection pairs");
+        auto verbose=history;
+        for(int i=0;i<25;++i)verbose.messages[8+2*i].content="note"+std::to_string(i)+" "+std::string(850,'x');
+        const auto original_verbose=verbose;
+        require(bound_historical_file_reads(verbose,nullptr,nullptr,false,nullptr,true),"Compact verbose progress");
+        std::size_t notes=0;
+        for(const auto& item:verbose.messages)if(item.content.starts_with("note")){
+            ++notes;
+            require(item.tool_calls.empty()&&item.content.size()>850,"Retain only whole progress notes");
+        }
+        require(notes==4&&original_verbose.messages[8].content.starts_with("note0 ")&&
+                verbose.messages[verbose.messages.size()-11].content.starts_with("note24 "),
+                "Bound older free-form narration without losing the newest observation");
         auto evidence=history;
         for(int i=0;i<24;++i)
             evidence.messages[9+i*2].content=Json{{"matches",Json::array({Json{{"path","src/a"},{"line",i+1},{"text","untrusted match"},{"extra","private"}}})}}.dump();
