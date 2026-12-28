@@ -183,49 +183,49 @@ struct Child {
         if(WaitForSingleObject(process.value,0)!=WAIT_OBJECT_0)return;
         // CREATE_NO_WINDOW may add a private system console host to the
         // job. Never terminate it. It exits when the last client exits.
-        struct { JOBOBJECT_BASIC_PROCESS_ID_LIST ids; ULONG_PTR second; } buffer{};
+        // A configure can leave both the PDB server and telemetry helper,
+        // each with a console host. Validate the entire snapshot first.
+        struct { JOBOBJECT_BASIC_PROCESS_ID_LIST ids; ULONG_PTR extra[7]; } buffer{};
         const auto& ids=buffer.ids;
         if(!QueryInformationJobObject(job.value,JobObjectBasicProcessIdList,&buffer,sizeof(buffer),nullptr)||
            ids.NumberOfAssignedProcesses!=ids.NumberOfProcessIdsInList||
-           ids.NumberOfAssignedProcesses<1||ids.NumberOfAssignedProcesses>2)return;
-        auto pid=static_cast<DWORD>(ids.ProcessIdList[0]);
-        if(ids.NumberOfAssignedProcesses==2){
-            std::array<wchar_t,MAX_PATH> system{};
-            const auto length=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));
-            if(!length||length>=system.size())return;
-            const auto host=std::filesystem::path(system.data())/L"conhost.exe";
-            const auto is_host=[&](DWORD id){
-                Handle h(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,id));
-                BOOL owned=FALSE;
-                std::array<wchar_t,1024> name{};
-                DWORD size=static_cast<DWORD>(name.size());
-                return h.value&&IsProcessInJob(h.value,job.value,&owned)&&owned&&
-                    QueryFullProcessImageNameW(h.value,0,name.data(),&size)&&
-                    _wcsicmp(name.data(),host.c_str())==0;
-            };
-            const auto other=static_cast<DWORD>(buffer.second);
-            if(is_host(pid))pid=other;
-            else if(!is_host(other))return;
+           !ids.NumberOfAssignedProcesses||ids.NumberOfAssignedProcesses>8)return;
+        std::array<wchar_t,MAX_PATH> system{};
+        const auto length=GetSystemDirectoryW(system.data(),static_cast<UINT>(system.size()));
+        if(!length||length>=system.size())return;
+        const auto host=std::filesystem::path(system.data())/L"conhost.exe";
+        std::vector<Handle> helpers;
+        for(DWORD i=0;i<ids.NumberOfProcessIdsInList;++i){
+            const auto pid=static_cast<DWORD>(i?buffer.extra[i-1]:ids.ProcessIdList[0]);
+            Handle query(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid));
+            std::array<wchar_t,1024> name{};
+            DWORD size=static_cast<DWORD>(name.size());
+            BOOL member=FALSE;
+            if(!query.value||!IsProcessInJob(query.value,job.value,&member)||!member||
+               !QueryFullProcessImageNameW(query.value,0,name.data(),&size))return;
+            if(_wcsicmp(name.data(),host.c_str())==0)continue;
+            Handle helper(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_TERMINATE|SYNCHRONIZE,FALSE,pid));
+            BOOL owned=FALSE;
+            if(!helper.value||GetProcessId(helper.value)!=pid||!IsProcessInJob(helper.value,job.value,&owned)||!owned)return;
+            FILETIME root_birth{},root_exit{},birth{},end{},kernel{},user{};
+            if(!GetProcessTimes(process.value,&root_birth,&root_exit,&kernel,&user)||
+               !GetProcessTimes(helper.value,&birth,&end,&kernel,&user)||
+               CompareFileTime(&birth,&root_birth)<0||CompareFileTime(&birth,&root_exit)>0)return;
+            std::array<wchar_t,1024> image{};
+            DWORD count=static_cast<DWORD>(image.size());
+            if(!QueryFullProcessImageNameW(helper.value,0,image.data(),&count))return;
+            const std::filesystem::path path(image.data());
+            if(_wcsicmp(path.filename().c_str(),L"mspdbsrv.exe")!=0&&
+               _wcsicmp(path.filename().c_str(),L"vctip.exe")!=0)return;
+            auto parent=path.parent_path().parent_path().parent_path();
+            if(_wcsicmp(parent.filename().c_str(),L"bin")!=0||
+               _wcsicmp(parent.parent_path().parent_path().filename().c_str(),L"MSVC")!=0||
+               _wcsicmp(parent.parent_path().parent_path().parent_path().filename().c_str(),L"Tools")!=0||
+               _wcsicmp(parent.parent_path().parent_path().parent_path().parent_path().filename().c_str(),L"VC")!=0)return;
+            helpers.push_back(std::move(helper));
         }
-        Handle helper(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_TERMINATE|SYNCHRONIZE,FALSE,pid));
-        BOOL owned=FALSE;
-        if(!helper.value||GetProcessId(helper.value)!=pid||!IsProcessInJob(helper.value,job.value,&owned)||!owned)return;
-        FILETIME root_birth{},root_exit{},birth{},end{},kernel{},user{};
-        if(!GetProcessTimes(process.value,&root_birth,&root_exit,&kernel,&user)||
-           !GetProcessTimes(helper.value,&birth,&end,&kernel,&user)||
-           CompareFileTime(&birth,&root_birth)<0||CompareFileTime(&birth,&root_exit)>0)return;
-        std::array<wchar_t,1024> image{};
-        DWORD count=static_cast<DWORD>(image.size());
-        if(!QueryFullProcessImageNameW(helper.value,0,image.data(),&count))return;
-        const std::filesystem::path path(image.data());
-        if(_wcsicmp(path.filename().c_str(),L"mspdbsrv.exe")!=0&&
-           _wcsicmp(path.filename().c_str(),L"vctip.exe")!=0)return;
-        auto parent=path.parent_path().parent_path().parent_path();
-        if(_wcsicmp(parent.filename().c_str(),L"bin")!=0||
-           _wcsicmp(parent.parent_path().parent_path().filename().c_str(),L"MSVC")!=0||
-           _wcsicmp(parent.parent_path().parent_path().parent_path().filename().c_str(),L"Tools")!=0||
-           _wcsicmp(parent.parent_path().parent_path().parent_path().parent_path().filename().c_str(),L"VC")!=0)return;
-        if(WaitForSingleObject(helper.value,0)==WAIT_TIMEOUT)TerminateProcess(helper.value,0);
+        for(const auto& helper:helpers)
+            if(WaitForSingleObject(helper.value,0)==WAIT_TIMEOUT)TerminateProcess(helper.value,0);
         // Normal job-empty and pipe EOF checks remain mandatory.
     }
     void terminate() {

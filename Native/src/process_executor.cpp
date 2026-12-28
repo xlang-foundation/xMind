@@ -328,7 +328,7 @@ std::string ProcessExecutor::execute_claimed(const std::string& id,const std::st
         OutputJournal output(store_,run,id,profile);OutputArtifactWriter artifact(store_,run,id);
         ProcessResult result;
         try {result=ForegroundProcess::run(launch,cancel,[&](bool error,std::string_view bytes){artifact.append(error,bytes);output.append(error,bytes);},[&](bool root_exited){
-            if(persistent||intentional_stop)return; // Background jobs have their own status API.
+            if(persistent)return; // Per-run background jobs also need live status while waiting.
             // Job accounting verified a live process. This is not tool output.
             const auto at=std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();

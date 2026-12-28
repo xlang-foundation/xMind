@@ -52,7 +52,7 @@ void owner(PersistenceService& store,const std::string& run="run",const std::str
     store.create_session(session,"Actual approved process contract").get();store.start_prompt_run(run,session,R"({"content":"actual native process fixture"})").get();store.transition(run,RunState::queued,RunState::running).get();
 }
 }
-int main(int argc,char** argv){if(argc!=10)return 2;try{
+int main(int argc,char** argv){const bool background_only=argc==11&&std::string(argv[10])=="--background-only";if(argc!=10&&!background_only)return 2;try{
     const auto started=std::chrono::steady_clock::now();
     const auto phase=[&](const char* name){std::cerr<<"[process-contract] phase="<<name<<" elapsed_ms="<<std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count()<<'\n'<<std::flush;};
     phase("workspace-setup");
@@ -62,6 +62,19 @@ int main(int argc,char** argv){if(argc!=10)return 2;try{
     {
         phase("repository-open");
         PersistenceService store(database,imports);owner(store);ProcessExecutor executor(store,workspace,root.string(),profiles);
+        phase("background-nonzero-exit");
+        owner(store,"exit-run","exit-session");
+        Task exit_task(executor,"exit-job",args("bytes","exit.txt",".",true),"exit-run",0,true);
+        proposed(store,"exit-job");
+        store.decide_operation("exit-job",OperationDecision::allow,"actual-fixture-controller").get();
+        const auto job=Json::parse(exit_task.result.get());
+        const auto observed=Json::parse(executor.wait("exit-run",Json{{"job_id",job.at("job_id")},{"timeout_ms",5000}}.dump()));
+        require(observed.at("state")=="succeeded"&&observed.at("result").at("exit_code")==7&&
+                observed.at("result").at("process_tree_retired")==true,
+                "A nonzero background exit must settle and retain the real status");
+        executor.join_run("exit-run");
+        store.transition("exit-run",RunState::running,RunState::completed).get();
+        if(background_only)return 0;
         phase("request-validation");
         rejects<ToolAccessDenied>([&]{ProcessExecutor foreign(store,workspace,(root/"sub").string(),profiles);});
         phase("aliased-root-approval");
