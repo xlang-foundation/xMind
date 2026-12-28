@@ -12,7 +12,7 @@ class DiscoveryHistory {
     unsigned repeated_=0, pause_=0;
 public:
     static bool broad(const std::string& name){
-        return name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";
+        return name=="read_repository_instructions"||name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";
     }
     bool paused()const{return pause_!=0;}
     void observe(const ModelCompletion& response){

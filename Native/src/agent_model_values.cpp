@@ -1313,7 +1313,7 @@ void collect_inspection_findings(ModelCompletion& result){
 }
 bool inspection_only_round(const ModelCompletion& completion){
     return !completion.tool_calls.empty()&&std::all_of(completion.tool_calls.begin(),completion.tool_calls.end(),
-        [](const auto& call){return inspection_result_field(call.name)!=nullptr;});
+        [](const auto& call){return call.name=="read_repository_instructions"||inspection_result_field(call.name)!=nullptr;});
 }
 // A short interruption breaks scan-only loops without executing an action or
 // changing the saved tool catalogue. Detect mixed loops before compaction.
@@ -1443,6 +1443,40 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         changed=true;
         for(std::size_t index=0;index<request.messages.size();++index)if(request.messages[index].role==MessageRole::user)latest_user=index;
     }
+    // Repository guidance is already delivered with the trusted scope. Repeated
+    // identical tool results can otherwise consume most of a small window.
+    // Keep the newest pair and any changed, opaque or protected observations.
+    if(bounded_coding_history){
+        std::set<std::string> seen;
+        std::vector<bool> omitted(request.messages.size(),false);
+        bool duplicates=false;
+        for(auto pos=request.messages.size();pos>latest_user+2;--pos){
+            const auto& answer=request.messages[pos-1];
+            const auto& proposal=request.messages[pos-2];
+            if(proposal.role!=MessageRole::assistant||proposal.tool_calls.size()!=1)continue;
+            const auto& call=proposal.tool_calls.front();
+            if(call.name!="read_repository_instructions"&&!inspection_result_field(call.name)){
+                seen.clear();
+                continue;
+            }
+            if(answer.role!=MessageRole::tool||answer.tool_call_id!=call.id||call.id.empty()||
+               !proposal.content.empty()||!proposal.refusal.empty()||!answer.refusal.empty()||
+               proposal.provider_items_json!="[]"||answer.provider_items_json!="[]"||!answer.tool_calls.empty())continue;
+            if(protected_indices&&std::any_of(protected_indices->begin(),protected_indices->end(),
+                [&](auto i){return i==pos-1||i==pos-2;}))continue;
+            const auto result=Json::parse(answer.content,nullptr,false);
+            if(!result.is_object()||(call.name!="read_repository_instructions"&&!result.contains("error")))continue;
+            const auto key=context_digest(Json::array({call.name,call.arguments_json,answer.content}).dump());
+            if(!seen.insert(key).second){
+                omitted[pos-1]=omitted[pos-2]=true;
+                duplicates=true;
+            }
+        }
+        if(duplicates){
+            reference_history_groups(request,omitted,{},protected_indices);
+            changed=true;
+        }
+    }
     // Count only consecutive inspections in the current user turn, before
     // dropping closed batches. Never derive trusted guidance from file content.
     // Keep untrusted paths and search terms in a tool result, never in a
@@ -1569,7 +1603,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
                !message.refusal.empty()||!message.tool_calls.empty()||!assistant.refusal.empty()||assistant.provider_items_json!="[]"||
                !matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value)||
                !utf8_process_capture(value["stdout"])||!utf8_process_capture(value["stderr"])))continue;
-            const bool compact_native_receipt=small_chat&&small_chat->native_process_offered&&
+            const bool compact_native_receipt=(bounded_coding_history||(small_chat&&small_chat->native_process_offered))&&
                 name=="run_process"&&assistant_index+1==index&&!protected_message(index)&&!protected_message(assistant_index)&&
                 plain_tool_pair(assistant,message,"run_process")==call&&
                 matches_native_foreground_process(Json::parse(call->arguments_json,nullptr,false),value)&&
@@ -1735,7 +1769,7 @@ bool bound_historical_file_reads(ModelRequest& request,std::vector<std::size_t>*
         }
         value["historical_process_excerpt"]=true;
         auto projected=entry->value.dump();
-        if(compact_history&&entry->compact_native_receipt){
+        if((compact_history||bounded_coding_history)&&entry->compact_native_receipt){
             auto receipt=compact_process_receipt(value,true);
             const auto receipt_bytes=encoded_text_bytes(receipt);
             if(receipt_bytes<=small_process_receipt_wire_bytes&&receipt_bytes<encoded_text_bytes(projected))

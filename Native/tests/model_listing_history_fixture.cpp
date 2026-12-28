@@ -39,6 +39,21 @@ void repeated_file_read_projection_contract(){
     source.messages.push_back({MessageRole::assistant,"A later message remains in context."});
     const auto source_bytes=encode_agent_model_request(source);
 
+    {
+        auto guidance=source;guidance.messages.resize(2);
+        const auto append=[&](std::string id,std::string value){
+            guidance.messages.push_back({MessageRole::assistant,"",{{id,"read_repository_instructions","{}"}}});
+            guidance.messages.push_back({MessageRole::tool,Json{{"instructions",value}}.dump(),{},id});
+        };
+        append("v1","old");append("v2","current");append("v3","current");
+        auto protected_copy=guidance;
+        std::vector<std::size_t> pinned{5};
+        bound_historical_file_reads(protected_copy,&pinned,nullptr,false,nullptr,true);
+        require(protected_copy.messages.size()==8,"Protected guidance must survive");
+        require(bound_historical_file_reads(guidance,nullptr,nullptr,false,nullptr,true)&&
+                guidance.messages.size()==6&&guidance.messages[3].tool_call_id=="v1"&&
+                guidance.messages.back().tool_call_id=="v3","Keep changed and latest repository guidance");
+    }
     auto projected=source;
     std::vector<std::size_t> pins{0,1,trailing};
     RepeatedFileReadProjection repeats;
