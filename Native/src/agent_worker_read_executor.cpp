@@ -1,3 +1,4 @@
+#include <thread>
 #include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/agent_worker_read_executor.hpp"
 #include "agentflow/agent_worker_supervisor.hpp"
@@ -359,6 +360,26 @@ public:
         catch(...){failure=std::current_exception();}
         try{
             if(!supervisor->admitted()){physical();if(failure)std::rethrow_exception(failure);throw Conflict("Worker lease was not admitted");}
+            // A worker may consume its last funded call on a tool batch, or
+            // exhaust the budget before its local loop limit. Keep the owner
+            // alive for this run's already-dispatched nonpersistent jobs.
+            if(process_catalogue_&&!cancel.stop_requested()&&Clock::now()<deadline&&
+               store_.run(request.run_id).get().state==RunState::running){
+                const auto funding=store_.root_budget(supervisor->lease().root_run_id).get();
+                if(funding.model_calls_reserved==funding.spec.max_model_calls){
+                    std::stop_source until;
+                    std::stop_callback cancelled(cancel,[&]{until.request_stop();});
+                    std::jthread timer([&](std::stop_token done){
+                        while(!done.stop_requested()&&!until.stop_requested()){
+                            if(Clock::now()>=deadline){until.request_stop();return;}
+                            std::this_thread::sleep_for(50ms);
+                        }
+                    });
+                    try{(void)process_catalogue_->join_run(request.run_id,until.get_token());}
+                    catch(const ToolCancelled&){if(!until.stop_requested())throw;}
+                    catch(const ProcessEffectUncertain&){/* Preserve the stored uncertainty for terminal drain. */}
+                }
+            }
             for(;;){try{
                     if(store_.run(request.run_id).get().state==RunState::completed)return supervisor->drain_completed(Clock::now()+5s).run;
                     if((segment||planning_child())&&store_.run(request.run_id).get().state==RunState::paused)return supervisor->drain_paused(segment?segment->id:dynamic_owner_->budget->segment_id(),Clock::now()+5s).run;

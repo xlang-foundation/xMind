@@ -1093,8 +1093,6 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
             // Settle this run's outstanding, nonpersistent jobs before recording
             // the terminal tool turn. The normal cancellation/deadline still applies.
             if(turn+1==settings_.max_turns){
-                if(coding_workspace_&&reservation&&!leaf&&!graph_agent&&!dynamic_plan_owner)
-                    (void)coding_workspace_->join_background(reservation->attempt_id,token);
                 if(process_)(void)process_->join_run(id,token);
             }
             // The assistant call and all matching results commit together; a
