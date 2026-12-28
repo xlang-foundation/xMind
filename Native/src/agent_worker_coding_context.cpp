@@ -506,7 +506,14 @@ bool AgentWorkerCodingContext::join_processes(const std::string& attempt,std::st
     if(join_outcome_unrecorded_)throw ProcessOutcomeUnrecorded("Background join observation was not recorded; no retry is authorized");
     reads_.check(cancel);if(attempt!=reads_.admitted_attempt_)throw Conflict("Process join lacks its current admitted model attempt");
     const auto claim=reads_.store_.agent_worker_model_claim(reads_.lease_.root_run_id,attempt).get();
-    if(claim.spec.generation!=reads_.lease_.generation||claim.spec.owner_run_id!=reads_.lease_.owner_run_id||claim.state!="responded"||decode_agent_model_completion(claim.actual_response_json).finish_reason!="stop")throw Conflict("Process join requires its actual final model response");
+    if(claim.spec.generation!=reads_.lease_.generation||claim.spec.owner_run_id!=reads_.lease_.owner_run_id||claim.state!="responded")throw Conflict("Process join requires its actual final model response");
+    const auto finish=decode_agent_model_completion(claim.actual_response_json).finish_reason;
+    if(finish!="stop"){
+        const auto budget=reads_.store_.root_budget(reads_.lease_.root_run_id).get();
+        if(finish!="tool_calls"||reads_.lease_.root_run_id!=reads_.lease_.owner_run_id||
+           budget.model_calls_reserved!=budget.spec.max_model_calls)
+            throw Conflict("Process join requires a final response or the last funded tool turn");
+    }
     if(const auto prior=joined_attempts_.find(attempt);prior!=joined_attempts_.end())return prior->second;
     std::stop_source stop;std::stop_callback owner_stop(reads_.owner_cancel_,[&]{stop.request_stop();});std::stop_callback caller_stop(cancel,[&]{stop.request_stop();});
     const auto joined=process_?process_->join_run(reads_.lease_.owner_run_id,stop.get_token()):std::vector<std::string>{};reads_.check(cancel);

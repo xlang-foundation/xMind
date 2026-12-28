@@ -1089,6 +1089,14 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 const auto content=exact_output.value_or(output.dump());results.push_back(Json{{"content",content},{"tool_call_id",call.id}}.dump());
                 continuation.push_back({MessageRole::tool,content,{},call.id});
             }
+            // There can be no later wait_process call on the final tool turn.
+            // Settle this run's outstanding, nonpersistent jobs before recording
+            // the terminal tool turn. The normal cancellation/deadline still applies.
+            if(turn+1==settings_.max_turns){
+                if(coding_workspace_&&reservation&&!leaf&&!graph_agent&&!dynamic_plan_owner)
+                    (void)coding_workspace_->join_background(reservation->attempt_id,token);
+                if(process_)(void)process_->join_run(id,token);
+            }
             // The assistant call and all matching results commit together; a
             // cancelled/crashed read batch cannot leave dangling call messages.
             const bool delegated=std::any_of(response.tool_calls.begin(),response.tool_calls.end(),[](const auto& call){return call.name=="delegate_tasks";});
