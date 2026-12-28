@@ -280,6 +280,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}
     try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}
+    rearm_after_complete_turn(response,length_retried_);
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read&&retry_truncated_turn(response,length_retried_)){
         length_pending_=true;
         length_retried_=true;

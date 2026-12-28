@@ -442,7 +442,16 @@ void contract(){
                 "Truncation recovery must be bounded");
         truncated.tool_calls.push_back({"partial","edit_file","{"});
         require(!retry_truncated_turn(truncated,false),"A partial action cannot be retried");
-        truncated.tool_calls.clear();truncated.refusal="declined";
+        bool spent=true;
+        rearm_after_complete_turn(truncated,spent);
+        require(spent,"A partial tool proposal cannot reset the retry allowance");
+        ModelCompletion complete;
+        complete.finish_reason="tool_calls";
+        complete.tool_calls.push_back({"call","read_file","{}"});
+        rearm_after_complete_turn(complete,spent);
+        truncated.tool_calls.clear();
+        require(retry_truncated_turn(truncated,spent),"A later independent truncation has its own retry");
+        truncated.refusal="declined";
         require(!retry_truncated_turn(truncated,false),"Never retry refusal");
         truncated.refusal.clear();truncated.provider_items_json="[{}]";
         require(!retry_truncated_turn(truncated,false),"Keep opaque provider continuations intact");

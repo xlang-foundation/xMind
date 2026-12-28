@@ -961,6 +961,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                 stop_mcp_observers();
                 return journal_.complete_run(id,reply.dump()).get();
             }
+            rearm_after_complete_turn(response,retried_truncation);
             // The prior attempt has already been recorded and charged. Re-enter
             // the ordinary funded loop, never dispatch or append the partial reply.
             if(coding_workspace_&&read_workspace_&&reservation&&!prepared_context&&!request.canonical_window&&
