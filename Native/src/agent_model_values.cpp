@@ -1282,7 +1282,10 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
     if(inspection_rounds>=12&&std::any_of(request.tools.begin(),request.tools.end(),
             [](const auto& t){return t.name=="run_process";})){
         std::erase_if(request.tools,[&](const auto& t){
-            return discovery(t.name)||t.name=="read_file"||t.name=="plan_tasks";
+            // Leave only existing local execution and repair capabilities.
+            // The next request gets the full catalogue back, including guidance.
+            return t.name!="run_process"&&t.name!="wait_process"&&t.name!="edit_file"&&
+                   t.name!="apply_patch"&&t.name!="write_file";
         });
         const std::string note="Inspection checkpoint. After twelve inspection rounds, pause file discovery for this response. "
             "Use the evidence to advance the requested task. If execution was requested, run the pending validation or a focused experiment, "

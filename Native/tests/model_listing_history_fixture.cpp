@@ -395,10 +395,13 @@ void contract(){
                 interleaved.messages[65].content==R"({"exit_code":0})","Preserve commands while breaking interleaved rereads");
         auto clipped=mixed;
         clipped.messages.resize(2);
+        clipped.tools.push_back({"read_repository_instructions","guidance","{}"});
+        clipped.tools.push_back({"inspect_plan","plan","{}"});
+        clipped.tools.push_back({"edit_file","edit","{}"});
         ModelCompletion inspection;
         inspection.tool_calls={{"a","read_file","{}"},{"b","search_files","{}"}};
         require(inspection_only_round(inspection)&&!pause_repeated_discovery(clipped,11)&&
-                pause_repeated_discovery(clipped,12)&&clipped.tools.size()==1&&clipped.tools.front().name=="run_process",
+                pause_repeated_discovery(clipped,12)&&clipped.tools.size()==2&&clipped.tools.front().name=="run_process"&&clipped.tools.back().name=="edit_file",
                 "Worker inspection checkpoint survives history pruning");
         inspection.tool_calls.push_back({"c","run_process","{}"});
         require(!inspection_only_round(inspection)&&!inspection_only_round(ModelCompletion{}),
