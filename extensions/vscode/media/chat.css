@@ -130,9 +130,10 @@ html,body{overflow-x:hidden}
 #history .turn-activity .message{margin:5px 0}
 .operation .syntax-review{margin:6px 0;font-size:12px;overflow-wrap:anywhere}
 .operation .syntax-review.warning{border-left:3px solid var(--vscode-editorWarning-foreground,#d19a38);padding:6px 9px;font-weight:600}
-#reply-preview{margin:8px 0;border-left:2px solid var(--vscode-progressBar-background);padding-left:10px}
-#reply-preview summary{cursor:pointer;color:var(--vscode-descriptionForeground);font-size:12px}
-#reply-preview pre,#run-failure details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;font:inherit;margin:6px 0}
+#activity-message{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;font-size:13px;line-height:1.5;margin:0 0 12px}
+#last-progress,#reply-preview{margin:8px 0;border-left:2px solid var(--vscode-progressBar-background);padding-left:10px}
+#last-progress summary,#reply-preview summary{cursor:pointer;color:var(--vscode-descriptionForeground);font-size:12px}
+#last-progress pre,#reply-preview pre,#run-failure details pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;font:inherit;margin:6px 0}
 .turn-progress{gap:7px;padding:6px 0;font-size:12px}
 @media(hover:none){.message.user .message-fork{opacity:1}}
 

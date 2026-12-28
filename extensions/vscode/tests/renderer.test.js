@@ -6771,3 +6771,39 @@ test('unavailable tool diagnostics are scoped to the current request',()=>{
   }
  }finally{r.dom.window.close();}
 });
+
+test('public progress stays in chat and Activity across tools until replaced or settled',()=>{
+ const r=renderer(),doc=r.dom.window.document,run='d'.repeat(32),attempt_id='b'.repeat(32);
+ const send=(kind,seq,data={})=>r.send({type:'event',event:{kind,seq,data,run_id:run}});
+ try{
+  const now=doc.createElement('div');now.id='activity-running';doc.body.append(now);
+  r.send({type:'runs',selected:run,runs:[{id:run,state:'running'}]});
+  send('budget.model_call.started',1,{attempt_id});
+  send('model.text',2,{text:'Checking <img>'});
+  send('model.tool_delta',3,{arguments:'private'});
+  send('model.done',4);
+  send('conversation.tool_turn',5);
+  send('budget.model_call.started',6,{attempt_id:'c'.repeat(32)});
+  send('model.reasoning',7,{text:'private'});
+  send('model.text',8,{pending:true,text:'hidden'});
+  send('model.text',9,{text:' '});
+  const note=doc.getElementById('activity-message');
+  assert.equal(note.textContent,'Checking <img>');
+  assert.equal(note.querySelector('img'),null);
+  assert.equal(doc.querySelector('#last-progress pre').textContent,note.textContent);
+  send('model.text',10,{text:'Building'});
+  assert.equal(doc.getElementById('last-progress'),null);
+  assert.equal(note.textContent,'Building');
+  send('model.tool_delta',11);
+  send('run.completed',12);
+  assert.equal(doc.getElementById('activity-message'),null);
+  send('budget.model_call.started',13,{attempt_id});
+  send('model.text',14,{text:'Second message'});
+  send('model.tool_delta',15);
+  assert.equal(doc.getElementById('activity-message').textContent,'Second message');
+  const other='e'.repeat(32);
+  r.send({type:'runs',selected:other,runs:[{id:other,state:'running'}]});
+  assert.equal(doc.getElementById('activity-message'),null);
+  assert.equal(doc.getElementById('last-progress'),null);
+ }finally{r.dom.window.close();}
+});

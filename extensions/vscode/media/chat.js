@@ -573,11 +573,41 @@ const processArtifactWidgets=new Map();
 const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
 // A preview belongs to one request. Never add it to the transcript or
 // interpret provisional bytes as Markdown, tool arguments or HTML.
-let provisional;
+let provisional,progressMessageRun;
 function clearReplyPreview(){byId('reply-preview')?.remove();}
+function clearProgressMessage(){
+  progressMessageRun=undefined;
+  byId('last-progress')?.remove();
+  byId('activity-message')?.remove();
+}
+function holdProgressMessage(){
+  const preview=byId('reply-preview');
+  if(!preview)return;
+  preview.id='last-progress';
+  preview.firstChild.textContent=provisional.truncated?'Latest update · Truncated':'Latest update';
+}
 function updateReplyPreview(){
   if(!provisional.text.trim())return;
-  let preview=byId('reply-preview');
+  progressMessageRun=provisional.run;
+  let preview=byId('reply-preview')||byId('last-progress');
+  if(preview?.id==='last-progress'){
+    preview.id='reply-preview';
+    preview.firstChild.textContent='Receiving reply · Unfinished';
+    preview.lastChild.scrollTop=0;
+  }
+  // The browser inspector is optional in the shared editor renderer.
+  const anchor=byId('activity-running');
+  if(anchor){
+    let note=byId('activity-message');
+    if(!note){
+      note=node('div');note.id='activity-message';
+      note.setAttribute('aria-label','Latest update');
+      anchor.before(note);
+    }
+    if(!provisional.shown)note.scrollTop=0;
+    note.textContent=provisional.text.trim();
+  }
+  provisional.shown=true;
   if(!preview){
     preview=node('details');preview.id='reply-preview';preview.open=true;
     preview.append(node('summary','Receiving reply · Unfinished'),node('pre'));
@@ -589,6 +619,9 @@ function updateReplyPreview(){
 function trackInterruptedReply({kind,run_id,seq,data}){
   if(!run_id||run_id!==byId('runs').value||!Number.isSafeInteger(seq)||seq<1)return;
   if(provisional?.run===run_id&&seq<=provisional.seq)return;
+  if(['conversation.assistant','run.completed','run.failed','run.cancelled','model.refusal'].includes(kind))clearProgressMessage();
+  if(provisional?.run===run_id&&(kind==='model.tool_delta'||kind==='conversation.tool_turn'||
+     (kind==='model.finish'&&data?.reason==='tool_calls')))holdProgressMessage();
   if(kind==='budget.model_call.started'){
     clearReplyPreview();
     provisional=typeof data?.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)
@@ -774,7 +807,7 @@ function appendRunActivity(event){
   const output=byId('events');output.appendChild(document.createTextNode(line));runActivityLineLengths.push(line.length);runActivityCharCount+=line.length;
   while(runActivityLineLengths.length>RUN_ACTIVITY_MAX_LINES||runActivityCharCount>RUN_ACTIVITY_MAX_CHARS){runActivityCharCount-=runActivityLineLengths.shift();if(output.firstChild)output.removeChild(output.firstChild);}
 }
-function clearRunActivity(){selectedRead=undefined;clearReplyPreview();provisional=undefined;runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
+function clearRunActivity(){clearProgressMessage();selectedRead=undefined;clearReplyPreview();provisional=undefined;runActivityLineLengths.length=0;runActivityCharCount=0;modelRequestFacts.clear();byId('events').replaceChildren();}
 let skillSnapshot,skillPending=false;
 const skillRows=new Map();
 function skillControls(){const disabled=skillPending||sessionBusy||activeRun||!skillSnapshot?.selection?.editable;for(const row of skillRows.values())row.button.disabled=disabled;byId('skills-clear').disabled=disabled;}
@@ -5412,6 +5445,7 @@ window.addEventListener('message',event=>{
     // Keep an inspected result selected when another client starts a turn.
     const active=run=>['queued','running','paused'].includes(run?.state);
     refreshActiveTurn(m.busy&&!active(selected)?m.runs.find(active):undefined);
+    if(progressMessageRun&&(selected?.id!==progressMessageRun||!active(selected)))clearProgressMessage();
     if(!selected)picker.selectedIndex=-1;
     syncCompletedActions();
     if(!selected){resetTurn();activeRun=false;progress();stopPending();syncStopControl();}
@@ -5487,7 +5521,7 @@ window.addEventListener('message',event=>{
   else if(m.type==='mcp-inputs'){renderMcpInputs(m.requests);}
   else if(m.type==='mcp-error'){byId('mcp-status').textContent=m.text;}
   else if(m.type==='capabilities'){execution=m.execution;if(typeof m.sessionAccessModes==='boolean'){accessAvailable=m.sessionAccessModes;refreshAccess();if(accessAvailable&&byId('sessions').selectedOptions[0]?.dataset.sessionId)api.postMessage({type:'access-load',session:byId('sessions').value});}renameCapability=m.renameSessions===true;forkCapability=m.forkSessions===true;deleteCapability=m.sessionDeletion===true;refreshRename();refreshForkControls();refreshDeleteControls();if(m.agentSelection!==true)clearAgentSelection();const mode=byId('file-mode');if(mode){mode.hidden=typeof m.fileEditProposals!=='boolean';mode.textContent=m.fileEditProposals===true?' · File changes require approval':m.fileEditProposals===false?' · Read only: file changes disabled':'';}refreshAccess();refreshSendControl();renderModels(m.models||[],m.model);if(!execution)byId('status').textContent='Backend connected · configure a model to run an agent';}
-  else if(m.type==='user'){resetTurn();activeRun=true;if(byId('runs').value)monitorTurn();progress('Starting…');historySignature=undefined;const card=entry('user',{content:m.text});if(Array.isArray(m.files)&&m.files.length){const list=node('div',undefined,'message-files');for(const file of m.files)if(typeof file.path==='string')list.append(node('span',file.path,'prompt-file'));card.append(list);}resetLive();resetFailure();resetProcessStreams();clearRunActivity();}
+  else if(m.type==='user'){clearProgressMessage();resetTurn();activeRun=true;if(byId('runs').value)monitorTurn();progress('Starting…');historySignature=undefined;const card=entry('user',{content:m.text});if(Array.isArray(m.files)&&m.files.length){const list=node('div',undefined,'message-files');for(const file of m.files)if(typeof file.path==='string')list.append(node('span',file.path,'prompt-file'));card.append(list);}resetLive();resetFailure();resetProcessStreams();clearRunActivity();}
   else if(m.type==='draft'){byId('prompt').value=m.text;resizePrompt();}
   else if(m.type==='append-context'){
     if(!currentWorkspaceRoot||m.root!==currentWorkspaceRoot||typeof m.text!=='string'||!m.text||m.text.length>49152)return;
