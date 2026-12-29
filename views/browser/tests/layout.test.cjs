@@ -1744,6 +1744,52 @@ test('active Ninja counters stay scoped to validated build stdout and retire on 
  }finally{win.close();}
 });
 
+test('Activity separates latest test results from history by completion sequence and selected run',()=>{
+ const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+ try{
+  win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+  const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+  const select=(selected,state='running')=>send({type:'runs',selected,runs:[{id:selected,state}]});
+  const event=(seq,id,kind,exit_code,name='run_command')=>send({type:'event',event:{seq,kind,run_id:'r',data:{
+   name,activity_id:id,operation_id:id,arguments:{executable:'runner'},data:{exit_code}}}});
+  const report=(id,passed,failed,extra={},exit_code=failed?1:0)=>({
+   id,run_id:'r',tool:'run_process',state:'succeeded',result_json:JSON.stringify({
+    operation_id:id,exit_code,termination:'exited',elapsed_ms:1234,process_tree_retired:true,truncated:false}),
+   reported_tests:{runner:'Rust',total:7,passed,failed,skipped:0,todo:0,raw:'PRIVATE',...extra}});
+  select('r');
+  const panel=doc.querySelector('.activity-tests');
+  assert.ok(panel.hidden);
+  event(1,'a','tool.started');event(2,'b','tool.started');
+  event(4,'a','tool.completed',0);event(3,'b','tool.failed',1);
+  const a=report('a',7,0),b=report('b',6,1,{runner:'TAP'});
+  send({type:'operations',operations:[a]});
+  assert.equal(panel.dataset.result,'passed');
+  assert.ok(panel.querySelector('details').hidden);
+  send({type:'operations',operations:[a,b]});
+  assert.equal(panel.querySelector('strong').textContent,'Rust · 7/7 passed');
+  assert.match(panel.textContent,/0 failed · 1.234s/);
+  assert.equal(panel.querySelector('li').textContent,'TAP · 6/7 passed · 1 failed · 1.234s · Exit 1');
+  assert.ok(!panel.querySelector('details').open);
+  event(5,'c','tool.started');event(6,'c','tool.completed',0);
+  send({type:'operations',operations:[a,b,report('c',7,1,{},0)]});
+  assert.equal(panel.querySelector('strong').textContent,'Rust · 7/7 passed');
+  event(7,'d','tool.started');event(8,'d','tool.completed',0);
+  send({type:'operations',operations:[report('d',5,0,{skipped:1,cancelled:1})]});
+  assert.equal(panel.dataset.result,'partial');
+  assert.match(panel.textContent,/1 cancelled · 1 skipped/);
+  event(9,'e','tool.started');event(10,'e','tool.completed',0);
+  send({type:'operations',operations:[report('e',5,2,{},0)]});
+  select('r','completed');
+  assert.equal(panel.dataset.result,'failed');
+  assert.equal(panel.querySelector('strong').textContent,'Rust · 5/7 passed');
+  assert.equal(panel.querySelectorAll('li').length,3);
+  assert.doesNotMatch(panel.textContent,/PRIVATE/);
+  select('other');
+  assert.ok(panel.hidden);
+  assert.equal(panel.querySelectorAll('li').length,0);
+ }finally{win.close();}
+});
+
 test('Activity keeps the last finished command visible while waiting for the model',()=>{
  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
  try{
@@ -1772,6 +1818,32 @@ test('Activity keeps the last finished command visible while waiting for the mod
   select('root','completed');assert.ok(result.hidden);
   select('next');assert.equal(result.textContent,'');
  }finally{win.close();}
+});
+
+test('completed Activity restores worker claims even when call IDs repeat',()=>{
+  const dom=new JSDOM(browserHtml(),{runScripts:'outside-only',url:'http://localhost/ui/'}),win=dom.window,doc=win.document;
+  try{
+    win.eval(fs.readFileSync(path.join(__dirname,'../layout.js'),'utf8'));
+    const send=data=>win.dispatchEvent(new win.MessageEvent('message',{source:win,origin:win.location.origin,data}));
+    let seq=0;
+    const event=(kind,data)=>send({type:'event',event:{run_id:'root',seq:++seq,kind,data}});
+    send({type:'runs',selected:'root',runs:[{id:'root',state:'completed'}]});
+    const operations=['first','second'].map((attempt_id,passed)=>{
+      const id='op-'+attempt_id,exit_code=1-passed;
+      const tool={name:'run_process',activity_id:'root:'+attempt_id+':0',call_id:'repeat',arguments:{}};
+      event('tool.started',tool);
+      event('worker.process.effect_claimed',{attempt_id,operation_id:id,call_id:tool.call_id});
+      event('tool.completed',{...tool,data:{exit_code}});
+      return {id,run_id:'root',tool:'run_process',state:'succeeded',result_json:JSON.stringify({
+        operation_id:id,exit_code,termination:'exited',process_tree_retired:true,truncated:false}),
+        reported_tests:{runner:'Node',total:1,passed,failed:1-passed,skipped:0,todo:0}};
+    });
+    event('run.completed',{});
+    send({type:'operations',operations:operations.reverse()});
+    assert.equal(doc.querySelector('.activity-tests strong').textContent,'Node · 1/1 passed');
+    assert.equal(doc.querySelector('.activity-tests li').textContent,'Node · 0/1 passed · 1 failed · Exit 1');
+    assert.equal(doc.querySelectorAll('.activity-test-counts').length,2);
+  }finally{win.close();}
 });
 
 test('worker process binds only its own attempt and shows safe local summaries',()=>{

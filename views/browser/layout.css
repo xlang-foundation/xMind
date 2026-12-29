@@ -317,6 +317,16 @@ body select option:disabled{color:#9ea9ba}
 .browser-use p{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .browser-use img{max-width:100%;border-radius:5px}
 .browser-use [hidden]{display:none!important}
+.activity-tests{margin:10px 0 14px;padding:10px 12px;border:1px solid #405067;border-left:3px solid #d2b47c;border-radius:6px;background:#192433;color:#bdcadb;font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.activity-tests strong{display:block;font-size:15px;color:#f2d298;margin:2px 0}
+.activity-tests[data-result=passed]{border-left-color:#66d6ad}
+.activity-tests[data-result=passed] strong{color:#85e1bd}
+.activity-tests[data-result=failed]{border-left-color:#ff9288}
+.activity-tests[data-result=failed] strong{color:#ffaca4}
+.activity-tests details{padding:0!important;margin:7px 0 0!important;background:transparent!important;border:none!important}
+.activity-tests summary{cursor:pointer;color:#c1d6ef}
+.activity-tests ol{padding-left:22px;margin:6px 0 0}
+.activity-tests li+li{margin-top:6px}
 .activity-time{margin:-6px 0 12px;font-size:11px;color:#9facbf;font-variant-numeric:tabular-nums}
 .activity-now[data-stalled=true] .activity-dot{animation:none;background:#d2b47c}
 #activity-running{max-height:42vh;overflow:auto}

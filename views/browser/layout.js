@@ -611,6 +611,14 @@
       (cancelled?' · '+cancelled+' cancelled':'')+(skipped?' · '+skipped+' skipped':'')+(todo?' · '+todo+' todo':'')+
       (!passed&&!failed&&!cancelled?' · No pass or fail result':'');
   }
+  // Copy only validated counts. Never retain arbitrary fields from a runner.
+  function testSummary(report,elapsed){
+    const {runner,total,passed,failed,skipped,todo,cancelled=0}=report;
+    const score=total?passed+'/'+total+' passed':'No tests ran';
+    const detail=[failed+' failed',cancelled&&cancelled+' cancelled',skipped&&skipped+' skipped',
+      todo&&todo+' todo',Number.isSafeInteger(elapsed)&&elapsed>=0&&(elapsed/1000)+'s'].filter(Boolean).join(' · ');
+    return {runner,score,detail,allPassed:total>0&&total===passed};
+  }
   function processReceipt(item){
     if(item.tool!=='run_process'||!['succeeded','failed'].includes(item.state))return;
     const result=parseArguments(item.result_json);
@@ -630,6 +638,7 @@
     const signalled=result.termination==='exited'&&Number.isInteger(signal)&&signal>0&&signal<128&&
       result.exit_code===128+signal;
     return {termination:result.termination,signal:signalled?signal:undefined,reconciled,tests,testFailure:!!tests&&item.reported_tests.failed>0,
+      report:tests?testSummary(item.reported_tests,result.elapsed_ms):undefined,
       emptyTests:!!tests&&item.reported_tests.total===0,
       cancelledTests:!!tests&&item.reported_tests.cancelled>0,exit:validExit(result.exit_code)?result.exit_code:undefined,
       elapsed:Number.isSafeInteger(result.elapsed_ms)&&result.elapsed_ms>=0?result.elapsed_ms:undefined};
@@ -781,6 +790,7 @@
     const toolTime=command&&row.elapsed?row.elapsed+' total':'';
     const processTime=processMs===undefined?'':processMs+' ms process';
     const tests=command&&!conflict?receipt?.tests:'';
+    row.testResult=tests?receipt.report:undefined;
     if(command){
       row.duration.textContent=[exit,processTime||toolTime].filter(Boolean).join(' · ');
       if(tests){
@@ -848,6 +858,55 @@
     ['command','Drafting a command…'],['tool','Drafting a tool request…']
   ]);
   const activePhase=()=>['queued','running','paused'].includes(activityPhase);
+  const testPanel=make('section',undefined,'activity-tests');
+  const testHeading=make('div','Latest test result'),testScore=make('strong'),testDetail=make('div');
+  const testHistory=make('details'),testHistoryLabel=make('summary'),attempts=make('ol');
+  testPanel.hidden=true;
+  testPanel.setAttribute('aria-label','Test results');
+  testScore.setAttribute('role','status');
+  testHistory.append(testHistoryLabel,attempts);
+  testPanel.append(testHeading,testScore,testDetail,testHistory);
+  finished.before(testPanel);
+  let lastTestView='';
+  function syncTestResults(history){
+    // Completion sequence is independent of start order and receipt arrival.
+    const reports=[];
+    let editSequence=0;
+    for(const row of [...archive,...history]){
+      if(row.scope!==activityRun||!row.sequence)continue;
+      if(row.testResult)reports.push(row);
+      if((row.kind==='write'||row.kind==='delete')&&row.operationPhase==='succeeded')
+        editSequence=Math.max(editSequence,row.sequence);
+    }
+    reports.sort((a,b)=>a.sequence-b.sequence);
+    const latest=reports.pop();
+    testPanel.hidden=!latest;
+    if(!latest){
+      if(!lastTestView)return;
+      lastTestView='';
+      testHistory.open=false;
+      testScore.textContent=testDetail.textContent=testHistoryLabel.textContent='';
+      attempts.replaceChildren();
+      return;
+    }
+    const describe=row=>{
+      const {runner,score,detail,allPassed}=row.testResult;
+      const exit=row.receipt.exit;
+      const failed=row.receipt.testFailure||row.receipt.signal||exit>0||row.operationPhase==='failed';
+      const state=failed?'failed':allPassed&&exit===0&&row.state==='completed'?'passed':'partial';
+      return {state,title:runner+' · '+score,detail:detail+(exit?' · Exit '+exit:'')};
+    };
+    const current=describe(latest),prior=reports.map(describe),stale=editSequence>latest.sequence;
+    const key=JSON.stringify([current,prior,stale]);
+    if(lastTestView===key)return;
+    lastTestView=key;
+    testPanel.dataset.result=stale?'partial':current.state;
+    testScore.textContent=current.title;
+    testDetail.textContent=current.detail+(stale?' · Before latest edit':'');
+    testHistory.hidden=!prior.length;
+    testHistoryLabel.textContent='Earlier test results ('+prior.length+')';
+    attempts.replaceChildren(...prior.map(({title,detail})=>make('li',title+' · '+detail)));
+  }
   const syncActivity=()=>{
     if(settledRuns.has(activityRun))activityPhase=settledRuns.get(activityRun);
     syncOperationRows();
@@ -864,6 +923,7 @@
     byId('details-activity').dataset.live=String(busy||activityApprovals>0);activityEmpty.hidden=busy||!!activityStage||activityRows.size>0;finished.hidden=finishedList.children.length===0&&!archive.length;
     let finishedText='Finished · '+finishedList.children.length+(archive.length?' recent · '+archive.length+' earlier'+(earlierFailures?' ('+earlierFailures+' failed)':''):'');
     const history=[...activityRows.values()].filter(row=>row.state!=='running');
+    syncTestResults(history);
     // Parallel commands can finish in a different order than they started.
     // Use the same reconciled outcome as history, including late test receipts.
     let latest;
@@ -889,7 +949,7 @@
       ['too_few_matches','too_many_matches'].includes(row.evidence?.failure_code)).length;
     if(unmatched)finishedText+=' · '+unmatched+(unmatched===1?' edit':' edits')+' not applied (unexpected number of matches)';
     if(conflicts)finishedText+=' · '+conflicts+(conflicts===1?' file creation blocked':' file creations blocked')+' (already exists)';
-    if(failedTests)finishedText+=' · '+failedTests+(failedTests===1?' command':' commands')+' with failing tests';
+    if(failedTests&&testPanel.hidden)finishedText+=' · '+failedTests+(failedTests===1?' command':' commands')+' with failing tests';
     if(cancelledTests)finishedText+=' · '+cancelledTests+(cancelledTests===1?' command':' commands')+' with cancelled tests';
     if(emptyTests)finishedText+=' · '+emptyTests+(emptyTests===1?' command':' commands')+' with no tests run';
     if(failedChecks)finishedText+=' · '+failedChecks+' failed browser check'+(failedChecks===1?'':'s');
@@ -1126,7 +1186,7 @@
   };
   function saveEarlier(saved,row){
     if(saved.state==='failed')earlierFailures--;
-    Object.assign(saved,{state:row.card.dataset.state,phase:row.card.dataset.phase,
+    Object.assign(saved,{testResult:row.testResult,state:row.card.dataset.state,phase:row.card.dataset.phase,
       toolState:row.state,resource:row.resource,elapsed:row.elapsed,readRange:row.readRange,searchReport:row.searchReport,
       fixed:[...row.summary.querySelectorAll('small')].filter(el=>
         el!==row.duration&&el!==row.testLabel&&el!==row.checkLabel).map(el=>el.textContent),
@@ -1172,7 +1232,7 @@
       const entry=[...activityRows].find(([,row])=>row.card===card);
       if(!entry)return;
       const [key,row]=entry;
-      const saved={index:archive.length,scope:row.scope,name:row.name,kind:row.kind,boundId:row.boundId,folder:row.args.folder_id,
+      const saved={index:archive.length,sequence:row.sequence,scope:row.scope,name:row.name,kind:row.kind,boundId:row.boundId,folder:row.args.folder_id,
         action:row.args.action==='navigate'?'navigate':undefined};
       saveEarlier(saved,row);
       archive.push(saved);archivedKeys.set(key,saved);
@@ -1235,8 +1295,10 @@
         recoveryNote.textContent='Earlier attempt · '+recoveryNote.textContent;
     }
     if(replay&&kind.startsWith('run.')&&terminalPhase(kind.slice(4)))terminalSnapshot=undefined;
+    // Restored worker tools receive their operation identity after tool.started.
+    const workerClaim=kind==='worker.process.effect_claimed'||kind==='worker.remote.effect_claimed';
     if(late&&!kind.startsWith('operation.')&&kind!=='tool.completed'&&kind!=='tool.failed'&&
-       !(replay&&(kind==='tool.started'||(!child&&recoveryReasons.has(kind)))))return;
+       !(replay&&(kind==='tool.started'||workerClaim||(!child&&recoveryReasons.has(kind)))))return;
     // Stale model events cannot reset silence or replace the current phase.
     // Tool and operation receipts still reconcile independently by identity.
     if(!child&&!late&&(kind.startsWith('model.')||kind.startsWith('budget.model_call.')||
@@ -1307,7 +1369,7 @@
       awaitingSince=liveAttempt=formatAttempt=undefined;
       activityStage='';syncActivity();return;
     }
-    if(kind==='worker.process.effect_claimed'||kind==='worker.remote.effect_claimed'){
+    if(workerClaim){
       // The backend creates an operation after tool.started. Model call IDs
       // may repeat in later attempts, even inside the same run.
       if(![data.attempt_id,data.call_id,data.operation_id].every(v=>typeof v==='string'&&v))return;
@@ -1439,6 +1501,8 @@
       row.updated=row.started;
       row.observed=lastUpdate;
     }
+    if(!child&&event.run_id===activityRun&&kind!=='tool.started'&&Number.isSafeInteger(event.seq))
+      row.sequence=event.seq;
     if(!child&&event.run_id===activityRun&&kind!=='tool.started'&&row.kind==='command'&&
        row.boundId&&row.boundId===data.operation_id&&row.name===data.name&&Number.isSafeInteger(event.seq))
       row.commandSequence=event.seq;
