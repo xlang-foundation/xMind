@@ -2919,6 +2919,16 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
         {
             using cantorserve::detail::Exchange;
             auto fixture=config;
+            fixture.endpoint=base+"/intermediate-success";
+            auto intermediate=request;
+            intermediate.tools={{"read_file","read","{}"},{"run_process","run",R"({"properties":{"profile":{"enum":["cmake"]}}})"}};
+            intermediate.messages={{MessageRole::system,"Require command approval."},
+                {MessageRole::user,"Fix the parser and run the tests."},
+                {MessageRole::assistant,"",{{"configure","run_process",R"({"profile":"cmake","arguments":["-S",".","-B","build"]})"}}},
+                {MessageRole::tool,R"({"termination":"exited","exit_code":0})",{},"configure"}};
+            const auto continued=cantorserve::detail::exchange(fixture,intermediate,&secret,[](const ModelEvent&){},{},Exchange::text_followup);
+            require(continued.tool_calls.size()==1&&continued.tool_calls.front().name=="run_process",
+                    "Successful preparation prevented follow-up work");
             fixture.endpoint=base+"/compiled-suite";
             auto input=request;
             input.tools={{"read_file","read","{}"},{"run_command","run","{}"}};
