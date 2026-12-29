@@ -584,7 +584,24 @@ class BrowserController {
     }
     if(current())await this.poll();
   }
+  // A status check is observation only. Never queue it behind Send or
+  // refresh the conversation (which would replace the active stream).
+  async checkModelWait({run_id,attempt_id}){
+    const version=this.generation,session=this.session;
+    if(!run_id||!this.observing(run_id,version)||!this.busy()||
+       typeof attempt_id!=='string'||!/^[a-f0-9]{32}$/.test(attempt_id)||this.waitProbe)return;
+    this.waitProbe=true;
+    let confirmed=false;
+    try{
+      const run=await this.client.status(run_id);
+      confirmed=run.id===run_id&&run.session_id===session&&run.state==='running';
+    }catch{/* A missing observation must not interrupt the run. */}
+    finally{this.waitProbe=false;}
+    if(this.observing(run_id,version)&&this.session===session&&this.busy())
+      this.post({type:'model-wait-status',run_id,attempt_id,confirmed});
+  }
   handle(message){
+    if(message?.type==='check-model-wait')return this.checkModelWait(message);
     if(message?.type==='retry-model-list'){
       const owner=this.profileController,session=this.session;
       return owner?.retrySavedList(message.lookup,()=>{

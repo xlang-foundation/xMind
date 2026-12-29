@@ -9,6 +9,7 @@
 namespace agentflow {
 struct AgentWorkerModelOutcomeUnrecorded:std::runtime_error {using std::runtime_error::runtime_error;};
 // An owner has durably rejected a no-output Chat request and prepared a smaller one.
+struct AgentWorkerTimeoutRetry final:std::exception {};
 struct AgentWorkerEmptyRetry final:std::exception {};
 struct AgentWorkerChatInputRetry final:ProviderHttpError {
     AgentWorkerChatInputRetry():ProviderHttpError(400){code="context_length_exceeded";}

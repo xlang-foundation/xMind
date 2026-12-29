@@ -492,6 +492,7 @@
     ['receipt','The model supplied an unverified tool result. xMind ignored it.']
   ]);
   const recoveryReasons=new Map([
+    ['agent.model_timeout_retry','No response headers arrived. Retrying the model request once with the recorded tool results.'],
     ['agent.test_evidence_restored','Using the recorded CTest failure from this session. No test was rerun to retrieve it.'],
     ['agent.invalid_proposal','xMind skipped an invalid proposal.'],
     ['agent.incomplete_action_retry','Incomplete reply skipped. xMind retried without executing that reply.'],
@@ -515,6 +516,10 @@
   commandResult.setAttribute('role','status');
   commandResult.hidden=true;
   (modelClock||clockLine).after(commandResult);
+  let waitCheckAt,waitCheckedAt,waitConfirmed,waitLimit;
+  function resetWaitCheck(){
+    waitCheckAt=waitCheckedAt=waitConfirmed=waitLimit=undefined;
+  }
   let nextDocument=false,documentCall=false,formatAttempt,liveAttempt,finishedAttempt,modelSequence=0;
   // Match the shared model timer. A slightly early start can become
   // visible on the next tick without a replay or a new provider event.
@@ -545,6 +550,14 @@
     const silence=modelClock?.hasAttribute('data-provider-traffic')?'No reply update for ':'No update for ';
     if(waiting)parts.push((documentCall?'Awaiting complete reply for ':'Awaiting first output for ')+seconds(time-awaitingSince));
     else parts.push(stalled&&!commandActive?silence+seconds(quiet):'Last update '+seconds(quiet)+' ago');
+    if(waiting&&time-awaitingSince>=30000){
+      if(waitLimit)parts.push('Request limit '+seconds(waitLimit));
+      if(!waitCheckAt||time-waitCheckAt>=30000){
+        waitCheckAt=time;
+        window.xMindView?.postMessage({type:'check-model-wait',run_id:activityRun,attempt_id:liveAttempt});
+      }
+      if(waitCheckedAt)parts.push(waitConfirmed?'Backend confirmed run active '+seconds(time-waitCheckedAt)+' ago':'Run status unavailable');
+    }
     clockLine.textContent=parts.join(' · ');
     for(const row of active){
       if(row.operationPhase==='uncertain'){
@@ -967,7 +980,7 @@
     }
     monitorActivity(busy);
   };
-  const clearActivity=()=>{clearRecovery();monitorActivity(false);awaitingSince=formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();clearEarlier();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';};
+  const clearActivity=()=>{resetWaitCheck();clearRecovery();monitorActivity(false);awaitingSince=formatAttempt=liveAttempt=finishedAttempt=undefined;modelSequence=0;nextDocument=documentCall=false;requestNumber=fragments=0;activityRows.clear();clearEarlier();seenEvents.clear();operationStates.clear();earlyOperations.clear();settledRuns.clear();terminalSnapshot=streamNotice=undefined;pendingMcpOperations.clear();runningList.replaceChildren();finishedList.replaceChildren();finished.open=false;activityStage='';activityApprovals=0;activityPhase='Ready';};
   const parseArguments=value=>{try{return typeof value==='string'?JSON.parse(value):value&&typeof value==='object'?value:{};}catch{return {};}};
   const toolLabel=name=>({'find_program':'Program lookup','read_file':'Reading file','list_files':'Listing files','search_files':'Searching files','create_file':'Creating file','replace_file':'Updating file','patch_file':'Editing file','edit_file':'Editing file','run_process':'Command','delete_file':'Deleting file'}[name]||String(name||'Tool').replaceAll('_',' '));
   const cleanTarget=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').split(/[?#]/)[0].slice(0,4096):'';
@@ -1358,6 +1371,8 @@
     }
     if(!child&&kind==='agent.model_call_limits'&&formatAttempt&&formatAttempt===data.attempt_id){
       formatAttempt=undefined;
+      if(Number.isSafeInteger(data.deadline_ms)&&data.deadline_ms>0&&data.deadline_ms<=900000)
+        waitLimit=data.deadline_ms;
       if(data.response_format==='json'||data.response_format==='stream'){
         documentCall=data.response_format==='json';
         activityStage=documentCall?'Waiting for complete reply…':'Waiting for model…';syncActivity();
@@ -1406,7 +1421,7 @@
     if(!child && kind==='budget.model_call.started'){
       pendingActionReason=undefined;
       formatAttempt=typeof data.attempt_id==='string'&&/^[a-f0-9]{32}$/.test(data.attempt_id)?data.attempt_id:undefined;
-      liveAttempt=formatAttempt;finishedAttempt=undefined;
+      resetWaitCheck();liveAttempt=formatAttempt;finishedAttempt=undefined;
       awaitingSince=liveAttempt&&event.run_id===activityRun&&Number.isSafeInteger(data.at_ms)&&
         data.at_ms>0&&data.at_ms<=received+activityClockSkewMs&&(!backendStart||data.at_ms>=backendStart)?data.at_ms:undefined;
       documentCall=nextDocument;nextDocument=false;
@@ -1512,6 +1527,13 @@
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
+    if(message.type==='model-wait-status'){
+      if(waitCheckAt&&liveAttempt&&message.run_id===activityRun&&message.attempt_id===liveAttempt){
+        waitCheckedAt=Date.now();
+        waitConfirmed=message.confirmed===true;
+      }
+      return;
+    }
     if(message.type==='stream-state'&&message.run_id===activityRun){
       if(message.state==='live')streamNotice=undefined;
       else if(streamLabels.has(message.state))streamNotice=streamLabels.get(message.state);

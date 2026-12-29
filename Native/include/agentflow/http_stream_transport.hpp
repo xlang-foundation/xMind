@@ -72,6 +72,13 @@ struct HttpStreamRequest {
     // A model server can defer the initial HTTP response until inference.
     // Streaming body inactivity is still bounded separately.
     bool model_response=false;
+    bool valid_timeouts() const noexcept {
+        const auto maximum=std::chrono::minutes(model_response?15:10);
+        return deadline.count()>0 && deadline<=maximum && idle_timeout.count()>0 && idle_timeout<=maximum;
+    }
+    bool awaiting_model_output(std::size_t received) const noexcept {
+        return model_response && received==0;
+    }
 };
 // Platform transport, outside the core. HTTPS uses OS certificate verification;
 // unencrypted HTTP is accepted only for explicitly configured loopback endpoints.

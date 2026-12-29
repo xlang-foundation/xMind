@@ -196,7 +196,7 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
     const std::function<void(const McpHttpResponseHead&)>& on_head={},
     const std::function<void()>& on_sending={},const SecretBytes* form=nullptr) {
     if(!consume || input.url.empty() || input.url.size()>8192 || input.body.size()>8*1024*1024 ||
-        input.deadline.count()<=0 || input.deadline.count()>600000 || input.idle_timeout.count()<=0 || input.idle_timeout.count()>600000)
+        !input.valid_timeouts())
         throw std::invalid_argument("Invalid provider transport configuration");
     const auto formMode=kind==TransferKind::form_post;
     if(formMode && (!form || form->view().empty() || form->view().size()>65536 || !input.body.empty() || bearer || mcp || input.credential_header!=CredentialHeader::bearer || input.protocol!=ProviderHttpProtocol::generic))throw std::invalid_argument("Invalid native form transport configuration");
@@ -420,8 +420,9 @@ static void transfer(const HttpStreamRequest& input,const SecretBytes* bearer,
         if(cancel.stop_requested()) throw TransportCancelled("Provider request cancelled");
         state.prepare();checked(WinHttpQueryDataAvailable(request.value,nullptr),TransportTimeoutPhase::response_body);
         // WinHTTP may leave QueryDataAvailable pending after a partial body.
-        // Share one idle window across the query and read until bytes arrive.
-        const auto idle_deadline=Clock::now()+input.idle_timeout;
+        // A provider may send headers before inference. Start the shorter
+        // inactivity clock only after the first response bytes arrive.
+        const auto idle_deadline=input.awaiting_model_output(received)?deadline:Clock::now()+input.idle_timeout;
         const auto available=state.wait(WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE,deadline,cancel,input.first_output_expired,idle_deadline);if(!available) break;
         if(mcp && status==202)throw TransportError("MCP notification acknowledgement must have an empty body");
         state.prepare();checked(WinHttpReadData(request.value,buffer.data(),static_cast<DWORD>(std::min<std::size_t>(available,buffer.size())),nullptr),TransportTimeoutPhase::response_body);

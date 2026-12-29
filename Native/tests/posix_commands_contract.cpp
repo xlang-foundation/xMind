@@ -1522,9 +1522,11 @@ void command_replay_contract(){
     const watch::Json limits={{"deadline_ms",480000},{"idle_ms",60000},{"first_output_ms",300000},
                               {"remaining_ms",1799999},{"run_ms",1800000}};
     require(watch::public_call_limits(limits)==limits,"Lost long coding turn limits");
+    const watch::Json extended={{"deadline_ms",900000},{"idle_ms",60000},{"remaining_ms",2600000},{"run_ms",2700000}};
+    require(watch::public_call_limits(extended)==extended,"Lost extended model deadline");
     for(const auto key:{"deadline_ms","idle_ms","run_ms","remaining_ms"}){
         auto invalid=limits;
-        invalid[key]=std::string_view(key)=="run_ms"||std::string_view(key)=="remaining_ms"?1800001:600001;
+        invalid[key]=std::string_view(key)=="run_ms"||std::string_view(key)=="remaining_ms"?3600001:900001;
         require(watch::public_call_limits(invalid).empty(),"Oversized limit accepted");
     }
     const std::string kind="agent.command_repeat_skipped";

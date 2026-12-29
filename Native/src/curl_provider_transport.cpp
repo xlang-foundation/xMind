@@ -331,8 +331,7 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
               const std::function<void(std::string_view)>& consume, std::stop_token cancel,
               Transfer kind, std::size_t limit, const McpHttpPost* mcp=nullptr, const HeadCallback* head=nullptr) {
     if (!consume || request.body.size() > 8 * 1024 * 1024 || !limit ||
-        request.deadline.count() < 1 || request.deadline.count() > 600000 ||
-        request.idle_timeout.count() < 1 || request.idle_timeout.count() > 600000 ||
+        !request.valid_timeouts() ||
         request.remote_binding || !request.last_event_id.empty() || !request.a2a_version.empty() ||
         (request.protocol != ProviderHttpProtocol::generic && request.protocol != ProviderHttpProtocol::anthropic))
         throw std::invalid_argument("Invalid provider transport configuration");
@@ -400,7 +399,9 @@ void transfer(const HttpStreamRequest& request, const SecretBytes* credential,
         if (!running) break;
         const auto phase = response.headers_complete ? TransportTimeoutPhase::response_body : TransportTimeoutPhase::response_headers;
         const auto now = Clock::now();
-        if (now >= deadline || now - response.activity >= request.idle_timeout) {
+        const bool waiting = request.awaiting_model_output(response.received) &&
+            (!response.headers_complete || response.success());
+        if (now >= deadline || (!waiting && now - response.activity >= request.idle_timeout)) {
             if (!mcp && response.headers_complete && !response.success()) throw response.http_failure();
             throw TransportTimeout("Provider request timed out", {
                 now >= deadline ? TransportTimeoutSource::deadline : TransportTimeoutSource::native_operation, phase});

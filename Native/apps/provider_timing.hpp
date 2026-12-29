@@ -10,7 +10,7 @@ inline constexpr char cantorserve_chat_endpoint[]="https://serve.cantorai.com/v1
 // All server model routes share one per-request ceiling. The worker still
 // clips it to the remaining run budget and enforces the separate idle timeout.
 inline void apply_server_provider_timing(ChatProviderConfig& provider) {
-    provider.deadline=std::chrono::seconds(360);
+    provider.deadline=std::chrono::seconds(900);
 }
 
 inline std::chrono::milliseconds provider_call_budget(std::chrono::milliseconds configured,

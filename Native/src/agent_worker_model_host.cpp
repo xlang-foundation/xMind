@@ -226,6 +226,12 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 code=AgentWorkerModelFailure::provider_request_timeout;
                 if(error.details.source!=TransportTimeoutSource::unspecified&&error.details.phase!=TransportTimeoutPhase::unspecified)
                     timeout=error.details;
+                // Never replay a partial response, a tool, or a root-clipped call.
+                if(timeout && *independent_request_deadline && policy_.request_context &&
+                   timeout->phase==TransportTimeoutPhase::response_headers && !model_output_seen &&
+                   !request.canonical_window && !request.recovery_read && !selected.document_after_empty_stream &&
+                   deadline_-std::chrono::steady_clock::now()>=std::chrono::minutes(1))
+                    code=AgentWorkerModelFailure::recoverable_header_timeout;
             }
         }
         catch(const AgentWorkerAuthorityExpired&){code=AgentWorkerModelFailure::deadline;}
@@ -287,6 +293,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         bool rejected=false;
         try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details,availability).get().state=="rejected";}
         catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}
+        if(rejected&&code==AgentWorkerModelFailure::recoverable_header_timeout)throw AgentWorkerTimeoutRetry();
         if(rejected&&(code==AgentWorkerModelFailure::recoverable_empty_stream||
                      code==AgentWorkerModelFailure::recoverable_invalid_action)){
             invalid_action_pending_=code==AgentWorkerModelFailure::recoverable_invalid_action;

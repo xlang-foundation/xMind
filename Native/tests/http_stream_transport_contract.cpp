@@ -14,7 +14,7 @@ void require(bool value,const char* message) {if(!value) throw std::runtime_erro
 template<class Error,class Function> void rejects(Function action) {
     try {action();} catch(const Error&) {return;} throw std::runtime_error("Expected transport rejection did not occur");
 }
-void require_timeout(HttpStreamRequest request,const SecretBytes& secret,TransportTimeoutSource source,TransportTimeoutPhase phase) {
+void require_timeout(HttpStreamRequest request,const SecretBytes& secret,TransportTimeoutSource source,TransportTimeoutPhase phase,bool expect_body=false) {
     std::size_t header_count=0,request_id_count=0;
     bool received_body=false;
     request.observe_response=[&](int status,const std::string&,const std::string&) {
@@ -32,7 +32,7 @@ void require_timeout(HttpStreamRequest request,const SecretBytes& secret,Transpo
             throw std::runtime_error("The timeout must retain the actual transport wait phase and trigger");
         }
         require(header_count==(phase==TransportTimeoutPhase::response_body?1u:0u),"Only the body stall sends response headers");
-        require(request_id_count==0&&!received_body,"Timeout attribution must work without a request ID or response body");
+        require(request_id_count==0&&received_body==expect_body,"Unexpected body or request ID before timeout");
         return;
     }
     throw std::runtime_error("Expected transport timeout did not occur");
@@ -196,18 +196,29 @@ int main(int argc,char** argv) {
         {
             auto inference=request("/timeout-phase/inference");
             inference.idle_timeout=250ms;
-            inference.deadline=5s;
+            inference.deadline=900s;
+            require(!inference.valid_timeouts(),"Only inference can exceed the ordinary transport limit");
             inference.model_response=true;
             std::string response;
             post_event_stream(inference,&secret,[&](std::string_view bytes){response+=bytes;});
             require(response=="ready","Model response headers must have the full request deadline");
+            inference.url=base+"/timeout-phase/first-byte";
+            response.clear();
+            post_event_stream(inference,&secret,[&](std::string_view bytes){response+=bytes;});
+            require(response=="ready","Delayed first model bytes must not use the stream idle clock");
+            auto partial=request("/timeout-phase/partial");
+            partial.idle_timeout=500ms;
+            partial.model_response=true;
+            require_timeout(std::move(partial),secret,TransportTimeoutSource::native_operation,TransportTimeoutPhase::response_body,true);
+            inference.deadline=901s;
+            require(!inference.valid_timeouts(),"Model deadline must be bounded");
         }
         for(const auto& [path,phase]:{std::pair{"/timeout-phase/headers",TransportTimeoutPhase::response_headers},
                                      std::pair{"/timeout-phase/body",TransportTimeoutPhase::response_body}}) {
             auto absolute=request(path);absolute.deadline=2s;
             require_timeout(std::move(absolute),secret,TransportTimeoutSource::deadline,phase);
             auto idle=request(path);idle.idle_timeout=500ms;
-            idle.model_response=phase==TransportTimeoutPhase::response_body;
+            idle.model_response=false;
             require_timeout(std::move(idle),secret,TransportTimeoutSource::native_operation,phase);
         }
         {

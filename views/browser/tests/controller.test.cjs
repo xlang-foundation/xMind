@@ -1849,3 +1849,20 @@ test('browser dispatch review checks the observed action and requires a failed a
    assert.deepEqual(calls.at(-1),['op',message.note,'run']);
  }finally{view.dispose();}
 });
+
+test('model wait checks are read-only, single-flight and scoped to the selected run',async()=>{
+ const posted=[],calls=[];let finish;
+ const view=new BrowserController({status:id=>{calls.push(id);return new Promise(resolve=>{finish=resolve;});}},m=>posted.push(m));
+ view.session='session';view.runId='root';view.runs=[{id:'root',state:'running'}];
+ const check={type:'check-model-wait',run_id:'root',attempt_id:'a'.repeat(32)};
+ const first=view.handle(check);
+ await view.handle(check);
+ assert.deepEqual(calls,['root']);
+ finish({id:'root',session_id:'session',state:'running'});await first;
+ assert.deepEqual(posted,[{...check,type:'model-wait-status',confirmed:true}]);
+ const late=view.handle(check);
+ view.runId='other';
+ finish({id:'root',session_id:'session',state:'running'});await late;
+ assert.equal(posted.length,1);
+ view.dispose();
+});

@@ -808,7 +808,7 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         std::vector<std::string> joined_process_notes;
         std::unique_ptr<ContextManager> context_manager;
         if(settings_.context)context_manager=std::make_unique<ContextManager>(journal_,context_journal_,*model_gateway_,provider,*settings_.context,message);
-        bool chat_input_recovered=false;
+        bool chat_input_recovered=false,timeout_recovered=false;
         unsigned incomplete_replies=0;
         for(std::size_t turn=0;turn<settings_.max_turns;++turn) {
             cancelled(token);
@@ -895,6 +895,17 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                     visible_output|=event.kind!="model.text"||!draft_progress::known(event.json);
                 }
             },token);
+            }catch(const AgentWorkerTimeoutRetry&){
+                // Only the model dispatch is repeated. The owner has already
+                // retired its reservation. Keep the exact tool results in place.
+                if(timeout_recovered||durable_output||!read_workspace_||!budget||!reservation)
+                    throw Conflict("Invalid model timeout recovery");
+                attempt_finished=true;
+                cancelled(token);
+                request=prepare_workspace_window();
+                reservation=budget->reserve(id,ModelCallRole::parent,token);
+                timeout_recovered=true;
+                continue;
             }catch(const AgentWorkerEmptyRetry&){
                 if(empty_recovered||visible_output||!read_workspace_||!budget||!reservation)
                     throw Conflict("Empty response recovery has no owned attempt");

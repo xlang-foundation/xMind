@@ -758,6 +758,21 @@ test('Activity separates connection from first token and restores the backend st
     assert.equal(phase(),label);
     assert.doesNotMatch(doc.querySelector('.live-activity').textContent,/SECRET/);
   }
+  const probes=[];win.xMindView={postMessage:m=>probes.push(m)};
+  emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now-30000});
+  emit(sequence++,'agent.model_call_limits',{attempt_id,response_format:'stream',deadline_ms:900000});
+  tick();tick();
+  assert.equal(probes.length,1);
+  assert.equal(probes[0].type,'check-model-wait');
+  assert.match(clock(),/Request limit 900s/);
+  send({type:'model-wait-status',run_id:'other',attempt_id,confirmed:true});tick();
+  assert.doesNotMatch(clock(),/confirmed/);
+  send({type:'model-wait-status',run_id:'current',attempt_id,confirmed:true});tick();
+  assert.match(clock(),/Backend confirmed run active/);
+  now+=30000;tick();assert.equal(probes.length,2);
+  emit(sequence++,'budget.model_call.finished',{attempt_id});
+  emit(sequence++,'agent.model_timeout_retry',{rejected_attempt:attempt_id});
+  assert.match(doc.querySelector('.live-activity').textContent,/Retrying the model request once/);
   // A replayed retry retains its own clock, including across fresh headers.
   emit(sequence++,'budget.model_call.started',{attempt_id,at_ms:now-26000});
   emit(sequence++,'agent.model_call_limits',{attempt_id,response_format:'json'});

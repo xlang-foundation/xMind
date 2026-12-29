@@ -87,9 +87,9 @@ void coding_workflow_contract(){
     require(full.find("Follow next_offset")!=std::string::npos,"Retain document paging guidance");
 #ifdef _WIN32
     require(full.find("Respect no-popup requirements")!=std::string::npos,"Retain Windows process guidance");
-    constexpr auto expected="e22ee8e457d1bc2900d211aa0cd9af34a27cd3585f38dacd70be1e7ba445573b";
+    constexpr auto expected="288d673e8c0cdf61d0dfbc966be6e283a3eac2d93e5d316fdf49aa8a06313c3c";
 #else
-    constexpr auto expected="8130aa9b9ebcf9429c377fce4785eb15345440f5860d41ddf30525e043419ba8";
+    constexpr auto expected="f13d2b7ed10fd89ca673c2266bc051734957bbfcf43c919f5adbcf6bc13b98db";
 #endif
     require(context_digest(full)==expected,"Full workflow must preserve its platform-specific UTF-8 bytes");
 }
@@ -478,6 +478,17 @@ public:
     ModelCompletion complete(const ChatProviderConfig& config,const ModelRequest& request,
         ChatCompletionStream::Sink sink,std::stop_token)override{
         const auto turn=++calls;
+        if(mode.starts_with("header-")){
+            if(mode=="header-after"&&turn==1)
+                return {"","","tool_calls","{}",{{"timeout-write","create_file",R"({"path":"timeout.txt","content":"once"})"}},"[]"};
+            if(mode=="header-after"){
+                require(request.messages.back().role==MessageRole::tool&&request.messages.back().tool_call_id=="timeout-write",
+                        "Timeout retry lost the completed command");
+                if(turn==3)return {"Finished.","","stop","{}",{},"[]"};
+            }
+            if(mode=="header-partial")sink({"model.text",R"({"text":"partial"})"});
+            throw TransportTimeout("Header timeout",{TransportTimeoutSource::deadline,TransportTimeoutPhase::response_headers});
+        }
         if(mode=="cap"){
             require(config.document_after_empty_stream==(turn%2==0),"A new step must start in normal mode");
             if(turn%2==0)return {"","","tool_calls","{}",{{"inspect-"+std::to_string(turn),"list_files",
@@ -548,9 +559,13 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     // Inject the gateway, never contact the public endpoint.
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
-    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","invalid-partial","proposal","proposal-partial"}){
+    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","invalid-partial","proposal","proposal-partial","header-after","header-twice","header-partial"}){
         if(mode=="cap")for(int turn:{2,4,6})
             std::filesystem::create_directories(std::filesystem::u8path(*settings.workspace)/("step-"+std::to_string(turn)));
+        if(mode.starts_with("header-")){
+            settings.run_timeout=180s;
+            settings.provider.deadline=90s;
+        }
         const auto root="empty-"+mode,session=root+"-session";
         const auto gateway=std::make_shared<EmptyReplyProvider>(mode);
         store.create_session(session,"Empty model reply").get();
@@ -561,12 +576,29 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
         const auto until=std::chrono::steady_clock::now()+10s;
         while(!service.idle()&&std::chrono::steady_clock::now()<until){
             for(const auto& op:store.operations(root).get())if(op.state==OperationState::awaiting_approval){
-                require((mode=="after"||mode=="progress")&&op.spec.tool=="create_file","Unexpected operation");
+                require((mode=="after"||mode=="progress"||mode=="header-after")&&op.spec.tool=="create_file","Unexpected operation");
                 store.decide_operation(op.id,OperationDecision::allow,"fixture-controller").get();
             }
             std::this_thread::sleep_for(5ms);
         }
         const auto events=store.events(root).get();
+        if(mode.starts_with("header-")){
+            const bool after=mode=="header-after",partial=mode=="header-partial";
+            const int calls=after?3:partial?1:2;
+            if(gateway->calls!=calls||store.run(root).get().state!=(after?RunState::completed:RunState::failed)){
+                std::cerr<<mode<<" calls "<<gateway->calls<<" reserved "<<store.root_budget(root).get().model_calls_reserved<<std::endl;
+                for(const auto& e:events)std::cerr<<e.kind<<" ";
+            }
+            require(service.idle()&&service.healthy()&&gateway->calls==calls&&
+                store.root_budget(root).get().model_calls_reserved==calls&&
+                store.run(root).get().state==(after?RunState::completed:RunState::failed),"Incorrect model timeout recovery");
+            require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_timeout_retry";})==(partial?0:1),
+                "Retry requires a single silent model timeout");
+            const auto operations=store.operations(root).get();
+            require(after?(operations.size()==1&&operations.front().state==OperationState::succeeded):operations.empty(),
+                "A model timeout must never replay completed tools");
+            continue;
+        }
         const auto expected=mode=="cap"?7:mode=="progress"?4:mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
         const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="proposal";
         if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){

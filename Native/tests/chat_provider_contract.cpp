@@ -1255,7 +1255,7 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
         {
             ChatProviderConfig slow{cantorserve_chat_endpoint,"model"};
             apply_server_provider_timing(slow);
-            require(slow.deadline==360s && slow.idle_timeout==60s,"CantorServe call or idle limit changed");
+            require(slow.deadline==900s && slow.idle_timeout==60s,"CantorServe call or idle limit changed");
             const auto now=std::chrono::steady_clock::now();
             require(provider_call_budget(slow.deadline,now+180s,now)==180s,"Call exceeded remaining run budget");
             for(auto wire:{ProviderWire::chat_completions,ProviderWire::responses,
@@ -1263,8 +1263,8 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
                 ChatProviderConfig other{"https://example.org/v1/chat","model"};
                 other.wire=wire;
                 apply_server_provider_timing(other);
-                require(other.deadline==360s && other.idle_timeout==60s,"Server provider timing differs by route");
-                require(provider_call_budget(other.deadline,now+600s,now)==360s,"Call exceeded provider deadline");
+                require(other.deadline==900s && other.idle_timeout==60s,"Server provider timing differs by route");
+                require(provider_call_budget(other.deadline,now+1200s,now)==900s,"Call exceeded provider deadline");
             }
         }
         {
