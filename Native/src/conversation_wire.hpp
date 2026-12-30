@@ -84,18 +84,22 @@ inline Json compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
             if(!rows.is_array() || rows.empty())continue;
             const auto original=rows;
             if(recent.is_null()){
-                Json destinations=Json::array();
+                // Link verification is independent of relevance. Reference
+                // the row without copying page prose into assistant history.
+                Json candidates=Json::array();
                 std::size_t budget=2048;
                 for(const auto& row:original){
                     if(!row.is_object() || row.value("urlStatus","")!="observed")continue;
                     const auto& url=row.at("url").get_ref<const std::string&>();
                     if(!url.starts_with("https://"))continue;
-                    const auto bytes=Json(url).dump().size()+1;
+                    if(!row.contains("index") || !row.at("index").is_number_unsigned())continue;
+                    Json candidate={{"historicalIndex",row.at("index")},{"url",url}};
+                    const auto bytes=candidate.dump().size()+1;
                     if(bytes>budget)break;
-                    destinations.push_back(url);
+                    candidates.push_back(std::move(candidate));
                     budget-=bytes;
                 }
-                recent=Json{{"toolCall",m.tool_call_id},{"observedLinks",std::move(destinations)}};
+                recent=Json{{"toolCall",m.tool_call_id},{"candidatesForReview",std::move(candidates)}};
             }
             Json indices=Json::array();
             for(auto& row:rows){

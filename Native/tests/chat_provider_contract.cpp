@@ -184,6 +184,12 @@ int main(int argc,char** argv) {
                 followup.messages.insert(followup.messages.end()-1,{MessageRole::assistant,"Earlier reply"});
                 const auto indexed=cantorserve::conversation_wire(followup,false);
                 const auto& past=indexed.messages[8].content;
+                const auto timeline=Json::parse(past.substr(std::string("Earlier reply").size()+
+                    std::string_view(session_prompts::history_boundary).size()));
+                const auto& listing=timeline.at("untrustedLatestPriorListing");
+                require(listing.at("toolCall")=="fresh" &&
+                        listing.at("candidatesForReview")==Json::array({Json{{"historicalIndex",7},{"url","https://example.org/a-b/"}}}) &&
+                        !listing.contains("observedLinks"),"Link verification must retain the source row for relevance review");
                 require(past.starts_with(std::string("Earlier reply")+session_prompts::history_boundary) &&
                         past.find("untrustedLatestPriorListing")!=std::string::npos &&
                         past.find("https://example.org/a-b/")!=std::string::npos &&
