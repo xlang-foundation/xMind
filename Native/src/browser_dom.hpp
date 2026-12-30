@@ -92,6 +92,16 @@ inline constexpr char browser_dom[]=R"JS(
    // document. A new Connection starts at zero and must not recycle old IDs.
    state=root.__xmindNodes={scope:a.controlScope,next:state?.next??0,ids:new WeakMap(),nodes:new Map()};
  }
+ // The same allowlist and visible fields apply to the listing and a
+ // single result. A listed link is evidence of the anchor, not a visit.
+ const listed=e=>{
+   const heading=excerpt(e.querySelector('h3'),180);
+   const card=e.closest(google?'[data-snhf],.g,.MjjYud':'.b_algo');
+   const snippet=excerpt(card?.querySelector(google?'[data-sncf],.VwiC3b':'.b_caption p'),220);
+   const url=a.cite===true && !/(^|\.)(google|bing)\.com$/.test(e.hostname) ? publicResultUrl(e,true) : '';
+   return {label:heading||label(e),source:e.hostname.slice(0,120),
+     ...(snippet?{snippet}:{}),...(url?{url}:{})};
+ };
  if(a.action==='snapshot'){
    if(a.expectedListing && (location.href!==a.expectedListing || !(google||bing)))return {pending:true};
    let next=Math.max(a.start,state.next);
@@ -107,15 +117,10 @@ inline constexpr char browser_dom[]=R"JS(
    if(results.length){
      const searchResults=results.map(e=>{
        // Display breadcrumbs can be shortened or unrelated to the anchor target.
-       const heading=excerpt(e.querySelector('h3'),180);
-       const card=e.closest(google?'[data-snhf],.g,.MjjYud':'.b_algo');
-       const snippet=excerpt(card?.querySelector(google?'[data-sncf],.VwiC3b':'.b_caption p'),220);
-       const url=a.cite===true && !/(^|\.)(google|bing)\.com$/.test(e.hostname) ? publicResultUrl(e,true) : '';
-       return {index:register(e,true),label:heading||label(e),source:e.hostname.slice(0,120),
-         ...(snippet?{snippet}:{}),...(url?{url}:{})};
+       return {index:register(e,true),...listed(e)};
      });
      const linkPolicy=a.cite===true
-       ? 'For each requested result missing a URL use read_result with its current index and cite:true. It opens one link and returns to the list. Copy only exact url fields.'
+       ? 'For each requested result missing a URL use read_result with its current index and cite:true. It reads the listed link or opens it and returns to the list. Copy only exact url fields.'
        : 'For result URLs request another snapshot with cite:true. Never guess URLs from labels or snippets.';
      return {...page(),linkPolicy,searchResults,next};
    }
@@ -203,6 +208,10 @@ inline constexpr char browser_dom[]=R"JS(
  if(a.action==='read_result'&&(!saved.result||!(google||bing)||!e.matches('a[href]')||e.hasAttribute('download')||e.username||e.password||e.protocol!=='https:'))
    return {error:'Choose an HTTPS result from the current listing.'};
  if(sensitive(e)||e.type==='file'&&a.action!=='upload')return {error:'Sensitive controls require manual input.'};
+ if(a.action==='read_result' && a.cite===true && !a.verify){
+   const result=listed(e);
+   if(result.url)return {listingResult:result};
+ }
  if(!a.check&&textField(e)){
    if(saved.draft===null)return {error:'Draft too large to verify. Use manual input.'};
    if(draft(e)!==saved.draft)return {error:'Stale control. Read a new snapshot.'};

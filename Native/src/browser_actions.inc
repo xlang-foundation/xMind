@@ -439,6 +439,8 @@ static Json operate(Connection &c, const Json &args) {
     if (listing.at("url")!=url) return problem("Search page changed. Read a new snapshot.");
   }
   auto point = b.dom(input);
+  if (op=="read_result" && point.contains("listingResult"))
+    return {{"source","listing"},{"visited",false},{"result",point.at("listingResult")}};
   if (point.contains("dispatched")) return point;
   if (point.contains("error") || op == "upload" || op == "select")
     return point;

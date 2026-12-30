@@ -13,7 +13,7 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
   const anchors=[target,...omitted.slice(i,i+9)].map(href=>{
     const {protocol,hostname,pathname}=new URL(href);
     return {...visible('Article docs.example.org/gallery/a-long…'),href,protocol,hostname,pathname,
-      matches:()=>false,getAttribute:()=>null,closest:()=>({querySelector:()=>visible('Visible snippet')}),
+      matches:s=>s==='a[href]',hasAttribute:()=>false,getAttribute:()=>null,closest:()=>({querySelector:()=>visible('Visible snippet')}),
       querySelector:selector=>selector==='h3'&&google?visible('Article'):null};
   });
   const read=runInNewContext(dom,{location:new URL('https://'+host+'/search'),
@@ -30,6 +30,13 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
   if(google)assert.equal(cited.searchResults[0].label,'Article');
   assert.ok(cited.searchResults.slice(1).every(item=>!('url' in item)));
   assert.equal(cited.citation,undefined);
+  const one={action:'read_result',index:cited.searchResults[0].index,cite:true,controlScope:'test'};
+  const direct=read(one).listingResult;
+  assert.equal(direct.url,target);
+  assert.equal(direct.snippet,'Visible snippet');
+  anchors[0].href='https://docs.example.org/changed';
+  assert.equal(read(one).stale,true);
+  anchors[0].href=target;
   assert.ok(read(args).searchResults.every(item=>!('url' in item)));
 }
 console.log('Search result link checks passed');
