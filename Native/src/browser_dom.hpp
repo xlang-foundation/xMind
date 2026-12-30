@@ -59,6 +59,16 @@ inline constexpr char browser_dom[]=R"JS(
    getComputedStyle(o).display!=='none'&&getComputedStyle(o).visibility==='visible');
  const bing=/(^|\.)bing\.com$/.test(location.hostname)&&location.pathname==='/search';
  const google=/^(www\.)?google\.com$/.test(location.hostname)&&location.pathname==='/search';
+ // Listing targets are observations, never proof of a visited destination.
+ // Keep opaque identifiers private. A long lowercase article slug may consist
+ // of several short words separated by hyphens. Only listings allow these.
+ const publicResultUrl=(e,listing=false)=>typeof e.href==='string'&&e.href.length<=512&&
+   /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}\/[A-Za-z0-9_./~-]*$/.test(e.href)&&
+   !/\.(local|internal|localhost|test|invalid)$/.test(e.hostname)&&
+   !/(?:token|secret|password|session)/i.test(e.pathname) &&
+   !e.pathname.split('/').some(part=>/[a-z0-9_-]{40,}/i.test(part)&&
+     !(listing&&/^[a-z]{1,16}(?:-[a-z]{1,16}){3,}$/.test(part))) &&
+   !e.pathname.includes('...') ? e.href : '';
  const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:excerpt(firstVisible('h1'),200)});
  if(a.action==='scroll'){
    const from=window.scrollY;
@@ -85,8 +95,19 @@ inline constexpr char browser_dom[]=R"JS(
    const results=(google?Array.from(document.querySelectorAll('#search a[href]')).filter(e=>e.querySelector('h3')):bing?Array.from(document.querySelectorAll('#b_results .b_algo h2 a[href]')):[])
     .filter(e=>shown(e)&&/^https?:$/i.test(e.protocol)).slice(0,10);
    if(results.length){
-     const searchResults=results.map(e=>({index:register(e),label:label(e),source:(excerpt(e.closest('.b_algo')?.querySelector('cite'),120)||e.hostname).slice(0,120)}));
-     return {...page(),searchResults,next};
+     const searchResults=results.map(e=>{
+       // Display breadcrumbs can be shortened or unrelated to the anchor target.
+       const heading=excerpt(e.querySelector('h3'),180);
+       const card=e.closest(google?'[data-snhf],.g,.MjjYud':'.b_algo');
+       const snippet=excerpt(card?.querySelector(google?'[data-sncf],.VwiC3b':'.b_caption p'),220);
+       const url=a.cite===true && !/(^|\.)(google|bing)\.com$/.test(e.hostname) ? publicResultUrl(e,true) : '';
+       return {index:register(e),label:heading||label(e),source:e.hostname.slice(0,120),
+         ...(snippet?{snippet}:{}),...(url?{url}:{})};
+     });
+     const linkPolicy=a.cite===true
+       ? 'Only copy exact url fields. Report missing URLs as unavailable. These links are unvisited.'
+       : 'For result URLs request another snapshot with cite:true. Never guess URLs from labels or snippets.';
+     return {...page(),linkPolicy,searchResults,next};
    }
    const controls=[],frames=[],extra=[];
    function scan(scope,depth){
@@ -271,10 +292,7 @@ inline constexpr char browser_dom[]=R"JS(
  if(search&&a.action==='click'&&a.verify)e.target='_self';
  // Keep the candidate internal. Never use redirect, query, fragment,
  // credential, local or non-standard-port URLs as source citations.
- const citationCandidate=search&&a.action==='click'&&e.href.length<=512&&
-   /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}\/[A-Za-z0-9_./~-]*$/.test(e.href)&&
-   !/\.(local|internal|localhost|test|invalid)$/.test(e.hostname)&&
-   !/(?:token|secret|password|session|[a-z0-9_-]{40,})/i.test(e.pathname) ? e.href : '';
+ const citationCandidate=search&&a.action==='click' ? publicResultUrl(e) : '';
  return {x,y,search,label:saved.label,citationCandidate};
 })
 )JS";
