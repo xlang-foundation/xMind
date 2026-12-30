@@ -1,5 +1,7 @@
 # Multi-turn goal retention tests
 
+See the [Edge and CantorServe results](evidence/multiturn-edge-cantorserve.md) for per-build coverage, limitations and observed timings.
+
 Run in the external Edge xMind UI using a new CantorAI2027 session for each scenario, Full access and GPT-OSS-120B through CantorServe. Send one message at a time after the preceding response completes. Keep failures and record run IDs. These cases are test inputs only. Never include them in agent prompts or routing code.
 
 ## Shared blank browser tab
