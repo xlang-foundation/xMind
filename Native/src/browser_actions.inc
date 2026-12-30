@@ -514,8 +514,14 @@ static Json operate(Connection &c, const Json &args) {
       check_challenge_url(landed);
       if (!web(landed) || landed==url ||
           std::regex_search(landed,std::regex(R"(^https?://([a-zA-Z0-9-]+\.)*(bing|google)\.com[:/])"))) continue;
-      check_challenge(c);
-      auto page=b.dom({{"action","result_page"},{"expected",landed}});
+      Json page;
+      try {
+        check_challenge(c);
+        page=b.dom({{"action","result_page"},{"expected",landed}});
+      } catch (const BrowserDocumentChanged &) {
+        // Recheck history and the challenge guard, never repeat the click.
+        continue;
+      }
       if (page.value("pending",false)) continue;
       Json result={{"opened",point.at("label")},{"result",page},{"returned",false}};
       auto now=b.call("Page.getNavigationHistory");
@@ -528,8 +534,14 @@ static Json operate(Connection &c, const Json &args) {
         auto back=b.call("Page.getNavigationHistory");
         const auto& entry=back.at("entries").at(back.at("currentIndex").get<size_t>());
         if (entry.at("id")!=listing.at("id") || entry.at("url")!=url) continue;
-        check_challenge(c);
-        auto refreshed=b.dom({{"action","snapshot"},{"start",c.next},{"cite",true},{"expectedListing",url}});
+        Json refreshed;
+        try {
+          check_challenge(c);
+          refreshed=b.dom({{"action","snapshot"},{"start",c.next},{"cite",true},{"expectedListing",url}});
+        } catch (const BrowserDocumentChanged &) {
+          // Preserve the verified destination if the listing is still loading.
+          continue;
+        }
         if (!refreshed.contains("searchResults")) continue;
         c.next=refreshed.at("next").get<int>();
         result["returned"]=true;

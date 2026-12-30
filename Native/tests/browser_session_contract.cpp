@@ -15,6 +15,8 @@ int main() {
   const int port = server.bind_to_any_port("127.0.0.1");
   check(port >= 1024);
   std::atomic_int closed = 0, navigated = 0;
+  std::atomic_bool reading=false;
+  std::atomic_int clicks=0, backs=0, transient=0;
   std::atomic_bool search_test=false;
   std::atomic_bool remote = true;
   std::atomic_bool replaced = false;
@@ -81,6 +83,36 @@ int main() {
             current["loaderId"]=navigated==1?"old":navigated==2?"replacement":"third";
             if(navigated>1)current["url"]="https://www.google.com/search?q=example%20query&sei=test";
             if(navigated==4)current["url"]="https://www.google.com/sorry/index?q=PRIVATE";
+          }
+          if (reading) {
+            if (method=="Input.dispatchMouseEvent" && request.at("params").at("type")=="mouseReleased") {
+              ++clicks;
+              transient=1;
+            }
+            if (method=="Page.navigateToHistoryEntry") {
+              ++backs;
+              transient=2;
+            }
+            if (method=="Page.getNavigationHistory")
+              reply={{"currentIndex",clicks>backs?1:0},{"entries",Json::array({
+                Json{{"id",20},{"url","https://example.org/"}},
+                Json{{"id",21},{"url","https://docs.example.org/guide/"}}})}};
+            if (method=="Page.createIsolatedWorld" && transient.exchange(0)) {
+              socket.send(Json{{"id",request.at("id")},{"sessionId","test-session"},
+                  {"error",{{"code",-32000},{"message","No frame with given id found"}}}}.dump());
+              continue;
+            }
+            if (method=="Runtime.evaluate") {
+              const auto expr=request.at("params").value("expression","");
+              if (expr.find("form#captcha-form")==std::string::npos && expr.find("controlScope")!=std::string::npos) {
+                auto &value=reply["result"]["value"];
+                if (expr.find(R"("action":"result_page")")!=std::string::npos)
+                  value={{"url","https://docs.example.org/guide/"}};
+                else if (expr.find(R"("action":"snapshot")")!=std::string::npos)
+                  value={{"next",4},{"searchResults",Json::array({Json{{"index",3}}})}};
+                else value={{"x",25},{"y",40},{"label","Documentation"}};
+              }
+            }
           }
           if (method == "Browser.close")
             ++closed;
@@ -151,6 +183,12 @@ int main() {
     auto nav = Json{{"action", "navigate"}, {"url", "https://example.org/"}};
     auto messages = browser_action(binding, {{"action", "console"}}).at("messages");
     check(messages == Json::array({Json{{"level", "error"}, {"arguments", 1}}}));
+    reading=true;
+    const auto observed=browser_action(binding,{{"action","read_result"},{"index",2},{"cite",true}});
+    check(clicks==1 && backs==1 && observed.at("returned")==true &&
+          observed.at("result").at("url")=="https://docs.example.org/guide/" &&
+          observed.at("searchResults").at(0).at("index")==3);
+    reading=false;
     check(browser_action(binding, nav).at("navigation") == "started");
     select["binding"] = binding;
     auto next = browser_settings(select);

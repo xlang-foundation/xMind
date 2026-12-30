@@ -1,5 +1,10 @@
 // One CDP connection per shared tab. The session gate serializes requests.
 // Only bounded diagnostics are retained, never bodies, cookies or headers.
+// A frame or its isolated world may disappear between a history read and
+// evaluation. Only callers doing read-only observations may retry this.
+struct BrowserDocumentChanged : std::runtime_error {
+  BrowserDocumentChanged() : std::runtime_error("Browser document changed.") {}
+};
 struct Cdp {
   Socket socket;
   int seq = 0;
@@ -78,6 +83,10 @@ struct Cdp {
       if (reply.value("id", -1) != seq ||
           reply.value("sessionId", "") != request.value("sessionId", ""))
         continue;
+      if (reply.contains("error") &&
+          (method=="Page.createIsolatedWorld" || method=="Runtime.evaluate") &&
+          reply.at("error").value("code",0)==-32000)
+        throw BrowserDocumentChanged{};
       require(!reply.contains("error"),
               "Browser rejected the action or the tab was closed.");
       return reply.at("result");
@@ -89,8 +98,9 @@ struct Cdp {
     if (context)
       args["contextId"] = context;
     auto response = call("Runtime.evaluate", args);
-    require(!response.contains("exceptionDetails"),
-            "Page changed. Refresh the snapshot.");
+    if (response.contains("exceptionDetails") ||
+        (context && !response.at("result").contains("value")))
+      throw BrowserDocumentChanged{};
     return response.at("result").at("value");
   }
   Json dom(const Json &input) {
