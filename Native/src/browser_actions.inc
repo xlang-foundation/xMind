@@ -21,6 +21,8 @@ bool valid_browser_action(const Json &a) {
   };
   if (op == "snapshot" && a.contains("cite"))
     return a.size()==2 && a.at("cite")==true;
+  if (op == "search" && a.contains("cite"))
+    return a.size()==3 && a.at("cite")==true && str("text",512);
   if (op == "navigate")
     return a.size() == 2 && str("url", 2048) &&
            web(a.at("url").get<std::string>());
@@ -368,6 +370,10 @@ static Json operate(Connection &c, const Json &args, bool &observing) {
       }
       if (!committed)return problem("Navigation could not be confirmed.");
     }
+    // Navigation does not attest to any links. Keep the cited observation
+    // as a separate, independently authorized action.
+    if(op=="search" && args.value("cite",false))
+      return {{"navigation","started"},{"next","snapshot"},{"nextArguments",{{"action","snapshot"},{"cite",true}}}};
     return {{"navigation", "started"}, {"next", "snapshot"}};
   }
   if (op == "reload" || op == "back" || op == "forward") {

@@ -313,7 +313,12 @@ int main() {
     check(late.get().empty() && live_browser_binding("one") == renewed);
     // Search providers can replace the initial loader before CDP polls it.
     search_test=true;
-    const auto search=browser_action(renewed,{{"action","search"},{"text","example query"}});
+    const Json cited={{"action","search"},{"text","example query"},{"cite",true}};
+    check(valid_browser_action(cited));
+    check(!valid_browser_action({{"action","search"},{"text","example query"},{"cite","true"}}));
+    check(!valid_browser_action({{"action","search"},{"text","example query"},{"cite",true},{"index",1}}));
+    const auto search=browser_action(renewed,cited);
+    check(search.at("nextArguments")==Json{{"action","snapshot"},{"cite",true}} && !search.contains("searchResults"));
     const auto mismatch=browser_action(renewed,{{"action","search"},{"text","other query"}});
     const auto challenge=browser_action(renewed,{{"action","search"},{"text","example query"}});
     const bool released=browser_binding("one").empty();
