@@ -1240,7 +1240,8 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
             mixed.tools={{"read_file","read","{}"},{alias,"browser_use: Operate the connected browser.","{}"}};
             const auto wire=cantorserve::text_actions(mixed);
             const std::string proposal=R"(ACTION {"tool":"browser_use","arguments":{"action":"snapshot"}})";
-            require(wire.messages.back().content.find(proposal)!=std::string::npos &&
+            require(wire.messages.back().content==mixed.messages.back().content &&
+                wire.messages.front().content.find(proposal)!=std::string::npos &&
                 wire.messages.front().content.find(alias)==std::string::npos,"Missing shared browser example");
             ModelCompletion result{proposal,"","stop"};
             cantorserve::decode_action(result,mixed,"call");
