@@ -120,6 +120,8 @@ int main(int argc,char** argv) {
                     wire.messages[3].content.find(R"("evidence_scope":"prior_turn")")!=std::string::npos &&
                     wire.messages[1].role==MessageRole::user && r.messages[1].content=="Compare two releases and include both links." &&
                     wire.messages.back().content==input &&
+                    wire.messages[4].content==std::string("Prior answer")+session_prompts::history_boundary &&
+                    r.messages[4].content=="Prior answer" &&
                     wire.messages.back().role==MessageRole::user && r.messages.back().content==input &&
                     r.messages.front().content=="Trusted instructions",
                     "Wording changed tool choices, context or authority");

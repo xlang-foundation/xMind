@@ -115,6 +115,13 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         auto boundary=wire.messages.size();
         while(boundary && wire.messages[boundary-1].role!=MessageRole::user)--boundary;
         compact_prior_listings(wire,boundary,alias);
+        // Text actions flatten tool receipts into user messages. Delimit the
+        // archived reply on this wire only, before encoding those receipts.
+        if(boundary>=3 && wire.messages[boundary-2].role==MessageRole::assistant &&
+           wire.messages[boundary-2].tool_calls.empty() &&
+           std::any_of(wire.messages.begin(),wire.messages.begin()+boundary-2,
+                       [](const auto& m){return m.role==MessageRole::user;}))
+            wire.messages[boundary-2].content+=session_prompts::history_boundary;
         for(std::size_t i=0;i<wire.messages.size();++i){
             auto& message=wire.messages[i];
             if(message.role==MessageRole::tool){
