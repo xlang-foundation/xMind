@@ -1,0 +1,36 @@
+#pragma once
+namespace agentflow::session_prompts {
+inline constexpr char adjacent_requests[] = R"XMIND(
+@xm_adjacent_requests@)XMIND";
+inline constexpr char advance[] = R"XMIND(@xm_advance@)XMIND";
+inline constexpr char archived_inspections[] = R"XMIND( @xm_archived_inspections@)XMIND";
+inline constexpr char attached_folder[] = R"XMIND(@xm_attached_folder@)XMIND";
+inline constexpr char command_failure[] = R"XMIND(@xm_command_failure@)XMIND";
+inline constexpr char current_denial[] = R"XMIND(@xm_current_denial@)XMIND";
+inline constexpr char discovery_checkpoint[] = R"XMIND(@xm_discovery_checkpoint@)XMIND";
+inline constexpr char diverse_sample[] = R"XMIND(@xm_diverse_sample@)XMIND";
+inline constexpr char edit_history[] = R"XMIND(@xm_edit_history@)XMIND";
+inline constexpr char exit_history[] = R"XMIND( @xm_exit_history@ )XMIND";
+inline constexpr char file_excerpt[] = R"XMIND(@xm_file_excerpt@)XMIND";
+inline constexpr char historical_matches[] = R"XMIND(@xm_historical_matches@)XMIND";
+inline constexpr char inspection_checkpoint[] = R"XMIND(@xm_inspection_checkpoint@)XMIND";
+inline constexpr char inspection_fact[] = R"XMIND(@xm_inspection_fact@)XMIND";
+inline constexpr char listing_prefix[] = R"XMIND(@xm_listing_prefix@)XMIND";
+inline constexpr char log_excerpt[] = R"XMIND(@xm_log_excerpt@)XMIND";
+inline constexpr char missing_name[] = R"XMIND(@xm_missing_name@)XMIND";
+inline constexpr char pause_search[] = R"XMIND(@xm_pause_search@)XMIND";
+inline constexpr char prior_denial[] = R"XMIND(@xm_prior_denial@)XMIND";
+inline constexpr char prior_requests[] = R"XMIND(@xm_prior_requests@)XMIND";
+inline constexpr char rejected_options[] = R"XMIND(@xm_rejected_options@)XMIND";
+inline constexpr char repeated_commands[] = R"XMIND( @xm_repeated_commands@)XMIND";
+inline constexpr char repeated_inspections[] = R"XMIND(@xm_repeated_inspections@)XMIND";
+inline constexpr char repeated_listing[] = R"XMIND(@xm_repeated_listing@)XMIND";
+inline constexpr char retained_failure[] = R"XMIND( @xm_retained_failure@)XMIND";
+inline constexpr char retained_file[] = R"XMIND(@xm_retained_file@)XMIND";
+inline constexpr char retained_history[] = R"XMIND(@xm_retained_history@)XMIND";
+inline constexpr char short_excerpt[] = R"XMIND(@xm_short_excerpt@)XMIND";
+inline constexpr char short_prefix[] = R"XMIND(@xm_short_prefix@)XMIND";
+inline constexpr char stored_prefix[] = R"XMIND(@xm_stored_prefix@)XMIND";
+inline constexpr char unanswered[] = R"XMIND(@xm_unanswered@)XMIND";
+inline constexpr char unittest[] = R"XMIND( @xm_unittest@)XMIND";
+}

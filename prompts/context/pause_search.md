@@ -1,0 +1,1 @@
+Pause the search. If the user requested execution and the entry point is known, run the requested build or test now. If a failure was observed, use a focused reproduction or make an evidence-backed repair and verify it. For read-only tasks report findings when sufficient. Do not repeat broad discovery.

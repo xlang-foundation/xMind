@@ -1,0 +1,1 @@
+Model-only excerpts of captured command logs. data is the captured prefix; tail_data is the captured suffix, with omitted_data_bytes between them. Capture counts, exit status, ownership and original operation output remain unchanged. Use a narrowed diagnostic if the omitted middle is needed; do not repeat an identical command merely to repeat its result.

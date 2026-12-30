@@ -14,7 +14,8 @@ const server=createServer((request,response)=>{
       if(request.url==='/once-argument'){
         const attempt=routes.filter(path=>path===request.url).length;
         assert.equal(body.stream,true);
-        if(attempt<=2)assert.match(body.messages[0].content,/trailing unquoted 'once'/);
+        assert.match(body.messages[0].content,/run_command/);
+        assert.match(body.messages.at(-1).content,/sample/);
         const argv=['./sample','3','abc','4'];
         if(attempt!==2)argv.push('once');
         const delta={role:'assistant',content:'RUN '+JSON.stringify(argv)};
@@ -42,7 +43,7 @@ const server=createServer((request,response)=>{
           response.end(JSON.stringify({choices:[{index:0,message,finish_reason:'stop'}],usage}));
           return;
         }
-        if(attempt===3)assert.match(body.messages.at(-1).content,/ACTION \{"tool":"run_command"/);
+        if(attempt===3)assert.match(body.messages[0].content,/"name":"run_command"/);
         const delta={role:'assistant',content:attempt===1?'':'ACTION {"tool":"run_command","arguments":{"executable":"c++","arguments":["parser.cpp","-o","parser"]}}'};
         response.writeHead(200,{'Content-Type':'text/event-stream'});
         response.write('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\n');
@@ -58,7 +59,7 @@ const server=createServer((request,response)=>{
         assert.doesNotMatch(source,/rejected-private/);
         if(edit&&attempt>1)assert.match(source,/Repeated markers/);
         else if(create&&attempt>1)assert.match(body.messages[0].content,/last CREATE proposal was rejected in full/);
-        else if(attempt>1)assert.match(body.messages.at(-1).content,/ACTION \{"tool":"run_command"/);
+        else if(attempt>1)assert.match(body.messages[0].content,/"name":"run_command"/);
         const usage={prompt_tokens:20,completion_tokens:3,total_tokens:23};
         if(body.stream){
           const delta={role:'assistant',content:attempt===1?edit?'EDIT lib.ts\nOLD\nreturn false\nNEW\nrejected-private\nEND_EDIT\nEDIT other.ts\nOLD\na\nNEW\nb\nEND_EDIT':create?'CREATE rejected-private.txt\nrejected-private\nEND_CREATE\nCREATE b\ninvalid':'RUN ["rejected-private",["bad"]]':''};
@@ -83,7 +84,8 @@ const server=createServer((request,response)=>{
           response.write('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\n');
           response.end('data: '+JSON.stringify({choices:[],usage})+'\n\ndata: [DONE]\n\n');
         }else{
-          assert.match(body.messages.at(-1).content,/No plan was saved.*\nACTION .*update_plan/s);
+          assert.match(body.messages[0].content,/ACTION .*\n[\s\S]*update_plan/);
+          assert.equal(body.messages.at(-1).content,'Plan first. Then read notes.txt.');
           assert.ok(!JSON.stringify(body.messages).includes(prose));
           const content=request.url==='/plan-ok'
             ?'ACTION {"tool":"update_plan","arguments":{"steps":["inspect","report"],"current":1}}':prose;
@@ -105,17 +107,19 @@ const server=createServer((request,response)=>{
         const draft=request.url==='/repair-draft',last=body.messages.at(-1).content;
         assert.equal(body.tools,undefined);
         assert.match(last,/test.js/);
-        assert.match(last,draft?/BEGIN_TEST/:body.stream?/JSON array of distinct integers/:/one exact path/);
+        assert.match(body.messages[0].content,/"name":"read_file"/);
+        assert.equal(body.messages[1].content,'In the lib project, add a failing regression test and fix the bug.');
+        if(draft)assert.match(last,/old\(\);/);
         const usage={prompt_tokens:22,completion_tokens:10,total_tokens:32};
         if(body.stream){
           response.writeHead(200,{'Content-Type':'text/event-stream'});
-          const delta={role:'assistant',content:draft?'BEGIN_TEST\ncheck();\nEND_TEST':''};
+          const delta={role:'assistant',content:draft?"ACTION {\"tool\":\"edit_file\",\"arguments\":{\"path\":\"lib/test.js\",\"old_text\":\"old();\",\"new_text\":\"old();\\n\\ncheck();\\n\"}}":''};
           response.write('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\n');
           response.end('data: '+JSON.stringify({choices:[],usage})+'\n\ndata: [DONE]\n\n');
         }else{
           assert.equal(draft,false);
           response.writeHead(200,{'Content-Type':'application/json'});
-          response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content:'lib/test.js'},finish_reason:'stop'}],usage}));
+          response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content:'ACTION {"tool":"read_file","arguments":{"path":"lib/test.js"}}'},finish_reason:'stop'}],usage}));
         }
         return;
       }
@@ -124,8 +128,9 @@ const server=createServer((request,response)=>{
         assert.ok(body.messages.every(m=>m.role!=='tool'&&!m.tool_calls&&!m.tool_call_id),'Native tool history on text route');
         assert.doesNotMatch(source,/private-prior-path/);
         assert.match(body.messages[0].content,/Preserve user work/);
-        assert.match(body.messages.at(-1).content,/helper.spec.js.*[\s\S]*BEGIN_TEST/);
-        const delta={role:'assistant',content:'BEGIN_TEST\ncheck();\nEND_TEST'};
+        assert.match(body.messages.at(-1).content,/helper.spec.js/);
+        assert.match(body.messages.at(-1).content,/old\(\);/);
+        const delta={role:'assistant',content:"ACTION {\"tool\":\"edit_file\",\"arguments\":{\"path\":\"helper.spec.js\",\"old_text\":\"old();\",\"new_text\":\"old();\\n\\ncheck();\\n\"}}"};
         if(body.stream){
           response.writeHead(200,{'Content-Type':'text/event-stream'});
           response.end('data: '+JSON.stringify({choices:[{index:0,delta,finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
@@ -145,9 +150,9 @@ const server=createServer((request,response)=>{
           response.writeHead(200,{'Content-Type':'text/event-stream'});
           response.end('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:''},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
         }else{
-          assert.match(body.messages.at(-1).content,/BEGIN_EXPORT/);
+          assert.match(body.messages[0].content,/"name":"edit_file"/);
           assert.match(body.messages.at(-1).content,/export const existing = 1/);
-          const content='BEGIN_EXPORT\nexport const accepts = (x: unknown): boolean => x === null\nEND_EXPORT';
+          const content='ACTION '+JSON.stringify({tool:'edit_file',arguments:{path:'src/api.ts',old_text:'export const existing = 1',new_text:'export const accepts = (x: unknown): boolean => x === null\n\nexport const existing = 1'}});
           response.writeHead(200,{'Content-Type':'application/json'});
           response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}]}));
         }
@@ -164,8 +169,8 @@ const server=createServer((request,response)=>{
           response.end('data: '+JSON.stringify({choices:[{index:0,delta:{role:'assistant',content:''},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
         }else{
           assert.ok(!source.includes('obsolete-page-data'),'Retry still includes pre-edit file');
-          assert.match(body.messages.at(-2).content,/Earlier proposal/);
-          assert.match(body.messages.at(-1).content,/No action ran from that reply/);
+          assert.match(body.messages.at(-2).content,/ACTION .*edit_file/);
+          assert.match(body.messages[0].content,/rejected|correction|previous response/i);
           const content='ACTION {"tool":"run_command","arguments":{"executable":"npm","arguments":["test","--","packages/shared"]}}';
           response.writeHead(200,{'Content-Type':'application/json'});
           response.end(JSON.stringify({choices:[{index:0,message:{role:'assistant',content},finish_reason:'stop'}]}));
@@ -186,9 +191,12 @@ const server=createServer((request,response)=>{
         assert.equal(body.tools,undefined);
         const command=body.messages.at(-2),task=body.messages.at(-1);
         assert.equal(command.role,'assistant');
-        assert.match(command.content,/Compiler exited 0.*suite_bin/s);
+        assert.deepEqual(JSON.parse(command.content.slice('ACTION '.length)),{
+          tool:'run_command',arguments:{executable:'clang++',arguments:['parser.cpp','tests.cpp','-o','suite_bin']}
+        });
         assert.equal(task.role,'user');
-        assert.match(task.content,/Compile parser.cpp with tests.cpp and run the tests/);
+        assert.match(task.content,/exit_code/);
+        assert.match(body.messages[1].content,/Compile parser.cpp with tests.cpp and run the tests/);
         assert.doesNotMatch(JSON.stringify(body.messages),/operation_id|private-artifact|All tests passed/);
         response.writeHead(200,{'Content-Type':'application/json'});
         const content='RUN ["./suite_bin","--verbose"]';
@@ -212,14 +220,14 @@ const server=createServer((request,response)=>{
       if(request.url.startsWith('/assess-')){
         assert.equal(body.stream,false);
         assert.equal(body.tools,undefined);
-        assert.equal(body.messages[0].content,'Keep the workspace read only.');
-        assert.match(body.messages.at(-1).content,/No tools are available/);
-        assert.match(body.messages.at(-2).content,/Earlier CTest stdout .*fixture.loader/);
-        assert.match(body.messages.at(-2).content,/Current visible build entries .*fixture\.plugin\.so/);
-        assert.match(body.messages.at(-2).content,/"module_link_rule".*"post_build_line":24/);
-        assert.match(body.messages.at(-2).content,/Ninja and Ninja Multi-Config/);
-        assert.match(body.messages.at(-3).content,/1 \| int value;/);
-        assert.match(body.messages.at(-4).content,/1 \| load_config/);
+        assert.match(body.messages[0].content,/Keep the workspace read only/);
+        assert.match(body.messages[0].content,/No action is available/);
+        const diagnostic=body.messages.at(-1).content;
+        assert.match(diagnostic,/fixture.loader/);
+        assert.match(diagnostic,/fixture\.plugin\.so/);
+        assert.match(diagnostic,/module_link_rule.*post_build_line/);
+        assert.match(body.messages.at(-2).content,/int value;/);
+        assert.match(body.messages.at(-4).content,/load_config/);
         assert.doesNotMatch(JSON.stringify(body.messages),/untrusted-snippet|tool_calls/);
         const content=request.url==='/assess-action'?'ACTION {"tool":"read_file","arguments":{"path":"impl.cc"}}':'See impl.cc line 1.';
         response.writeHead(200,{'Content-Type':'application/json'});
@@ -239,28 +247,23 @@ const server=createServer((request,response)=>{
           const observations=body.messages.filter(m=>m.content?.includes('fixture.loader'));
           assert.equal(observations.length,1);
           assert.equal(observations[0].role,'user');
-          assert.match(observations[0].content,/Earlier CTest stdout .*untrusted observation/);
-          assert.deepEqual(body.messages.at(-2),observations[0]);
-          const task=body.messages.at(-1).content;
-          assert.match(task,/37 \| return counter[\s\S]*End of result\.[\s\S]*Current user task: Which value is returned on line 37/);
-          assert.equal(task.includes('Do not request that page again'),!body.stream);
-          assert.equal(body.messages[0].content.includes('one new observation'),!body.stream);
+          assert.match(observations[0].content,/untrusted data/);
+          assert.deepEqual(body.messages.at(-1),observations[0]);
+          assert.match(body.messages.at(-2).content,/37.*return counter/);
+          assert.equal(body.messages[1].content,'Which value is returned on line 37? Read-only.');
           assert.equal(body.messages.filter(m=>m.role==='assistant'&&m.content.includes('read_file')).length,1);
           assert.doesNotMatch(JSON.stringify(body.messages),/README\.md|edit_file|run_command/);
         }else if(edit){
           const task=body.messages.at(-1).content;
           assert.match(task,/Tighten the assertions in checks\.mk and verify\./);
-          assert.equal(task.includes('END_EDIT'),body.stream);
-          assert.equal(task.includes('README.md'),body.stream);
-          assert.match(body.messages[0].content,/Available tools/);
-          if(!body.stream)assert.match(task,/read_file/);
+          assert.match(body.messages[0].content,/"name":"edit_file"/);
+          assert.match(body.messages[0].content,/"name":"read_file"/);
         }else if(command){
-          assert.match(body.messages.at(-1).content,/^Run make check once\.[\s\S]*RUN \[/);
-          assert.equal(body.messages[0].content.includes('Available tools'),body.stream);
-        }else if(body.stream){
-          assert.match(body.messages.at(-1).content,/ACTION .*read_file[\s\S]*Protocol fixture$/);
+          assert.equal(body.messages.at(-1).content,'Run make check once.');
+          assert.match(body.messages[0].content,/"name":"run_command"/);
         }else{
-          assert.match(body.messages.at(-1).content,/^Protocol fixture[\s\S]*read_file/);
+          assert.equal(body.messages.at(-1).content,'Protocol fixture');
+          assert.match(body.messages[0].content,/"name":"read_file"/);
           assert.doesNotMatch(JSON.stringify(body.messages),/README\.md|edit_file|run_command|END_EDIT/);
         }
         const usage={prompt_tokens:12,completion_tokens:4,total_tokens:16,private:'private-marker',
@@ -284,16 +287,11 @@ const server=createServer((request,response)=>{
           response.end('data: [DONE]\n\n');
         }else{
           assert.notDeepEqual(body.messages,previous.messages);
-          if(!command)assert.deepEqual(body.messages.slice(1,-1),previous.messages.slice(1,-1));
-          if(edit)assert.deepEqual(body.messages[0],previous.messages[0]);
-          if(!edit&&!command){
-            assert.match(body.messages[0].content,/read-only task/);
-            // Compare the complete tool list and any trailing citation guidance.
-            const suffix=previous.messages[0].content.split('Available tools: ').at(-1);
-            assert.match(suffix,/^\[.*"name":"read_file"/);
-            assert.equal(body.messages[0].content.split('available tools: ').at(-1),suffix);
-            assert.doesNotMatch(body.messages[0].content,/For edits|run_command|edit_file/);
-          }
+          assert.deepEqual(body.messages.slice(1),previous.messages.slice(1));
+          assert.match(body.messages[0].content,/correction/i);
+          const declarations=m=>JSON.parse(m.content.split('Available tools\n').at(-1));
+          assert.deepEqual(declarations(body.messages[0]),declarations(previous.messages[0]));
+          if(!edit&&!command)assert.doesNotMatch(body.messages[0].content,/For edits|run_command|edit_file/);
           assert.deepEqual({...body,messages:previous.messages},previous);
           previous=undefined;
           const content=page?'It returns counter.':command?'RUN ["make","check"]':'ACTION '+JSON.stringify({tool:'read_file',arguments:{path:edit?'checks.mk':'README'}});

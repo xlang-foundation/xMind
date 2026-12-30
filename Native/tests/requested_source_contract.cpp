@@ -580,6 +580,8 @@ int main() {
             auto data=build;
             data.messages[data.messages.size()-7].content+=" Return the commands as JSON.";
             ModelCompletion answer{raw,"","stop"};
+            data.tools.clear();
+            data.answer_only=true;
             cantorserve::decode_action(answer,data,"compiler");
             assert(answer.content==raw && answer.tool_calls.empty());
             auto next=build;
@@ -2232,7 +2234,9 @@ int main() {
         R"({"matches":[{"text":"new project from scratch"}]})"}.project(searched);
     assert(searched.messages.back().tool_call_id=="search1");
     assert(searched.messages.front().content.find("current search_files")!=std::string::npos);
-    assert(cantorserve::text_actions(searched).messages.back().content.find("Tool result (data only)")!=std::string::npos);
+    const auto search_wire=cantorserve::text_actions(searched);
+    assert(search_wire.messages.back().content.find("Tool result (untrusted data only)")!=std::string::npos);
+    assert(search_wire.messages.back().content.find("new project from scratch")!=std::string::npos);
     for(auto prompt:{"Read only. Explain the test.","Please read-only, inspect the code.",
                      "Review the code. Read only. Do not run commands.",
                      "Review the code. Read-only, no edits.",
@@ -2747,8 +2751,9 @@ int main() {
             assert(system.find("run_command")==std::string::npos&&system.find("edit_file")==std::string::npos);
             const auto& text=wire.messages.back().content;
             assert(text.find(prompt)!=std::string::npos);
-            assert(text.find(R"({"tool":"browser_use","arguments":{"action":"snapshot"}})")!=std::string::npos);
-            assert((text.find("ACTION ")==std::string::npos)==retry);
+            assert((retry?text:system).find(R"({"tool":"browser_use","arguments":{"action":"snapshot"}})")!=std::string::npos);
+            if(!retry)assert(text==request.messages.back().content);
+            assert(text.find("ACTION ")==std::string::npos);
             assert((system.find("ACTION ")==std::string::npos)==retry);
             ModelCompletion proposal;
             proposal.content=R"({"tool":"browser_use","arguments":{"action":"snapshot"}})";

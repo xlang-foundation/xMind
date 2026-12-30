@@ -1,0 +1,1 @@
+Build and run the registered suite early. Verify counts from CTest output instead of searching source for a number. Use -N for inventory only, never as a pass. Test the built artifacts, not an unrelated interpreter.

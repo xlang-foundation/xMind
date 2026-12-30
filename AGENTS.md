@@ -1,5 +1,7 @@
 # xMind development constraints
 
+LLMs interpret intent. Never use keyword matching for goals or context selection.
+
 Keep this file below 16 KiB: xMind reads it as repository guidance. Historical checkpoint prose belongs in doc/evidence or the [verbatim archive](doc/development-checkpoints-20261103.md). [Current validation](doc/VALIDATION_STATUS.md) and [v1 acceptance](doc/working-v1-acceptance-20261103.md) record qualified scope.
 
 ## Current work and preserved installation

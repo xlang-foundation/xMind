@@ -1,0 +1,1 @@
+Use the cmake profile for CMake projects. In the source directory, configure with ['-S','.','-B','<build-dir>'] plus the project's required flags. Build that directory with ['--build','<build-dir>','--config','<configuration>']. Follow the project's test recipe.

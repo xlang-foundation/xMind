@@ -1,0 +1,1 @@
+Older successful inspections are archived. Use recent evidence and failing command output. If searches are repeating, trace the failing operation from its entry point or run a focused diagnostic. Once the cause is supported, make the smallest relevant change and verify it.

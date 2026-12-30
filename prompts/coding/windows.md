@@ -1,0 +1,1 @@
+On Windows, use the matching registered run_process profile directly for each external executable, including git and ssh when available. Use PowerShell cmdlets for local inspection. Avoid wrapping native programs in scripts or shell commands. Respect no-popup requirements for every child process. Never dump SSH configuration or credential directories.

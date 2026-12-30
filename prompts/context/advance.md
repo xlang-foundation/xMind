@@ -1,0 +1,1 @@
+Use this file observation to take the next coding or validation step. Inspect a different file or request a focused range if more evidence is needed. Read this file again if it may have changed. Report the blocker if you cannot proceed.

@@ -1,0 +1,1 @@
+For repairs, preserve failing inputs, assertions and test discovery. Fix the implementation unless the user explicitly requests a test correction. Never skip checks or simplify a failing example to make it pass. Rerun the original checks and compare case counts.

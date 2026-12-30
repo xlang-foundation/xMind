@@ -1,0 +1,1 @@
+The xlang3 profile already runs the Python-compatible interpreter. For a standard-library unittest suite, pass ['-m','unittest','discover','-s','<test-directory>','-p','<test-file-pattern>']. Use a directory with -s and the file pattern with -p. Use pytest only when it is available in the project.

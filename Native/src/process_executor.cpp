@@ -1,3 +1,4 @@
+#include "session_prompts.hpp"
 #include "agentflow/process_executor.hpp"
 #include "agentflow/mcp_wire.hpp"
 #include "process_profile_command_slot.hpp"
@@ -215,15 +216,15 @@ ProcessExecutor::ProcessExecutor(PersistenceService& store,WorkspaceTools& works
     }
 }
 static void append_process_profile_limits(std::string& description,const std::vector<ProcessProfile>& profiles){
-    description+=" Registered profile limits (session and agent permission policy still applies):";
+    description+=session_prompts::process_limits;
     for(const auto& profile:profiles){
         const auto executable_name=utf8(std::filesystem::u8path(profile.executable).filename());
         description+=" "+profile.id+": max_timeout_ms="+std::to_string(profile.max_timeout.count())+", approval="+(profile.auto_approve?"preauthorized":"required")+", executable_name="+executable_name;
         if(powershell_command_profile(executable_name,profile.prefix_arguments))
-            description+=", pass one complete PowerShell script as arguments[0] (the backend supplies -Command, omit both -Command and -c)";
+            description+=session_prompts::powershell;
         description+=";";
     }
-    if(std::any_of(profiles.begin(),profiles.end(),[](const auto& profile){return profile.id=="cmd";}))description+=" For the cmd profile, pass one complete Windows command as arguments[0]; approval follows the registered profile and current permissions.";
+    if(std::any_of(profiles.begin(),profiles.end(),[](const auto& profile){return profile.id=="cmd";}))description+=session_prompts::cmd;
 }
 static bool registered_cmake_profile(const ProcessProfile& profile){
     return profile.id=="cmake"&&profile.prefix_arguments.empty()&&
@@ -234,14 +235,14 @@ static void append_cmake_profile_guidance(std::string& description,const std::ve
         if(!profile.prefix_arguments.empty())continue;
         if(registered_cmake_profile(profile)){
             description+=compact?
-                " For CMake projects, use cmake -S <source> -B <build> then cmake --build <build> --config <configuration>.":
-                " Use the cmake profile for CMake projects. In the source directory, configure with ['-S','.','-B','<build-dir>'] plus the project's required flags. Build that directory with ['--build','<build-dir>','--config','<configuration>']. Follow the project's test recipe.";
+                session_prompts::cmake_short:
+                session_prompts::cmake_full;
         }else if(profile.id=="ctest"&&
             equals_ascii_option(utf8(std::filesystem::u8path(profile.executable).filename()),"ctest.exe")){
             description+=compact?
-                " Use ctest for CTest suites: --test-dir <build> -C <configuration> --output-on-failure.":
-                " Use the ctest profile for suites registered with CTest. Pass ['--test-dir','<build-dir>','-C','<configuration>','--output-on-failure']. Report the observed build and test results.";
-            description+=" Build and run the registered suite early. Verify counts from CTest output instead of searching source for a number. Use -N for inventory only, never as a pass. Test the built artifacts, not an unrelated interpreter.";
+                session_prompts::ctest_short:
+                session_prompts::ctest_full;
+            description+=session_prompts::test_execution;
         }
     }
 }
@@ -256,15 +257,15 @@ ModelToolDefinition ProcessExecutor::definition() const {
     properties["background"]={{"type","boolean"}};
     properties["persistent"]={{"type","boolean"},{"description","Keep a bounded service running after this agent response; requires background=true and can be stopped with stop_process."}};
     const auto schema=Json{{"type","object"},{"properties",properties},{"required",Json::array({"profile","arguments"})},{"additionalProperties",false}}.dump();
-    std::string description="Run a command through a registered backend profile with literal arguments and a relative workspace directory. The trusted backend profile determines whether each operation requires approval. Before reviewing changes, use the bounded workspace tools to inspect the relevant files and confirm the target directory is a Git repository before running Git diff commands. Do not chain Git status and diff commands: if the directory is not a repository, skip Git review and inspect the relevant files with workspace tools. Use background=true for bounded jobs that need asynchronous monitoring; then call wait_process with the returned job_id and inspect its terminal result before a final response. For a local development server or watcher that must remain after the response, set both background=true and persistent=true, choose a timeout of at least 30 seconds and within the trusted profile's limit, then call wait_process briefly to inspect startup output. Stop it later with stop_process using its job_id. Persistent jobs are bounded by the trusted profile timeout, stop when the backend shuts down, and do not resume after restart. A short timeout terminates the process tree and can quarantine uncertain effects. Never detach child processes with shell-level Start-Process, start, or output redirection. Nonpersistent background jobs retain the workspace/profile resource lock until completion; persistent services retain exact authorization and timeout but use a per-service resource claim so normal workspace commands can continue. A configured shell profile may interpret its arguments as shell text.";
+    std::string description=session_prompts::run_process;
     append_process_profile_limits(description,profiles_);
     append_cmake_profile_guidance(description,profiles_,false);
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";})){
-        description+=" Use the xlang3 profile for Python-compatible workspace scripts, tests and package commands. xMind supplies -B and the interpreter. Start arguments with the script path or interpreter option.";
-        description+=" For an original unittest suite, set workdir to the directory containing those tests and pass ['-m','unittest','discover','-s','.','-p','*_test.py','-v']. Choose a pattern matching the original filenames. Use a directory for -s and a filename pattern for -p. Omit the workdir prefix from command paths when that directory is already selected. Report the observed exit status and test counts. Use pytest only when the project or user calls for it and it is available.";
-        description+=" Pass module commands directly, for example ['-m','pip','install','--only-binary=:all:','--target','.xlang3-site','-r','requirements.txt'] or ['-c','print(1 + 1)']. Workspace pip installs require a relative --target. Never use --prefix or --user because they can modify shared packages. Bundled wheels provide the xlang3 native bindings through PIP_FIND_LINKS. Do not bypass dependency resolution with --no-deps or compile or load CPython extensions. Report an unavailable native dependency. The executable is pinned to the runtime paired with this backend. xMind adds the paired runtime modules and .xlang3-site in the selected working directory to PYTHONPATH when present.";
+        description+=session_prompts::xlang_execution;
+        description+=session_prompts::xlang_tests;
+        description+=session_prompts::xlang_packages;
     }
-    description+=" The native executor rejects direct CPython executable profiles and common python/python3.x/pythonw/py launcher names in registered shell commands before dispatch; use the xlang3 profile for Python-compatible work.";
+    description+=session_prompts::interpreter;
     return {"run_process",std::move(description),
         schema};
 }

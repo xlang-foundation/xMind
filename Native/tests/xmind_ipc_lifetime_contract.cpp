@@ -27,7 +27,13 @@ struct InboxExecutor:test::RecordingExecutor {
     using RecordingExecutor::RecordingExecutor;std::atomic<bool> enabled=false;std::atomic<unsigned> dispatches=0;
     bool available()const override{return enabled.load();}
     WorkspaceMembershipSnapshot workspace_membership_snapshot()const override{return {"fixture-workspace",3,{}};}
-    Run submit_queued(std::string id,std::string session,std::string prompt,std::string,std::string inbox,std::optional<WorkspaceAdmission>,std::optional<ProviderProfileAdmission>,std::vector<PromptFileAttachment>)override{auto run=store.start_prompt_run(id,session,nlohmann::json{{"content",prompt}}.dump(),{},{},inbox).get();++dispatches;store.transition(id,RunState::queued,RunState::running).get();return store.transition(id,RunState::running,RunState::completed).get();}
+    Run submit_queued(std::string id,std::string session,std::string prompt,std::string,std::string inbox,std::optional<WorkspaceAdmission> target,std::optional<ProviderProfileAdmission>,std::vector<PromptFileAttachment>)override{
+        if(!target||target->workspace_id!="fixture-workspace"||target->revision!=3)throw Conflict("Wrong inbox membership");
+        validate_workspace_admission(*target,execution_workspace());
+        RootBudgetSpec budget{"native.direct-agent",1,target->workspace_id,R"({"wire":"chat-completions","model_id":"fixture"})",0,0,8,600000};
+        store.start_prompt_run(id,session,nlohmann::json{{"content",prompt}}.dump(),budget,{},inbox,target->revision).get();
+        ++dispatches;store.transition(id,RunState::queued,RunState::running).get();return store.transition(id,RunState::running,RunState::completed).get();
+    }
 };
 struct ControlExecutor:test::RecordingGraphExecutor {
     using RecordingGraphExecutor::RecordingGraphExecutor;unsigned compactions=0;std::string compact_actor;

@@ -518,14 +518,14 @@ public:
             request.messages.back().tool_call_id=="write-once","Recovery lost the approved result");
         require(config.document_after_empty_stream==(turn>first),"Document mode must require an empty stream");
         if(turn>first){
-            const auto hint=(mode=="invalid"||mode=="proposal")?"last proposed action was invalid":"last response was empty";
+            const auto hint=(mode=="invalid"||mode=="unavailable"||mode=="proposal")?"last proposed action was invalid":"last response was empty";
             require(request.messages.front().role==MessageRole::system&&
                     request.messages.front().content.find(hint)!=std::string::npos,"Missing rejection-specific correction");
         }
         if(turn==first||mode=="twice"){
             sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
             sink({"model.http_first_body","{}"});
-            if(mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
+            if(mode=="unavailable"||mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
                 for(int i=0;i<8;++i)sink({"model.text",R"({"text":"","pending":true})"});
                 if(mode.starts_with("proposal")){
                     for(const auto* kind:{"tool","command","edit","create"})
@@ -534,7 +534,8 @@ public:
             }
             if(mode=="partial")sink({"model.text",R"({"text":"partial"})"});
             sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
-            if(mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
+            if(mode=="unavailable"||mode=="invalid"||mode=="invalid-partial"||mode=="proposal"||mode=="proposal-partial"){
+                if(mode=="unavailable")throw ModelProtocolError("Invalid or unavailable text action");
                 if(mode=="invalid-partial"||mode=="proposal-partial")sink({"model.text",R"({"text":"already visible"})"});
                 if(mode.starts_with("proposal")){
                     sink({"agent.invalid_proposal",R"({"shape":"edit_anchors","transport":"stream"})"});
@@ -559,7 +560,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     // Inject the gateway, never contact the public endpoint.
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
-    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","invalid-partial","proposal","proposal-partial","header-after","header-twice","header-partial"}){
+    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","unavailable","invalid-partial","proposal","proposal-partial","header-after","header-twice","header-partial"}){
         if(mode=="cap")for(int turn:{2,4,6})
             std::filesystem::create_directories(std::filesystem::u8path(*settings.workspace)/("step-"+std::to_string(turn)));
         if(mode.starts_with("header-")){
@@ -600,7 +601,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
             continue;
         }
         const auto expected=mode=="cap"?7:mode=="progress"?4:mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
-        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="proposal";
+        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="unavailable"||mode=="proposal";
         if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){
             std::cerr<<mode<<" calls "<<gateway->calls<<std::endl;
             for(const auto& e:events)std::cerr<<e.kind<<" ";

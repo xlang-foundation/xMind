@@ -1,0 +1,1 @@
+The last response was empty or cut short. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.

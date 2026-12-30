@@ -1,0 +1,1 @@
+The command exited with a nonzero status. Compare the exit code, stderr and stdout with the expected behavior. A negative test can require a nonzero exit. If the result matches, report it without changing the program. Otherwise diagnose the problem, correct it or choose an available runner, then verify and report the actual result.

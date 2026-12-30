@@ -1,0 +1,1 @@
+The omitted literal edit proposals did not apply. Use the retained complete file read for this task. Prefer observed_lines when editing those bytes. Continue the requested implementation and validation.

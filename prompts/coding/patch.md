@@ -1,0 +1,1 @@
+For related files in one workspace folder, make one apply_patch call with patch_text containing the complete *** Begin Patch / *** End Patch envelope. Use *** Update File: relative/path and @@ without line-number ranges, followed by space-prefixed context, - removals and + additions.

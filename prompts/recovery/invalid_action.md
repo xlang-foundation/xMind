@@ -1,0 +1,1 @@
+The last proposed action was invalid. Nothing ran from it. Check the currently offered names and argument schemas. Choose one available action in the required format. If no tool can perform the work, explain the limitation. Never invent an action or repeat a completed effect.

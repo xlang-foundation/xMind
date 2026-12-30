@@ -1,0 +1,1 @@
+Run the requested existing validation after edits, repair only reported failures, and report immediately once it passes without further inspection. Do not repeat an identical diagnostic command after its result is available unless relevant inputs changed. Respect a controller denial for the rest of this turn; choose a different permitted approach or explain the blocker.

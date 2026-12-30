@@ -103,8 +103,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(selected.document_after_empty_stream){
         if(!projected)projected=request;
         const auto hint=invalid_action_pending_
-            ?"The last proposed action was invalid. No action ran. Choose one action in the required format. Do not combine actions. For edits use one contiguous replacement copied from a current read."
-            :"The last response was empty. No action ran from it. Continue from the recorded results without repeating completed actions.";
+            ?session_prompts::invalid_action
+            :session_prompts::empty;
         invalid_action_pending_=false;
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+std::string(hint);
@@ -115,10 +115,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         length_pending_=false;
         if(!projected)projected=request;
         const auto hint=announcement_pending_?
-            "Your last reply only announced a next step. Continue the original task now using an available tool. If unable to proceed, report the specific blocker and verified results.":
+            session_prompts::announcement:
             incomplete_replies_==2?
-            "Recovery: two responses produced no usable action. No tools ran from those replies. Return one valid tool call directly with no preamble. Choose a new diagnostic or a verified repair using the recorded results. If no action is needed, give a concise factual answer.":
-            "The last response was empty or cut short. No tool ran from it. Use a short response: choose one specific next action from the recorded results or briefly report a verified outcome. Avoid repeating finished work.";
+            session_prompts::no_progress:
+            session_prompts::short_reply;
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+std::string(hint);
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
@@ -134,14 +134,14 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
            std::any_of(candidate.tools.begin(),candidate.tools.end(),[](const auto& t){return t.name=="search_files";})&&
            std::erase_if(candidate.tools,[](const auto& t){return t.name=="read_file";})){
             discovery_paused=true;
-            candidate.messages.front().content+="\nSeveral requested pages overlap earlier reads. Direct reads pause for one response. Test a different hypothesis. Identify the earliest observed failure and search the whole source tree for the operation that could produce it. Check unexamined callers outside the familiar files. If the cause is established, apply and verify the minimal repair.";
+            candidate.messages.front().content+=session_prompts::overlap;
         }
         if(!discovery_paused&&discovery_.paused()&&!candidate.canonical_window&&!candidate.recovery_read&&
            !candidate.messages.empty()&&candidate.messages.front().role==MessageRole::system&&
            std::any_of(candidate.tools.begin(),candidate.tools.end(),[](const auto& t){return t.name=="read_file";})&&
            std::erase_if(candidate.tools,[](const auto& t){return DiscoveryHistory::broad(t.name);})){
             discovery_paused=true;
-            candidate.messages.front().content+="\nEarlier searches repeated. Use the matching locations already returned for a focused read, or act on verified evidence. Broad search will return after this short pause.";
+            candidate.messages.front().content+=session_prompts::discovery;
         }
         const auto window=selected.max_input_tokens();
         if(!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
@@ -152,11 +152,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         session_goal::eligible(request);
     const auto goal=track_goal?session_goal::resolve(request):session_goal::Goal{};
     bool goal_projected=false;
-    if(goal.inherited() && goal.intent!=session_goal::Intent::inquiry){
+    if(goal.sources.size()>1){
         auto draft=projected?*projected:request;
         if(draft.messages.size()==request.messages.size() &&
            draft.messages[goal.current].role==MessageRole::user &&
-           session_goal::project(draft,goal,goal_review_)){
+           session_goal::project(draft,goal)){
             projected=std::move(draft);
             goal_projected=true;
         }
@@ -187,10 +187,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 for(const auto index:goal.sources)
                     sources.push_back(context_digest(request.messages[index].content));
                 store_.append_event(lease_.owner_run_id,"agent.goal_progress",
-                    Json{{"attempt_id",attempt},{"intent",std::string(session_goal::name(goal.intent))},
-                         {"objective_sources",sources},{"user_message",context_digest(request.messages[goal.current].content)},
+                    Json{{"attempt_id",attempt},{"resolution","model"},
+                         {"user_sources",sources},{"user_message",context_digest(request.messages[goal.current].content)},
                          {"receipt_count",goal.evidence.size()},{"last_call_id",goal.evidence.empty()?"":goal.evidence.back()},
-                         {"inherited",goal_projected},{"review",goal_review_}}.dump()).get();
+                         {"conversation_guidance",goal_projected}}.dump()).get();
             }
             const auto wall=store_.root_budget(lease_.root_run_id).get().spec.wall_limit_ms;
             store_.append_event(lease_.owner_run_id,"agent.model_call_limits",
@@ -301,7 +301,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 code=AgentWorkerModelFailure::recoverable_empty_stream;
             if(!visible_output&&!request.recovery_read&&!selected.document_after_empty_stream&&
                policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
-               (rejected_proposal||model_protocol_diagnostic(error)=="chat_review_choice_invalid")&&!linked.stop_requested()&&
+               (rejected_proposal||model_protocol_diagnostic(error)=="chat_review_choice_invalid"||
+                model_protocol_diagnostic(error)=="chat_action_unavailable")&&!linked.stop_requested()&&
                std::chrono::steady_clock::now()<deadline_)
                 code=AgentWorkerModelFailure::recoverable_invalid_action;
             // Preserve
@@ -341,7 +342,6 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
-        if(track_goal && session_goal::needs_review(goal,response))goal_review_=true;
         discovery_.observe(response);
         inspection_rounds_=inspection_only_round(response)?inspection_rounds_+1:0;
     }

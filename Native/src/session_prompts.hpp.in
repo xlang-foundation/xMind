@@ -1,0 +1,74 @@
+#pragma once
+#include <string>
+#include <string_view>
+namespace agentflow::session_prompts {
+inline constexpr char conversation[] = R"XMIND(@xm_conversation@)XMIND";
+inline constexpr char actions[] = R"XMIND(@xm_actions@)XMIND";
+inline constexpr char invalid_action[] = R"XMIND(@xm_invalid_action@)XMIND";
+inline constexpr char correction[] = R"XMIND(@xm_correction@)XMIND";
+inline constexpr char selection[] = R"XMIND(@xm_selection@)XMIND";
+inline constexpr char empty[] = R"XMIND(@xm_empty@)XMIND";
+inline constexpr char continuation[] = R"XMIND(@xm_continuation@)XMIND";
+inline constexpr char answer_only[] = R"XMIND(@xm_answer_only@)XMIND";
+inline constexpr char read_only[] = R"XMIND(@xm_read_only@)XMIND";
+inline constexpr char browser[] = R"XMIND(@xm_browser@)XMIND";
+inline constexpr char build[] = R"XMIND(
+
+@xm_build@ )XMIND";
+inline constexpr char files[] = R"XMIND(@xm_files@ )XMIND";
+inline constexpr char windows[] = R"XMIND(@xm_windows@ )XMIND";
+inline constexpr char preserve_tests[] = R"XMIND(@xm_preserve_tests@ )XMIND";
+inline constexpr char debug[] = R"XMIND(@xm_debug@ )XMIND";
+inline constexpr char search[] = R"XMIND(@xm_search@ )XMIND";
+inline constexpr char inspect[] = R"XMIND(@xm_inspect@ )XMIND";
+inline constexpr char patch[] = R"XMIND(@xm_patch@ )XMIND";
+inline constexpr char multiple_folders[] = R"XMIND(@xm_multiple_folders@ )XMIND";
+inline constexpr char edit[] = R"XMIND(@xm_edit@ )XMIND";
+inline constexpr char validation[] = R"XMIND(@xm_validation@)XMIND";
+inline constexpr char process_only[] = R"XMIND(
+
+@xm_process_only@)XMIND";
+inline constexpr char compact_edit[] = R"XMIND(
+
+@xm_compact_edit@)XMIND";
+inline constexpr char patch_error[] = R"XMIND(@xm_patch_error@)XMIND";
+inline constexpr char announcement[] = R"XMIND(@xm_announcement@)XMIND";
+inline constexpr char no_progress[] = R"XMIND(@xm_no_progress@)XMIND";
+inline constexpr char short_reply[] = R"XMIND(@xm_short_reply@)XMIND";
+inline constexpr char overlap[] = R"XMIND(
+@xm_overlap@)XMIND";
+inline constexpr char discovery[] = R"XMIND(
+@xm_discovery@)XMIND";
+inline constexpr char shared_browser[] = R"XMIND(
+@xm_shared_browser@)XMIND";
+inline constexpr char single_workspace[] = R"XMIND(
+
+@xm_single_workspace@
+)XMIND";
+inline constexpr char workspace[] = R"XMIND(@xm_workspace@)XMIND";
+inline constexpr char conversation_only[] = R"XMIND(@xm_conversation_only@)XMIND";
+inline constexpr char identity[] = R"XMIND(@xm_identity@)XMIND";
+inline constexpr char accessibility[] = R"XMIND( @xm_accessibility@)XMIND";
+inline constexpr char choose_result[] = R"XMIND(@xm_choose_result@)XMIND";
+inline constexpr char cmake_full[] = R"XMIND( @xm_cmake_full@)XMIND";
+inline constexpr char cmake_short[] = R"XMIND( @xm_cmake_short@)XMIND";
+inline constexpr char cmd[] = R"XMIND( @xm_cmd@)XMIND";
+inline constexpr char compare_snapshot[] = R"XMIND(@xm_compare_snapshot@)XMIND";
+inline constexpr char ctest_full[] = R"XMIND( @xm_ctest_full@)XMIND";
+inline constexpr char ctest_short[] = R"XMIND( @xm_ctest_short@)XMIND";
+inline constexpr char form_fields[] = R"XMIND( @xm_form_fields@)XMIND";
+inline constexpr char fresh_snapshot[] = R"XMIND(@xm_fresh_snapshot@)XMIND";
+inline constexpr char interpreter[] = R"XMIND( @xm_interpreter@)XMIND";
+inline constexpr char powershell[] = R"XMIND(@xm_powershell@)XMIND";
+inline constexpr char process_limits[] = R"XMIND( @xm_process_limits@)XMIND";
+inline constexpr char result_citation[] = R"XMIND( @xm_result_citation@)XMIND";
+inline constexpr char run_process[] = R"XMIND(@xm_run_process@)XMIND";
+inline constexpr char test_execution[] = R"XMIND( @xm_test_execution@)XMIND";
+inline constexpr char xlang_execution[] = R"XMIND( @xm_xlang_execution@)XMIND";
+inline constexpr char xlang_packages[] = R"XMIND( @xm_xlang_packages@)XMIND";
+inline constexpr char xlang_tests[] = R"XMIND( @xm_xlang_tests@)XMIND";
+inline std::string render_tool(std::string value,std::string_view tool){
+    constexpr std::string_view slot="{{tool}}";
+    return value.replace(value.find(slot),slot.size(),tool);
+}
+}

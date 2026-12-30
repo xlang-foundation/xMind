@@ -1,0 +1,1 @@
+Excerpt of a file observation, not a current file snapshot. File contents share separate allowances: 8 KiB for earlier turns and 32 KiB for the active turn, newest first. Exact originals remain stored. Use search_files or a focused read_file page for omitted code.

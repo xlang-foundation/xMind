@@ -1,4 +1,5 @@
 #pragma once
+#include "context_prompts.hpp"
 #include "agentflow/model_provider.hpp"
 #include "agentflow/command_prompt.hpp"
 #include "agentflow/draft_progress.hpp"
@@ -3497,11 +3498,11 @@ inline void separate_user_turns(ModelRequest& wire){
         for(auto& m:wire.messages){
             if(!separated.empty() && adjacent(separated.back(),m))
                 separated.push_back({MessageRole::assistant,
-                    "[xMind turn status: No reply was recorded. This earlier request is no longer pending.]"});
+                    session_prompts::unanswered});
             separated.push_back(std::move(m));
         }
         wire.messages=std::move(separated);
-        wire.messages.front().content+="\nAnswer only the current user request. Use unanswered earlier requests as context only. Never resume their actions unless explicitly requested.";
+        wire.messages.front().content+=session_prompts::adjacent_requests;
     }
 }
 
@@ -3638,9 +3639,7 @@ inline bool named_compile_reads(const ModelRequest& request){
 inline bool guard_build_proposal(const ModelRequest& request){
     if(request.answer_only || request.recovery_read ||
        std::ranges::none_of(request.tools,[](const auto& t){return t.name=="run_command";}))return false;
-    const auto user=std::find_if(request.messages.rbegin(),request.messages.rend(),
-        [](const auto& m){return m.role==MessageRole::user;});
-    return (user!=request.messages.rend() && recovery_compile_task(user->content)) || named_compile_reads(request);
+    return true;
 }
 
 inline bool plain_message(const ModelMessage& m){
@@ -6015,15 +6014,12 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
         throw InvalidProposal(Shape::command_envelope,false);
     if(!tagged && !source.answer_only && foreign_file(action) &&
        std::ranges::any_of(source.tools,[](const auto& t){return t.name=="edit_file";})){
-        const auto user=std::find_if(source.messages.rbegin(),source.messages.rend(),
-            [](const auto& m){return m.role==MessageRole::user;});
-        if(user!=source.messages.rend() && !recovery_prompt(user->content).empty())
-            throw RejectedEdit(EditIssue::file_object);
+        throw RejectedEdit(EditIssue::file_object);
     }
     // A bare JSON payload cannot certify a build. Never convert guessed
     // argument lists (including shell chains) into executable calls.
-    if(!tagged && (action.is_array() || (action.is_object() && !action.contains("tool") &&
-       !action.contains("arguments"))) && guard_build_proposal(source))
+    if(!tagged && (action.is_array() || (action.is_object() && action.contains("executable") &&
+       !action.contains("tool"))) && guard_build_proposal(source))
         throw InvalidProposal(Shape::command_envelope,false);
     if (!action.is_object() || (!action.contains("tool") && !action.contains("arguments"))) return;
     // Only this mode guarantees a repair cannot dispatch a tool. Discard
