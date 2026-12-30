@@ -135,10 +135,26 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         // Text actions flatten tool receipts into user messages. Delimit the
         // archived reply on this wire only, before encoding those receipts.
         if(boundary>=3 && wire.messages[boundary-2].role==MessageRole::assistant &&
-           wire.messages[boundary-2].tool_calls.empty() &&
-           std::any_of(wire.messages.begin(),wire.messages.begin()+boundary-2,
-                       [](const auto& m){return m.role==MessageRole::user;}))
-            wire.messages[boundary-2].content+=session_prompts::history_boundary;
+           wire.messages[boundary-2].tool_calls.empty() && !alias.empty()){
+            // A bounded chronological index, never a privileged instruction.
+            // Quote whole messages, never snippets selected by their wording.
+            Json turns=Json::array();
+            std::size_t remaining=2048;
+            for(auto k=boundary;k>0 && turns.size()<12;){
+                const auto& user=wire.messages[--k];
+                if(user.role!=MessageRole::user)continue;
+                const auto bytes=Json(user.content).dump().size()+1;
+                if(bytes>remaining)break;
+                remaining-=bytes;
+                turns.push_back(user.content);
+            }
+            if(turns.size()>1){
+                std::reverse(turns.begin(),turns.end());
+                auto& past=wire.messages[boundary-2].content;
+                past+=session_prompts::history_boundary;
+                past+=Json{{"userRequests",turns},{"current",turns.back()}}.dump();
+            }
+        }
         for(std::size_t i=0;i<wire.messages.size();++i){
             auto& message=wire.messages[i];
             if(message.role==MessageRole::tool){

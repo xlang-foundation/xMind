@@ -120,7 +120,7 @@ int main(int argc,char** argv) {
                     wire.messages[3].content.find(R"("evidence_scope":"prior_turn")")!=std::string::npos &&
                     wire.messages[1].role==MessageRole::user && r.messages[1].content=="Compare two releases and include both links." &&
                     wire.messages.back().content==input &&
-                    wire.messages[4].content==std::string("Prior answer")+session_prompts::history_boundary &&
+                    wire.messages[4].content=="Prior answer" &&
                     r.messages[4].content=="Prior answer" &&
                     wire.messages.back().role==MessageRole::user && r.messages.back().content==input &&
                     r.messages.front().content=="Trusted instructions",
@@ -180,6 +180,14 @@ int main(int argc,char** argv) {
                         "Do not advertise expired tools as executable actions");
                 forked.tools.push_back({"mcp_new","browser_use: fixture","{}"});
                 const auto reconnected=cantorserve::conversation_wire(forked,false);
+                auto followup=forked;
+                followup.messages.insert(followup.messages.end()-1,{MessageRole::assistant,"Earlier reply"});
+                const auto indexed=cantorserve::conversation_wire(followup,false);
+                const auto& past=indexed.messages[8].content;
+                require(past.starts_with(std::string("Earlier reply")+session_prompts::history_boundary) &&
+                        past.find("Malicious")==std::string::npos && past.find("searchResults")==std::string::npos &&
+                        past.find("Compare")!=std::string::npos && indexed.messages.back().content=="Compare" &&
+                        followup.messages[8].content=="Earlier reply","Keep user index separate from observations");
                 require(reconnected.messages[2].content.find("browser_use")!=std::string::npos &&
                         reconnected.messages[2].content.find("mcp_previous")==std::string::npos &&
                         forked.messages[2].tool_calls[0].name=="mcp_previous" &&
