@@ -33,3 +33,17 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
   assert.ok(read(args).searchResults.every(item=>!('url' in item)));
 }
 console.log('Search result link checks passed');
+
+for(const href of [target,...omitted.slice(0,-1)]){
+  const observe=runInNewContext(dom,{location:new URL(href),getComputedStyle:()=>({visibility:'visible'}),document:{readyState:'complete',
+    title:'Example',body:visible('Destination excerpt'),getElementById:()=>null,querySelectorAll:()=>[]}});
+  const args={action:'result_page',expected:href};
+  assert.equal(observe({...args,expected:href+'changed'}).pending,true);
+  const result=observe(args);
+  if(href===target){
+    assert.equal(result.url,target);
+    assert.equal(result.excerpt,'Destination excerpt');
+    assert.equal(result.citation,undefined);
+  }else assert.equal(result.unavailable,true);
+}
+console.log('Destination binding and URL exclusion checks passed');

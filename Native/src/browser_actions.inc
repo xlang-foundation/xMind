@@ -26,6 +26,8 @@ bool valid_browser_action(const Json &a) {
     return a.size() == 3 && number("width", 240, 2000) &&
            number("height", 240, 3000);
   if (number("index", 0, 999999)) {
+    if (op == "read_result")
+      return a.size()==3 && a.contains("cite") && a.at("cite")==true;
     if (op == "key") {
       static const std::set<std::string> keys = {
           "Enter",   "Tab",       "Escape",    "ArrowLeft", "ArrowRight",
@@ -429,6 +431,13 @@ static Json operate(Connection &c, const Json &args) {
   }
   if (op == "click" && c.approved)
     input["activateButton"] = true;
+  Json listing;
+  if (op == "read_result") {
+    check_challenge(c);
+    auto history=b.call("Page.getNavigationHistory");
+    listing=history.at("entries").at(history.at("currentIndex").get<size_t>());
+    if (listing.at("url")!=url) return problem("Search page changed. Read a new snapshot.");
+  }
   auto point = b.dom(input);
   if (point.contains("dispatched")) return point;
   if (point.contains("error") || op == "upload" || op == "select")
@@ -491,7 +500,47 @@ static Json operate(Connection &c, const Json &args) {
       b.mouse("mouseMoved", x + dx * i / 12, y + dy * i / 12, 1);
   }
   b.mouse("mouseReleased", dest.at("x"), dest.at("y"), 0);
-  if (op=="click")c.navigation_origin.clear();
+  if (op=="click" || op=="read_result")c.navigation_origin.clear();
+  if (op=="read_result") {
+    // Never replay a dispatched click. Only return to the exact saved history entry.
+    for (int i=0;i<40;++i) {
+      std::this_thread::sleep_for(200ms);
+      auto history=b.call("Page.getNavigationHistory");
+      const auto index=history.at("currentIndex").get<size_t>();
+      const auto& entries=history.at("entries");
+      if (index==0 || entries.at(index-1).at("id")!=listing.at("id") ||
+          entries.at(index-1).at("url")!=url) continue;
+      const auto landed=entries.at(index).value("url","");
+      check_challenge_url(landed);
+      if (!web(landed) || landed==url ||
+          std::regex_search(landed,std::regex(R"(^https?://([a-zA-Z0-9-]+\.)*(bing|google)\.com[:/])"))) continue;
+      check_challenge(c);
+      auto page=b.dom({{"action","result_page"},{"expected",landed}});
+      if (page.value("pending",false)) continue;
+      Json result={{"opened",point.at("label")},{"result",page},{"returned",false}};
+      auto now=b.call("Page.getNavigationHistory");
+      const auto& active=now.at("entries").at(now.at("currentIndex").get<size_t>());
+      if (active.at("id")!=entries.at(index).at("id") || active.at("url")!=landed)
+        return problem("Destination changed after opening. Inspect the selected tab.");
+      b.call("Page.navigateToHistoryEntry",{{"entryId",listing.at("id")}});
+      for (int wait=0;wait<30;++wait) {
+        std::this_thread::sleep_for(100ms);
+        auto back=b.call("Page.getNavigationHistory");
+        const auto& entry=back.at("entries").at(back.at("currentIndex").get<size_t>());
+        if (entry.at("id")!=listing.at("id") || entry.at("url")!=url) continue;
+        check_challenge(c);
+        auto refreshed=b.dom({{"action","snapshot"},{"start",c.next},{"cite",true},{"expectedListing",url}});
+        if (!refreshed.contains("searchResults")) continue;
+        c.next=refreshed.at("next").get<int>();
+        result["returned"]=true;
+        result["searchResults"]=refreshed.at("searchResults");
+        return result;
+      }
+      result["next"]="snapshot";
+      return result;
+    }
+    return problem("Result click sent, destination unconfirmed. Inspect the tab before continuing.");
+  }
   if (op == "download")
     return {{"requested", point["label"]}, {"next", "downloads"}};
   if (op == "click" && point.value("search", false)) {

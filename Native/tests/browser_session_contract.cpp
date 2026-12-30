@@ -141,6 +141,10 @@ int main() {
     check(valid_browser_action(
         {{"action", "type"}, {"index", 1}, {"text", "test"}}));
     check(valid_browser_action({{"action","snapshot"},{"cite",true}}));
+    check(valid_browser_action({{"action","read_result"},{"index",2},{"cite",true}}));
+    check(!valid_browser_action({{"action","read_result"},{"index",2}}));
+    check(!valid_browser_action({{"action","read_result"},{"index",2},{"cite",false}}));
+    check(!valid_browser_action({{"action","read_result"},{"index",2},{"cite",true},{"url","https://example.org"}}));
     check(!valid_browser_action({{"action","snapshot"},{"citationCandidate","https://evil.example/"}}));
     check(!valid_browser_action({{"action","snapshot"},{"cite","true"}}));
     check(!valid_browser_action({{"action","click"},{"index",0},{"cite",true}}));

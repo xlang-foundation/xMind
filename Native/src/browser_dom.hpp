@@ -70,6 +70,15 @@ inline constexpr char browser_dom[]=R"JS(
      !(listing&&/^[a-z]{1,16}(?:-[a-z]{1,16}){3,}$/.test(part))) &&
    !e.pathname.includes('...') ? e.href : '';
  const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:excerpt(firstVisible('h1'),200)});
+ // Internal observation after one requested result navigation. Do not
+ // expose the redirect address or claim the landed URL is canonical.
+ if(a.action==='result_page'){
+   if(location.href!==a.expected || document.readyState==='loading')return {pending:true};
+   const url=publicResultUrl(location,true);
+   if(!url)return {unavailable:true};
+   const main=firstVisible('main,article')||document.body;
+   return {...page(),url,excerpt:excerpt(main,360)};
+ }
  if(a.action==='scroll'){
    const from=window.scrollY;
    window.scrollBy({top:a.delta,behavior:'instant'});
@@ -84,12 +93,13 @@ inline constexpr char browser_dom[]=R"JS(
    state=root.__xmindNodes={scope:a.controlScope,next:state?.next??0,ids:new WeakMap(),nodes:new Map()};
  }
  if(a.action==='snapshot'){
+   if(a.expectedListing && (location.href!==a.expectedListing || !(google||bing)))return {pending:true};
    let next=Math.max(a.start,state.next);
    state.nodes.clear();
-   const register=e=>{
+   const register=(e,result=false)=>{
     let index=state.ids.get(e);
     if(index===undefined){index=next++;state.next=next;state.ids.set(e,index)}
-    state.nodes.set(index,{e,href:e.href,label:label(e),identity:identity(e),draft:draft(e)});
+    state.nodes.set(index,{e,result,href:e.href,label:label(e),identity:identity(e),draft:draft(e)});
     return index;
    };
    const results=(google?Array.from(document.querySelectorAll('#search a[href]')).filter(e=>e.querySelector('h3')):bing?Array.from(document.querySelectorAll('#b_results .b_algo h2 a[href]')):[])
@@ -101,11 +111,11 @@ inline constexpr char browser_dom[]=R"JS(
        const card=e.closest(google?'[data-snhf],.g,.MjjYud':'.b_algo');
        const snippet=excerpt(card?.querySelector(google?'[data-sncf],.VwiC3b':'.b_caption p'),220);
        const url=a.cite===true && !/(^|\.)(google|bing)\.com$/.test(e.hostname) ? publicResultUrl(e,true) : '';
-       return {index:register(e),label:heading||label(e),source:e.hostname.slice(0,120),
+       return {index:register(e,true),label:heading||label(e),source:e.hostname.slice(0,120),
          ...(snippet?{snippet}:{}),...(url?{url}:{})};
      });
      const linkPolicy=a.cite===true
-       ? 'Only copy exact url fields. Report missing URLs as unavailable. These links are unvisited.'
+       ? 'For each requested result missing a URL use read_result with its current index and cite:true. It opens one link and returns to the list. Copy only exact url fields.'
        : 'For result URLs request another snapshot with cite:true. Never guess URLs from labels or snippets.';
      return {...page(),linkPolicy,searchResults,next};
    }
@@ -190,6 +200,8 @@ inline constexpr char browser_dom[]=R"JS(
    }
    return {error:'Stale control. Read a new snapshot.',stale:true};
  }
+ if(a.action==='read_result'&&(!saved.result||!(google||bing)||!e.matches('a[href]')||e.hasAttribute('download')||e.username||e.password||e.protocol!=='https:'))
+   return {error:'Choose an HTTPS result from the current listing.'};
  if(sensitive(e)||e.type==='file'&&a.action!=='upload')return {error:'Sensitive controls require manual input.'};
  if(!a.check&&textField(e)){
    if(saved.draft===null)return {error:'Draft too large to verify. Use manual input.'};
@@ -289,7 +301,7 @@ inline constexpr char browser_dom[]=R"JS(
    return {dispatched:'click',next:'snapshot'};
  }
  const search=!!(e.href&&(bing||google));
- if(search&&a.action==='click'&&a.verify)e.target='_self';
+ if(search&&(a.action==='click'||a.action==='read_result')&&a.verify)e.target='_self';
  // Keep the candidate internal. Never use redirect, query, fragment,
  // credential, local or non-standard-port URLs as source citations.
  const citationCandidate=search&&a.action==='click' ? publicResultUrl(e) : '';
