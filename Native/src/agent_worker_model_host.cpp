@@ -1,3 +1,4 @@
+#include "session_goal.hpp"
 #include "agentflow/agent_length_recovery.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_worker_model_host.hpp"
@@ -147,6 +148,19 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             findings=offer_inspection_findings(candidate);
         if(discovery_paused||findings)projected=std::move(candidate);
     }
+    const bool track_goal=policy_.request_context && lease_.owner_run_id==lease_.root_run_id &&
+        session_goal::eligible(request);
+    const auto goal=track_goal?session_goal::resolve(request):session_goal::Goal{};
+    bool goal_projected=false;
+    if(goal.inherited() && goal.intent!=session_goal::Intent::inquiry){
+        auto draft=projected?*projected:request;
+        if(draft.messages.size()==request.messages.size() &&
+           draft.messages[goal.current].role==MessageRole::user &&
+           session_goal::project(draft,goal,goal_review_)){
+            projected=std::move(draft);
+            goal_projected=true;
+        }
+    }
     const ModelRequest& offered=projected?*projected:request;
     selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
     const bool complete_reply=selected.document_after_empty_stream||selected.complete_verification_reply;
@@ -166,6 +180,18 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         // A generic gateway timeout needs a strictly earlier request deadline.
         // A typed WinHTTP operation timeout can also arrive under a root-clipped cap.
         if(policy_.request_context&&lease_.owner_run_id==lease_.root_run_id){
+            if(track_goal && !goal.sources.empty()){
+                // Persist references only. The session journal owns the actual
+                // user text and receipts, including failed or uncertain results.
+                Json sources=Json::array();
+                for(const auto index:goal.sources)
+                    sources.push_back(context_digest(request.messages[index].content));
+                store_.append_event(lease_.owner_run_id,"agent.goal_progress",
+                    Json{{"attempt_id",attempt},{"intent",std::string(session_goal::name(goal.intent))},
+                         {"objective_sources",sources},{"user_message",context_digest(request.messages[goal.current].content)},
+                         {"receipt_count",goal.evidence.size()},{"last_call_id",goal.evidence.empty()?"":goal.evidence.back()},
+                         {"inherited",goal_projected},{"review",goal_review_}}.dump()).get();
+            }
             const auto wall=store_.root_budget(lease_.root_run_id).get().spec.wall_limit_ms;
             store_.append_event(lease_.owner_run_id,"agent.model_call_limits",
                 Json{{"attempt_id",attempt},{"remaining_ms",remaining.count()},{"run_ms",wall},
@@ -315,6 +341,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
+        if(track_goal && session_goal::needs_review(goal,response))goal_review_=true;
         discovery_.observe(response);
         inspection_rounds_=inspection_only_round(response)?inspection_rounds_+1:0;
     }
