@@ -113,7 +113,9 @@ int main() {
                   if (reject_refresh) reply["exceptionDetails"]=Json::object();
                   else if (expr.find(R"("expectedListing":"https://example.org/")")!=std::string::npos &&
                            expr.find(R"("cite":true)")!=std::string::npos)
-                    value={{"next",9},{"searchResults",Json::array({Json{{"index",8}}})}};
+                    value={{"next",11},{"searchResults",Json::array({Json{{"index",8}},
+                      Json{{"index",9},{"url","https://example.org/item"}},
+                      Json{{"index",10},{"url","https://example.org/item"}}})}};
                 }
                 else if (stale && expr.find(R"("action":"read_result")")!=std::string::npos)
                   value={{"error","Control changed"},{"stale",true}};
@@ -213,6 +215,10 @@ int main() {
     check(recovered.at("stale")==true && recovered.at("refreshed")==true &&
           recovered.at("visited")==false && recovered.at("searchResults").at(0).at("index")==8 &&
           refreshes==1 && clicks==0 && backs==0);
+    const auto& rows=recovered.at("searchResults");
+    check(recovered.at("distinctUrlCount")==1 && rows.at(0).at("urlStatus")=="unavailable" &&
+          !rows.at(0).contains("url") && rows.at(1).at("urlStatus")=="observed" &&
+          rows.at(2).at("urlStatus")=="duplicate");
     reject_refresh=true;
     const auto failed_refresh=browser_action(binding,read);
     check(failed_refresh.at("error").at("code")=="browser_observation_failed" &&

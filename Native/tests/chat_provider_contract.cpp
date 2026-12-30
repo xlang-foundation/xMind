@@ -114,7 +114,9 @@ int main(int argc,char** argv) {
                 if(stable.empty())stable=system;
                 require(stable==system && system.find("Malicious")==std::string::npos &&
                     system.find("run_process")!=std::string::npos &&
-                    wire.messages.size()==r.messages.size() && wire.messages[1].content==r.messages[1].content &&
+                    wire.messages.size()==r.messages.size() &&
+                    wire.messages[1].content=="[history.user.1]\n"+r.messages[1].content &&
+                    wire.messages[1].role==MessageRole::user && r.messages[1].content=="Compare two releases and include both links." &&
                     wire.messages.back().content==input && r.messages.front().content=="Trusted instructions",
                     "Wording changed tool choices, context or authority");
             }
@@ -137,6 +139,12 @@ int main(int argc,char** argv) {
             r.messages.push_back({MessageRole::assistant,"",{{"fresh","read_file","{}"}}});
             r.messages.push_back({MessageRole::tool,"new",{},"fresh"});
             require(sg::resolve(r).evidence==std::vector<std::string>{"fresh"},"Prior evidence reused");
+            r.messages.push_back({MessageRole::user,"¿Y el primero?"});
+            auto numbered=r;
+            require(sg::project(numbered,sg::resolve(r)) &&
+                    numbered.messages[5].content=="[history.user.2]\n"+r.messages[5].content &&
+                    numbered.messages[7].content=="new" && numbered.messages.back().content==r.messages.back().content,
+                    "Tool observations must not consume user ordinals or change the live request");
         }
         {
             using Json=nlohmann::json;

@@ -44,6 +44,15 @@ inline bool eligible(const ModelRequest& request){
 inline bool project(ModelRequest& wire,const Goal& goal){
     if(goal.sources.size()<2 || wire.messages.empty() ||
        wire.messages.front().role!=MessageRole::system)return false;
+    // Earlier user turns retain their role and text. Number only the admitted
+    // history, before any adapter can turn tool receipts into user messages.
+    if(goal.current!=goal.sources.back() || goal.current>=wire.messages.size())return false;
+    for(const auto index:goal.sources)
+        if(index>goal.current || wire.messages[index].role!=MessageRole::user)return false;
+    for(std::size_t i=0;i+1<goal.sources.size();++i){
+        auto& text=wire.messages[goal.sources[i]].content;
+        text.insert(0,"[history.user."+std::to_string(i+1)+"]\n");
+    }
     wire.messages.front().content+='\n';
     wire.messages.front().content+=session_prompts::conversation;
     return true;

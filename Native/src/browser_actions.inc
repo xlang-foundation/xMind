@@ -636,6 +636,22 @@ Json browser_action(const std::string &binding, const Json &args,
           check_navigation(c);
           if (args.at("action")=="snapshot" || args.at("action")=="search")
             check_challenge(c);
+          // Expose evidence availability explicitly. Never derive a destination
+          // from a title, breadcrumb, query or the hostname of a different row.
+          if (args.value("cite",false) && result.contains("searchResults") &&
+              result.at("searchResults").is_array()) {
+            std::set<std::string> seen;
+            for (auto& row:result.at("searchResults")) {
+              if (!row.is_object()) continue;
+              const auto link=row.find("url");
+              if (link==row.end() || !link->is_string() || link->get_ref<const std::string&>().empty())
+                row["urlStatus"]="unavailable";
+              else if (!seen.insert(link->get_ref<const std::string&>()).second)
+                row["urlStatus"]="duplicate";
+              else row["urlStatus"]="observed";
+            }
+            result["distinctUrlCount"]=seen.size();
+          }
           // Capture the new binding under the same lock as the approved tab
           // operation. A concurrent Settings selection must never qualify.
           if (successor && c.managed && c.id != binding && result.contains("current") &&
