@@ -529,6 +529,26 @@ struct Child {
         detached = true;
     }
 };
+// Windows can reserve a previously assigned dynamic port after a reboot.
+// Let the managed web owner select and publish a fresh port on bind denial.
+// Preserve other errors (including an ordinary address collision) for startup.
+bool denied_web_port(int port) {
+    WSADATA data{};
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return false;
+    const SOCKET probe = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    bool denied = false;
+    if (probe != INVALID_SOCKET) {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(static_cast<unsigned short>(port));
+        denied = ::bind(probe, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR &&
+                 WSAGetLastError() == WSAEACCES;
+        closesocket(probe);
+    }
+    WSACleanup();
+    return denied;
+}
 Child launch(Store &store, Json &state) {
     Child child;
     child.job.value = CreateJobObjectW(nullptr, nullptr);
@@ -589,7 +609,10 @@ Child launch(Store &store, Json &state) {
             args.push_back(std::string(field)=="web_assets"?L"--web-assets":L"--web-packages");args.push_back(wide(value));
         }
     }
-    if(state.value("web_port",0)>0){args.push_back(L"--web-port");args.push_back(std::to_wstring(state.at("web_port").get<int>()));}
+    if (const int port = state.value("web_port", 0); port > 0 && !denied_web_port(port)) {
+        args.push_back(L"--web-port");
+        args.push_back(std::to_wstring(port));
+    }
     if(state.contains("owner_receipt")){
         const auto& receipt=state.at("owner_receipt");
         args.push_back(L"--owner-receipt");
