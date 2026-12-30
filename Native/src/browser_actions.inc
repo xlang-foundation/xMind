@@ -2,6 +2,14 @@ bool valid_browser_action(const Json &a) {
   if (!a.is_object() || !a.contains("action") || !a["action"].is_string())
     return false;
   auto op = a.at("action").get<std::string>();
+  // An explicitly disabled optional flag has the same semantics as omission.
+  // Keep all other fields for strict per-action validation. In particular
+  // read_result still requires affirmative citation mode.
+  if (a.contains("cite") && a.at("cite").is_boolean() && !a.at("cite").get<bool>()) {
+    auto minimal=a;
+    minimal.erase("cite");
+    return valid_browser_action(minimal);
+  }
   auto str = [&](const char *k, size_t n) {
     return a.contains(k) && a[k].is_string() &&
            !a[k].get_ref<const std::string &>().empty() &&

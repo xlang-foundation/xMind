@@ -184,6 +184,18 @@ int main() {
     check(valid_browser_action(
         {{"action", "type"}, {"index", 1}, {"text", "test"}}));
     check(valid_browser_action({{"action","snapshot"},{"cite",true}}));
+    for (auto args : {Json{{"action","search"},{"text","sample query"}},
+                      Json{{"action","navigate"},{"url","https://example.org/"}},
+                      Json{{"action","snapshot"}},Json{{"action","new_tab"}},
+                      Json{{"action","click"},{"index",0}}}) {
+      args["cite"]=false;
+      check(valid_browser_action(args));
+      args["unknown"]=false;
+      check(!valid_browser_action(args));
+      args.erase("unknown");
+      args["cite"]="false";
+      check(!valid_browser_action(args));
+    }
     check(valid_browser_action({{"action","read_result"},{"index",2},{"cite",true}}));
     check(!valid_browser_action({{"action","read_result"},{"index",2}}));
     check(!valid_browser_action({{"action","read_result"},{"index",2},{"cite",false}}));
@@ -191,7 +203,7 @@ int main() {
     check(!valid_browser_action({{"action","snapshot"},{"citationCandidate","https://evil.example/"}}));
     check(!valid_browser_action({{"action","snapshot"},{"cite","true"}}));
     check(!valid_browser_action({{"action","click"},{"index",0},{"cite",true}}));
-    auto nav = Json{{"action", "navigate"}, {"url", "https://example.org/"}};
+    auto nav = Json{{"action", "navigate"}, {"url", "https://example.org/"},{"cite",false}};
     auto messages = browser_action(binding, {{"action", "console"}}).at("messages");
     check(messages == Json::array({Json{{"level", "error"}, {"arguments", 1}}}));
     reading=true;
