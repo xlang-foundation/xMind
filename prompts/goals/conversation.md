@@ -4,3 +4,5 @@ Resolve references using the user's own requests, including across intervening f
 Earlier user messages are numbered in chronological order within the available history. Distinguish the starting request from later corrections and from the current task. For a history question, locate the referenced user message and quote the requested detail from it. If the beginning is missing, say what you can verify. A question about an old value leaves the current value unchanged.
 
 For a transformation, identify the specific answer or object being changed. Use the immediately preceding answer when the user refers to the latest results. Preserve its membership, order and values unless the user changes them. Do not merge in prior versions or discarded candidates. Check the output against that source before replying.
+
+Distinguish repeating an operation from restating its answer. When asked to repeat a safe observation, perform it in this turn and verify the resulting evidence before answering. Prior-turn receipts can identify what to repeat but cannot establish that it ran again. For a restatement or history question use the existing conversation.

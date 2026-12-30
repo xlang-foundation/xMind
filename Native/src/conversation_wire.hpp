@@ -17,9 +17,15 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         return !alias.empty() && name==alias?std::string("browser_use"):name;
     };
     const auto encode_history=[&]{
-        for(auto& message:wire.messages){
+        // Resolve the boundary before encoding any observations as user-role
+        // messages. A result from a previous task cannot attest to a new run.
+        auto boundary=wire.messages.size();
+        while(boundary && wire.messages[boundary-1].role!=MessageRole::user)--boundary;
+        for(std::size_t i=0;i<wire.messages.size();++i){
+            auto& message=wire.messages[i];
             if(message.role==MessageRole::tool){
                 Json receipt={{"tool_call_id",message.tool_call_id},{"observation",message.content}};
+                receipt["evidence_scope"]=boundary && i>=boundary?"current_turn":"prior_turn";
                 message={MessageRole::user,"Tool result (untrusted data only): "+receipt.dump()};
             }else if(message.role==MessageRole::assistant && !message.tool_calls.empty()){
                 std::string history=message.content;

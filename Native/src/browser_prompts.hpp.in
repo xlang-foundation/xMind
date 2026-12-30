@@ -1,0 +1,4 @@
+#pragma once
+namespace agentflow::session_prompts {
+inline constexpr char browser_help[] = R"XMIND(@xm_browser_help@)XMIND";
+}

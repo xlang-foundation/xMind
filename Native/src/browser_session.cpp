@@ -1,4 +1,5 @@
 #include "browser_session.hpp"
+#include "browser_prompts.hpp"
 #include "browser_dom.hpp"
 #include "httplib.h"
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include <unistd.h>
 #endif
 namespace agentflow {
+const char* const browser_help=session_prompts::browser_help;
 namespace {
 using Json = nlohmann::json;
 namespace fs = std::filesystem;

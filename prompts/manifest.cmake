@@ -65,6 +65,7 @@ set(xmind_prompt_files
     recovery/overlap
     recovery/short_reply
     tools/accessibility
+    tools/browser_help
     tools/choose_result
     tools/cmake_full
     tools/cmake_short
