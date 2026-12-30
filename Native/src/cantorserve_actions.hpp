@@ -4267,6 +4267,7 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
     // Text-only models see a tool result as the latest user message. Keep the
     // actual task following browser observations, outside the untrusted payload.
     std::string browser_task,read_task,work_task;
+    bool repeated_navigation=false;
     bool after_write=false,restricted_save=false,after_command=false,invalid_edit=false,repeated_executable=false;
     bool check_expectations=false,inspect_failed_test=false,single_ctest_pass=false,failed_shell_test=false;
     bool command_signalled=false;
@@ -4623,7 +4624,29 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                                 args["arguments"].front()==args["executable"];
                         }
                     }
-                    if(call.name=="browser_use")browser_task=latest->content;
+                    if(display_name(call.name)=="browser_use" && it+1==wire.messages.end()-1 &&
+                       it->tool_calls.size()==1){
+                        browser_task=latest->content;
+                        // Count only paired proposals from this user turn on the
+                        // admitted tool. Never infer success from a proposal.
+                        const auto args=Json::parse(call.arguments_json,nullptr,false);
+                        if(args.contains("action") && args["action"]=="navigate" &&
+                           args.contains("url") && args["url"].is_string()){
+                            for(auto prior=latest.base();prior<it;++prior){
+                                if(prior->role!=MessageRole::assistant || prior->tool_calls.size()!=1)continue;
+                                const auto& previous=prior->tool_calls.front();
+                                const auto& receipt=*(prior+1);
+                                if(previous.name!=call.name || previous.id.empty() ||
+                                   receipt.role!=MessageRole::tool || receipt.tool_call_id!=previous.id)continue;
+                                const auto earlier=Json::parse(previous.arguments_json,nullptr,false);
+                                if(earlier.contains("action") && earlier["action"]=="navigate" &&
+                                   earlier.contains("url") && earlier["url"]==args["url"]){
+                                    repeated_navigation=true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     if(call.name=="read_file" || call.name=="search_files" || call.name=="list_files")
                         read_task=latest->content;
                     if(call.name=="edit_file" || call.name=="create_file" || call.name=="run_command" ||
@@ -5763,7 +5786,14 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
         "including the closing brace. Never use placeholders. Verify both builds.";
     if(!browser_task.empty()){
         wire.messages.back().content+="\nCurrent user task (continue from the last verified action): "+browser_task+
-            "\nUse the latest control indices. Do not repeat successful steps. Verify requested effects before reporting success.";
+            "\nUse the latest control indices. Do not repeat successful steps. Verify requested effects before reporting success. "
+            "Use observations already collected to answer as soon as they cover the request. "
+            "For search results, use the visible listing titles, snippets and exact url fields. Open a destination "
+            "only for missing evidence or when requested. After navigation, inspect the current page before moving on.";
+        if(repeated_navigation)
+            wire.messages.back().content+="\nRepeated navigation to the same URL in this turn. Check the receipts. "
+                "Use the existing page evidence or take a snapshot here if still needed. "
+                "Avoid cycling between visited pages unless the task requires a fresh check.";
     }
     const bool propose_tests=starting_project && !source.answer_only && tests_requested &&
         project_test_sources(intent) && intent.find("single file")==intent.npos &&

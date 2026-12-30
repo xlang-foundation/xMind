@@ -120,7 +120,7 @@ inline constexpr char browser_dom[]=R"JS(
        return {index:register(e,true),...listed(e)};
      });
      const linkPolicy=a.cite===true
-       ? 'For each requested result missing a URL use read_result with its current index and cite:true. It reads the listed link or opens it and returns to the list. Copy only exact url fields.'
+       ? 'Use this listing to answer when sufficient. Copy only exact url fields. For missing URLs use read_result with the current index and cite:true.'
        : 'For result URLs request another snapshot with cite:true. Never guess URLs from labels or snippets.';
      return {...page(),linkPolicy,searchResults,next};
    }

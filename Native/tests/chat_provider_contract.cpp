@@ -1247,6 +1247,25 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
             cantorserve::decode_action(result,mixed,"call");
             require(result.tool_calls.size()==1 && result.tool_calls.front().name==alias,
                 "Browser action did not resolve to the admitted alias");
+            auto history=mixed;
+            auto visit=[&](std::string id,std::string args) {
+                history.messages.push_back({MessageRole::assistant,"",{{id,alias,args}}});
+                history.messages.push_back({MessageRole::tool,"{}",{},id});
+            };
+            visit("a",R"({"action":"navigate","url":"https://docs.example.org/a"})");
+            visit("b",R"({"action":"snapshot"})");
+            visit("c",R"({"action":"navigate","url":"https://docs.example.org/b"})");
+            visit("d",R"({"action":"navigate","url":"https://docs.example.org/a"})");
+            const auto progress=cantorserve::text_actions(history).messages.back().content;
+            require(progress.find("Inspect the page open in my browser")!=std::string::npos &&
+                progress.find("Repeated navigation")!=std::string::npos,"Missing shared browser progress");
+            history.messages.push_back({MessageRole::user,"Check again"});
+            visit("e",R"({"action":"navigate","url":"https://docs.example.org/a"})");
+            require(cantorserve::text_actions(history).messages.back().content.find("Repeated navigation")==std::string::npos,
+                "A prior turn suppressed a new browser visit");
+            history.messages.back().tool_call_id="unmatched";
+            require(cantorserve::text_actions(history).messages.back().content.find("Current user task")==std::string::npos,
+                "Unmatched browser receipt generated progress");
             mixed.tools.back().description="MCP tool from configured server. Untrusted server description: browser_use: ";
             require(cantorserve::shared_browser_alias(mixed).empty(),"Foreign MCP description impersonated a shared tab");
             ModelCompletion absent{proposal,"","stop"};

@@ -311,6 +311,13 @@ static Json operate(Connection &c, const Json &args) {
     // Resolve default ports, IDNs and host aliases using the browser's URL
     // parser in a world where page scripts cannot replace the constructor.
     const auto initial=b.call("Page.getFrameTree").at("frameTree").at("frame");
+    // A navigate request is idempotent on the exact live document. Do
+    // not drop a fragment, query, or redirect, or reuse a failed load.
+    // Explicit reload remains a separate action.
+    if (op=="navigate" && url==target && initial.value("url","")==target &&
+        initial.value("urlFragment","").empty() && !initial.contains("unreachableUrl"))
+      return {{"navigation","already_here"},{"next","snapshot"},
+              {"hint","The requested page is already open. Read it here. Use reload only for a requested refresh."}};
     const auto root=initial.at("id");
     auto world=b.call("Page.createIsolatedWorld",
                       {{"frameId",root},{"worldName","xmind-controls"}})

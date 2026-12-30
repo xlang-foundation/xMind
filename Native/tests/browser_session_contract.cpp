@@ -189,7 +189,9 @@ int main() {
           observed.at("result").at("url")=="https://docs.example.org/guide/" &&
           observed.at("searchResults").at(0).at("index")==3);
     reading=false;
-    check(browser_action(binding, nav).at("navigation") == "started");
+    check(browser_action(binding, nav).at("navigation")=="already_here" && navigated==0);
+    nav["url"]="https://example.org/?view=other";
+    check(browser_action(binding, nav).at("navigation") == "started" && navigated==1);
     select["binding"] = binding;
     auto next = browser_settings(select);
     refused = false;
