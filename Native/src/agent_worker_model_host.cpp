@@ -152,13 +152,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         session_goal::eligible(request);
     const auto goal=track_goal?session_goal::resolve(request):session_goal::Goal{};
     bool goal_projected=false;
-    const bool reviewing=track_goal&&followup_review_pending_;
     if(goal.sources.size()>1){
         auto draft=projected?*projected:request;
         if(draft.messages.size()==request.messages.size() &&
            draft.messages[goal.current].role==MessageRole::user &&
            session_goal::project(draft,goal)){
-            if(reviewing)draft.messages.front().content+=session_prompts::followup_review;
             projected=std::move(draft);
             goal_projected=true;
         }
@@ -192,7 +190,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                     Json{{"attempt_id",attempt},{"resolution","model"},
                          {"user_sources",sources},{"user_message",context_digest(request.messages[goal.current].content)},
                          {"receipt_count",goal.evidence.size()},{"last_call_id",goal.evidence.empty()?"":goal.evidence.back()},
-                         {"conversation_guidance",goal_projected},{"followup_review",reviewing}}.dump()).get();
+                         {"conversation_guidance",goal_projected}}.dump()).get();
             }
             const auto wall=store_.root_budget(lease_.root_run_id).get().spec.wall_limit_ms;
             store_.append_event(lease_.owner_run_id,"agent.model_call_limits",
@@ -332,7 +330,6 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         if(code==AgentWorkerModelFailure::recoverable_chat_input_limit&&rejected)throw AgentWorkerChatInputRetry();
         std::rethrow_exception(failure);
     }
-    followup_review_pending_=track_goal&&!reviewing&&session_goal::review_candidate(request,response);
     const auto actual=encode_agent_model_completion(response);std::string assistant;
     try{assistant=format_agent_model_assistant(response,provider_.model,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count(),first_token,policy_.assistant_provider_context_json);}
     catch(...){const auto failure=std::current_exception();try{store_.record_agent_worker_model_response(claim,actual).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}std::rethrow_exception(failure);}

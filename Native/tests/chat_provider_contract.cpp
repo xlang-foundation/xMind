@@ -107,7 +107,6 @@ int main(int argc,char** argv) {
                 "Repair tests","New task: read README","What if I said fix the test?"}){
                 r.messages.back().content=input;
                 auto goal=sg::resolve(r);
-                require(sg::review_candidate(r,direct),"Review eligibility must be independent of wording");
                 require(goal.sources==std::vector<std::size_t>{1,5} && goal.evidence.empty(),"User provenance");
                 auto draft=r;
                 require(sg::project(draft,goal),"Conversation guidance missing");
@@ -120,7 +119,9 @@ int main(int argc,char** argv) {
                     wire.messages[1].content=="[history.user.1]\n"+r.messages[1].content &&
                     wire.messages[3].content.find(R"("evidence_scope":"prior_turn")")!=std::string::npos &&
                     wire.messages[1].role==MessageRole::user && r.messages[1].content=="Compare two releases and include both links." &&
-                    wire.messages.back().content==input && r.messages.front().content=="Trusted instructions",
+                    wire.messages.back().content==input &&
+                    wire.messages.back().role==MessageRole::user && r.messages.back().content==input &&
+                    r.messages.front().content=="Trusted instructions",
                     "Wording changed tool choices, context or authority");
             }
             for(bool selecting:{false,true}){
@@ -142,7 +143,10 @@ int main(int argc,char** argv) {
             r.messages.push_back({MessageRole::assistant,"",{{"fresh","read_file","{}"}}});
             r.messages.push_back({MessageRole::tool,"new",{},"fresh"});
             require(sg::resolve(r).evidence==std::vector<std::string>{"fresh"},"Prior evidence reused");
-            require(!sg::review_candidate(r,direct),"Never review by replaying an executed turn");
+            auto observed=r;
+            require(sg::project(observed,sg::resolve(r)) && observed.messages.back().content=="new" &&
+                    observed.messages[5].content==r.messages[5].content,
+                    "Preserve the current user boundary across tool calls");
             {
                 using Json=nlohmann::json;
                 auto browser=r;

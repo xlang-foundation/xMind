@@ -1,2 +1,0 @@
-
-Check the latest user request independently. A draft answered without taking any action in this turn. Decide whether the user wants a new execution of an earlier task or an answer using existing information. No new tool has run yet. For a requested fresh observation, issue the appropriate authorized tool call now. Prior observations are historical. For a question, transformation, or request to avoid tools, answer directly from available information. Never automatically repeat a side effect. If an action is uncertain or authorization is missing, explain the blocker.

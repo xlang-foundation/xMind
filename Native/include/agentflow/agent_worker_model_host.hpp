@@ -50,7 +50,6 @@ private:
     DiscoveryHistory discovery_;
     bool length_pending_=false, announcement_pending_=false, saw_tool_turn_=false;
     unsigned incomplete_replies_=0;
-    bool followup_review_pending_=false;
     std::vector<ModelToolDefinition> tools_;
     AgentWorkerModelPolicy policy_;
     std::shared_ptr<AgentModelGateway> gateway_;

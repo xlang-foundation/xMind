@@ -1,5 +1,4 @@
 #include "agentflow/agent_length_recovery.hpp"
-#include "session_goal.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/invalid_tool_arguments.hpp"
@@ -813,7 +812,6 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
         if(settings_.context)context_manager=std::make_unique<ContextManager>(journal_,context_journal_,*model_gateway_,provider,*settings_.context,message);
         bool chat_input_recovered=false,timeout_recovered=false;
         unsigned incomplete_replies=0;
-        bool followup_reviewed=false;
         for(std::size_t turn=0;turn<settings_.max_turns;++turn) {
             cancelled(token);
             if(!leaf&&budget&&delegation_&&!delegation_->healthy())throw DelegationOutcomeUnrecorded("Native delegation owner is faulted");
@@ -961,11 +959,6 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
             if(coding_workspace_&&read_workspace_&&reservation&&!prepared_context&&!request.canonical_window&&
                !request.recovery_read){
                 if(turn+1<settings_.max_turns&&recover_incomplete_reply(response,incomplete_replies,turn>0))continue;
-                if(!followup_reviewed && turn+1<settings_.max_turns && admitted.parent_id.empty() &&
-                   session_goal::review_candidate(request,response)){
-                    followup_reviewed=true;
-                    continue;
-                }
                 if(blank_model_stop(response))throw ModelProtocolError("Empty text action response");
                 if(turn>0&&inspection_announcement(response))throw ModelProtocolError("Incomplete progress-only response");
             }
