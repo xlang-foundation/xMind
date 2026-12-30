@@ -201,6 +201,20 @@ int main(int argc,char** argv) {
                 changed.replace(changed.find("a-b/"),4,"a-c/");
                 require(cantorserve::conversation_wire(history,false).messages[3].content.find("a-c/")!=std::string::npos,
                         "Preserve changed links");
+                auto mixed=listed;
+                mixed["searchResults"].push_back(Json{{"index",8},{"label","Unresolved"},{"urlStatus","unavailable"}});
+                auto response=rpc;
+                response["result"]["content"][0]["text"]=mixed.dump();
+                auto saved=Json::parse(history.messages[7].content);
+                saved["response_json"]=response.dump();
+                history.messages[7].content=saved.dump();
+                const auto separated=cantorserve::conversation_wire(history,false);
+                const auto& quote=separated.messages[7].content;
+                const auto payload=Json::parse(Json::parse(quote.substr(quote.find('{'))).at("observation").get<std::string>());
+                const auto& page=payload.at("historicalBrowserObservation");
+                require(page.at("searchResults")==listed.at("searchResults") &&
+                        page.at("unverifiedListingsWithoutURLs").at(0)==mixed.at("searchResults").at(1) &&
+                        history.messages[7].content==saved.dump(),"Separate unverified listings without losing evidence");
             }
             const auto evidence_wire=cantorserve::conversation_wire(r,false);
             require(evidence_wire.messages[3].content.find(R"("evidence_scope":"prior_turn")")!=std::string::npos &&

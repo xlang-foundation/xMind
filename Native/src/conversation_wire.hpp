@@ -81,6 +81,7 @@ inline void compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
             auto data=Json::parse(part.at("text").get_ref<const std::string&>());
             auto& rows=data.at("searchResults");
             if(!rows.is_array() || rows.empty())continue;
+            const auto original=rows;
             Json indices=Json::array();
             for(auto& row:rows){
                 if(!row.is_object() || !row.at("index").is_number_unsigned())break;
@@ -89,9 +90,22 @@ inline void compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
             }
             if(indices.size()!=rows.size())continue;
             const auto [found,added]=latest.emplace(rows.dump(),i);
-            if(added)continue;
-            rows=Json{{"sameOrderedRowsAsToolCall",wire.messages[found->second].tool_call_id},
-                      {"historicalIndices",indices}};
+            if(added){
+                // Page labels are not destinations. Separate unresolved rows
+                // without changing the original order identifiers or URLs.
+                auto observed=Json::array(),unresolved=Json::array();
+                for(const auto& row:original){
+                    if(row.value("urlStatus","")=="unavailable" && !row.contains("url"))
+                        unresolved.push_back(row);
+                    else observed.push_back(row);
+                }
+                if(unresolved.empty())continue;
+                rows=std::move(observed);
+                data["unverifiedListingsWithoutURLs"]=std::move(unresolved);
+            }else{
+                rows=Json{{"sameOrderedRowsAsToolCall",wire.messages[found->second].tool_call_id},
+                          {"historicalIndices",indices}};
+            }
             m.content=Json{{"historicalBrowserObservation",std::move(data)}}.dump();
         }catch(const Json::exception&){continue;}
     }
