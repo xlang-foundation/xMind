@@ -16,6 +16,8 @@ int main() {
   check(port >= 1024);
   std::atomic_int closed = 0, navigated = 0;
   std::atomic_bool reading=false;
+  std::atomic_bool stale=false, reject_refresh=false;
+  std::atomic_int refreshes=0;
   std::atomic_int clicks=0, backs=0, transient=0;
   std::atomic_bool search_test=false;
   std::atomic_bool remote = true;
@@ -106,7 +108,16 @@ int main() {
               const auto expr=request.at("params").value("expression","");
               if (expr.find("form#captcha-form")==std::string::npos && expr.find("controlScope")!=std::string::npos) {
                 auto &value=reply["result"]["value"];
-                if (expr.find(R"("action":"result_page")")!=std::string::npos)
+                if (expr.find(R"("renewControls":true)")!=std::string::npos) {
+                  ++refreshes;
+                  if (reject_refresh) reply["exceptionDetails"]=Json::object();
+                  else if (expr.find(R"("expectedListing":"https://example.org/")")!=std::string::npos &&
+                           expr.find(R"("cite":true)")!=std::string::npos)
+                    value={{"next",9},{"searchResults",Json::array({Json{{"index",8}}})}};
+                }
+                else if (stale && expr.find(R"("action":"read_result")")!=std::string::npos)
+                  value={{"error","Control changed"},{"stale",true}};
+                else if (expr.find(R"("action":"result_page")")!=std::string::npos)
                   value={{"url","https://docs.example.org/guide/"}};
                 else if (expr.find(R"("action":"snapshot")")!=std::string::npos)
                   value={{"next",4},{"searchResults",Json::array({Json{{"index",3}}})}};
@@ -184,6 +195,18 @@ int main() {
     auto messages = browser_action(binding, {{"action", "console"}}).at("messages");
     check(messages == Json::array({Json{{"level", "error"}, {"arguments", 1}}}));
     reading=true;
+    stale=true;
+    const Json read={{"action","read_result"},{"index",2},{"cite",true}};
+    const auto recovered=browser_action(binding,read);
+    check(recovered.at("stale")==true && recovered.at("refreshed")==true &&
+          recovered.at("visited")==false && recovered.at("searchResults").at(0).at("index")==8 &&
+          refreshes==1 && clicks==0 && backs==0);
+    reject_refresh=true;
+    const auto failed_refresh=browser_action(binding,read);
+    check(failed_refresh.at("error").at("code")=="browser_observation_failed" &&
+          failed_refresh.at("next")=="snapshot" && refreshes==2 && clicks==0 && backs==0);
+    stale=false;
+    reject_refresh=false;
     const auto observed=browser_action(binding,{{"action","read_result"},{"index",2},{"cite",true}});
     check(clicks==1 && backs==1 && observed.at("returned")==true &&
           observed.at("result").at("url")=="https://docs.example.org/guide/" &&

@@ -232,7 +232,7 @@ static void check_navigation(Connection &c) {
   if (!frame.value("url","").starts_with(c.navigation_origin))
     throw OriginChanged{};
 }
-static Json operate(Connection &c, const Json &args) {
+static Json operate(Connection &c, const Json &args, bool &observing) {
   const auto op = args.at("action").get<std::string>();
   // Only the very next approved snapshot can cite a clicked search link.
   const auto candidate=std::exchange(c.citation_candidate,{});
@@ -445,7 +445,30 @@ static Json operate(Connection &c, const Json &args) {
     listing=history.at("entries").at(history.at("currentIndex").get<size_t>());
     if (listing.at("url")!=url) return problem("Search page changed. Read a new snapshot.");
   }
-  auto point = b.dom(input);
+  Json point;
+  // A live control may scroll or focus the page. Fail closed from here
+  // unless the isolated world explicitly reports a pre-input rejection.
+  observing=false;
+  try {
+    point=b.dom(input);
+  } catch (const BrowserDocumentChanged &) {
+    if (op!="read_result") throw;
+    point={{"error",{{"code","control_unavailable"},{"stale",true}}}};
+  }
+  if (point.contains("error") && point.at("error").value("stale",false)) {
+    point["next"]="snapshot";
+    if (op!="read_result") return point;
+    observing=true;
+    // A stale index proves no result was opened. Observe the same listing
+    // once, without dispatching input or mapping an old index to a new link.
+    check_challenge(c);
+    auto fresh=b.dom({{"action","snapshot"},{"cite",true},{"start",c.next},
+                      {"expectedListing",url},{"renewControls",true}});
+    if (!fresh.contains("searchResults")) return point;
+    c.next=fresh.at("next").get<int>();
+    return {{"source","listing"},{"visited",false},{"stale",true},
+            {"refreshed",true},{"searchResults",std::move(fresh.at("searchResults"))}};
+  }
   if (op=="read_result" && point.contains("listingResult"))
     return {{"source","listing"},{"visited",false},{"result",point.at("listingResult")}};
   if (point.contains("dispatched")) return point;
@@ -598,9 +621,10 @@ Json browser_action(const std::string &binding, const Json &args,
   if (!binding.empty() && valid_browser_action(args))
     for (auto &[owner, c] : connections) {
       if (c.id == binding && !c.target.empty()) {
+        bool observing=args.at("action")=="read_result" || args.at("action")=="snapshot";
         try {
           check_navigation(c);
-          auto result = operate(c, args);
+          auto result = operate(c, args, observing);
           check_navigation(c);
           if (args.at("action")=="snapshot" || args.at("action")=="search")
             check_challenge(c);
@@ -623,6 +647,9 @@ Json browser_action(const std::string &binding, const Json &args,
                    {"message","The page changed site. Review and select the tab again in Settings."}}}};
         } catch (...) {
           c.live.reset();
+          if (observing)
+            return {{"error",{{"code","browser_observation_failed"}}},
+                    {"visited",false},{"next","snapshot"}};
           throw;
         }
       }

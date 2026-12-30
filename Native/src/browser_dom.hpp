@@ -87,7 +87,7 @@ inline constexpr char browser_dom[]=R"JS(
  if(a.action==='wait')return {found:document.body?.innerText.includes(a.text)||false};
  let state=root.__xmindNodes;
  if(!state||state.scope!==a.controlScope){
-   if(a.action!=='snapshot')return {error:'Control belongs to another connection. Read a new snapshot.'};
+   if(a.action!=='snapshot')return {error:'Control belongs to another connection. Read a new snapshot.',stale:true};
    // Keep only the allocation cursor when a new controller attaches to this
    // document. A new Connection starts at zero and must not recycle old IDs.
    state=root.__xmindNodes={scope:a.controlScope,next:state?.next??0,ids:new WeakMap(),nodes:new Map()};
@@ -127,6 +127,7 @@ inline constexpr char browser_dom[]=R"JS(
  if(a.action==='snapshot'){
    if(a.expectedListing && (location.href!==a.expectedListing || !(google||bing)))return {pending:true};
    let next=Math.max(a.start,state.next);
+   if(a.renewControls)state.ids=new WeakMap();
    state.nodes.clear();
    const register=(e,result=false)=>{
     let index=state.ids.get(e);
@@ -221,7 +222,7 @@ inline constexpr char browser_dom[]=R"JS(
  const saved=state.nodes.get(a.index),e=saved?.e;
  if(!e||!shown(e)||e.href!==saved.href||label(e)!==saved.label||identity(e)!==saved.identity){
    // Retire the approved identity even if the same anchor is reused.
-   if(e&&a.action==='click'){
+   if(e){
      state.ids.delete(e);
      state.nodes.delete(a.index);
    }

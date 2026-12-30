@@ -117,7 +117,8 @@ struct Cdp {
     if (result.contains("error")) {
       Json error={{"code","control_unavailable"},{"message",result.at("error")}};
       // Only a pre-input identity check can request another observation.
-      if (input.at("action")=="click" && result.value("stale",false))
+      if (!input.value("verify",false) && !input.value("check",false) &&
+          result.value("stale",false))
         error["stale"]=true;
       return {{"error",std::move(error)}};
     }
