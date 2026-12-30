@@ -114,6 +114,23 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         // messages. A result from a previous task cannot attest to a new run.
         auto boundary=wire.messages.size();
         while(boundary && wire.messages[boundary-1].role!=MessageRole::user)--boundary;
+        // A fork or reconnect can have a different MCP registration. Only
+        // identify a former browser in archived text by its paired receipt.
+        // Never add an alias to the live schema or to the dispatch table.
+        for(std::size_t j=1;j<boundary;++j){
+            const auto& receipt=wire.messages[j];
+            auto& prev=wire.messages[j-1];
+            if(receipt.role!=MessageRole::tool || prev.role!=MessageRole::assistant ||
+               prev.tool_calls.size()!=1 || receipt.tool_call_id.empty())continue;
+            auto& call=prev.tool_calls.front();
+            if(call.id!=receipt.tool_call_id || !call.name.starts_with("mcp_") ||
+               std::any_of(source.tools.begin(),source.tools.end(),[&](const auto& t){return t.name==call.name;}))continue;
+            const auto data=Json::parse(receipt.content,nullptr,false);
+            if(data.is_object() && data.contains("acknowledged_by_peer") && data.at("acknowledged_by_peer")==true &&
+               data.contains("server_config_id") && data.at("server_config_id").is_string() &&
+               data.at("server_config_id").get_ref<const std::string&>().starts_with("browser-"))
+                call.name="browser_use";
+        }
         compact_prior_listings(wire,boundary,alias);
         // Text actions flatten tool receipts into user messages. Delimit the
         // archived reply on this wire only, before encoding those receipts.
@@ -132,6 +149,13 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 std::string history=message.content;
                 for(const auto& call:message.tool_calls){
                     if(!history.empty())history+='\n';
+                    if(i<boundary && std::none_of(source.tools.begin(),source.tools.end(),[&](const auto& t){
+                        return display(t.name)==call.name || t.name==call.name;
+                    })){
+                        history+=Json{{"archivedCallId",call.id},{"available",false},
+                                      {"arguments",Json::parse(call.arguments_json)}}.dump();
+                        continue;
+                    }
                     history+="ACTION "+Json{{"tool",display(call.name)},
                         {"arguments",Json::parse(call.arguments_json)}}.dump();
                 }

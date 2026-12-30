@@ -172,6 +172,19 @@ int main(int argc,char** argv) {
                 require(live.messages[3].content.find("sameOrderedRowsAsToolCall")==std::string::npos,
                         "A live observation cannot replace history");
                 history.messages.push_back({MessageRole::user,"Compare"});
+                auto forked=history;
+                forked.messages[2].tool_calls[0].name="mcp_previous";
+                const auto disconnected=cantorserve::conversation_wire(forked,false);
+                require(disconnected.messages[2].content.find("archivedCallId")!=std::string::npos &&
+                        disconnected.messages[2].content.find("ACTION ")==std::string::npos,
+                        "Do not advertise expired tools as executable actions");
+                forked.tools.push_back({"mcp_new","browser_use: fixture","{}"});
+                const auto reconnected=cantorserve::conversation_wire(forked,false);
+                require(reconnected.messages[2].content.find("browser_use")!=std::string::npos &&
+                        reconnected.messages[2].content.find("mcp_previous")==std::string::npos &&
+                        forked.messages[2].tool_calls[0].name=="mcp_previous" &&
+                        reconnected.messages[3].content.find("sameOrderedRowsAsToolCall")!=std::string::npos,
+                        "A fork can retain browser evidence without offering the old registration");
                 const auto compact=cantorserve::conversation_wire(history,false);
                 require(compact.messages[3].content.find("sameOrderedRowsAsToolCall")!=std::string::npos &&
                         compact.messages[7].content.find("https://example.org/a-b/")!=std::string::npos &&
