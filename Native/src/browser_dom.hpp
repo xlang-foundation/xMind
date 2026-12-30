@@ -121,7 +121,7 @@ inline constexpr char browser_dom[]=R"JS(
      });
      const linkPolicy=a.cite===true
        ? 'Use this listing to answer when sufficient. Copy only exact url fields. For missing URLs use read_result with the current index and cite:true.'
-       : 'For result URLs request another snapshot with cite:true. Never guess URLs from labels or snippets.';
+       : 'For result URLs use snapshot with cite:true now. This reads exact links in one step without opening each page. Never guess URLs from labels or snippets.';
      return {...page(),linkPolicy,searchResults,next};
    }
    const controls=[],frames=[],extra=[];
@@ -310,6 +310,15 @@ inline constexpr char browser_dom[]=R"JS(
    return {dispatched:'click',next:'snapshot'};
  }
  const search=!!(e.href&&(bing||google));
+ // Background tabs may not receive platform pointer events. Activate a
+ // verified visible result once, after the hit test and coordinate check.
+ if(search&&saved.result&&a.action==='click'&&a.verify&&a.activateResult&&
+    e.matches('a[href]')&&!e.hasAttribute('download')&&!e.username&&!e.password&&e.protocol==='https:'){
+   if(x!==a.activateResult.x||y!==a.activateResult.y)return {error:'Control moved. Read a new snapshot.'};
+   e.target='_self';
+   e.click();
+   return {x,y,activated:true};
+ }
  if(search&&(a.action==='click'||a.action==='read_result')&&a.verify)e.target='_self';
  // Keep the candidate internal. Never use redirect, query, fragment,
  // credential, local or non-standard-port URLs as source citations.

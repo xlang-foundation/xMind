@@ -16,7 +16,11 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
       matches:s=>s==='a[href]',hasAttribute:()=>false,getAttribute:()=>null,closest:()=>({querySelector:()=>visible('Visible snippet')}),
       querySelector:selector=>selector==='h3'&&google?visible('Article'):null};
   });
-  const read=runInNewContext(dom,{location:new URL('https://'+host+'/search'),
+  const window={document:{elementFromPoint:()=>anchors[0]}};
+  let clicks=0;
+  Object.assign(anchors[0],{ownerDocument:{defaultView:window},contains:e=>e===anchors[0],
+    getBoundingClientRect:()=>({left:10,top:20,width:10,height:20}),click:()=>++clicks});
+  const read=runInNewContext(dom,{window,location:new URL('https://'+host+'/search'),
     getComputedStyle:()=>({visibility:'visible'}),document:{title:'Search',getElementById:()=>null,
       querySelectorAll:s=>s.includes('a[href]')?anchors:[]}});
   const args={action:'snapshot',start:0,controlScope:'test'};
@@ -37,6 +41,12 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
   anchors[0].href='https://docs.example.org/changed';
   assert.equal(read(one).stale,true);
   anchors[0].href=target;
+  const activate={action:'click',index:one.index,controlScope:'test',verify:true,activateResult:{x:15,y:30}};
+  assert.ok(read({...activate,activateResult:{x:16,y:30}}).error);
+  assert.equal(clicks,0);
+  assert.equal(read(activate).activated,true);
+  assert.equal(clicks,1);
+  assert.equal(anchors[0].target,'_self');
   assert.ok(read(args).searchResults.every(item=>!('url' in item)));
 }
 console.log('Search result link checks passed');

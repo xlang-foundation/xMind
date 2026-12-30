@@ -5909,6 +5909,9 @@ inline ModelRequest text_actions(const ModelRequest& source,bool omit_plan_revis
                 "\nFor a request to read an open website, the browser is already connected. "
                 "If there is no observation yet for this task, inspect the shared page first with this line:\n"
                 R"(ACTION {"tool":"browser_use","arguments":{"action":"snapshot"}})"
+                "\nFor a web search use the search action with the query as text. "
+                "When the user requests result links, read the results in one step with:\n"
+                R"(ACTION {"tool":"browser_use","arguments":{"action":"snapshot","cite":true}})"
                 "\nFor unrelated tasks use the appropriate tools instead.";
     }
     if(connected_browser&&wire.messages.back().role==MessageRole::user){

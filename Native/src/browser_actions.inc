@@ -489,7 +489,10 @@ static Json operate(Connection &c, const Json &args) {
   b.mouse("mouseMoved", x, y, 0);
   if (op == "hover")
     return {{"dispatched", "hover"}, {"next", "snapshot"}};
-  const auto current = b.dom({{"action",op},{"index",args.at("index")},{"verify",true}});
+  Json verify={{"action",op},{"index",args.at("index")},{"verify",true}};
+  if (op=="click" && c.approved && point.value("search",false))
+    verify["activateResult"]={{"x",x},{"y",y}};
+  const auto current = b.dom(verify);
   if (current.contains("error"))
     return current;
   if (current.at("x") != x || current.at("y") != y)
@@ -501,14 +504,15 @@ static Json operate(Connection &c, const Json &args) {
     if (target.at("x") != dest.at("x") || target.at("y") != dest.at("y"))
       return problem("Drop target moved. Read a new snapshot.");
   }
-  b.mouse("mousePressed", x, y, 1);
+  const bool activated = op=="click" && current.value("activated",false);
+  if (!activated) b.mouse("mousePressed", x, y, 1);
   if (op == "drag") {
     double dx = dest.at("x").get<double>() - x,
            dy = dest.at("y").get<double>() - y;
     for (int i = 1; i <= 12; ++i)
       b.mouse("mouseMoved", x + dx * i / 12, y + dy * i / 12, 1);
   }
-  b.mouse("mouseReleased", dest.at("x"), dest.at("y"), 0);
+  if (!activated) b.mouse("mouseReleased", dest.at("x"), dest.at("y"), 0);
   if (op=="click" || op=="read_result")c.navigation_origin.clear();
   if (op=="read_result") {
     // Never replay a dispatched click. Only return to the exact saved history entry.
