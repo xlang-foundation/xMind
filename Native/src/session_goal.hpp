@@ -41,6 +41,27 @@ inline bool eligible(const ModelRequest& request){
     return !request.canonical_window && !request.recovery_read && !request.answer_only &&
            request.unfinished_file.empty() && request.browser_result_indices.empty() && !request.tools.empty();
 }
+// A direct answer following a tool-backed turn may be an edit of the
+// answer, a new question, or an unfulfilled request for fresh work. Ask the
+// model once. No user phrasing, action name or answer formatting decides it.
+inline bool review_candidate(const ModelRequest& request,const ModelCompletion& reply){
+    if(!eligible(request)||request.messages.empty()||request.messages.back().role!=MessageRole::user||
+       reply.finish_reason!="stop"||!reply.refusal.empty()||!reply.tool_calls.empty()||
+       reply.provider_items_json!="[]"||reply.content.empty())return false;
+    const auto goal=resolve(request);
+    if(goal.sources.size()<2)return false;
+    const auto previous=goal.sources[goal.sources.size()-2];
+    for(auto i=previous+1;i<goal.current;++i){
+        const auto& m=request.messages[i];
+        if(m.role!=MessageRole::assistant||m.tool_calls.empty())continue;
+        for(auto j=i+1;j<goal.current && request.messages[j].role==MessageRole::tool;++j){
+            const auto& id=request.messages[j].tool_call_id;
+            if(!id.empty()&&std::any_of(m.tool_calls.begin(),m.tool_calls.end(),
+                [&](const auto& call){return call.id==id;}))return true;
+        }
+    }
+    return false;
+}
 inline bool project(ModelRequest& wire,const Goal& goal){
     if(goal.sources.size()<2 || wire.messages.empty() ||
        wire.messages.front().role!=MessageRole::system)return false;

@@ -102,10 +102,12 @@ int main(int argc,char** argv) {
                         {MessageRole::assistant,"Prior answer"},
                         {MessageRole::user,"do one more time"}};
             std::string stable;
+            ModelCompletion direct{"draft","","stop","{}",{},"[]"};
             for(const std::string input:{"do one more time","can you do again","再来一次","¿Qué pasó?",
                 "Repair tests","New task: read README","What if I said fix the test?"}){
                 r.messages.back().content=input;
                 auto goal=sg::resolve(r);
+                require(sg::review_candidate(r,direct),"Review eligibility must be independent of wording");
                 require(goal.sources==std::vector<std::size_t>{1,5} && goal.evidence.empty(),"User provenance");
                 auto draft=r;
                 require(sg::project(draft,goal),"Conversation guidance missing");
@@ -140,6 +142,24 @@ int main(int argc,char** argv) {
             r.messages.push_back({MessageRole::assistant,"",{{"fresh","read_file","{}"}}});
             r.messages.push_back({MessageRole::tool,"new",{},"fresh"});
             require(sg::resolve(r).evidence==std::vector<std::string>{"fresh"},"Prior evidence reused");
+            require(!sg::review_candidate(r,direct),"Never review by replaying an executed turn");
+            {
+                using Json=nlohmann::json;
+                auto browser=r;
+                browser.messages[6].tool_calls[0].name="browser_use";
+                const auto listed=Json{{"searchResults",Json::array({Json{{"url","https://example.org/a-b/"}}})}};
+                const auto rpc=Json{{"id","b"},{"result",{{"content",Json::array({Json{{"type","text"},{"text",listed.dump()}}})}}}};
+                browser.messages[7].content=Json{{"server_config_id","browser-fixture"},{"request_id","b"},
+                    {"acknowledged_by_peer",true},{"response_json",rpc.dump()}}.dump();
+                auto answer=direct;
+                answer.content="https://example.org/a‑b/ https://example.org/a‑b/long https://example.org/a‑b/?q=x";
+                const auto original=answer.content;
+                cantorserve::restore_observed_paths(r,answer);
+                require(answer.content==original,"Unrelated receipts cannot rewrite paths");
+                cantorserve::restore_observed_paths(browser,answer);
+                require(answer.content=="https://example.org/a-b/ https://example.org/a‑b/long https://example.org/a‑b/?q=x",
+                        "Only restore exact observed browser links");
+            }
             const auto evidence_wire=cantorserve::conversation_wire(r,false);
             require(evidence_wire.messages[3].content.find(R"("evidence_scope":"prior_turn")")!=std::string::npos &&
                     evidence_wire.messages[7].content.find(R"("evidence_scope":"current_turn")")!=std::string::npos,

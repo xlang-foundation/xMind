@@ -131,6 +131,7 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
             cantorserve::decode_action(result,request,id.str(),config.omit_plan_revision);
             cantorserve::check_execution_limit(request,result);
             cantorserve::check_entry_edits(request,result);
+            cantorserve::restore_observed_paths(request,result);
         }catch(const cantorserve::RejectedEdit& error){
             sink(error.diagnostic(mode==Exchange::text_document||mode==Exchange::text_followup));
             throw;

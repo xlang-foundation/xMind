@@ -50,6 +50,7 @@ set(xmind_prompt_files
     context/unittest
     core/identity
     goals/conversation
+    goals/followup_review
     protocols/actions
     protocols/answer_only
     protocols/browser

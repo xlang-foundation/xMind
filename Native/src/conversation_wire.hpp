@@ -3,6 +3,57 @@
 #include "session_prompts.hpp"
 
 namespace agentflow::cantorserve {
+// Typography can change an ASCII path even when the visible title is right.
+// Only restore whole, exact observed paths. Never infer an origin or modify
+// a tool proposal, a URL with a query, or the persisted browser receipt.
+inline void restore_observed_paths(const ModelRequest& request,ModelCompletion& response){
+    if(response.finish_reason!="stop" || !response.tool_calls.empty() || !response.refusal.empty())return;
+    constexpr std::string_view dash="\xe2\x80\x91";
+    auto& text=response.content;
+    if(text.find(dash)==text.npos)return;
+    const auto alias=shared_browser_alias(request);
+    std::set<std::string> urls;
+    for(std::size_t i=1;i<request.messages.size();++i){
+        const auto& m=request.messages[i];
+        const auto& previous=request.messages[i-1];
+        if(m.role!=MessageRole::tool || previous.role!=MessageRole::assistant ||
+           previous.tool_calls.size()!=1 || m.tool_call_id.empty())continue;
+        const auto& call=previous.tool_calls.front();
+        if(call.id!=m.tool_call_id || (call.name!="browser_use" && (alias.empty() || call.name!=alias)))continue;
+        try{
+            const auto receipt=Json::parse(m.content);
+            if(receipt.at("acknowledged_by_peer")!=true ||
+               !receipt.at("server_config_id").get<std::string>().starts_with("browser-"))continue;
+            const auto rpc=Json::parse(receipt.at("response_json").get_ref<const std::string&>());
+            if(rpc.at("id")!=receipt.at("request_id"))continue;
+            const auto& part=rpc.at("result").at("content").at(0);
+            if(part.at("type")!="text")continue;
+            const auto data=Json::parse(part.at("text").get_ref<const std::string&>());
+            auto collect=[&](const Json& row){
+                if(row.contains("url")&&row.at("url").is_string())urls.insert(row.at("url").get<std::string>());
+            };
+            if(data.contains("result"))collect(data.at("result"));
+            if(data.contains("searchResults")&&data.at("searchResults").is_array())
+                for(const auto& row:data.at("searchResults"))collect(row);
+        }catch(const Json::exception&){continue;}
+    }
+    for(std::size_t start=0;(start=text.find("https://",start))!=text.npos;){
+        auto end=text.find_first_of(" \t\r\n<>\"'()[]|\x60",start);
+        if(end==text.npos)end=text.size();
+        auto candidate=text.substr(start,end-start);
+        const auto path=candidate.find('/',8);
+        if(path!=candidate.npos && candidate.find_first_of("?#")==candidate.npos &&
+           candidate.find(dash)>=path && !urls.contains(candidate)){
+            for(auto pos=path;(pos=candidate.find(dash,pos))!=candidate.npos;++pos)
+                candidate.replace(pos,dash.size(),"-");
+            if(urls.contains(candidate)){
+                text.replace(start,end-start,candidate);
+                end=start+candidate.size();
+            }
+        }
+        start=end;
+    }
+}
 // Only structured request state and admitted tool schemas control this projection.
 // The provider accepts text actions, so represent tool receipts as quoted data.
 inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false){
