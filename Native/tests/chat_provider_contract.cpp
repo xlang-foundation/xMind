@@ -153,7 +153,7 @@ int main(int argc,char** argv) {
                 using Json=nlohmann::json;
                 auto browser=r;
                 browser.messages[6].tool_calls[0].name="browser_use";
-                const auto listed=Json{{"searchResults",Json::array({Json{{"index",7},{"url","https://example.org/a-b/"}}})}};
+                const auto listed=Json{{"searchResults",Json::array({Json{{"index",7},{"url","https://example.org/a-b/"},{"urlStatus","observed"}}})}};
                 const auto rpc=Json{{"id","b"},{"result",{{"content",Json::array({Json{{"type","text"},{"text",listed.dump()}}})}}}};
                 browser.messages[7].content=Json{{"server_config_id","browser-fixture"},{"request_id","b"},
                     {"acknowledged_by_peer",true},{"response_json",rpc.dump()}}.dump();
@@ -185,6 +185,8 @@ int main(int argc,char** argv) {
                 const auto indexed=cantorserve::conversation_wire(followup,false);
                 const auto& past=indexed.messages[8].content;
                 require(past.starts_with(std::string("Earlier reply")+session_prompts::history_boundary) &&
+                        past.find("untrustedLatestPriorListing")!=std::string::npos &&
+                        past.find("https://example.org/a-b/")!=std::string::npos &&
                         past.find("Malicious")==std::string::npos && past.find("searchResults")==std::string::npos &&
                         past.find("Compare")!=std::string::npos && indexed.messages.back().content=="Compare" &&
                         followup.messages[8].content=="Earlier reply","Keep user index separate from observations");

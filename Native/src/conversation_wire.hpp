@@ -58,8 +58,9 @@ inline void restore_observed_paths(const ModelRequest& request,ModelCompletion& 
 // Indexes change on each observation. Keep the newest historical list in
 // full and refer to it only when all ordered row data otherwise matches.
 // Never fold a live observation or change a stored receipt.
-inline void compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::string_view alias){
+inline Json compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::string_view alias){
     std::map<std::string,std::size_t> latest;
+    Json recent;
     for(auto i=boundary;i>1;){
         --i;
         auto& m=wire.messages[i];
@@ -82,6 +83,20 @@ inline void compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
             auto& rows=data.at("searchResults");
             if(!rows.is_array() || rows.empty())continue;
             const auto original=rows;
+            if(recent.is_null()){
+                Json destinations=Json::array();
+                std::size_t budget=2048;
+                for(const auto& row:original){
+                    if(!row.is_object() || row.value("urlStatus","")!="observed")continue;
+                    const auto& url=row.at("url").get_ref<const std::string&>();
+                    if(!url.starts_with("https://"))continue;
+                    const auto bytes=Json(url).dump().size()+1;
+                    if(bytes>budget)break;
+                    destinations.push_back(url);
+                    budget-=bytes;
+                }
+                recent=Json{{"toolCall",m.tool_call_id},{"observedLinks",std::move(destinations)}};
+            }
             Json indices=Json::array();
             for(auto& row:rows){
                 if(!row.is_object() || !row.at("index").is_number_unsigned())break;
@@ -109,6 +124,7 @@ inline void compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
             m.content=Json{{"historicalBrowserObservation",std::move(data)}}.dump();
         }catch(const Json::exception&){continue;}
     }
+    return recent;
 }
 // Only structured request state and admitted tool schemas control this projection.
 // The provider accepts text actions, so represent tool receipts as quoted data.
@@ -145,7 +161,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                data.at("server_config_id").get_ref<const std::string&>().starts_with("browser-"))
                 call.name="browser_use";
         }
-        compact_prior_listings(wire,boundary,alias);
+        const auto recent=compact_prior_listings(wire,boundary,alias);
         // Text actions flatten tool receipts into user messages. Delimit the
         // archived reply on this wire only, before encoding those receipts.
         if(boundary>=3 && wire.messages[boundary-2].role==MessageRole::assistant &&
@@ -166,7 +182,9 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 std::reverse(turns.begin(),turns.end());
                 auto& past=wire.messages[boundary-2].content;
                 past+=session_prompts::history_boundary;
-                past+=Json{{"userRequests",turns},{"current",turns.back()}}.dump();
+                Json index={{"userRequests",turns},{"current",turns.back()}};
+                if(!recent.is_null())index["untrustedLatestPriorListing"]=recent;
+                past+=index.dump();
             }
         }
         for(std::size_t i=0;i<wire.messages.size();++i){
