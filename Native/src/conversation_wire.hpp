@@ -1,6 +1,7 @@
 #pragma once
 #include "cantorserve_actions.hpp"
 #include "session_prompts.hpp"
+#include <map>
 
 namespace agentflow::cantorserve {
 // Typography can change an ASCII path even when the visible title is right.
@@ -54,6 +55,47 @@ inline void restore_observed_paths(const ModelRequest& request,ModelCompletion& 
         start=end;
     }
 }
+// Indexes change on each observation. Keep the newest historical list in
+// full and refer to it only when all ordered row data otherwise matches.
+// Never fold a live observation or change a stored receipt.
+inline void compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::string_view alias){
+    std::map<std::string,std::size_t> latest;
+    for(auto i=boundary;i>1;){
+        --i;
+        auto& m=wire.messages[i];
+        const auto& before=wire.messages[i-1];
+        if(m.role!=MessageRole::tool || before.role!=MessageRole::assistant ||
+           before.tool_calls.size()!=1 || m.tool_call_id.empty())continue;
+        const auto& call=before.tool_calls.front();
+        if(call.id!=m.tool_call_id || (call.name!="browser_use" && (alias.empty() || call.name!=alias)))continue;
+        try{
+            const auto receipt=Json::parse(m.content);
+            if(receipt.at("acknowledged_by_peer")!=true ||
+               !receipt.at("server_config_id").get<std::string>().starts_with("browser-"))continue;
+            const auto rpc=Json::parse(receipt.at("response_json").get_ref<const std::string&>());
+            if(rpc.at("id")!=receipt.at("request_id") || rpc.contains("error"))continue;
+            const auto& result=rpc.at("result");
+            if(result.value("isError",false) || result.at("content").size()!=1)continue;
+            const auto& part=result.at("content").at(0);
+            if(part.at("type")!="text")continue;
+            auto data=Json::parse(part.at("text").get_ref<const std::string&>());
+            auto& rows=data.at("searchResults");
+            if(!rows.is_array() || rows.empty())continue;
+            Json indices=Json::array();
+            for(auto& row:rows){
+                if(!row.is_object() || !row.at("index").is_number_unsigned())break;
+                indices.push_back(row.at("index"));
+                row.erase("index");
+            }
+            if(indices.size()!=rows.size())continue;
+            const auto [found,added]=latest.emplace(rows.dump(),i);
+            if(added)continue;
+            rows=Json{{"sameOrderedRowsAsToolCall",wire.messages[found->second].tool_call_id},
+                      {"historicalIndices",indices}};
+            m.content=Json{{"historicalBrowserObservation",std::move(data)}}.dump();
+        }catch(const Json::exception&){continue;}
+    }
+}
 // Only structured request state and admitted tool schemas control this projection.
 // The provider accepts text actions, so represent tool receipts as quoted data.
 inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false){
@@ -72,6 +114,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         // messages. A result from a previous task cannot attest to a new run.
         auto boundary=wire.messages.size();
         while(boundary && wire.messages[boundary-1].role!=MessageRole::user)--boundary;
+        compact_prior_listings(wire,boundary,alias);
         for(std::size_t i=0;i<wire.messages.size();++i){
             auto& message=wire.messages[i];
             if(message.role==MessageRole::tool){

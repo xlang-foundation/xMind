@@ -151,7 +151,7 @@ int main(int argc,char** argv) {
                 using Json=nlohmann::json;
                 auto browser=r;
                 browser.messages[6].tool_calls[0].name="browser_use";
-                const auto listed=Json{{"searchResults",Json::array({Json{{"url","https://example.org/a-b/"}}})}};
+                const auto listed=Json{{"searchResults",Json::array({Json{{"index",7},{"url","https://example.org/a-b/"}}})}};
                 const auto rpc=Json{{"id","b"},{"result",{{"content",Json::array({Json{{"type","text"},{"text",listed.dump()}}})}}}};
                 browser.messages[7].content=Json{{"server_config_id","browser-fixture"},{"request_id","b"},
                     {"acknowledged_by_peer",true},{"response_json",rpc.dump()}}.dump();
@@ -163,6 +163,21 @@ int main(int argc,char** argv) {
                 cantorserve::restore_observed_paths(browser,answer);
                 require(answer.content=="https://example.org/a-b/ https://example.org/a‑b/long https://example.org/a‑b/?q=x",
                         "Only restore exact observed browser links");
+                auto history=browser;
+                history.messages[2].tool_calls[0].name="browser_use";
+                history.messages[3].content=browser.messages[7].content;
+                const auto live=cantorserve::conversation_wire(history,false);
+                require(live.messages[3].content.find("sameOrderedRowsAsToolCall")==std::string::npos,
+                        "A live observation cannot replace history");
+                history.messages.push_back({MessageRole::user,"Compare"});
+                const auto compact=cantorserve::conversation_wire(history,false);
+                require(compact.messages[3].content.find("sameOrderedRowsAsToolCall")!=std::string::npos &&
+                        compact.messages[7].content.find("https://example.org/a-b/")!=std::string::npos &&
+                        history.messages[3].content==browser.messages[7].content,"Only fold duplicate historical lists");
+                auto& changed=history.messages[3].content;
+                changed.replace(changed.find("a-b/"),4,"a-c/");
+                require(cantorserve::conversation_wire(history,false).messages[3].content.find("a-c/")!=std::string::npos,
+                        "Preserve changed links");
             }
             const auto evidence_wire=cantorserve::conversation_wire(r,false);
             require(evidence_wire.messages[3].content.find(R"("evidence_scope":"prior_turn")")!=std::string::npos &&
