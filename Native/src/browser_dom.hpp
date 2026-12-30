@@ -96,8 +96,30 @@ inline constexpr char browser_dom[]=R"JS(
  // single result. A listed link is evidence of the anchor, not a visit.
  const listed=e=>{
    const heading=excerpt(e.querySelector('h3'),180);
-   const card=e.closest(google?'[data-snhf],.g,.MjjYud':'.b_algo');
-   const snippet=excerpt(card?.querySelector(google?'[data-sncf],.VwiC3b':'.b_caption p'),220);
+   // Search engines change card wrappers and nest hidden snippet variants.
+   // Walk only the branch of this heading, stopping before another result.
+   const selector=google?'[data-sncf],.VwiC3b,.IsZvec,[role="text"]':'.b_caption p';
+   let snippet='';
+   for(let branch=e,depth=0;branch.parentElement&&depth<9;branch=branch.parentElement,depth++){
+     const parent=branch.parentElement;
+     if(parent.matches('body,main,#search,#b_results') || parent.childElementCount>64 ||
+        parent.querySelectorAll('a[href] h3,h2 a[href]').length>1)break;
+     for(const text of parent.querySelectorAll(selector)){
+       if(e.contains(text)||text.contains(e)||text.closest('[aria-hidden=true],[hidden]'))continue;
+       snippet=excerpt(text,220).trim();
+       if(snippet)break;
+     }
+     if(snippet)break;
+     // Prefer a visible description alongside the heading, never another
+     // link, control, field, or a combined block spanning multiple results.
+     for(let block=branch.nextElementSibling;block;block=block.nextElementSibling){
+       const exclude='a,button,form,input,select,textarea,[contenteditable],[role=button],[aria-hidden=true],[hidden],h2,h3';
+       if(block.matches(exclude)||block.querySelector(exclude)||block.closest?.('[aria-hidden=true],[hidden]'))continue;
+       const text=excerpt(block,220).trim();
+       if(text.length>=35 && /\s/.test(text)){snippet=text;break;}
+     }
+     if(snippet)break;
+   }
    const url=a.cite===true && !/(^|\.)(google|bing)\.com$/.test(e.hostname) ? publicResultUrl(e,true) : '';
    return {label:heading||label(e),source:e.hostname.slice(0,120),
      ...(snippet?{snippet}:{}),...(url?{url}:{})};

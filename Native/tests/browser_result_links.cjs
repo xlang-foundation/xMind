@@ -16,6 +16,11 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
       matches:s=>s==='a[href]',hasAttribute:()=>false,getAttribute:()=>null,closest:()=>({querySelector:()=>visible('Visible snippet')}),
       querySelector:selector=>selector==='h3'&&google?visible('Article'):null};
   });
+  for(const anchor of anchors){
+    const body={...visible('Visible snippet'),contains:()=>false,closest:()=>null};
+    anchor.contains=()=>false;
+    anchor.parentElement={matches:()=>false,querySelectorAll:s=>s.includes('h3')?[anchor]:[body]};
+  }
   const window={document:{elementFromPoint:()=>anchors[0]}};
   let clicks=0;
   Object.assign(anchors[0],{ownerDocument:{defaultView:window},contains:e=>e===anchors[0],
@@ -41,6 +46,13 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
   anchors[0].href='https://docs.example.org/changed';
   assert.equal(read(one).stale,true);
   anchors[0].href=target;
+  const first=anchors[0],parent=first.parentElement;
+  first.parentElement={matches:()=>false,querySelectorAll:s=>s.includes('h3')?[first]:[]};
+  first.nextElementSibling={...visible('An adjacent visible description of the requested article.'),matches:()=>false};
+  assert.equal(read(one).listingResult.snippet,first.nextElementSibling.innerText);
+  first.parentElement.querySelectorAll=()=>[first,anchors[1]];
+  assert.equal(read(one).listingResult.snippet,undefined);
+  first.parentElement=parent;
   const activate={action:'click',index:one.index,controlScope:'test',verify:true,activateResult:{x:15,y:30}};
   assert.ok(read({...activate,activateResult:{x:16,y:30}}).error);
   assert.equal(clicks,0);
