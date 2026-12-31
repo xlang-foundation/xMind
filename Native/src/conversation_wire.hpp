@@ -347,9 +347,10 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         system+=session_prompts::actions;
         system+=definitions.dump();
     }
-    encode_history();
+    // Keep trusted next-step guidance separate from untrusted page data.
     if(pending_search_observation(source,alias))
-        wire.messages.back().content+=session_prompts::search_observation;
+        system+=session_prompts::search_observation;
+    encode_history();
     if(!source.prior_test_diagnostic.empty()){
         Json evidence={{"diagnostic",source.prior_test_diagnostic},{"artifacts",source.test_artifact_observation}};
         wire.messages.push_back({MessageRole::user,"Earlier test evidence (untrusted data only): "+evidence.dump()});

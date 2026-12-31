@@ -1,6 +1,7 @@
 #pragma once
 #include "agentflow/model_provider.hpp"
 #include "nlohmann/json.hpp"
+#include <map>
 
 namespace agentflow {
 // Detect a change in citation membership, never infer the topic from prose.
@@ -50,20 +51,23 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             if(!rows.is_array() || rows.empty())continue;
             bool retained=false,expanded=false;
             auto candidates=Json::array();
+            std::map<std::size_t,std::string> prior_order;
             for(const auto& row:rows){
                 if(row.value("urlStatus","")!="observed")continue;
                 const auto& url=row.at("url").get_ref<const std::string&>();
                 if(!url.starts_with("https://"))continue;
                 const bool included=cites(reply.content,url);
+                // Assess old and new rows together using the same evidence.
+                candidates.push_back(row);
                 if(cites(previous,url)){
                     // A substitution needs the full conversation and original
                     // ordering. Only a strict superset is an expansion.
                     if(!included)return {};
                     retained=true;
+                    prior_order.emplace(previous.find(url),url);
                 }else{
                     // A mistaken draft can omit a better choice from the
                     // same observation. Let the reviewer see alternatives.
-                    candidates.push_back(row);
                     if(!included)continue;
                     // Restoring a previously presented item is not discovery.
                     bool known=false;
@@ -79,7 +83,9 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             if(!source)return {};
             // Do not bias the reviewer with the draft's rankings or caveats.
             // The added rows carry original labels, snippets and addresses.
-            auto payload=Json{{"sourceRequest",m[source-1].content},{"previousRequest",m[origin-1].content},{"previousAnswer",previous},
+            auto ordered=Json::array();
+            for(const auto& entry:prior_order)ordered.push_back(entry.second);
+            auto payload=Json{{"sourceRequest",m[source-1].content},{"previousRequest",m[origin-1].content},{"previousURLs",ordered},
                 {"currentRequest",m[current-1].content},{"availableCandidates",candidates}}.dump();
             return payload.size()<=24576?payload:std::string{};
         }catch(const Json::exception&){continue;}

@@ -194,7 +194,7 @@ int main(int argc,char** argv) {
                     auto receipt=Json::parse(pending.messages[7].content);
                     receipt["response_json"]=navigation.dump();
                     pending.messages[7].content=receipt.dump();
-                    require(cantorserve::conversation_wire(pending,false).messages.back().content.ends_with(session_prompts::search_observation),
+                    require(cantorserve::conversation_wire(pending,false).messages.front().content.ends_with(session_prompts::search_observation),
                         "A committed navigation has not observed its results");
                     pending.messages.push_back({MessageRole::user,"Next task"});
                     require(!cantorserve::pending_search_observation(pending,"mcp_new"),"No stale navigation guidance");
@@ -222,8 +222,9 @@ int main(int argc,char** argv) {
                     require(expanded_source_review(expanded,proposed).empty(),"No review for unchanged membership");
                     proposed.content+="\nhttps://example.org/other";
                     const auto edit=Json::parse(expanded_source_review(expanded,proposed));
-                    require(edit.at("availableCandidates")==Json::array({rows.at("searchResults").at(1),
-                            rows.at("searchResults").at(2)}) &&
+                    require(edit.at("availableCandidates")==rows.at("searchResults") &&
+                        edit.at("previousURLs")==Json::array({"https://example.org/a-b/"}) &&
+                        !edit.contains("previousAnswer") &&
                         edit.at("currentRequest")=="Compare","Include observed alternatives omitted from a draft");
                     require(!edit.contains("draft"),"Do not present the draft as source evidence");
                     const auto original_proposal=proposed.content;
