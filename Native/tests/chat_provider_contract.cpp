@@ -249,6 +249,12 @@ int main(int argc,char** argv) {
                             "https://example.org/separate"}) && !projection.contains("untrustedLatestPriorListing"),
                         "Do not substitute a partial listing for the actual answer");
                     replacement.messages[8].content+="\nhttps://example.org/last";
+                    auto supplement=proposed;
+                    supplement.content="https://example.org/other";
+                    const auto supplement_review=Json::parse(expanded_source_review(replacement,supplement));
+                    require(supplement_review.at("previousURLs")==Json::array({"https://example.org/a-b/",
+                        "https://example.org/last"}) && supplement_review.at("availableCandidates")==rows.at("searchResults"),
+                        "Review even a shorter answer containing only new citations from the same listing");
                     require(expanded_source_review(replacement,proposed).empty(),
                         "Changing one source while retaining another must keep the full conversation");
                     auto restored=expanded;
@@ -256,6 +262,7 @@ int main(int argc,char** argv) {
                         {{MessageRole::assistant,proposed.content},{MessageRole::user,"Select one"}});
                     require(expanded_source_review(restored,proposed).empty(),
                         "Restoring a previously presented source is not discovery");
+                    require(expanded_source_review(restored,supplement).empty(),"Skip a disjoint restoration");
                     expanded.messages[7].tool_call_id="wrong";
                     require(expanded_source_review(expanded,proposed).empty(),"Ignore unpaired receipts");
                     proposed.finish_reason="tool_calls";

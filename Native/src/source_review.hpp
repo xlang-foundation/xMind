@@ -40,10 +40,13 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
     const auto& previous=m[current-2].content;
     if(previous.size()>16384)return {};
     const auto prior=answer_urls(previous),draft=answer_urls(reply.content);
-    if(prior.empty() || draft.size()<=prior.size() ||
-       !std::all_of(prior.begin(),prior.end(),[&](const auto& url){
-           return std::find(draft.begin(),draft.end(),url)!=draft.end();
-       }))return {};
+    if(prior.empty() || draft.empty())return {};
+    // A continuation may cite only new rows. Partial overlap is ambiguous
+    // (e.g. edits to selected positions) and needs the full conversation.
+    const auto overlap=std::count_if(prior.begin(),prior.end(),[&](const auto& url){
+        return std::find(draft.begin(),draft.end(),url)!=draft.end();
+    });
+    if(overlap && (std::size_t(overlap)!=prior.size() || draft.size()==prior.size()))return {};
     auto origin=current-2;
     while(origin && m[origin-1].role!=MessageRole::user)--origin;
     if(!origin)return {};
@@ -75,7 +78,7 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             const auto data=Json::parse(part.at("text").get_ref<const std::string&>());
             const auto& rows=data.at("searchResults");
             if(!rows.is_array() || rows.empty())continue;
-            bool retained=false,expanded=false;
+            bool expanded=false;
             auto candidates=Json::array();
             std::map<std::size_t,std::string> prior_order;
             for(const auto& row:rows){
@@ -86,10 +89,6 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
                 // Assess old and new rows together using the same evidence.
                 candidates.push_back(row);
                 if(cites(previous,url)){
-                    // A substitution needs the full conversation and original
-                    // ordering. Only a strict superset is an expansion.
-                    if(!included)return {};
-                    retained=true;
                     prior_order.emplace(previous.find(url),url);
                 }else{
                     // A mistaken draft can omit a better choice from the
@@ -106,7 +105,7 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             // A single common row does not establish that a later page
             // supplied the whole answer. Never drop out-of-page citations.
             if(prior_order.size()!=prior.size())continue;
-            if(!retained || !expanded || !std::all_of(draft.begin(),draft.end(),[&](const auto& url){
+            if(!expanded || !std::all_of(draft.begin(),draft.end(),[&](const auto& url){
                 return std::any_of(candidates.begin(),candidates.end(),[&](const auto& row){
                     return row.at("url")==url;
                 });
