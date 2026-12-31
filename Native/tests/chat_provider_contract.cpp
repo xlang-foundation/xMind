@@ -185,6 +185,23 @@ int main(int argc,char** argv) {
                 followup.messages.insert(followup.messages.end()-1,{MessageRole::assistant,"Earlier reply"});
                 followup.messages[6].tool_calls[0].arguments_json=R"({"action":"search","text":"latest subject"})";
                 followup.messages[2].tool_calls[0].arguments_json=R"({"action":"search","text":"initial subject"})";
+                {
+                    auto pending=followup;
+                    pending.messages.resize(8);
+                    pending.messages[6].tool_calls[0].name="mcp_new";
+                    auto navigation=rpc;
+                    navigation["result"]["content"][0]["text"]=R"({"navigation":"started","next":"snapshot"})";
+                    auto receipt=Json::parse(pending.messages[7].content);
+                    receipt["response_json"]=navigation.dump();
+                    pending.messages[7].content=receipt.dump();
+                    require(cantorserve::conversation_wire(pending,false).messages.back().content.ends_with(session_prompts::search_observation),
+                        "A committed navigation has not observed its results");
+                    pending.messages.push_back({MessageRole::user,"Next task"});
+                    require(!cantorserve::pending_search_observation(pending,"mcp_new"),"No stale navigation guidance");
+                    pending.messages.pop_back();
+                    pending.messages.back().tool_call_id="unpaired";
+                    require(!cantorserve::pending_search_observation(pending,"mcp_new"),"Ignore unpaired navigation");
+                }
                 const auto indexed=cantorserve::conversation_wire(followup,false);
                 {
                     auto expanded=followup;

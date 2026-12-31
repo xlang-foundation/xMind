@@ -54,6 +54,7 @@ set(xmind_prompt_files
     protocols/actions
     protocols/answer_only
     protocols/browser
+    protocols/search_observation
     protocols/source_review
     protocols/continuation
     protocols/correction

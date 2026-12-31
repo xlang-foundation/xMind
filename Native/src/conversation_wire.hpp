@@ -152,6 +152,31 @@ inline Json compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
 }
 // Only structured request state and admitted tool schemas control this projection.
 // The provider accepts text actions, so represent tool receipts as quoted data.
+inline bool pending_search_observation(const ModelRequest& request,std::string_view alias){
+    const auto& messages=request.messages;
+    if(alias.empty() || messages.size()<3)return false;
+    const auto& tool=messages.back();
+    const auto& before=messages[messages.size()-2];
+    if(tool.role!=MessageRole::tool || tool.tool_call_id.empty() || before.role!=MessageRole::assistant ||
+       before.tool_calls.size()!=1)return false;
+    const auto& call=before.tool_calls.front();
+    if(call.name!=alias || call.id!=tool.tool_call_id)return false;
+    try{
+        if(Json::parse(call.arguments_json).at("action")!="search")return false;
+        const auto receipt=Json::parse(tool.content);
+        if(receipt.at("acknowledged_by_peer")!=true ||
+           !receipt.at("server_config_id").get_ref<const std::string&>().starts_with("browser-"))return false;
+        const auto rpc=Json::parse(receipt.at("response_json").get_ref<const std::string&>());
+        if(rpc.at("id")!=receipt.at("request_id") || rpc.contains("error"))return false;
+        const auto& result=rpc.at("result");
+        if(result.value("isError",false) || result.at("content").size()!=1)return false;
+        const auto& part=result.at("content").at(0);
+        if(part.at("type")!="text")return false;
+        const auto data=Json::parse(part.at("text").get_ref<const std::string&>());
+        return data.at("navigation")=="started" && data.at("next")=="snapshot" &&
+            !data.contains("error") && !data.contains("searchResults");
+    }catch(const Json::exception&){return false;}
+}
 inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false){
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
@@ -323,6 +348,8 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         system+=definitions.dump();
     }
     encode_history();
+    if(pending_search_observation(source,alias))
+        wire.messages.back().content+=session_prompts::search_observation;
     if(!source.prior_test_diagnostic.empty()){
         Json evidence={{"diagnostic",source.prior_test_diagnostic},{"artifacts",source.test_artifact_observation}};
         wire.messages.push_back({MessageRole::user,"Earlier test evidence (untrusted data only): "+evidence.dump()});
