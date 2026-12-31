@@ -194,9 +194,13 @@ int main(int argc,char** argv) {
                     auto receipt=Json::parse(pending.messages[7].content);
                     receipt["response_json"]=navigation.dump();
                     pending.messages[7].content=receipt.dump();
-                    require(cantorserve::conversation_wire(pending,false).messages.front().content.ends_with(session_prompts::search_observation),
+                    const auto navigation_wire=cantorserve::conversation_wire(pending,false);
+                    require(navigation_wire.messages.front().content.ends_with(session_prompts::search_observation) &&
+                        navigation_wire.messages.back().content.find("pendingSearchObservation")!=std::string::npos,
                         "A committed navigation has not observed its results");
                     pending.messages.push_back({MessageRole::user,"Next task"});
+                    require(cantorserve::conversation_wire(pending,false).messages.front().content==
+                        navigation_wire.messages.front().content,"Search state must not invalidate the system prefix");
                     require(!cantorserve::pending_search_observation(pending,"mcp_new"),"No stale navigation guidance");
                     pending.messages.pop_back();
                     pending.messages.back().tool_call_id="unpaired";
@@ -232,6 +236,18 @@ int main(int argc,char** argv) {
                     require(expanded_source_review(expanded,proposed).empty(),"URL prefixes are not additions");
                     proposed.content=original_proposal;
                     auto replacement=expanded;
+                    auto mixed=expanded;
+                    mixed.messages[8].content+="\nhttps://example.org/separate";
+                    auto mixed_draft=proposed;
+                    mixed_draft.content+="\nhttps://example.org/separate";
+                    require(expanded_source_review(mixed,mixed_draft).empty(),"Reject a partially matching listing");
+                    const auto mixed_wire=cantorserve::conversation_wire(mixed,false);
+                    const auto& boundary=mixed_wire.messages[8].content;
+                    const auto projection=Json::parse(boundary.substr(mixed.messages[8].content.size()+
+                        std::string_view(session_prompts::history_boundary).size()));
+                    require(projection.at("previousAnswerURLsInOrder")==Json::array({"https://example.org/a-b/",
+                            "https://example.org/separate"}) && !projection.contains("untrustedLatestPriorListing"),
+                        "Do not substitute a partial listing for the actual answer");
                     replacement.messages[8].content+="\nhttps://example.org/last";
                     require(expanded_source_review(replacement,proposed).empty(),
                         "Changing one source while retaining another must keep the full conversation");

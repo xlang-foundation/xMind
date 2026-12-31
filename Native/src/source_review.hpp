@@ -2,8 +2,29 @@
 #include "agentflow/model_provider.hpp"
 #include "nlohmann/json.hpp"
 #include <map>
+#include <algorithm>
 
 namespace agentflow {
+// Extract complete citation tokens in presentation order, with a conservative
+// bound. An ambiguous or oversized set cannot justify a partial projection.
+inline std::vector<std::string> answer_urls(const std::string& text){
+    std::vector<std::string> urls;
+    for(std::size_t start=0;(start=text.find("https://",start))!=text.npos;){
+        auto end=text.find_first_of(" \t\r\n<>\"|\x60[]",start);
+        if(end==text.npos)end=text.size();
+        auto url=text.substr(start,end-start);
+        auto excess=std::count(url.begin(),url.end(),')')-std::count(url.begin(),url.end(),'(');
+        while(url.ends_with('*') || (url.ends_with(')') && excess>0)){
+            if(url.back()==')')--excess;
+            url.pop_back();
+        }
+        if(std::find(urls.begin(),urls.end(),url)==urls.end())urls.push_back(std::move(url));
+        if(urls.size()>64)return {};
+        start=end;
+    }
+    return urls;
+}
+
 // Detect a change in citation membership, never infer the topic from prose.
 // Both the runner and its model owner use the same admitted request.
 inline std::string expanded_source_review(const ModelRequest& r,const ModelCompletion& reply){
@@ -18,6 +39,11 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
     if(current<4 || m[current-2].role!=MessageRole::assistant || !m[current-2].tool_calls.empty())return {};
     const auto& previous=m[current-2].content;
     if(previous.size()>16384)return {};
+    const auto prior=answer_urls(previous),draft=answer_urls(reply.content);
+    if(prior.empty() || draft.size()<=prior.size() ||
+       !std::all_of(prior.begin(),prior.end(),[&](const auto& url){
+           return std::find(draft.begin(),draft.end(),url)!=draft.end();
+       }))return {};
     auto origin=current-2;
     while(origin && m[origin-1].role!=MessageRole::user)--origin;
     if(!origin)return {};
@@ -77,7 +103,14 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
                     if(!known)expanded=true;
                 }
             }
-            if(!retained || !expanded)return {};
+            // A single common row does not establish that a later page
+            // supplied the whole answer. Never drop out-of-page citations.
+            if(prior_order.size()!=prior.size())continue;
+            if(!retained || !expanded || !std::all_of(draft.begin(),draft.end(),[&](const auto& url){
+                return std::any_of(candidates.begin(),candidates.end(),[&](const auto& row){
+                    return row.at("url")==url;
+                });
+            }))return {};
             auto source=i;
             while(source && m[source-1].role!=MessageRole::user)--source;
             if(!source)return {};

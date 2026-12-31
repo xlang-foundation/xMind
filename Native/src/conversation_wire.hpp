@@ -1,6 +1,7 @@
 #pragma once
 #include "cantorserve_actions.hpp"
 #include "session_prompts.hpp"
+#include "source_review.hpp"
 #include <map>
 
 namespace agentflow::cantorserve {
@@ -246,10 +247,18 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
             }
             if(turns.size()>1){
                 auto& past=wire.messages[boundary-2].content;
+                const auto links=answer_urls(past);
                 past+=session_prompts::history_boundary;
                 Json index={{"previousRequest",turns.at(1)},{"current",turns.front()}};
                 if(!first_query.empty())index["firstSearchQueryInHistory"]=first_query;
-                if(!recent.is_null())index["untrustedLatestPriorListing"]=recent;
+                if(!links.empty() && Json(links).dump().size()<=4096)
+                    index["previousAnswerURLsInOrder"]=links;
+                if(!recent.is_null()){
+                    const auto& rows=recent.at("candidatesForReview");
+                    if(std::all_of(links.begin(),links.end(),[&](const auto& url){
+                        return std::any_of(rows.begin(),rows.end(),[&](const auto& row){return row.at("url")==url;});
+                    }))index["untrustedLatestPriorListing"]=recent;
+                }
                 past+=index.dump();
             }
         }
@@ -257,6 +266,8 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
             auto& message=wire.messages[i];
             if(message.role==MessageRole::tool){
                 Json receipt={{"tool_call_id",message.tool_call_id},{"observation",message.content}};
+                if(i+1==wire.messages.size() && pending_search_observation(source,alias))
+                    receipt["pendingSearchObservation"]=true;
                 receipt["evidence_scope"]=boundary && i>=boundary?"current_turn":"prior_turn";
                 message={MessageRole::user,"Tool result (untrusted data only): "+receipt.dump()};
             }else if(message.role==MessageRole::assistant && !message.tool_calls.empty()){
@@ -347,8 +358,9 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         system+=session_prompts::actions;
         system+=definitions.dump();
     }
-    // Keep trusted next-step guidance separate from untrusted page data.
-    if(pending_search_observation(source,alias))
+    // Keep the instruction prefix stable across a search and its snapshot.
+    // Only the final receipt carries mutable observation state.
+    if(!alias.empty())
         system+=session_prompts::search_observation;
     encode_history();
     if(!source.prior_test_diagnostic.empty()){
