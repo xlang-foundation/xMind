@@ -1,4 +1,5 @@
 #include "session_goal.hpp"
+#include "source_review.hpp"
 #include "agentflow/agent_length_recovery.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_worker_model_host.hpp"
@@ -161,6 +162,22 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             goal_projected=true;
         }
     }
+    const bool reviewing=!pending_source_review_.empty();
+    if(reviewing){
+        // A separate budgeted model attempt. No tools, no browser action,
+        // no untrusted page text or proposed reply in the system message.
+        ModelRequest edit;
+        edit.include_usage=request.include_usage;
+        edit.max_output_tokens=request.max_output_tokens;
+        edit.answer_only=true;
+        std::string system;
+        for(const auto& item:request.messages)
+            if(item.role==MessageRole::system)system+=item.content+"\n";
+        system+=session_prompts::source_review;
+        edit.messages={{MessageRole::system,std::move(system)},{MessageRole::user,pending_source_review_}};
+        projected=std::move(edit);
+        goal_projected=false;
+    }
     const ModelRequest& offered=projected?*projected:request;
     selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
     const bool complete_reply=selected.document_after_empty_stream||selected.complete_verification_reply;
@@ -228,7 +245,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             store_.record_agent_worker_model_event(claim,event.kind,event.json).get();
             if(event.kind.starts_with("model."))sink(event);
         },linked.get_token());
-        if(findings)collect_inspection_findings(response);
+        if(reviewing && !response.tool_calls.empty())throw ModelProtocolError("Source review cannot call tools");
+        if(findings&&!reviewing)collect_inspection_findings(response);
         if(discovery_paused&&std::any_of(response.tool_calls.begin(),response.tool_calls.end(),[&](const auto& call){
             return std::none_of(offered.tools.begin(),offered.tools.end(),[&](const auto& t){return t.name==call.name;});
         }))throw ModelProtocolError("Model requested a tool not offered on this turn");
@@ -337,6 +355,12 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
         length_pending_=recover_incomplete_reply(response,incomplete_replies_,saw_tool_turn_);
+        if(reviewing){
+            source_reviewed_=true;
+            if(!length_pending_)pending_source_review_.clear();
+        }else if(!source_reviewed_ && !length_pending_){
+            pending_source_review_=expanded_source_review(request,response);
+        }
         announcement_pending_=length_pending_&&inspection_announcement(response);
         if(response.finish_reason=="tool_calls"&&!response.tool_calls.empty())saw_tool_turn_=true;
     }

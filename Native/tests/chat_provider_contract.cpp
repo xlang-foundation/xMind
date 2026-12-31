@@ -1,4 +1,5 @@
 #include "../src/conversation_wire.hpp"
+#include "../src/source_review.hpp"
 #include "../src/session_goal.hpp"
 #include "../src/cantorserve_actions.hpp"
 #include "../apps/provider_timing.hpp"
@@ -183,6 +184,33 @@ int main(int argc,char** argv) {
                 auto followup=forked;
                 followup.messages.insert(followup.messages.end()-1,{MessageRole::assistant,"Earlier reply"});
                 const auto indexed=cantorserve::conversation_wire(followup,false);
+                {
+                    auto expanded=followup;
+                    auto rows=listed;
+                    rows["searchResults"].push_back(Json{{"index",8},{"url","https://example.org/other"},
+                        {"urlStatus","observed"},{"label","Other subject"}});
+                    auto richer=rpc;
+                    richer["result"]["content"][0]["text"]=rows.dump();
+                    auto receipt=Json::parse(expanded.messages[7].content);
+                    receipt["response_json"]=richer.dump();
+                    expanded.messages[7].content=receipt.dump();
+                    expanded.messages[8].content="https://example.org/a-b/";
+                    auto proposed=direct;
+                    proposed.finish_reason="stop";
+                    proposed.content=expanded.messages[8].content;
+                    require(expanded_source_review(expanded,proposed).empty(),"No review for unchanged membership");
+                    proposed.content+="\nhttps://example.org/other";
+                    const auto edit=Json::parse(expanded_source_review(expanded,proposed));
+                    require(edit.at("addedSources")==Json::array({rows.at("searchResults").at(1)}) &&
+                        edit.at("currentRequest")=="Compare","Review only observed additions independent of user wording");
+                    proposed.content+="/different";
+                    require(expanded_source_review(expanded,proposed).empty(),"URL prefixes are not additions");
+                    proposed.content=edit.at("draft").get<std::string>();
+                    expanded.messages[7].tool_call_id="wrong";
+                    require(expanded_source_review(expanded,proposed).empty(),"Ignore unpaired receipts");
+                    proposed.finish_reason="tool_calls";
+                    require(expanded_source_review(followup,proposed).empty(),"Never review a proposed action");
+                }
                 const auto& past=indexed.messages[8].content;
                 const auto timeline=Json::parse(past.substr(std::string("Earlier reply").size()+
                     std::string_view(session_prompts::history_boundary).size()));

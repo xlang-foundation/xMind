@@ -13,6 +13,7 @@ inline constexpr char continuation[] = R"XMIND(@xm_continuation@)XMIND";
 inline constexpr char answer_only[] = R"XMIND(@xm_answer_only@)XMIND";
 inline constexpr char read_only[] = R"XMIND(@xm_read_only@)XMIND";
 inline constexpr char browser[] = R"XMIND(@xm_browser@)XMIND";
+inline constexpr char source_review[] = R"XMIND(@xm_source_review@)XMIND";
 inline constexpr char build[] = R"XMIND(
 
 @xm_build@ )XMIND";

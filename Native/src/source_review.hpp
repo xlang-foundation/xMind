@@ -1,0 +1,71 @@
+#pragma once
+#include "agentflow/model_provider.hpp"
+#include "nlohmann/json.hpp"
+
+namespace agentflow {
+// Detect a change in citation membership, never infer the topic from prose.
+// Both the runner and its model owner use the same admitted request.
+inline std::string expanded_source_review(const ModelRequest& r,const ModelCompletion& reply){
+    using Json=nlohmann::json;
+    if(reply.finish_reason!="stop" || !reply.refusal.empty() || !reply.tool_calls.empty() ||
+       reply.provider_items_json!="[]" || r.canonical_window || r.answer_only || r.recovery_read ||
+       r.tools.empty() || !r.browser_result_indices.empty() || !r.unfinished_file.empty() ||
+       reply.content.empty() || reply.content.size()>16384)return {};
+    const auto& m=r.messages;
+    auto current=m.size();
+    while(current && m[current-1].role!=MessageRole::user)--current;
+    if(current<4 || m[current-2].role!=MessageRole::assistant || !m[current-2].tool_calls.empty())return {};
+    const auto& previous=m[current-2].content;
+    if(previous.size()>16384)return {};
+    auto origin=current-2;
+    while(origin && m[origin-1].role!=MessageRole::user)--origin;
+    if(!origin)return {};
+    const auto cites=[](const std::string& text,const std::string& url){
+        for(auto pos=text.find(url);pos!=text.npos;pos=text.find(url,pos+1)){
+            auto end=pos+url.size();
+            if(end==text.size() || std::string_view(" \t\r\n)]>|\"*").find(text[end])!=std::string_view::npos)return true;
+        }
+        return false;
+    };
+    for(auto i=current-2;i>1;){
+        const auto& tool=m[--i];
+        if(tool.role!=MessageRole::tool || tool.tool_call_id.empty() || !i)continue;
+        const auto& proposal=m[i-1];
+        if(proposal.role!=MessageRole::assistant || proposal.tool_calls.size()!=1 ||
+           proposal.tool_calls.front().id!=tool.tool_call_id)continue;
+        const auto& name=proposal.tool_calls.front().name;
+        if(name!="browser_use" && !name.starts_with("mcp_"))continue;
+        try{
+            const auto receipt=Json::parse(tool.content);
+            if(receipt.at("acknowledged_by_peer")!=true ||
+               !receipt.at("server_config_id").get_ref<const std::string&>().starts_with("browser-"))continue;
+            const auto rpc=Json::parse(receipt.at("response_json").get_ref<const std::string&>());
+            if(rpc.at("id")!=receipt.at("request_id") || rpc.contains("error"))continue;
+            const auto& result=rpc.at("result");
+            if(result.value("isError",false) || result.at("content").size()!=1)continue;
+            const auto& part=result.at("content").at(0);
+            if(part.at("type")!="text")continue;
+            const auto data=Json::parse(part.at("text").get_ref<const std::string&>());
+            const auto& rows=data.at("searchResults");
+            if(!rows.is_array() || rows.empty())continue;
+            bool retained=false;
+            auto additions=Json::array();
+            for(const auto& row:rows){
+                if(row.value("urlStatus","")!="observed")continue;
+                const auto& url=row.at("url").get_ref<const std::string&>();
+                if(!url.starts_with("https://") || !cites(reply.content,url))continue;
+                if(cites(previous,url))retained=true;
+                else additions.push_back(row);
+            }
+            if(!retained || additions.empty())return {};
+            auto source=i;
+            while(source && m[source-1].role!=MessageRole::user)--source;
+            if(!source)return {};
+            auto payload=Json{{"sourceRequest",m[source-1].content},{"previousRequest",m[origin-1].content},{"previousAnswer",previous},
+                {"currentRequest",m[current-1].content},{"addedSources",additions},{"draft",reply.content}}.dump();
+            return payload.size()<=24576?payload:std::string{};
+        }catch(const Json::exception&){continue;}
+    }
+    return {};
+}
+}
