@@ -205,8 +205,9 @@ int main(int argc,char** argv) {
                     require(expanded_source_review(expanded,proposed).empty(),"No review for unchanged membership");
                     proposed.content+="\nhttps://example.org/other";
                     const auto edit=Json::parse(expanded_source_review(expanded,proposed));
-                    require(edit.at("addedSources")==Json::array({rows.at("searchResults").at(1)}) &&
-                        edit.at("currentRequest")=="Compare","Review only observed additions independent of user wording");
+                    require(edit.at("availableCandidates")==Json::array({rows.at("searchResults").at(1),
+                            rows.at("searchResults").at(2)}) &&
+                        edit.at("currentRequest")=="Compare","Include observed alternatives omitted from a draft");
                     require(!edit.contains("draft"),"Do not present the draft as source evidence");
                     const auto original_proposal=proposed.content;
                     proposed.content+="/different";

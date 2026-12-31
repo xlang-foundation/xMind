@@ -48,8 +48,8 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             const auto data=Json::parse(part.at("text").get_ref<const std::string&>());
             const auto& rows=data.at("searchResults");
             if(!rows.is_array() || rows.empty())continue;
-            bool retained=false;
-            auto additions=Json::array();
+            bool retained=false,expanded=false;
+            auto candidates=Json::array();
             for(const auto& row:rows){
                 if(row.value("urlStatus","")!="observed")continue;
                 const auto& url=row.at("url").get_ref<const std::string&>();
@@ -60,23 +60,27 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
                     // ordering. Only a strict superset is an expansion.
                     if(!included)return {};
                     retained=true;
-                }else if(included){
+                }else{
+                    // A mistaken draft can omit a better choice from the
+                    // same observation. Let the reviewer see alternatives.
+                    candidates.push_back(row);
+                    if(!included)continue;
                     // Restoring a previously presented item is not discovery.
                     bool known=false;
                     for(auto j=i+1;j<current-2 && !known;++j)
                         if(m[j].role==MessageRole::assistant && m[j].tool_calls.empty())
                             known=cites(m[j].content,url);
-                    if(!known)additions.push_back(row);
+                    if(!known)expanded=true;
                 }
             }
-            if(!retained || additions.empty())return {};
+            if(!retained || !expanded)return {};
             auto source=i;
             while(source && m[source-1].role!=MessageRole::user)--source;
             if(!source)return {};
             // Do not bias the reviewer with the draft's rankings or caveats.
             // The added rows carry original labels, snippets and addresses.
             auto payload=Json{{"sourceRequest",m[source-1].content},{"previousRequest",m[origin-1].content},{"previousAnswer",previous},
-                {"currentRequest",m[current-1].content},{"addedSources",additions}}.dump();
+                {"currentRequest",m[current-1].content},{"availableCandidates",candidates}}.dump();
             return payload.size()<=24576?payload:std::string{};
         }catch(const Json::exception&){continue;}
     }
