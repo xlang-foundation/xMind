@@ -184,6 +184,7 @@ int main(int argc,char** argv) {
                 auto followup=forked;
                 followup.messages.insert(followup.messages.end()-1,{MessageRole::assistant,"Earlier reply"});
                 followup.messages[6].tool_calls[0].arguments_json=R"({"action":"search","text":"latest subject"})";
+                followup.messages[2].tool_calls[0].arguments_json=R"({"action":"search","text":"initial subject"})";
                 const auto indexed=cantorserve::conversation_wire(followup,false);
                 {
                     auto expanded=followup;
@@ -230,6 +231,7 @@ int main(int argc,char** argv) {
                     std::string_view(session_prompts::history_boundary).size()));
                 const auto& listing=timeline.at("untrustedLatestPriorListing");
                 require(listing.at("sourceRequest")==followup.messages[5].content &&
+                        timeline.at("firstSearchQueryInHistory")=="initial subject" &&
                         listing.at("searchQuery")=="latest subject" &&
                         timeline.at("previousRequest")==followup.messages[5].content &&
                         timeline.at("current")=="Compare" && !timeline.contains("userRequests"),

@@ -185,6 +185,23 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                data.at("server_config_id").get_ref<const std::string&>().starts_with("browser-"))
                 call.name="browser_use";
         }
+        // Capture the first paired search before compacting receipts. Keep
+        // it separate from the latest listing, never as live evidence.
+        std::string first_query;
+        for(std::size_t j=1;j<boundary && !alias.empty();++j){
+            const auto& tool=wire.messages[j];
+            const auto& proposal=wire.messages[j-1];
+            if(tool.role!=MessageRole::tool || tool.tool_call_id.empty() ||
+               proposal.role!=MessageRole::assistant || proposal.tool_calls.size()!=1)continue;
+            const auto& call=proposal.tool_calls.front();
+            if(call.id!=tool.tool_call_id || (call.name!="browser_use" && call.name!=alias))continue;
+            const auto args=Json::parse(call.arguments_json,nullptr,false);
+            if(!args.is_object() || !args.contains("action") || args.at("action")!="search")continue;
+            if(args.contains("text") && args.at("text").is_string() &&
+               args.at("text").get_ref<const std::string&>().size()<=512)
+                first_query=args.at("text");
+            break;
+        }
         const auto recent=compact_prior_listings(wire,boundary,alias);
         // Text actions flatten tool receipts into user messages. Delimit the
         // archived reply on this wire only, before encoding those receipts.
@@ -206,6 +223,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 auto& past=wire.messages[boundary-2].content;
                 past+=session_prompts::history_boundary;
                 Json index={{"previousRequest",turns.at(1)},{"current",turns.front()}};
+                if(!first_query.empty())index["firstSearchQueryInHistory"]=first_query;
                 if(!recent.is_null())index["untrustedLatestPriorListing"]=recent;
                 past+=index.dump();
             }
