@@ -1511,6 +1511,23 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
         }
         {
             ChatProviderConfig slow{cantorserve_chat_endpoint,"model"};
+            {
+                ModelRequest side;
+                side.messages={{MessageRole::system,"Independent task"},{MessageRole::user,"cantor_ephemeral"}};
+                side.answer_only=true;
+                const auto original=nlohmann::json::parse(serialize_chat_request(slow,side));
+                require(!original["messages"][0].contains("name"),"Answer-only does not imply ephemeral");
+                side.preserve_conversation_cache=true;
+                const auto wire=cantorserve::conversation_wire(side,false);
+                auto marked=nlohmann::json::parse(serialize_chat_request(slow,wire));
+                require(marked.at("messages").at(0).at("name")=="cantor_ephemeral" &&
+                        !marked.at("messages").at(1).contains("name"),"Only mark the independent system participant");
+                auto other=slow;
+                other.endpoint="https://example.org/chat";
+                marked["messages"][0].erase("name");
+                require(nlohmann::json::parse(serialize_chat_request(other,wire))==marked,
+                    "Cache control must not affect other providers or model text");
+            }
             apply_server_provider_timing(slow);
             require(slow.deadline==900s && slow.idle_timeout==60s,"CantorServe call or idle limit changed");
             const auto now=std::chrono::steady_clock::now();

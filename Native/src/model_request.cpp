@@ -88,6 +88,13 @@ static std::string serialize_request_fields(const ChatProviderConfig& config,con
         account(message.content.size());account(message.tool_call_id.size());account(message.refusal.size());
         if(message.content.size()>4*1024*1024 || message.tool_calls.size()>64) throw ModelRequestCapacityExceeded("Model message exceeds configured limits");
         Json item={{"role",role_name(message.role)},{"content",message.content}};
+        // Out-of-band participant metadata. Never inject a cache hint into
+        // prompt text or send it to unrelated Chat Completions endpoints.
+        if(request.preserve_conversation_cache && request.tools.empty() &&
+           config.endpoint==cantorserve_chat_endpoint && config.chat_dialect==ChatDialect::openai &&
+           config.wire==ProviderWire::chat_completions && body["messages"].empty() &&
+           message.role==MessageRole::system)
+            item["name"]="cantor_ephemeral";
         if(!message.refusal.empty()) {
             if(message.role!=MessageRole::assistant) throw std::invalid_argument("Only assistant messages carry refusals");
             item["refusal"]=message.refusal;

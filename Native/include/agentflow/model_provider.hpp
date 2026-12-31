@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 namespace agentflow {
+inline constexpr char cantorserve_chat_endpoint[]="https://serve.cantorai.com/v1/chat/completions";
 class IncompatibleProviderHistory : public std::invalid_argument {
 public:
     using std::invalid_argument::invalid_argument;
@@ -58,6 +59,9 @@ struct ModelRequest {
     // May narrow read-only search choices. Never stored or used to grant permissions.
     std::string prior_test_diagnostic;
     std::string test_artifact_observation;
+    // Set only by the model owner for standalone inference. Never persisted
+    // or accepted from a tool, transcript or worker request.
+    bool preserve_conversation_cache=false;
 };
 // Reject a provider completion that fails a backend-owned read restriction.
 void validate_model_recovery_read(const ModelRequest&,const ModelCompletion&);

@@ -170,6 +170,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         edit.include_usage=request.include_usage;
         edit.max_output_tokens=request.max_output_tokens;
         edit.answer_only=true;
+        edit.preserve_conversation_cache=true;
         std::string system;
         for(const auto& item:request.messages)
             if(item.role==MessageRole::system)system+=item.content+"\n";
