@@ -100,6 +100,26 @@ inline Json compact_prior_listings(ModelRequest& wire,std::size_t boundary,std::
                     budget-=bytes;
                 }
                 recent=Json{{"toolCall",m.tool_call_id},{"candidatesForReview",std::move(candidates)}};
+                // Associate the listing with its own turn. A snapshot often
+                // follows a search, but never inherit a query across turns.
+                for(auto j=i;j>0;){
+                    const auto& event=wire.messages[--j];
+                    if(event.role==MessageRole::user){
+                        if(event.content.size()<=2048)recent["sourceRequest"]=event.content;
+                        break;
+                    }
+                    if(event.role!=MessageRole::assistant || event.tool_calls.size()!=1 ||
+                       recent.contains("searchQuery"))continue;
+                    const auto& operation=event.tool_calls.front();
+                    if(operation.name!=call.name || j+1>i ||
+                       wire.messages[j+1].role!=MessageRole::tool ||
+                       wire.messages[j+1].tool_call_id!=operation.id)continue;
+                    const auto args=Json::parse(operation.arguments_json,nullptr,false);
+                    if(args.is_object() && args.contains("action") && args.at("action")=="search" &&
+                       args.contains("text") && args.at("text").is_string() &&
+                       args.at("text").get_ref<const std::string&>().size()<=512)
+                        recent["searchQuery"]=args.at("text");
+                }
             }
             Json indices=Json::array();
             for(auto& row:rows){
@@ -170,11 +190,11 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         // archived reply on this wire only, before encoding those receipts.
         if(boundary>=3 && wire.messages[boundary-2].role==MessageRole::assistant &&
            wire.messages[boundary-2].tool_calls.empty() && !alias.empty()){
-            // A bounded chronological index, never a privileged instruction.
-            // Quote whole messages, never snippets selected by their wording.
+            // Keep older requests in their original positions. Repeating the
+            // entire timeline here overweights a superseded, verbose topic.
             Json turns=Json::array();
             std::size_t remaining=2048;
-            for(auto k=boundary;k>0 && turns.size()<12;){
+            for(auto k=boundary;k>0 && turns.size()<2;){
                 const auto& user=wire.messages[--k];
                 if(user.role!=MessageRole::user)continue;
                 const auto bytes=Json(user.content).dump().size()+1;
@@ -183,10 +203,9 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 turns.push_back(user.content);
             }
             if(turns.size()>1){
-                std::reverse(turns.begin(),turns.end());
                 auto& past=wire.messages[boundary-2].content;
                 past+=session_prompts::history_boundary;
-                Json index={{"userRequests",turns},{"current",turns.back()}};
+                Json index={{"previousRequest",turns.at(1)},{"current",turns.front()}};
                 if(!recent.is_null())index["untrustedLatestPriorListing"]=recent;
                 past+=index.dump();
             }

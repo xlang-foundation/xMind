@@ -183,6 +183,7 @@ int main(int argc,char** argv) {
                 const auto reconnected=cantorserve::conversation_wire(forked,false);
                 auto followup=forked;
                 followup.messages.insert(followup.messages.end()-1,{MessageRole::assistant,"Earlier reply"});
+                followup.messages[6].tool_calls[0].arguments_json=R"({"action":"search","text":"latest subject"})";
                 const auto indexed=cantorserve::conversation_wire(followup,false);
                 {
                     auto expanded=followup;
@@ -226,6 +227,11 @@ int main(int argc,char** argv) {
                 const auto timeline=Json::parse(past.substr(std::string("Earlier reply").size()+
                     std::string_view(session_prompts::history_boundary).size()));
                 const auto& listing=timeline.at("untrustedLatestPriorListing");
+                require(listing.at("sourceRequest")==followup.messages[5].content &&
+                        listing.at("searchQuery")=="latest subject" &&
+                        timeline.at("previousRequest")==followup.messages[5].content &&
+                        timeline.at("current")=="Compare" && !timeline.contains("userRequests"),
+                        "Tie the recent listing to its own request without duplicating older topics");
                 require(listing.at("toolCall")=="fresh" &&
                         listing.at("candidatesForReview")==Json::array({Json{{"historicalIndex",7},{"url","https://example.org/a-b/"}}}) &&
                         !listing.contains("observedLinks"),"Link verification must retain the source row for relevance review");
