@@ -206,9 +206,11 @@ int main(int argc,char** argv) {
                     const auto edit=Json::parse(expanded_source_review(expanded,proposed));
                     require(edit.at("addedSources")==Json::array({rows.at("searchResults").at(1)}) &&
                         edit.at("currentRequest")=="Compare","Review only observed additions independent of user wording");
+                    require(!edit.contains("draft"),"Do not present the draft as source evidence");
+                    const auto original_proposal=proposed.content;
                     proposed.content+="/different";
                     require(expanded_source_review(expanded,proposed).empty(),"URL prefixes are not additions");
-                    proposed.content=edit.at("draft").get<std::string>();
+                    proposed.content=original_proposal;
                     auto replacement=expanded;
                     replacement.messages[8].content+="\nhttps://example.org/last";
                     require(expanded_source_review(replacement,proposed).empty(),

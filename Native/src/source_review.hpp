@@ -73,8 +73,10 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             auto source=i;
             while(source && m[source-1].role!=MessageRole::user)--source;
             if(!source)return {};
+            // Do not bias the reviewer with the draft's rankings or caveats.
+            // The added rows carry original labels, snippets and addresses.
             auto payload=Json{{"sourceRequest",m[source-1].content},{"previousRequest",m[origin-1].content},{"previousAnswer",previous},
-                {"currentRequest",m[current-1].content},{"addedSources",additions},{"draft",reply.content}}.dump();
+                {"currentRequest",m[current-1].content},{"addedSources",additions}}.dump();
             return payload.size()<=24576?payload:std::string{};
         }catch(const Json::exception&){continue;}
     }

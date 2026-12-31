@@ -850,7 +850,18 @@ function markdown(el,text){
         if(token?.href?.startsWith('mailto:')&&/@v?\d+(?:\.\d+)+(?:-[\w.-]+)?$/i.test(token.raw))
           return {type:'text',raw:token.raw,text:token.raw};
         if(token&&/^https?:\/\//i.test(token.raw)){
-          const close=token.raw.indexOf('】');
+          // A bare URL can be enclosed in full-width punctuation with
+          // adjacent prose. Preserve balanced brackets inside a URL.
+          const pairs={'）':'（','】':'【','》':'《','」':'「','』':'『','］':'［'};
+          let close=-1;
+          const depth=new Map();
+          for(let i=0;i<token.raw.length;i++){
+            const ch=token.raw[i],open=pairs[ch];
+            if(open){
+              if(!depth.get(open)){close=i;break;}
+              depth.set(open,depth.get(open)-1);
+            }else if('（【《「『［'.includes(ch))depth.set(ch,(depth.get(ch)||0)+1);
+          }
           if(close>0)return super.url(token.raw.slice(0,close));
         }
         return token;
