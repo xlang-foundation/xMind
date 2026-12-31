@@ -53,9 +53,21 @@ inline std::string expanded_source_review(const ModelRequest& r,const ModelCompl
             for(const auto& row:rows){
                 if(row.value("urlStatus","")!="observed")continue;
                 const auto& url=row.at("url").get_ref<const std::string&>();
-                if(!url.starts_with("https://") || !cites(reply.content,url))continue;
-                if(cites(previous,url))retained=true;
-                else additions.push_back(row);
+                if(!url.starts_with("https://"))continue;
+                const bool included=cites(reply.content,url);
+                if(cites(previous,url)){
+                    // A substitution needs the full conversation and original
+                    // ordering. Only a strict superset is an expansion.
+                    if(!included)return {};
+                    retained=true;
+                }else if(included){
+                    // Restoring a previously presented item is not discovery.
+                    bool known=false;
+                    for(auto j=i+1;j<current-2 && !known;++j)
+                        if(m[j].role==MessageRole::assistant && m[j].tool_calls.empty())
+                            known=cites(m[j].content,url);
+                    if(!known)additions.push_back(row);
+                }
             }
             if(!retained || additions.empty())return {};
             auto source=i;

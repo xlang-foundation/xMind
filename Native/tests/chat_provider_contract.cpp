@@ -189,6 +189,8 @@ int main(int argc,char** argv) {
                     auto rows=listed;
                     rows["searchResults"].push_back(Json{{"index",8},{"url","https://example.org/other"},
                         {"urlStatus","observed"},{"label","Other subject"}});
+                    rows["searchResults"].push_back(Json{{"index",9},{"url","https://example.org/last"},
+                        {"urlStatus","observed"},{"label","Last subject"}});
                     auto richer=rpc;
                     richer["result"]["content"][0]["text"]=rows.dump();
                     auto receipt=Json::parse(expanded.messages[7].content);
@@ -206,6 +208,15 @@ int main(int argc,char** argv) {
                     proposed.content+="/different";
                     require(expanded_source_review(expanded,proposed).empty(),"URL prefixes are not additions");
                     proposed.content=edit.at("draft").get<std::string>();
+                    auto replacement=expanded;
+                    replacement.messages[8].content+="\nhttps://example.org/last";
+                    require(expanded_source_review(replacement,proposed).empty(),
+                        "Changing one source while retaining another must keep the full conversation");
+                    auto restored=expanded;
+                    restored.messages.insert(restored.messages.begin()+8,
+                        {{MessageRole::assistant,proposed.content},{MessageRole::user,"Select one"}});
+                    require(expanded_source_review(restored,proposed).empty(),
+                        "Restoring a previously presented source is not discovery");
                     expanded.messages[7].tool_call_id="wrong";
                     require(expanded_source_review(expanded,proposed).empty(),"Ignore unpaired receipts");
                     proposed.finish_reason="tool_calls";
