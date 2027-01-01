@@ -3411,10 +3411,23 @@ function operations(items){
       try{blockedReceipt=JSON.parse(item.result_json);blockedBeforeApproval=blockedReceipt?.reason==='workspace_effect_uncertain';}catch{}
     }
     if(blockedBeforeApproval)displayState='blocked before approval';
+    let stoppedBeforeDispatch=false;
+    if(item.state==='cancelled'||item.state==='expired'){
+      try{
+        const receipt=JSON.parse(item.result_json);
+        stoppedBeforeDispatch=receipt?.reason==='server_restart_before_dispatch'&&receipt.dispatched===false&&
+          receipt.previous_state===(item.decision_actor?'ready':'awaiting_approval');
+      }catch{}
+      if(stoppedBeforeDispatch)displayState=item.state==='expired'?'expired before execution':
+        item.decision_actor?'approved but never started':'interrupted before approval';
+    }
     const check=browserCheckOutcome(item);
     const title=check?'Browser check':item.tool==='xlang3_tool'?'xlang3 tool':item.tool==='run_process'?'Command':item.tool;
     const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+title+' · '+(check||displayState)+(item.run_id?' · run '+item.run_id:'')));
     const fileReviewActions=['replace_file','create_file','patch_file'].includes(item.tool)?node('div',undefined,'operation-actions'):null;
+    if(stoppedBeforeDispatch)section.append(node('p',
+      'xMind restarted before this action ran. The original proposal is saved below. Any new attempt needs a fresh permission check.',
+      'inspection-note'));
     const controller=item.decision_actor||(item.state==='awaiting_approval'?'Awaiting decision':
       blockedBeforeApproval?'Approval not requested':'No decision recorded');
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+controller),node('pre',item.arguments_json));section.append(meta);

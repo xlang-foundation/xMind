@@ -610,9 +610,10 @@ struct Repository::Impl {
                 "(SELECT session_id FROM runs WHERE id=? AND state='failed' AND parent_run_id IS NULL)",{id});
         return {*result.last_insert_id,id,kind,json};
     }
-    void operation_state_event(const Operation& operation) {
+    void operation_state_event(const Operation& operation,Json record=Json::object()) {
         database.execute("UPDATE operation_resources SET state=? WHERE operation_id=?",{to_string(operation.state),operation.id});
-        Json record={{"operation_id",operation.id},{"tool",operation.spec.tool}};
+        record["operation_id"]=operation.id;
+        record["tool"]=operation.spec.tool;
         if(!operation.decision_actor.empty()) record["decision_actor"]=operation.decision_actor;
         // Persist the start of execution, excluding time spent in review.
         if(operation.state==OperationState::executing && operation.spec.tool=="run_process")
@@ -626,6 +627,19 @@ struct Repository::Impl {
             changed_one(database.execute("UPDATE operations SET state='cancelled' WHERE id=? AND state=?",{op.id,to_string(op.state)}));
             op.state=OperationState::cancelled;operation_state_event(op);
         }
+    }
+    void recover_waiting(const std::vector<SqlValue>& row,std::int64_t recovered_ms) {
+        auto op=decode_operation(row,database);
+        const auto before=to_string(op.state);
+        // No worker claimed this operation. Keep its immutable proposal and
+        // any decision attribution, without transferring a grant to a new run.
+        const Json receipt={{"reason","server_restart_before_dispatch"},{"previous_state",before},
+                            {"dispatched",false},{"recovered_unix_ms",recovered_ms}};
+        op.state=op.expires_unix_ms<=recovered_ms?OperationState::expired:OperationState::cancelled;
+        op.result_json=receipt.dump();
+        changed_one(database.execute("UPDATE operations SET state=?,result=? WHERE id=? AND state=?",
+                                     {to_string(op.state),op.result_json,op.id,before}));
+        operation_state_event(op,receipt);
     }
     bool has_operations(const std::string& id,const std::string& states) {
         // State list is an internal SQL literal, never caller-provided text.
@@ -5168,7 +5182,7 @@ std::vector<Operation> Repository::operations(const std::string& id) {
 }
 std::vector<Operation> Repository::pending_operations_for_session(const std::string& id) {
     session(id);std::vector<Operation> result;
-    const auto rows=impl_->database.execute("SELECT o.id,o.run_id,o.workspace,o.tool,o.arguments,o.state,o.expires_ms,o.result,o.decision_actor FROM operations o JOIN runs r ON r.id=o.run_id WHERE r.session_id=? AND o.state='awaiting_approval' ORDER BY o.rowid LIMIT 257",{id}).rows;
+    const auto rows=impl_->database.execute("SELECT o.id,o.run_id,o.workspace,o.tool,o.arguments,o.state,o.expires_ms,o.result,o.decision_actor FROM operations o JOIN runs r ON r.id=o.run_id WHERE r.session_id=? AND o.state='awaiting_approval' AND o.expires_ms>? ORDER BY o.rowid LIMIT 257",{id,now_ms()}).rows;
     if(rows.size()>256)throw Conflict("Session has too many pending permission requests; resolve requests before listing them");
     for(const auto& row:rows)result.push_back(decode_operation(row,impl_->database));
     return result;
@@ -5470,6 +5484,14 @@ std::size_t Repository::recover_interrupted(const BackendLease& owner,std::vecto
         "AND json_extract(arguments,'$.persistent')=1 AND EXISTS "
         "(SELECT 1 FROM runs WHERE runs.id=operations.run_id AND runs.state IN ('completed','failed','cancelled'))").rows)
         lost_owner(value);
+    const auto recovered_ms=now_ms();
+    // A clean pause has no PermissionWaiter polling its deadline while the
+    // server is offline. Preserve live proposals exactly, including expiry.
+    for(const auto& pending:db.execute(
+        "SELECT o.id,o.run_id,o.workspace,o.tool,o.arguments,o.state,o.expires_ms,o.result,o.decision_actor "
+        "FROM operations o JOIN runs r ON r.id=o.run_id WHERE r.state='paused' "
+        "AND o.state IN ('awaiting_approval','ready') AND o.expires_ms<=?",{recovered_ms}).rows)
+        impl_->recover_waiting(pending,recovered_ms);
     for(const auto& row:roots) {
         const auto& id=text(row[0]);
         for(const auto& value:db.execute("SELECT id,run_id,workspace,tool,arguments,state,expires_ms,result,decision_actor FROM operations WHERE run_id=? AND state='executing'",{id}).rows)
@@ -5478,7 +5500,10 @@ std::size_t Repository::recover_interrupted(const BackendLease& owner,std::vecto
             const auto request_id=text(request[0]),operation_id=text(request[1]);const auto event=impl_->event(id,"mcp.input.cancelled",Json{{"request_id",request_id},{"operation_id",operation_id},{"reason","server_restart"}}.dump());
             changed_one(db.execute("UPDATE mcp_input_requests SET state='cancelled',settled_event_seq=? WHERE id=? AND state='waiting'",{event.sequence,request_id}));
         }
-        impl_->cancel_waiting(id);
+        for(const auto& pending:db.execute(
+            "SELECT id,run_id,workspace,tool,arguments,state,expires_ms,result,decision_actor FROM operations "
+            "WHERE run_id=? AND state IN ('awaiting_approval','ready')",{id}).rows)
+            impl_->recover_waiting(pending,recovered_ms);
     }
     for(const auto& row:roots)changed_one(db.execute("UPDATE runs SET state='failed' WHERE id=? AND state IN ('queued','running','paused')",{text(row[0])}));
     // Subprocess observers stop on run.failed. Publish interrupted attempts

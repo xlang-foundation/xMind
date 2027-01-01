@@ -159,6 +159,63 @@ int main(int argc,char** argv) {
             rejects<Conflict>([&]{store.complete_run("race",R"({"content":"false success"})").get();});
             store.transition("race",RunState::running,RunState::failed).get();store.close();
         }
+        // Restore live pauses without extending their deadlines. Distinguish
+        // an unclaimed proposal from an uncertain effect or a user decision.
+        {
+            const auto path=(folder.path/"approval-restart.sqlite").string();
+            Repository store(path,roots);XlangSqlite inspect(path,roots);
+            const auto deadline=expiry();
+            start(store,"review");
+            auto proposal=spec;proposal.run_id="review";proposal.resources={"test-resource"};
+            const auto original=store.request_operation("live",proposal,deadline);
+            store.request_operation("old-review",proposal,deadline);
+            store.request_operation("old-grant",proposal,deadline);
+            store.decide_operation("old-grant",OperationDecision::allow,"controller");
+            store.transition("review",RunState::running,RunState::paused);
+            inspect.execute("UPDATE operations SET expires_ms=1 WHERE id IN ('old-review','old-grant')");
+            start(store,"stopped");
+            auto stopped=proposal;stopped.run_id="stopped";
+            store.request_operation("interrupted-proposal",stopped,deadline);
+            store.request_operation("unused-grant",stopped,deadline);
+            store.decide_operation("unused-grant",OperationDecision::allow,"controller");
+            BackendLease lease(path);
+            inspect.execute("CREATE TRIGGER reject_restart BEFORE INSERT ON events WHEN NEW.kind='operation.cancelled' BEGIN SELECT RAISE(ABORT,'fault'); END");
+            rejects<DatabaseError>([&]{store.recover_interrupted(lease);});
+            require(store.operation("old-review").state==OperationState::awaiting_approval&&
+                    store.operation("old-grant").state==OperationState::ready&&
+                    store.run("stopped").state==RunState::running,"A failed restart partially published decisions");
+            inspect.execute("DROP TRIGGER reject_restart");
+            store.recover_interrupted(lease);
+            const auto pending=store.pending_operations_for_session("review");
+            require(pending.size()==1&&pending.front().id==original.id&&pending.front().expires_unix_ms==deadline&&
+                    pending.front().spec.arguments_json==original.spec.arguments_json&&pending.front().spec.resources==proposal.resources&&
+                    pending.front().decision_actor.empty(),"The original paused proposal or deadline changed");
+            require(store.operation("old-review").state==OperationState::expired&&
+                    store.operation("old-grant").state==OperationState::expired&&
+                    store.operation("old-grant").decision_actor=="controller","Offline expiry lost an approval or revived an expired wait");
+            for(const auto* id:{"interrupted-proposal","unused-grant"}){
+                const auto retired=store.operation(id);
+                const auto receipt=nlohmann::json::parse(retired.result_json);
+                require(retired.state==OperationState::cancelled&&receipt.at("reason")=="server_restart_before_dispatch"&&
+                        receipt.at("previous_state")==(retired.decision_actor.empty()?"awaiting_approval":"ready")&&
+                        receipt.at("dispatched")==false&&retired.spec.arguments_json==original.spec.arguments_json&&
+                        retired.spec.resources==original.spec.resources,"Interrupted proposal lost its immutable review data");
+                rejects<Conflict>([&]{store.claim_operation(id,stopped);});
+            }
+            const auto review_count=store.events("review").size(),stopped_count=store.events("stopped").size();
+            store.recover_interrupted(lease);
+            require(store.events("review").size()==review_count&&store.events("stopped").size()==stopped_count,
+                    "A second restart duplicated recovery events");
+            store.decide_operation("live",OperationDecision::allow,"controller");
+            rejects<Conflict>([&]{store.claim_operation("live",proposal);});
+            store.transition("review",RunState::paused,RunState::running);
+            auto wrong=proposal;wrong.resources={"changed-resource"};
+            rejects<Conflict>([&]{store.claim_operation("live",wrong);});
+            wrong=proposal;wrong.arguments_json=R"({"path":"other-file"})";
+            rejects<Conflict>([&]{store.claim_operation("live",wrong);});
+            require(store.claim_operation("live",proposal).state==OperationState::executing,"Exact revalidated proposal was lost");
+            store.finish_operation("live",OperationState::failed,R"({"reason":"fixture_complete"})");
+        }
         // Actual schema-v2 upgrade preserves existing conversations/credentials.
         const auto legacy=(folder.path/"legacy.sqlite").string();
         {Repository store(legacy,roots);store.create_session("retained","retained");store.append_message("retained","user",R"({"content":"retained"})");
