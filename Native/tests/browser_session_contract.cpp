@@ -1,4 +1,5 @@
 #include "browser_session.hpp"
+#include "view_delete_routes.hpp"
 #include "httplib.h"
 #include <atomic>
 #include <future>
@@ -11,6 +12,23 @@ static void check(bool ok) {
     throw std::runtime_error("Browser contract failed");
 }
 int main() {
+  const std::string binding="/v1/connection-bindings/"+std::string(32,'c');
+  check(allowed_view_delete_route(binding));
+  check(allowed_view_delete_route("/v1/sessions/abc_123"));
+  check(!allowed_view_delete_route(binding+"/sessions/abc_123"));
+  for (const auto& prefix : {std::string("/v1"),binding}) {
+    check(allowed_view_delete_route(prefix+"/sessions/s-1/inbox/req_1"));
+    check(allowed_view_delete_route(prefix+"/sessions/s-1/permission-grants/g"));
+    for(const auto suffix:{"/sessions//inbox/id","/sessions/s/inbox/","/sessions/s/inbox",
+                           "/sessions/s/inbox/req/sub","/sessions/s/inbox/%2F","/sessions/s/inbox/1?x",
+                           "/sessions/s/goal","/provider/configuration","/sessions/s/permission-grants/"})
+      check(!allowed_view_delete_route(prefix+suffix));
+  }
+  for(const auto id:{std::string(31,'a'),std::string(33,'b'),std::string(32,'G')})
+    check(!allowed_view_delete_route("/v1/connection-bindings/"+id+"/sessions/s/inbox/req"));
+  check(!allowed_view_delete_route("/v1/sessions/active"));
+  check(!allowed_view_delete_route("/v1/sessions/import"));
+  check(!allowed_view_delete_route("/v1/sessions/s/inbox/"+std::string(129,'x')));
   httplib::Server server;
   const int port = server.bind_to_any_port("127.0.0.1");
   check(port >= 1024);

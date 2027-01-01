@@ -11,6 +11,7 @@
 #include "../src/native_request_channel.hpp"
 #include "embedded_web.hpp"
 #include "../src/native_request_router.hpp"
+#include "../src/view_delete_routes.hpp"
 #include <bcrypt.h>
 #include "nlohmann/json.hpp"
 #define NOMINMAX
@@ -54,35 +55,6 @@ BOOL WINAPI stop_view(DWORD event) {
 void require(bool value, const char *message) {
     if (!value)
         throw std::invalid_argument(message);
-}
-bool allowed_view_delete_route(const std::string &path) {
-    constexpr std::string_view prefix = "/v1/sessions/";
-    if (!path.starts_with(prefix))
-        return false;
-    const auto id_start = prefix.size();
-    const auto id_end = path.find('/', id_start);
-    const auto valid_id = [&](std::size_t start, std::size_t end) {
-        if (end <= start)
-            return false;
-        for (auto i = start; i < end; ++i) {
-            const auto c = static_cast<unsigned char>(path[i]);
-            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                  (c >= '0' && c <= '9') || c == '_' || c == '-'))
-                return false;
-        }
-        return true;
-    };
-    if (id_end == std::string::npos)
-        return valid_id(id_start, path.size());
-    if (!valid_id(id_start, id_end))
-        return false;
-    constexpr std::string_view grants = "/permission-grants/";
-    constexpr std::string_view inbox = "/inbox/";
-    const auto suffix = std::string_view(path).substr(id_end);
-    for (const auto route : {grants, inbox})
-        if (suffix.starts_with(route))
-            return valid_id(id_end + route.size(), path.size());
-    return false;
 }
 bool equal(const std::string &left, const std::string &right) {
     std::size_t difference = left.size() ^ right.size();
@@ -495,7 +467,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                 response(output, 403, "Browser origins require the browser access adapter");
             } else if (!request.path.starts_with("/v1/") ||
                        (request.method != "GET" && request.method != "POST" &&
-                        !(request.method == "DELETE" && allowed_view_delete_route(request.path)))) {
+                        !(request.method == "DELETE" && agentflow::allowed_view_delete_route(request.path)))) {
                 response(output, 404, "View route not found");
             } else if (request.get_header_value_count("Authorization") != 1) {
                 response(output, 401, "View authentication required");
