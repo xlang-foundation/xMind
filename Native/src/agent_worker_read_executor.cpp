@@ -145,7 +145,7 @@ public:
         if(!delegated_&&settings_.delegation){if(!settings_.delegated_execution)settings_.delegated_execution=make_agent_worker_delegated_executor(store_,image_);children_=std::make_shared<NativeChildExecutor>();delegation_=std::make_shared<DelegationExecutor>(store_,children_);}
         if(planning_root()||planning_child()){if(!children_)children_=std::make_shared<NativeChildExecutor>();planning_=std::make_shared<DynamicPlanExecutor>(store_,children_,make_agent_worker_dynamic_executor(store_,image_,gateway,children_));}
         if(!dynamic_)validator_=std::make_unique<AgentRunner>(store_,settings_,delegation_,planning_);
-        gateway_=gateway?std::move(gateway):make_persistence_agent_model_gateway(store_,settings_.credential);
+        gateway_=gateway?std::move(gateway):make_persistence_agent_model_gateway(settings_.model_store(store_),settings_.credential);
     }
     std::shared_ptr<NativeChildExecutor> shared_children()const override{return children_;}
     std::shared_ptr<DelegationExecutor> shared_delegation()const override{return delegation_;}

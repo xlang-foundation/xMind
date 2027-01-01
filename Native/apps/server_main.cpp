@@ -188,7 +188,8 @@ void installed_defaults(std::map<std::string,std::string>& options) {
 #endif
 static int run_workspace(int argc,char** argv,const std::string* workspace_auth,std::stop_token shutdown,
                          const std::function<void()>& service_ready={},
-                         const std::function<void()>& service_progress={}) {
+                         const std::function<void()>& service_progress={},
+                         std::shared_ptr<agentflow::PersistenceService> owner_models={}) {
     const bool primary=!workspace_auth||bool(service_ready);
     try {
         std::map<std::string,std::string> options;
@@ -300,6 +301,8 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         auto storage_binding=options.contains("--profile-state")
             ?agentflow::bind_workspace_store(options.at("--profile-state"),options.at("--db"),persistence)
             :std::shared_ptr<void>{};
+        if(primary&&options.contains("--profile-state"))
+            owner_models=agentflow::open_owner_models(options.at("--profile-state"),{options.at("--modules"),options.at("--stdlib")});
         std::shared_ptr<agentflow::WorkspaceRegistry> workspace_registry;
         if(options.contains("--workspace-registry")){
             if(!options.contains("--workspace"))throw std::invalid_argument("A workspace registry requires the native execution workspace");
@@ -545,6 +548,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
                     policies.back().model_capabilities=agentflow::compatible_model_policy(compatible);
                 }
             }
+            settings.owner_models=owner_models;
             auto configurable=std::make_unique<agentflow::ProviderProfileRuntime>(persistence,std::move(settings),std::move(policies),workers,queue,root_executor_factory);
             if(!bootstrap&&!legacy)configurable->import_legacy_configuration();
             if(options.contains("--provider-config")&&!options.contains("--owner-receipt")){
@@ -687,16 +691,16 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         if(primary){
 #if defined(_WIN32)
             if(options.contains("--profile-state")){
-                agentflow::set_machine_workspace_opener([&workspaces,record=options.at("--profile-state")](const auto& key,const auto& ticket){
+                agentflow::set_machine_workspace_opener([&workspaces,owner_models,record=options.at("--profile-state")](const auto& key,const auto& ticket){
                     try{
                         auto workspace=agentflow::consume_workspace_ticket(record,key,ticket);
-                        workspaces.emplace_back([launch=std::move(workspace)](std::stop_token stop)mutable{
+                        workspaces.emplace_back([launch=std::move(workspace),owner_models](std::stop_token stop)mutable{
                             std::vector<char*> args;
                             for(auto& value:launch.arguments)args.push_back(value.data());
                             args.push_back(nullptr);
                             const auto secret=launch.auth.view();
                             std::string token(reinterpret_cast<const char*>(secret.data()),secret.size());
-                            run_workspace(static_cast<int>(args.size()-1),args.data(),&token,stop);
+                            run_workspace(static_cast<int>(args.size()-1),args.data(),&token,stop,{},{},owner_models);
                             SecureZeroMemory(token.data(),token.size());
                         });
                         return true;

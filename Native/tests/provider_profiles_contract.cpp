@@ -1,4 +1,8 @@
 #include "agentflow/provider_profiles.hpp"
+#include "agentflow/provider_profile_runtime.hpp"
+#include "agentflow/agent_authority.hpp"
+#include "agentflow/agent_root_executor.hpp"
+#include <thread>
 #include "agentflow/xlang_sqlite.hpp"
 #include "agentflow/execution_platform.hpp"
 #include "nlohmann/json.hpp"
@@ -18,11 +22,98 @@ SecretBytes key(const std::string& value){return SecretBytes({reinterpret_cast<c
 bool same(const SecretBytes& secret,const std::string& expected){const auto bytes=secret.view();return bytes.size()==expected.size()&&std::equal(bytes.begin(),bytes.end(),expected.begin());}
 const std::string openai="profile-fixture-openai-key",claude="profile-fixture-claude-key";
 std::vector<ProviderProfileRoute> policy(){return {{"openai.chat","openai","https://api.openai.com/v1/chat/completions","server","fixture:openai:chat",ProviderWire::chat_completions},{"openai.responses","openai","https://api.openai.com/v1/responses","server","fixture:openai:responses",ProviderWire::responses},{"anthropic.messages","anthropic","https://api.anthropic.com/v1/messages","server","fixture:anthropic:messages",ProviderWire::anthropic_messages}};}
+struct PinnedWorker final:AgentRootExecutor{
+    PersistenceService& workspace;
+    AgentSettings settings;
+    std::promise<void>& started;
+    std::shared_future<void> release;
+    std::promise<bool>& checked;
+    PinnedWorker(PersistenceService& store,const AgentSettings& current,std::promise<void>& ready,
+                 std::shared_future<void> gate,std::promise<bool>& result)
+        :workspace(store),settings(current),started(ready),release(std::move(gate)),checked(result){}
+    void validate(const AgentRootExecutionRequest&)const override{}
+    Run execute(const AgentRootExecutionRequest& request,std::stop_token)override{
+        workspace.transition(request.run_id,RunState::queued,RunState::running).get();
+        if(request.run_id=="before"){
+            started.set_value();
+            if(release.wait_for(std::chrono::seconds(5))!=std::future_status::ready)throw std::runtime_error("Rotation timed out");
+        }
+        const auto& ref=settings.credential.value();
+        const auto owned=settings.model_store(workspace).resolve_credential(ref.scope,ref.id,ref.purpose).get();
+        checked.set_value(same(owned,request.run_id=="before"?openai:claude)&&agent_authority_credentials(workspace,settings).size()==1);
+        return workspace.complete_run(request.run_id,R"({"content":"ok"})").get();
+    }
+};
+void owner_defaults(const std::filesystem::path& root,const std::vector<std::string>& imports){
+    const auto database=(root/"owner.sqlite").string();
+    PersistenceService first((root/"first.sqlite").string(),imports),second((root/"second.sqlite").string(),imports);
+    first.create_session("s","First").get();second.create_session("s","Second").get();
+    first.set_session_access("s","workspace","full",0).get();
+    ProviderProfileExecutionPolicy route;
+    route.route=policy().front();route.provider.endpoint=route.route.endpoint;route.provider.wire=route.route.wire;
+    {
+        AgentSettings settings;settings.owner_models=std::make_shared<PersistenceService>(database,imports);
+        std::promise<void> started,release;auto gate=release.get_future().share();
+        std::promise<bool> before,after;
+        ProviderProfileRuntime left(first,settings,{route},1,8,[&](PersistenceService& store,const AgentSettings& current){
+            return std::make_shared<PinnedWorker>(store,current,started,gate,current.provider.model=="model-one"?before:after);
+        }),right(second,settings,{route});
+        left.save_profile("shared","openai.chat","model-one",key(openai),0,true);
+        rejects<Conflict>([&]{right.save_profile("shared","openai.chat","stale",key(claude),0,true);});
+        const auto snapshot=right.configuration();
+        require(snapshot.active=="shared"&&snapshot.revision==1,"An open workspace did not see the new default");
+        right.select_session_model("s","own-choice",0,{"shared",1});
+        require(!left.session_model("s").selected&&second.session_access("s","workspace").get().mode=="default",
+                "Provider sharing must isolate session selections and permissions");
+        auto bound=route.route;bound.credential_scope=AgentSettings::owner_model_scope;
+        ProviderProfiles shared(*settings.owner_models,{bound});
+        const auto saved=shared.snapshot().profiles.at(0);
+        settings.credential=CredentialReference{bound.credential_scope,saved.credential_id,bound.credential_purpose};
+        require(agent_authority_credentials(second,settings).size()==1&&same(shared.credential("shared"),openai),
+                "Owner credential must be bound to model authority");
+        require(first.credentials(bound.credential_scope).get().empty()&&second.credentials(bound.credential_scope).get().empty(),
+                "A workspace copied the owner key");
+        left.submit_profile("before","s","Check generation",{},{"shared",1});
+        require(started.get_future().wait_for(std::chrono::seconds(5))==std::future_status::ready,"Worker did not start");
+        right.save_profile("shared","openai.chat","model-two",key(claude),1,true);
+        require(left.configuration().revision==1,"A running worker was replaced");
+        rejects<Conflict>([&]{left.submit_profile("stale","s","Stale generation",{},{"shared",1});});
+        release.set_value();
+        const auto finished=[&](std::promise<bool>& result){
+            auto future=result.get_future();
+            require(future.wait_for(std::chrono::seconds(5))==std::future_status::ready&&future.get(),"Unexpected credential generation");
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            while(!left.idle()&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            require(left.idle(),"Worker did not finish");
+        };
+        finished(before);
+        rejects<Conflict>([&]{left.select_session_model("s","stale",0,{"shared",1});});
+        require(left.configuration().revision==2&&same(shared.credential("shared"),claude)&&
+                same(settings.owner_models->resolve_credential(bound.credential_scope,saved.credential_id,bound.credential_purpose).get(),openai),
+                "Rotation lost the pinned generation or did not propagate");
+        left.submit_profile("after","s","Check replacement",{},{"shared",2});
+        finished(after);
+        auto wrong=route;wrong.provider.endpoint=wrong.route.endpoint="https://example.invalid/v1/chat/completions";
+        rejects<DatabaseError>([&]{ProviderProfileRuntime refused(first,settings,{wrong});});
+    }
+    AgentSettings reopened;reopened.owner_models=std::make_shared<PersistenceService>(database,imports);
+    ProviderProfileRuntime restored(first,reopened,{route});
+    require(restored.configuration().revision==2,"Owner models were lost on reopen");
+    AgentSettings other;other.owner_models=std::make_shared<PersistenceService>((root/"other.sqlite").string(),imports);
+    ProviderProfileRuntime isolated(second,other,{route});
+    require(isolated.configuration().profiles.empty(),"Another owner received a saved profile");
+    PersistenceService local((root/"local.sqlite").string(),imports);
+    ProviderProfiles(local,policy()).save("override","openai.chat","local-model",key(openai),0,true);
+    ProviderProfileRuntime existing(local,reopened,{route});
+    require(existing.configuration().active=="override"&&restored.configuration().active=="shared",
+            "A local profile was overwritten or shared with other workspaces");
+}
 }
 int main(int argc,char** argv){
     if(argc!=3)return 2;
     try{
         Directory directory;const auto database=(directory.path/"profiles.sqlite").string();const std::vector<std::string> imports{argv[1],argv[2]};
+        owner_defaults(directory.path,imports);
         {
             PersistenceService store(database,imports);ProviderProfiles profiles(store,policy());require(profiles.snapshot().revision==0&&profiles.snapshot().profiles.empty(),"New registry must be empty without altering legacy setup");
             store.put_information("native-provider","active",R"({"legacy":"preserved"})").get();

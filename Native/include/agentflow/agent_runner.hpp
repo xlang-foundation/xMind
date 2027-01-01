@@ -81,6 +81,13 @@ struct AgentSettings {
     // Explicitly registered trusted, in-process xlang3 callables. These join
     // the backend catalogue and remain subject to the selected agent allowlist.
     std::vector<XlangPythonToolRegistration> xlang_python_tools;
+    // Trusted server capability. Never serialized to workers or clients.
+    // Only the model gateway and its authority check may use this store.
+    std::shared_ptr<PersistenceService> owner_models;
+    static constexpr auto owner_model_scope="owner-models";
+    PersistenceService& model_store(PersistenceService& workspace_store)const{
+        return owner_models?*owner_models:workspace_store;
+    }
 };
 // Canonical trusted snapshot shared by admission, planning and resume.
 AgentSettings effective_agent_settings(const AgentSettings& settings,

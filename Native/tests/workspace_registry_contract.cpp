@@ -1,7 +1,10 @@
 #include "agentflow/workspace_registry.hpp"
 #include "agentflow/workspace_tools.hpp"
+#include "agentflow/local_profile.hpp"
+#include "agentflow/persistence_service.hpp"
 #define NOMINMAX
 #include <windows.h>
+#include <sddl.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -13,6 +16,28 @@ namespace fs=std::filesystem;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 std::string utf8(const fs::path& value){const auto text=value.u8string();return {reinterpret_cast<const char*>(text.data()),text.size()};}
+void create_owner_root(const fs::path& path){
+    // Temp folders can inherit write access for other Windows principals.
+    // Create a separate, protected fixture without changing any existing ACLs.
+    HANDLE token=nullptr;
+    require(OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token)!=0,"Cannot open fixture owner");
+    alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER)+SECURITY_MAX_SID_SIZE]{};
+    DWORD size=0;
+    const auto read=GetTokenInformation(token,TokenUser,user,sizeof(user),&size);
+    CloseHandle(token);
+    require(read!=0,"Cannot identify fixture owner");
+    LPWSTR sid=nullptr;
+    require(ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user)->User.Sid,&sid)!=0,"Cannot format fixture owner");
+    const auto permissions=L"O:"+std::wstring(sid)+L"D:P(A;;FA;;;SY)(A;;FA;;;"+std::wstring(sid)+L")";
+    LocalFree(sid);
+    PSECURITY_DESCRIPTOR descriptor=nullptr;
+    require(ConvertStringSecurityDescriptorToSecurityDescriptorW(permissions.c_str(),SDDL_REVISION_1,&descriptor,nullptr)!=0,
+            "Cannot prepare private fixture permissions");
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES),descriptor,FALSE};
+    const auto created=CreateDirectoryW(path.c_str(),&attributes);
+    LocalFree(descriptor);
+    require(created!=0,"Cannot create private fixture");
+}
 struct Fixture {
     fs::path root=fs::temp_directory_path()/(L"xmind-workspace-registry-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
     fs::path storage=root/L"profile",first=root/L"ProjectA",second=root/L"ProjectB",third=root/L"ProjectC",fourth=root/L"ProjectD",nested=first/L"nested",private_root=storage/L"private";
@@ -28,6 +53,17 @@ int main(int argc,char** argv){
         const auto primary_path=utf8(fixture.first),second_path=utf8(fixture.second),nested_path=utf8(fixture.nested),private_path=utf8(fixture.private_root);
         const auto storage_path=utf8(fixture.storage);
         WorkspaceRegistry registry(fixture.database,roots,storage_path);
+        {
+            const auto owner=fixture.root/L"owner";
+            create_owner_root(owner);
+            const auto locator=utf8(owner/L"first"/L"profile.state");
+            auto models=open_owner_models(locator,roots);
+            models->put_information("fixture","owner",R"({"revision":1})").get();
+            require(list_local_workspace_profiles(utf8(owner)).empty(),"Model storage appeared as a workspace");
+            models.reset();
+            models=open_owner_models(utf8(owner/L"second"/L"profile.state"),roots);
+            require(models->information("fixture","owner").get()==R"({"revision":1})","The primary folder changed model storage");
+        }
         const auto created=registry.create(primary_path);
         require(created.workspace_id==WorkspaceTools(primary_path).identity(),"Workspace id must be anchored to its primary native folder identity");
         require(created.name=="ProjectA"&&created.revision==1,"A new workspace must start with one primary folder at revision one");

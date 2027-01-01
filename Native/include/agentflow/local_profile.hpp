@@ -59,6 +59,10 @@ std::optional<LocalProfileConnection> connect_workspace_catalogue(const std::str
 std::string workspace_command(const LocalProfileConnection& connection,const std::string& method,
                               const std::string& folder={});
 class PersistenceService;
+// One protected, relocatable model registry per managed owner. No workspace
+// locator or mount ticket is published for this database.
+std::shared_ptr<PersistenceService> open_owner_models(const std::string& primary_profile,
+                                                      const std::vector<std::string>& imports);
 class WorkspaceRegistry;
 std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std::string& database,PersistenceService& service);
 std::string workspace_storage(const std::string& root);

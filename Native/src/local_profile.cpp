@@ -910,6 +910,23 @@ std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std:
     return binding;
 }
 std::mutex& workspace_storage_gate(){return storage_mutex;}
+std::shared_ptr<PersistenceService> open_owner_models(const std::string& primary_profile,
+                                                      const std::vector<std::string>& imports){
+    const auto parent=absolute(primary_profile).parent_path().parent_path();
+    Store anchor(parent);
+    // Use a separate digest domain from folder identities. The regular
+    // storage move protocol includes this database, even when offline.
+    Store models(anchor.directory/wide(context_digest("xmind.owner-models.v1")),true);
+    const auto database=text(database_file(models));
+    struct BoundStore {
+        PersistenceService service;
+        std::shared_ptr<void> binding;
+        BoundStore(const std::string& profile,const std::string& database,const std::vector<std::string>& imports)
+            :service(database,imports),binding(bind_workspace_store(profile,database,service)){}
+    };
+    auto bound=std::make_shared<BoundStore>(text(models.directory/L"profile.state"),database,imports);
+    return {bound,&bound->service};
+}
 std::string workspace_storage(const std::string& root){
     Store anchor(absolute(root));
     return storage_route(anchor).at("path").get<std::string>();

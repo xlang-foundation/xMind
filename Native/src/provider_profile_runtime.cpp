@@ -105,12 +105,28 @@ std::vector<ProviderProfileRoute> routes(const std::vector<ProviderProfileExecut
 }
 struct ProviderProfileRuntime::Impl {
     PersistenceService& store;AgentSettings base;std::vector<ProviderProfileExecutionPolicy> policy;
+    PersistenceService& registry;
+    PersistenceService& bind_registry(){
+        if(!base.owner_models)return store;
+        // A pre-existing registry or pending legacy import is a workspace
+        // override. Never promote its secret or selected model to other roots.
+        const auto exists=[&](const char* scope,const char* id){
+            try{(void)store.information(scope,id).get();return true;}
+            catch(const NotFound&){return false;}
+        };
+        if(exists("native-provider-profiles","registry")||exists("native-provider","active")){
+            base.owner_models.reset();
+            return store;
+        }
+        for(auto& entry:policy)entry.route.credential_scope=AgentSettings::owner_model_scope;
+        return *base.owner_models;
+    }
     AgentRootExecutorFactory root_executor_factory;
     std::size_t workers,capacity;ProviderProfiles profiles;ProviderProfileSnapshot state;
     std::shared_ptr<ExecutionPlatform> service;mutable std::mutex mutex;
     std::unique_ptr<WorkspaceTools> workspace_binding;std::string workspace_authority;
     Impl(PersistenceService& persistence,AgentSettings settings,std::vector<ProviderProfileExecutionPolicy> allowed,std::size_t count,std::size_t limit,AgentRootExecutorFactory factory)
-        :store(persistence),base(std::move(settings)),policy(std::move(allowed)),root_executor_factory(std::move(factory)),workers(count),capacity(limit),profiles(store,routes(policy)){
+        :store(persistence),base(std::move(settings)),policy(std::move(allowed)),registry(bind_registry()),root_executor_factory(std::move(factory)),workers(count),capacity(limit),profiles(registry,routes(policy)){
         if(count<1||count>16||limit<1||limit>4096)throw std::invalid_argument("Invalid provider execution capacity");
         if(base.workspace){workspace_binding=std::make_unique<WorkspaceTools>(*base.workspace);base.workspace=workspace_binding->root_path();workspace_authority=workspace_nonce();}
         // A workspace-backed Agent can choose the bounded native planning
@@ -122,27 +138,45 @@ struct ProviderProfileRuntime::Impl {
         // Preserve configured planning; add the built-in default only for the
         // built-in execution path, rather than silently extending a factory.
         if(workspace_binding&&!base.planning&&!root_executor_factory)base.planning.emplace();
-        state=profiles.snapshot();
+        adopt(profiles.snapshot());
+    }
+    void refresh(bool admitting=false){
+        if(!base.owner_models)return;
+        auto next=profiles.snapshot();
+        if(next.revision==state.revision)return;
+        if(next.revision<state.revision)throw DatabaseError("Owner model registry revision moved backwards");
+        if(!service->healthy()||!service->idle()){
+            if(admitting)throw Conflict("Owner models changed during execution. Wait for current runs to finish.");
+            return;
+        }
+        adopt(std::move(next));
+    }
+    void adopt(ProviderProfileSnapshot next){
+        // Keep the prior platform intact until every destination, credential
+        // and workspace-specific capability check has succeeded.
+        std::shared_ptr<ExecutionPlatform> candidate;
         try{
-            for(const auto& profile:state.profiles){
+            for(const auto& profile:next.profiles){
                 const auto& allowed=route(profile.route_id);validate_model(allowed.route,profile.model,true);
                 // Validate inactive streamed-text identities without applying
                 // the active workspace's tool requirements to another profile.
                 // Activation still goes through prepare/validate_execution.
                 if(allowed.model_capabilities&&!profile.model.empty())
                     (void)bind_provider_model_policy(*allowed.model_capabilities,allowed.provider,model_identity(allowed.route,profile.model),false);
-                auto owned=store.resolve_credential(allowed.route.credential_scope,profile.credential_id,allowed.route.credential_purpose).get();
+                auto owned=registry.resolve_credential(allowed.route.credential_scope,profile.credential_id,allowed.route.credential_purpose).get();
                 validate_public_identity(profile.id,profile.model,owned);
             }
         }catch(const std::invalid_argument&){throw DatabaseError("Stored provider profile identity or native model policy is invalid");}
-        if(!state.active.empty()){
-            auto owned=profiles.credential(state.active);
-            const auto selected=std::find_if(state.profiles.begin(),state.profiles.end(),[&](const auto& value){return value.id==state.active;});
-            try{service=prepare(*selected);}catch(const std::invalid_argument&){throw DatabaseError("Stored active provider profile is incompatible with native execution policy");}
+        if(!next.active.empty()){
+            const auto selected=std::find_if(next.profiles.begin(),next.profiles.end(),[&](const auto& value){return value.id==next.active;});
+            if(selected==next.profiles.end())throw DatabaseError("Stored active provider profile is missing");
+            try{candidate=prepare(*selected);}catch(const std::invalid_argument&){throw DatabaseError("Stored active provider profile is incompatible with native execution policy");}
         }else{
             auto unconfigured=base;unconfigured.provider.model.clear();unconfigured.selectable_models.clear();unconfigured.credential.reset();unconfigured.provider_identity.reset();
-            service=platform(std::move(unconfigured));
+            candidate=platform(std::move(unconfigured));
         }
+        state=std::move(next);
+        service=std::move(candidate);
     }
     const ProviderProfileExecutionPolicy& route(const std::string& id)const{
         const auto found=std::find_if(policy.begin(),policy.end(),[&](const auto& value){return value.route.id==id;});
@@ -158,7 +192,7 @@ struct ProviderProfileRuntime::Impl {
     }
     std::unique_ptr<ExecutionPlatform> prepare(const SavedProviderProfile& profile){
         const auto& allowed=route(profile.route_id);validate_execution(allowed,base,profile.model,true);
-        auto owned=store.resolve_credential(allowed.route.credential_scope,profile.credential_id,allowed.route.credential_purpose).get();
+        auto owned=registry.resolve_credential(allowed.route.credential_scope,profile.credential_id,allowed.route.credential_purpose).get();
         validate_public_identity(profile.id,profile.model,owned);
         if(profile.model.empty()){
             auto settings=base;settings.provider=allowed.provider;settings.provider.model.clear();
@@ -207,13 +241,15 @@ struct ProviderProfileRuntime::Impl {
         if(!service->healthy())throw RunUnavailable("Reconcile execution faults before changing provider profiles");
         if(!service->idle())throw Conflict("Wait for active runs before changing provider profiles");
     }
-    void admission(const ProviderProfileAdmission& expected)const{
+    void admission(const ProviderProfileAdmission& expected){
+        refresh(true);
         if(expected.revision<0||expected.revision>9007199254740991||expected.revision!=state.revision||expected.id!=state.active)throw Conflict("Provider profile changed before run admission");
     }
     void validate_profile_model(const SavedProviderProfile& profile,const std::string& model)const{
         if(model.empty())return;
         const auto& allowed=route(profile.route_id);validate_execution(allowed,base,model);
-        auto credential=profiles.credential(profile.id);validate_public_identity(profile.id,model,credential);
+        auto credential=registry.resolve_credential(allowed.route.credential_scope,profile.credential_id,allowed.route.credential_purpose).get();
+        validate_public_identity(profile.id,model,credential);
     }
     std::string run_model(const std::string& session,std::string model,const ProviderProfileAdmission& expected)const{
         const auto profile=std::find_if(state.profiles.begin(),state.profiles.end(),[&](const auto& value){return value.id==expected.id;});
@@ -223,7 +259,8 @@ struct ProviderProfileRuntime::Impl {
         if(!model.empty()&&model!=saved.selected->model_id)throw Conflict("Conversation model changed; refresh before run admission");
         model=saved.selected->model_id;validate_profile_model(*profile,model);return model;
     }
-    void validate_unbound_model(const std::string& session,const std::string& model)const{
+    void validate_unbound_model(const std::string& session,const std::string& model){
+        refresh(true);
         if(state.active.empty())return;
         if(store.session_model(session).get().selected)throw Conflict("Conversation model selection requires provider-bound run admission");
         const auto active=std::find_if(state.profiles.begin(),state.profiles.end(),[&](const auto& value){return value.id==state.active;});
@@ -241,7 +278,7 @@ struct ProviderProfileRuntime::Impl {
 ProviderProfileRuntime::ProviderProfileRuntime(PersistenceService& store,AgentSettings base,std::vector<ProviderProfileExecutionPolicy> policy,std::size_t workers,std::size_t capacity,AgentRootExecutorFactory root_executor_factory)
     :impl_(std::make_unique<Impl>(store,std::move(base),std::move(policy),workers,capacity,std::move(root_executor_factory))){}
 ProviderProfileRuntime::~ProviderProfileRuntime()=default;
-ProviderProfileRuntimeMetadata ProviderProfileRuntime::configuration()const{std::lock_guard lock(impl_->mutex);return impl_->metadata();}
+ProviderProfileRuntimeMetadata ProviderProfileRuntime::configuration()const{std::lock_guard lock(impl_->mutex);impl_->refresh();return impl_->metadata();}
 std::vector<ProviderProfileRouteMetadata> ProviderProfileRuntime::profile_routes()const{
     std::vector<ProviderProfileRouteMetadata> result;
     for(const auto& policy:impl_->policy)result.push_back({policy.route.id,policy.route.provider,policy.route.wire,policy.catalogue.has_value()});
@@ -259,7 +296,7 @@ std::vector<std::string> ProviderProfileRuntime::discover_models(std::string id,
         if(key.view().empty()){
             if(saved==impl_->state.profiles.end())throw std::invalid_argument("New provider profile discovery requires a key");
             if(saved->route_id!=route_id)throw std::invalid_argument("Saved-key discovery must use the profile's own route");
-            key=impl_->store.resolve_credential(allowed.route.credential_scope,saved->credential_id,allowed.route.credential_purpose).get();
+            key=impl_->registry.resolve_credential(allowed.route.credential_scope,saved->credential_id,allowed.route.credential_purpose).get();
         }
         validate_public_identity(id,"",key);
     }
@@ -285,7 +322,7 @@ ProviderProfileRuntimeMetadata ProviderProfileRuntime::save_profile(std::string 
         const auto saved=std::find_if(impl_->state.profiles.begin(),impl_->state.profiles.end(),[&](const auto& profile){return profile.id==id;});
         if(saved!=impl_->state.profiles.end()){
             const auto& old=impl_->route(saved->route_id).route;
-            auto owned=impl_->store.resolve_credential(old.credential_scope,saved->credential_id,old.credential_purpose).get();
+            auto owned=impl_->registry.resolve_credential(old.credential_scope,saved->credential_id,old.credential_purpose).get();
             validate_public_identity(id,model,owned);
         }
     }
@@ -350,7 +387,7 @@ ProviderProfileRuntimeMetadata ProviderProfileRuntime::import_yaml_configuration
         if(!entry.key.view().empty())validate_public_identity(entry.id,model,entry.key);
         else if(saved!=impl_->state.profiles.end()){
             const auto& previous=impl_->route(saved->route_id).route;
-            auto owned=impl_->store.resolve_credential(previous.credential_scope,saved->credential_id,previous.credential_purpose).get();
+            auto owned=impl_->registry.resolve_credential(previous.credential_scope,saved->credential_id,previous.credential_purpose).get();
             validate_public_identity(entry.id,model,owned);
         }
     }
@@ -358,7 +395,7 @@ ProviderProfileRuntimeMetadata ProviderProfileRuntime::import_yaml_configuration
     auto next=impl_->profiles.save_config(std::move(configuration.profiles),std::move(configuration.active_profile),expected,
         [&](const auto& profile,const auto& allowed){
             validate_execution(impl_->route(allowed.id),impl_->base,profile.model,true);
-            auto owned=impl_->store.resolve_credential(allowed.credential_scope,profile.credential_id,allowed.credential_purpose).get();
+            auto owned=impl_->registry.resolve_credential(allowed.credential_scope,profile.credential_id,allowed.credential_purpose).get();
             validate_public_identity(profile.id,profile.model,owned);
         },[&](const auto& profile,const auto&){candidate=impl_->prepare(profile);},
         [&]{impl_->mutable_state(expected);},ProviderConfigSelection::file_default);
@@ -371,7 +408,7 @@ ProviderProfileRuntimeMetadata ProviderProfileRuntime::import_yaml_configuration
 ProviderProfileRuntimeMetadata ProviderProfileRuntime::import_existing_profile(std::string id,std::string route,std::string model,std::string credential,std::int64_t revision){
     std::unique_lock lock(impl_->mutex);impl_->mutable_state(0);std::unique_ptr<ExecutionPlatform> candidate;
     const auto& allowed=impl_->route(route);validate_execution(allowed,impl_->base,model,true);
-    auto owned=impl_->store.resolve_credential(allowed.route.credential_scope,credential,allowed.route.credential_purpose).get();
+    auto owned=impl_->registry.resolve_credential(allowed.route.credential_scope,credential,allowed.route.credential_purpose).get();
     validate_public_identity(id,model,owned);
     auto next=impl_->profiles.import_existing(std::move(id),std::move(route),std::move(model),std::move(credential),revision,
         [&](const auto& profile,const auto&){candidate=impl_->prepare(profile);});
@@ -414,7 +451,7 @@ bool ProviderProfileRuntime::import_legacy_configuration(std::string id){
     // Import validates identity, resolves the exact owned encrypted credential,
     // prepares execution and publishes with absent-registry CAS. No rotation.
     const auto& route=impl_->route(route_id).route;
-    auto owned=impl_->store.resolve_credential(route.credential_scope,credential,route.credential_purpose).get();
+    auto owned=impl_->registry.resolve_credential(route.credential_scope,credential,route.credential_purpose).get();
     const auto bytes=owned.view();
     if(model.starts_with("sk-")||(model.size()==bytes.size()&&std::equal(model.begin(),model.end(),bytes.begin(),[](char left,std::uint8_t right){return static_cast<unsigned char>(left)==right;})))model.clear();
     import_existing_profile(std::move(id),std::move(route_id),std::move(model),std::move(credential),revision);
@@ -434,7 +471,7 @@ Run ProviderProfileRuntime::submit_with_attachments(std::string id,std::string s
 Run ProviderProfileRuntime::submit_queued(std::string id,std::string session,std::string prompt,std::string model,std::string inbox_id,std::optional<WorkspaceAdmission> workspace,std::optional<ProviderProfileAdmission> profile,std::vector<PromptFileAttachment> files){std::lock_guard lock(impl_->mutex);if(!profile)throw Conflict("Capture the active provider profile before queued-run admission");impl_->admission(*profile);model=impl_->run_model(session,std::move(model),*profile);if(workspace)validate_workspace_admission(*workspace,impl_->workspace_metadata());auto backend_workspace=workspace;if(workspace){const auto actual=impl_->service->execution_workspace();backend_workspace=WorkspaceAdmission{actual.workspace_id,actual.authority_id,workspace->revision};}return impl_->service->submit_queued(std::move(id),std::move(session),std::move(prompt),std::move(model),std::move(inbox_id),backend_workspace,{},std::move(files));}
 Run ProviderProfileRuntime::submit_profile(std::string id,std::string session,std::string prompt,std::string model,ProviderProfileAdmission expected){std::lock_guard lock(impl_->mutex);impl_->admission(expected);model=impl_->run_model(session,std::move(model),expected);return impl_->service->submit_model(std::move(id),std::move(session),std::move(prompt),std::move(model));}
 Run ProviderProfileRuntime::submit_graph_profile(std::string id,std::string session,std::string graph,std::int64_t revision,std::string prompt,std::string model,ProviderProfileAdmission expected){std::lock_guard lock(impl_->mutex);impl_->admission(expected);model=impl_->run_model(session,std::move(model),expected);return impl_->service->submit_graph(std::move(id),std::move(session),std::move(graph),revision,std::move(prompt),std::move(model));}
-Run ProviderProfileRuntime::submit_message(std::string id,std::string context,std::string message,std::string content,std::string identity){std::lock_guard lock(impl_->mutex);return impl_->service->submit_message(std::move(id),std::move(context),std::move(message),std::move(content),std::move(identity));}
+Run ProviderProfileRuntime::submit_message(std::string id,std::string context,std::string message,std::string content,std::string identity){std::lock_guard lock(impl_->mutex);impl_->refresh(true);return impl_->service->submit_message(std::move(id),std::move(context),std::move(message),std::move(content),std::move(identity));}
 Run ProviderProfileRuntime::continue_a2a_task(std::string task,std::string message,std::string context,std::string identity,std::string content,std::string payload,std::string input,std::string human_request_id){std::lock_guard lock(impl_->mutex);return impl_->service->continue_a2a_task(std::move(task),std::move(message),std::move(context),std::move(identity),std::move(content),std::move(payload),std::move(input),std::move(human_request_id));}
 ExecutionWorkspaceMetadata ProviderProfileRuntime::execution_workspace()const{std::lock_guard lock(impl_->mutex);return impl_->workspace_metadata();}
 WorkspaceMembershipSnapshot ProviderProfileRuntime::workspace_membership_snapshot()const{std::lock_guard lock(impl_->mutex);return impl_->service->workspace_membership_snapshot();}
@@ -515,7 +552,7 @@ Run ProviderProfileRuntime::submit_graph_workspace_with_attachments(std::string 
     const auto actual=impl_->service->execution_workspace();const WorkspaceAdmission backend{actual.workspace_id,actual.authority_id,expected.revision};
     return impl_->service->submit_graph_workspace_with_attachments(std::move(id),std::move(session),std::move(graph),revision,std::move(prompt),std::move(model),backend,{},std::move(files));
 }
-std::vector<std::string> ProviderProfileRuntime::models()const{std::lock_guard lock(impl_->mutex);return impl_->service->models();}
+std::vector<std::string> ProviderProfileRuntime::models()const{std::lock_guard lock(impl_->mutex);impl_->refresh();return impl_->service->models();}
 std::vector<AgentDefinitionMetadata> ProviderProfileRuntime::agent_definitions()const{std::lock_guard lock(impl_->mutex);return impl_->service->agent_definitions();}
 AgentDefinition ProviderProfileRuntime::agent_definition(const std::string& id)const{std::lock_guard lock(impl_->mutex);return impl_->service->agent_definition(id);}
 SessionAgentState ProviderProfileRuntime::session_agent(const std::string& session)const{std::lock_guard lock(impl_->mutex);return impl_->service->session_agent(session);}
@@ -530,13 +567,13 @@ bool ProviderProfileRuntime::supports_delegation()const{std::lock_guard lock(imp
 bool ProviderProfileRuntime::supports_dynamic_planning()const{std::lock_guard lock(impl_->mutex);return impl_->service->supports_dynamic_planning();}
 bool ProviderProfileRuntime::supports_context()const{std::lock_guard lock(impl_->mutex);return impl_->service->supports_context();}
 ContextControlSnapshot ProviderProfileRuntime::context_status(const std::string& session,const std::string& model)const{
-    std::lock_guard lock(impl_->mutex);if(impl_->state.active.empty())return impl_->service->context_status(session,model);const auto selected=impl_->run_model(session,model,{impl_->state.active,impl_->state.revision});return impl_->service->context_status(session,selected);
+    std::lock_guard lock(impl_->mutex);impl_->refresh(true);if(impl_->state.active.empty())return impl_->service->context_status(session,model);const auto selected=impl_->run_model(session,model,{impl_->state.active,impl_->state.revision});return impl_->service->context_status(session,selected);
 }
 ContextManualStatus ProviderProfileRuntime::context_request(const std::string& session,const std::string& request,const std::string& model)const{
-    std::lock_guard lock(impl_->mutex);if(impl_->state.active.empty())return impl_->service->context_request(session,request,model);const auto selected=impl_->run_model(session,model,{impl_->state.active,impl_->state.revision});return impl_->service->context_request(session,request,selected);
+    std::lock_guard lock(impl_->mutex);impl_->refresh(true);if(impl_->state.active.empty())return impl_->service->context_request(session,request,model);const auto selected=impl_->run_model(session,model,{impl_->state.active,impl_->state.revision});return impl_->service->context_request(session,request,selected);
 }
 ContextManualStatus ProviderProfileRuntime::request_context(const std::string& session,const std::string& request,const std::string& actor,std::int64_t revision,const std::string& model){
-    std::lock_guard lock(impl_->mutex);if(impl_->state.active.empty())return impl_->service->request_context(session,request,actor,revision,model);const auto selected=impl_->run_model(session,model,{impl_->state.active,impl_->state.revision});return impl_->service->request_context(session,request,actor,revision,selected);
+    std::lock_guard lock(impl_->mutex);impl_->refresh(true);if(impl_->state.active.empty())return impl_->service->request_context(session,request,actor,revision,model);const auto selected=impl_->run_model(session,model,{impl_->state.active,impl_->state.revision});return impl_->service->request_context(session,request,actor,revision,selected);
 }
 ContextManualStatus ProviderProfileRuntime::request_context_profile(const std::string& session,const std::string& request,const std::string& actor,std::int64_t revision,const std::string& model,ProviderProfileAdmission expected){
     std::lock_guard lock(impl_->mutex);impl_->admission(expected);const auto selected=impl_->run_model(session,model,expected);return impl_->service->request_context(session,request,actor,revision,selected);

@@ -117,7 +117,7 @@ AgentRunner::AgentRunner(AgentRunJournal& journal,AgentContextJournal& context_j
     std::shared_ptr<DelegationExecutor> delegation,std::shared_ptr<DynamicPlanExecution> planning,
     bool preserve_dynamic_child_planning_policy,std::shared_ptr<AgentModelGateway> model_gateway,std::shared_ptr<AgentBackendCatalog> backend_catalog,std::shared_ptr<AgentToolHostFactory> tool_hosts)
     :AgentRunner(journal,context_journal,settings,AgentRunnerPorts{
-        model_gateway?std::move(model_gateway):make_persistence_agent_model_gateway(persistence,settings.credential),
+        model_gateway?std::move(model_gateway):make_persistence_agent_model_gateway(settings.model_store(persistence),settings.credential),
         backend_catalog?std::move(backend_catalog):make_persistence_agent_backend_catalog(persistence),
         tool_hosts?std::move(tool_hosts):make_persistence_agent_tool_host_factory(journal,persistence),
         make_persistence_agent_backend_runtime(persistence)},std::move(delegation),std::move(planning),preserve_dynamic_child_planning_policy){}

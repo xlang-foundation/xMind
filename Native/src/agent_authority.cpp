@@ -85,7 +85,9 @@ std::vector<AgentAuthorityCredentialVersion> agent_authority_credentials(
     std::set<std::string> scopes;std::vector<CredentialMetadata> available;
     for(const auto& [scope,id,purpose]:references(settings)){
         (void)id;(void)purpose;
-        if(scopes.insert(scope).second){auto values=store.credentials(scope).get();
+        if(scopes.insert(scope).second){
+            auto& source=scope==AgentSettings::owner_model_scope?settings.model_store(store):store;
+            auto values=source.credentials(scope).get();
             if(std::any_of(values.begin(),values.end(),[&](const auto& value){return value.scope!=scope;}))
                 throw Conflict("Configured agent credential metadata scope changed");
             available.insert(available.end(),values.begin(),values.end());}

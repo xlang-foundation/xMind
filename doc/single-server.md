@@ -216,6 +216,17 @@ Model profiles and connection configurations remain available. Each OS user has
 private settings, credentials and defaults shared across their own workspaces.
 Workspace overrides cannot broaden permissions without authorization.
 
+For a managed Windows server, workspaces without an existing provider
+registry share the owner's saved models, active default and encrypted
+provider keys. Keep an existing workspace registry or pending legacy
+import private to that workspace. Never promote its credentials implicitly.
+The owner registry moves with the data folder and has no workspace entry.
+Each workspace validates the saved endpoint, protocol, credential purpose
+and local model policy before using a revision. An active run keeps its
+admitted key and model. Reject stale admissions and pick up a changed
+default when idle. Session model choices, tool permissions, MCP credentials
+and folder access stay local to the workspace.
+
 Use the persistent [workspace registry](native-multi-folder-workspaces.md).
 Resolve the current directory by registered folder identity when no workspace
 is specified. If ambiguous, require explicit selection. Never silently attach
