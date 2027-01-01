@@ -19,6 +19,8 @@ cover a change of goal, restart with multiple queued prompts and
 cross-client cancellation.
 The [Windows rebuild and POSIX handoff](evidence/single-server-ipc-windows-20261231.md)
 record the native client generation check and the remaining platform tests.
+The [approval restart checks](evidence/single-server-approval-windows-20261231.md)
+cover offline expiry, preserved pauses, and a command interrupted before approval.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
@@ -369,6 +371,25 @@ Clients reconnect automatically, authenticate again and resume from their last
 confirmed event cursor. If the cursor has expired, fetch a fresh snapshot.
 Reconcile unacknowledged submissions by stable request ID. Losing a reply must
 never create another run. A reconnect must not reset execution budgets.
+
+### Checking a proposal after restart
+
+Open Activity or use `xmind --workspace DIR operations RUN_ID`. For a
+recoverable paused run, the server keeps the proposal ID, original arguments,
+resource bindings and deadline. Review it again from the connected client.
+Approval alone cannot execute a paused action. The owner must resume, the
+proposal must still match and its permission and resource checks must pass.
+An expired proposal or unused expired grant is no longer actionable.
+
+If a running worker was interrupted before claiming the operation, its
+waiting approval or unused grant cannot transfer to a new run. The operation
+keeps the proposal and decision history. The receipt records
+`server_restart_before_dispatch`, `dispatched: false`, the previous state
+and the recovery time. Activity distinguishes a missing decision from an
+approved action that never started. A new attempt needs a fresh permission
+check. This receipt covers only that operation. Check other operations in
+the same turn separately. An action already claimed may have taken effect
+and requires reconciliation.
 
 ### Reviewing a command interrupted by a restart
 
