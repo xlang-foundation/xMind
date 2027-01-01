@@ -688,6 +688,17 @@ Preserve existing installations and histories. Automatic consolidation of old
 databases is outside this change. Detect existing owners and report conflicts
 before switching ownership.
 
+For a Windows x64 package, verify the complete file manifest and compare
+the bundled xlang3 helper, runtime library and modules with the SDK used
+by CMake. A package can match its own manifest while carrying a helper
+from an older SDK. The [PowerShell 7 check](../Tools/verify-windows-sdk.ps1)
+reads the configured runtime directory and compares files without starting
+any product process. For example, from the repository root run
+
+```powershell
+./Tools/verify-windows-sdk.ps1 -BuildDirectory build/skill-state-native -PackageDirectory build/Release
+```
+
 Validate these gates on Windows, Linux and macOS before claiming support.
 
 | Gate | Observable result |
