@@ -15,6 +15,7 @@
 #include "agentflow/workspace_tools.hpp"
 #include "agentflow/agent_worker_records.hpp"
 #include <memory>
+#include <functional>
 #include <vector>
 #include <optional>
 
@@ -42,6 +43,7 @@ public:
         const BackendLease* startup_lease=nullptr,const BackendOwnerBootstrap* bootstrap=nullptr,
         const std::string& startup_generation={},const LegacyOwnerBootstrap* legacy=nullptr);
     ~Repository();
+    void relocate(BackendLease&,std::string destination,const std::function<bool()>& commit);
     Repository(const Repository&)=delete;
     Repository& operator=(const Repository&)=delete;
     // Native owner control; each mutation verifies the actual exclusive lease.

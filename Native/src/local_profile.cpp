@@ -1,4 +1,6 @@
 #include "agentflow/local_profile.hpp"
+#include "agentflow/persistence_service.hpp"
+#include "agentflow/workspace_registry.hpp"
 #include "agentflow/machine_server.hpp"
 #include "agentflow/provider_yaml_config.hpp"
 #include "agentflow/client_auth.hpp"
@@ -20,6 +22,7 @@
 #include "profile_record_publication.hpp"
 
 #include <aclapi.h>
+#include <shlobj.h>
 #include <algorithm>
 #include <array>
 #include <bcrypt.h>
@@ -303,8 +306,8 @@ class Store {
                 count == out.size());
         return out;
     }
-    Json state() {
-        const auto protected_record = parse(read(L"profile.state"));
+    Json state(const wchar_t* record=L"profile.state") {
+        const auto protected_record = parse(read(record));
         require(protected_record.is_object() && protected_record.size() == 2 &&
                 protected_record.value("protection", std::string{}) == "windows-dpapi-user-v1" &&
                 protected_record.contains("ciphertext") && protected_record.at("ciphertext").is_string());
@@ -313,7 +316,7 @@ class Store {
             context());
         return parse(std::string(reinterpret_cast<const char *>(secret.view().data()), secret.view().size()));
     }
-    void write(const Json &value) {
+    void write(const Json &value,const wchar_t* record=L"profile.state") {
         auto source = value.dump();
         SecretBytes secret({reinterpret_cast<const std::uint8_t *>(source.data()), source.size()});
         const auto encrypted = protect_secret(secret, context());
@@ -327,11 +330,11 @@ class Store {
                 written == raw.size() && FlushFileBuffers(file.value) != 0);
         CloseHandle(file.value);
         file.value = INVALID_HANDLE_VALUE;
-        if (fs::exists(directory / L"profile.state")) {
-            auto old = open(L"profile.state", FILE_READ_ATTRIBUTES, OPEN_EXISTING,
+        if (fs::exists(directory / record)) {
+            auto old = open(record, FILE_READ_ATTRIBUTES, OPEN_EXISTING,
                             FILE_SHARE_READ | FILE_SHARE_DELETE);
         }
-        detail::publish_profile_record(extended(directory / name),extended(directory / L"profile.state"));
+        detail::publish_profile_record(extended(directory / name),extended(directory / record));
     }
     Handle lock() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(35);
@@ -381,7 +384,16 @@ std::string file_bytes(const fs::path &path, std::size_t bound) {
     require(file.eof());
     return out;
 }
+fs::path known_folder(REFKNOWNFOLDERID folder) {
+    PWSTR path=nullptr;
+    const auto result=SHGetKnownFolderPath(folder,KF_FLAG_DEFAULT,nullptr,&path);
+    std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> owned(path,CoTaskMemFree);
+    require(SUCCEEDED(result)&&path&&*path,"Windows could not resolve the requested user data folder");
+    return fs::path(path);
+}
 std::string default_root() {
+    // Preserve the store selected by older releases. Its protected records
+    // are tied to the directory identity, so never relocate it on startup.
     std::array<wchar_t, 32768> value{};
     const DWORD length = GetEnvironmentVariableW(L"USERPROFILE", value.data(), static_cast<DWORD>(value.size()));
     require(length > 0 && length < value.size(), "Local xMind profile storage requires USERPROFILE");
@@ -396,11 +408,12 @@ std::string default_root() {
             "Windows user profile path is not a directory");
     const fs::path user_root(final_path(profile.value));
     const auto primary = user_root / L".xMind" / L"p";
-    if (primary.native().size() <= 84) return text(primary);
-    const auto fallback = user_root / L"p";
-    require(fallback.native().size() <= 84,
-            "The local Windows profile location is too long for native runtime preparation");
-    return text(fallback);
+    const auto legacy = primary.native().size() <= 84 ? primary : user_root / L"p";
+    if (fs::exists(legacy)) return text(legacy);
+    const auto data = known_folder(FOLDERID_LocalAppData) / L"XLangFoundation" / L"xMind" / L"p";
+    require(data.native().size() <= 84,
+            "Windows application data path is too long for runtime preparation. Select a shorter local data directory.");
+    return text(data);
 }
 void shape(const Json &value, const Store &store, const WorkspaceTools &workspace) {
     require(value.is_object() && value.contains("schema") && value.at("schema").is_number_integer() &&
@@ -558,6 +571,32 @@ bool denied_web_port(int port) {
     WSACleanup();
     return denied;
 }
+// The protected anchor holds discovery, runtime and registry metadata.
+// Workspace databases can move without invalidating these identities.
+constexpr auto storage_record=L"storage.state";
+std::mutex storage_mutex;
+std::map<fs::path,PersistenceService*> online_stores;
+Json storage_route(Store& anchor){
+    if(!fs::exists(anchor.directory/storage_record))
+        return Json{{"path",text(anchor.directory)},{"history",Json::array()},{"keys",Json::array()}};
+    const auto route=anchor.state(storage_record);
+    Store target(absolute(route.at("path").get<std::string>()));
+    require(target.context()==route.at("identity").get<std::string>()&&route.at("keys").is_array()&&route.at("history").is_array(),
+            "Saved xMind storage is unavailable or has changed");
+    return route;
+}
+fs::path database_file(const Store& workspace){
+    Store anchor(workspace.directory.parent_path());
+    const auto route=storage_route(anchor);
+    const auto key=workspace.directory.filename();
+    const auto location=absolute(route.at("path").get<std::string>())/key;
+    const auto& keys=route.at("keys");
+    const bool existing=std::find(keys.begin(),keys.end(),Json(text(key)))!=keys.end()||
+                        (location!=workspace.directory&&fs::exists(location));
+    Store data(location,!existing);
+    if(existing)require(fs::is_regular_file(location/L"state.sqlite"),"The selected xMind database is unavailable");
+    return data.directory/L"state.sqlite";
+}
 std::vector<std::wstring> server_arguments(const Store &store,const Json &state) {
     const auto runtime = absolute(state.at("runtime").get<std::string>()), program = runtime / L"xmind.exe";
     // The loader can reject a near-MAX_PATH image before main while resolving
@@ -567,7 +606,7 @@ std::vector<std::wstring> server_arguments(const Store &store,const Json &state)
     std::vector<std::wstring> args{native_program,
                                    L"serve",
                                    L"--db",
-                                   (store.directory / L"state.sqlite").native(),
+                                   database_file(store).native(),
                                    L"--modules",
                                    (runtime / L"modules").native(),
                                    L"--stdlib",
@@ -826,7 +865,7 @@ void retire_for_upgrade(Store& store,Json& state,const WorkspaceTools& workspace
         // A crash can follow quiescence before the live owner commits retirement.
         // Its protected receipt and an exclusive database lease allow finishing
         // that transition; normal startup must continue to refuse the database.
-        BackendLease lease(text(store.directory/L"state.sqlite"));
+        BackendLease lease(text(database_file(store)));
         const auto source=absolute(loaded_root());
         const auto digest=context_digest(file_bytes(source/L"native-runtime-manifest.json",4*1024*1024));
         VerifiedRuntimeGeneration source_generation(text(source),digest);source_generation.require_loaded_server_image();
@@ -855,6 +894,120 @@ void retire_for_upgrade(Store& store,Json& state,const WorkspaceTools& workspace
     state["runtime"]=state.at("replacement_runtime");state["manifest"]=state.at("replacement_manifest");state["pid"]=static_cast<std::uint32_t>(0);state["birth"]="";state["port"]=0;state["phase"]="preparing";store.write(state);
 }
 } // namespace
+std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std::string& database,PersistenceService& service){
+    Store workspace(absolute(profile).parent_path());
+    const auto key=workspace.directory;
+    auto binding=std::shared_ptr<void>(&service,[key](void* expected){
+        std::lock_guard lock(storage_mutex);
+        const auto it=online_stores.find(key);
+        if(it!=online_stores.end()&&it->second==expected)online_stores.erase(it);
+    });
+    std::lock_guard lock(storage_mutex);
+    require(same(database_file(workspace).native(),absolute(database).native()),"Storage changed during startup");
+    require(online_stores.emplace(key,&service).second,"This workspace is already online");
+    return binding;
+}
+std::string workspace_storage(const std::string& root){
+    Store anchor(absolute(root));
+    return storage_route(anchor).at("path").get<std::string>();
+}
+void check_workspace_storage(const std::string& root,const std::string& folder){
+    const auto path=absolute(root);
+    if(!fs::exists(path/storage_record))return;
+    Store anchor(path);
+    const auto route=storage_route(anchor);
+    const auto candidate=absolute(folder);
+    auto check=[&](const std::string& raw){
+        const auto location=absolute(raw);
+        require(!contains(location,candidate)&&!contains(candidate,location),
+                "A project folder cannot overlap xMind storage or its recovery copy");
+    };
+    check(route.at("path").get<std::string>());
+    for(const auto& prior:route.at("history"))check(prior.get<std::string>());
+}
+void move_workspace_storage(const std::string& root,const std::string& expected,
+                            const std::string& destination,WorkspaceRegistry& registry){
+    Store anchor(absolute(root));
+    auto startup=anchor.lock();
+    std::lock_guard guard(storage_mutex);
+    const auto route=storage_route(anchor);
+    require(route.at("path").get<std::string>()==expected,"Storage changed. Check the current folder and try again.");
+    const auto source=absolute(expected),target=absolute(destination);
+    require(target.native().size()<=155&&GetDriveTypeW(target.root_path().c_str())==DRIVE_FIXED,
+            "Choose a shorter path on a fixed local drive.");
+    require(!fs::exists(target)&&fs::is_directory(target.parent_path()),
+            "Choose a new folder under an existing directory.");
+    require(!contains(anchor.directory,target)&&!contains(source,target),"Choose a separate data folder.");
+    check_workspace_storage(root,destination);
+    const auto outside=[&](const std::string& folder){
+        const auto path=absolute(folder);
+        require(!contains(path,target)&&!contains(target,path),"Choose a folder outside your projects.");
+    };
+    for(const auto& group:registry.list())for(const auto& folder:group.folders)outside(folder.root);
+    std::vector<fs::path> profiles;
+    for(const auto& entry:fs::directory_iterator(anchor.directory)){
+        if(!hex(text(entry.path().filename()),64))continue;
+        Store workspace(entry.path());
+        if(fs::exists(entry.path()/L"profile.state")){
+            const auto state=workspace.state();
+            outside(state.at("workspace").get<std::string>());
+            require(!state.contains("owner_receipt")&&!state.contains("replacement_runtime"),
+                    "Finish the pending xMind upgrade before moving data.");
+        }
+        const auto file=source/entry.path().filename()/L"state.sqlite";
+        if(fs::exists(file))profiles.push_back(entry.path());
+        else require(!online_stores.contains(entry.path()),"A workspace database is missing.");
+    }
+    require(!profiles.empty()&&std::any_of(profiles.begin(),profiles.end(),[](const auto& p){return online_stores.contains(p);}),
+            "Storage changes require the local server.");
+    for(const auto& key:route.at("keys")){
+        const auto profile=anchor.directory/wide(key.get<std::string>());
+        require(std::find(profiles.begin(),profiles.end(),profile)!=profiles.end(),"A previous workspace is unavailable.");
+    }
+    require(CreateDirectoryW(extended(target).c_str(),&anchor.security.attributes)!=0,"Cannot create a private destination.");
+    Store output(target);
+    auto history=route.at("history");
+    history.push_back(expected);
+    Json keys=Json::array();
+    std::promise<bool> decision;
+    const auto commit=decision.get_future().share();
+    std::vector<std::future<void>> workers;
+    workers.reserve(profiles.size());
+    std::vector<std::unique_ptr<BackendLease>> offline;
+    const auto runtime=absolute(loaded_root());
+    const std::vector<std::string> roots{text(runtime/L"modules"),text(runtime/L"stdlib")};
+    try{
+        for(const auto& profile:profiles){
+            Store old(source/profile.filename());
+            Store next(output.directory/profile.filename(),true);
+            const auto from=text(old.directory/L"state.sqlite"),to=text(next.directory/L"state.sqlite");
+            keys.push_back(text(profile.filename()));
+            const auto found=online_stores.find(profile);
+            if(found==online_stores.end()){
+                offline.push_back(std::make_unique<BackendLease>(from));
+                offline.push_back(std::make_unique<BackendLease>(to));
+                XlangSqlite db(from,roots);
+                (void)db.verified_copy(to);
+                continue;
+            }
+            auto staged=std::make_shared<std::promise<void>>();
+            auto prepared=staged->get_future();
+            workers.push_back(found->second->relocate(from,to,std::move(staged),commit));
+            while(prepared.wait_for(std::chrono::milliseconds(50))!=std::future_status::ready)
+                if(workers.back().wait_for(std::chrono::seconds(0))==std::future_status::ready)workers.back().get();
+            prepared.get();
+        }
+        // This one atomic publication is also the crash recovery decision.
+        anchor.write(Json{{"path",text(output.directory)},{"identity",output.context()},
+                          {"keys",std::move(keys)},{"history",std::move(history)}},storage_record);
+    }catch(...){
+        decision.set_value(false);
+        for(auto& worker:workers)if(worker.valid())worker.wait();
+        throw;
+    }
+    decision.set_value(true);
+    for(auto& worker:workers)worker.get();
+}
 void start_default_server(){
     // A desktop launch has no trustworthy project selection. Never grant the
     // agent access to an arbitrary shortcut directory or the install tree.
@@ -969,6 +1122,7 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     // Serialize first startup across workspace directories, including clients
     // racing before the first IPC listener has been published.
     auto machine_startup=root.lock();
+    check_workspace_storage(text(root.directory),workspace.root_path());
     const auto profile_directory = root.directory / wide(context_digest(workspace.identity()));
     if (options.require_existing_profile)
         require(fs::exists(profile_directory / L"profile.state"),

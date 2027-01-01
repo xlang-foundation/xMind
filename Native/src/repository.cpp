@@ -1230,6 +1230,17 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
     transaction.commit(); db.execute("PRAGMA journal_mode=WAL"); db.execute("PRAGMA synchronous=FULL");
 }
 Repository::~Repository()=default;
+void Repository::relocate(BackendLease& lease,std::string destination,const std::function<bool()>& commit){
+    if(!lease.covers(impl_->path))throw Conflict("Storage change requires the current lease");
+    BackendLease next(destination);
+    auto copy=impl_->database.verified_copy(destination);
+    // All potentially failing work precedes the common commit decision.
+    if(commit()){
+        impl_->path.swap(destination);
+        impl_->database.swap(*copy);
+        lease.swap(next);
+    }
+}
 DynamicPlanCapabilities Repository::dynamic_capabilities(const std::string& root){
     const auto rows=impl_->database.execute("SELECT capabilities_json,catalogue_finalized FROM dynamic_capabilities WHERE root_run_id=?",{root}).rows;if(rows.empty())throw NotFound("Dynamic capabilities not found");
     auto c=dynamic_caps(text(rows[0][0]));if(c.catalogue_finalized!=(integer(rows[0][1])!=0))throw DatabaseError("Dynamic capability seal differs");return c;

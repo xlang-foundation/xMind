@@ -743,9 +743,37 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     }
                     output.status = 200;
                     output.set_content(Json{{"can_add", true}, {"can_rename", true},
+                                            {"storage",agentflow::workspace_storage(profile_root_utf8)},
                                             {"selected_workspace_id", workspace_id},
                                             {"workspaces", std::move(entries)}}.dump(),
                                        "application/json");
+                    return;
+                }
+                if(request.path=="/v1/workspaces/storage"&&request.method=="POST"){
+                    if(host||request.target!=request.path||request.get_header_value_count("X-XMind-View-Origin")!=1||
+                       request.get_header_value("Content-Type")!="application/json"||request.body.size()>4096){
+                        response(output,400,"Invalid storage change request");return;
+                    }
+                    std::lock_guard switch_lock(browser_switch_mutex);
+                    const auto [id,current]=browser_workspace(supplied,browser_origin);
+                    if(!validate_browser_session(supplied,current,browser_origin)){
+                        response(output,401,"Browser view session expired or was revoked");return;
+                    }
+                    const auto input=Json::parse(body,nullptr,false);
+                    if(!input.is_object()||input.size()!=2||!input.contains("from")||!input.contains("to")||
+                       !input.at("from").is_string()||!input.at("to").is_string()){
+                        response(output,400,"Choose a new local data folder");return;
+                    }
+                    try{
+                        agentflow::move_workspace_storage(profile_root_utf8,input.at("from").get<std::string>(),
+                                                         input.at("to").get<std::string>(),*workspace_registry);
+                    }catch(const std::exception& e){
+                        std::cerr<<"Storage move failed: "<<e.what()<<'\n';
+                        response(output,409,"Could not move data. Choose a new folder on a local drive outside all projects and check available space.");
+                        return;
+                    }
+                    output.status=200;
+                    output.set_content(Json{{"storage",agentflow::workspace_storage(profile_root_utf8)}}.dump(),"application/json");
                     return;
                 }
                 if (request.path == "/v1/workspaces/pick" && request.method == "POST") {

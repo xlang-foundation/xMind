@@ -106,6 +106,19 @@ struct PersistenceService::Impl {
 PersistenceService::PersistenceService(std::string database,std::vector<std::string> roots,std::size_t limit,std::optional<BackendOwnerBootstrap> bootstrap,std::optional<LegacyOwnerBootstrap> legacy)
     :impl_(std::make_unique<Impl>(std::move(database),std::move(roots),limit,std::move(bootstrap),std::move(legacy))) {}
 PersistenceService::~PersistenceService()=default;
+std::future<void> PersistenceService::relocate(std::string source,std::string destination,
+    std::shared_ptr<std::promise<void>> staged,std::shared_future<bool> commit){
+    // A queue barrier on the owner thread keeps the connection and lease
+    // alive until every workspace is ready. Later requests stay queued.
+    return impl_->submit([this,source=std::move(source),destination=std::move(destination),
+                          staged=std::move(staged),commit=std::move(commit)](Repository& repository){
+        if(!impl_->owner_lease->covers(source))throw Conflict("Storage changed during the move");
+        repository.relocate(*impl_->owner_lease,destination,[&]{
+            staged->set_value();
+            return commit.get();
+        });
+    });
+}
 void PersistenceService::close() {impl_->close();}
 std::future<BackendOwnerState> PersistenceService::backend_owner(){return impl_->observe([](Repository& r){return r.backend_owner();});}
 std::future<BackendOwnerState> PersistenceService::quiesce_backend(BackendOwnerPrecondition expected){return impl_->observe([this,expected=std::move(expected)](Repository& r){

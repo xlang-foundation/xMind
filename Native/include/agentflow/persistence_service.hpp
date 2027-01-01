@@ -82,6 +82,8 @@ public:
         std::size_t max_pending=1024,std::optional<BackendOwnerBootstrap> bootstrap={},
         std::optional<LegacyOwnerBootstrap> legacy={});
     ~PersistenceService();
+    std::future<void> relocate(std::string source,std::string destination,
+                               std::shared_ptr<std::promise<void>> staged,std::shared_future<bool> commit);
     PersistenceService(const PersistenceService&)=delete;
     PersistenceService& operator=(const PersistenceService&)=delete;
     // Stop accepting, drain accepted requests, join and release ownership.

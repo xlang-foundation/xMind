@@ -27,7 +27,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
        "connect-src 'self'; img-src 'self' data:; base-uri 'none'; "
        "form-action 'none'; frame-ancestors 'none'; object-src 'none'")
 SESSION = re.compile(r'[0-9a-f]{64}\.[0-9a-f]{64}')
-WORKSPACE_ROUTES = {'', '/select', '/create', '/add', '/pick', '/rename'}
+WORKSPACE_ROUTES = {'', '/select', '/create', '/add', '/pick', '/rename', '/storage'}
 
 
 class RequestTooLarge(Exception):
@@ -338,6 +338,7 @@ class BrowserApp:
                     value = json.loads(body)
                     keys = set(value) if type(value) is dict else None
                     expected = {'/pick': [set()], '/select': [{'workspace_id'}],
+                                '/storage': [{'from', 'to'}],
                                 '/create': [{'root'}, {'root', 'name'}],
                                 '/add': [{'workspace_id', 'root'}],
                                 '/rename': [{'workspace_id', 'name', 'expected_name'}]}

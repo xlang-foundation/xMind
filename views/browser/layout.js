@@ -24,6 +24,68 @@
     const info=make('div',undefined,'folder-item-info');row.title=path.textContent;info.append(name,path);row.append(icon,info);
   }};
   new MutationObserver(renderFolderRows).observe(folderList,{childList:true,subtree:true});renderFolderRows();
+  function setupStorage(dialog){
+    const storage=make('section');storage.id='storage-settings';
+    const location=make('code'),dest=make('input'),browse=make('button','Browse…'),move=make('button','Review move'),cancel=make('button','Cancel'),status=make('p');
+    location.id='storage-current';
+    dest.type='text';dest.id='storage-destination';dest.autocomplete='off';dest.maxLength=155;
+    dest.placeholder='Full path to a new folder';
+    const label=make('label','New data folder');label.htmlFor=dest.id;
+    for(const action of [move,browse,cancel])action.type='button';
+    const field=make('div',undefined,'storage-field');field.append(dest,browse);
+    const actions=make('div',undefined,'storage-actions');actions.append(move,cancel);
+    status.setAttribute('role','status');
+    storage.append(make('h3','Storage'),make('p','Current data folder'),location,
+      make('p','Sessions, history, settings and encrypted credentials move together for all workspaces. Project files stay where they are. The runtime and workspace index stay in the original location.'),
+      label,field,actions,status);
+    dialog.append(storage);
+    let review,busy=false;
+    function updateStorage(){
+      const current=dialog.dataset.storage;
+      location.textContent=current||'Storage controls are unavailable for this server.';
+      if(review&&review.from!==current&&!busy){review=null;status.textContent='The folder changed. Review the new location.';}
+      dest.disabled=browse.disabled=!current||busy||!!review;
+      move.disabled=busy||!current||!dest.value.trim()||dest.value.trim()===current;
+      move.textContent=busy?'Moving…':review?'Move data':'Review move';
+      cancel.hidden=!review||busy;
+    }
+    new MutationObserver(updateStorage).observe(dialog,{attributes:true,attributeFilter:['data-storage']});
+    dest.oninput=()=>{status.textContent='';updateStorage();};
+    cancel.onclick=()=>{review=null;status.textContent='';updateStorage();};
+    dialog.addEventListener('close',()=>{if(!busy)cancel.onclick();});
+    async function postStorage(operation,payload){
+      const response=await fetch('/ui/workspaces/'+operation,{method:'POST',headers:{'Content-Type':'application/json'},
+        credentials:'same-origin',redirect:'error',body:JSON.stringify(payload)});
+      const result=await response.json();
+      if(!response.ok)throw new Error(typeof result.detail==='string'?result.detail:'Could not save the new location. Check the folder and available space.');
+      return result;
+    }
+    browse.onclick=async()=>{
+      browse.disabled=true;
+      try{
+        const result=await postStorage('pick',{});
+        if(result.root&&!result.cancelled){dest.value=result.root.replace(/[\\/]$/,'')+'\\xMind';dest.oninput();}
+      }catch(error){status.textContent=error.message;}
+      finally{updateStorage();}
+    };
+    move.onclick=async()=>{
+      if(busy)return;
+      if(!review){
+        review={from:dialog.dataset.storage,to:dest.value.trim()};
+        status.textContent='Move all workspace data to '+review.to+'? xMind will verify the copy, switch automatically and keep the original for recovery.';
+        updateStorage();return;
+      }
+      busy=true;updateStorage();status.textContent='Copying and checking workspace databases…';
+      try{
+        const result=await postStorage('storage',review);
+        if(!result.storage)throw new Error('Check the current location before trying again.');
+        dialog.dataset.storage=result.storage;dest.value='';
+        status.textContent='Data moved. You can keep working. The recovery copy remains in '+review.from+'.';
+      }catch(error){status.textContent=error.message;}
+      finally{busy=false;review=null;updateStorage();}
+    };
+    updateStorage();
+  }
   // Keep the existing forms and their credential handling. The browser supplies
   // the navigation and a place to finish model selection inside the dialog.
   function setupSettings(){
@@ -42,7 +104,8 @@
       });
       if(focus)tabs[index].focus();
     }
-    for(const [title,id] of [['Models','provider-form'],['Connections','connection-settings'],['MCP','mcp-settings'],['About','settings-info']]){
+    setupStorage(dialog);
+    for(const [title,id] of [['Models','provider-form'],['Connections','connection-settings'],['MCP','mcp-settings'],['Storage','storage-settings'],['About','settings-info']]){
       const index=tabs.length,tab=make('button',title),pane=make('div',undefined,'settings-pane');
       tab.type='button';tab.id='settings-tab-'+id;pane.id='settings-pane-'+id;
       tab.setAttribute('role','tab');tab.setAttribute('aria-controls',pane.id);

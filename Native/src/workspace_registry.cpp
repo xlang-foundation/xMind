@@ -1,4 +1,5 @@
 #include "agentflow/workspace_registry.hpp"
+#include "agentflow/local_profile.hpp"
 #include "agentflow/workspace_tools.hpp"
 #include "agentflow/xlang_sqlite.hpp"
 #define NOMINMAX
@@ -129,6 +130,7 @@ WorkspaceGroupRecord WorkspaceRegistry::create(const std::string& input,const st
     WorkspaceTools folder(input);
     const auto root=folder.root_path(),identity=folder.identity();
     reject_overlap(private_storage_root_,root);
+    check_workspace_storage(private_storage_root_,root);
     const auto name=requested_name.empty()?folder_name(root):requested_name;validate_name(name);
     XlangSqlite db(database_,xlang_import_roots_);schema(db);
     const auto existing=db.execute("SELECT primary_folder_id FROM workspace_groups WHERE workspace_id=?",{identity}).rows;
@@ -149,6 +151,7 @@ WorkspaceGroupRecord WorkspaceRegistry::add_folder(const std::string& id,const s
     WorkspaceTools folder(input);
     const auto root=folder.root_path(),identity=folder.identity();
     reject_overlap(private_storage_root_,root);
+    check_workspace_storage(private_storage_root_,root);
     XlangSqlite db(database_,xlang_import_roots_);schema(db);db.begin();
     try{
         const auto group=read_group(db,id);

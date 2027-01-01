@@ -35,6 +35,7 @@ std::string sqlite_database_path(const std::string& input){
 }
 }
 struct XlangSqlite::Impl {
+    std::vector<std::string> roots;
     // Runtime must outlive its connection and every temporary package value.
     X::Runtime runtime;
     X::Value connection;
@@ -97,6 +98,7 @@ struct XlangSqlite::Impl {
 };
 XlangSqlite::XlangSqlite(const std::string& database,const std::vector<std::string>& roots) : impl_(std::make_unique<Impl>()) {
     if(database.empty() || database.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid SQLite path");
+    impl_->roots=roots;
     for(const auto& root:roots) impl_->runtime.AddImportRoot(root);
     // The SDK exports its native connection API as _sqlite3. Importing the
     // pure sqlite3 facade must not depend on a host-installed standard library.
@@ -108,6 +110,25 @@ XlangSqlite::XlangSqlite(const std::string& database,const std::vector<std::stri
     execute("PRAGMA busy_timeout=5000");
 }
 XlangSqlite::~XlangSqlite()=default;
+std::unique_ptr<XlangSqlite> XlangSqlite::verified_copy(const std::string& destination) {
+    impl_->require_owner();
+    if(destination.empty()||destination.find('\0')!=std::string::npos||
+       std::filesystem::exists(std::filesystem::u8path(destination)))
+        throw DatabaseError("A new database destination is required");
+    // Take a consistent snapshot including committed WAL rows. Never copy
+    // the individual files of an open SQLite database.
+    execute("VACUUM INTO ?",{sqlite_database_path(destination)});
+    auto copy=std::make_unique<XlangSqlite>(destination,impl_->roots);
+    const auto check=copy->execute("PRAGMA integrity_check").rows;
+    if(check.size()!=1||check.front().size()!=1||check.front().front()!=SqlValue(std::string("ok"))||
+       copy->execute("PRAGMA application_id").rows!=execute("PRAGMA application_id").rows||
+       copy->execute("PRAGMA user_version").rows!=execute("PRAGMA user_version").rows||
+       !copy->execute("PRAGMA foreign_key_check").rows.empty())
+        throw DatabaseError("Storage copy did not pass database validation");
+    copy->execute("PRAGMA journal_mode=WAL");
+    copy->execute("PRAGMA synchronous=FULL");
+    return copy;
+}
 SqlResult XlangSqlite::execute(const std::string& sql,const std::vector<SqlValue>& parameters) {
     impl_->require_owner();
     if(impl_->broken) throw DatabaseError("SQLite connection requires replacement after failed rollback");

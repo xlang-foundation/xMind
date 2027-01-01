@@ -285,6 +285,9 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
 #endif
         agentflow::PersistenceService persistence(options.at("--db"),{options.at("--modules"),options.at("--stdlib")},1024,bootstrap,legacy);
 #if defined(_WIN32)
+        auto storage_binding=options.contains("--profile-state")
+            ?agentflow::bind_workspace_store(options.at("--profile-state"),options.at("--db"),persistence)
+            :std::shared_ptr<void>{};
         std::shared_ptr<agentflow::WorkspaceRegistry> workspace_registry;
         if(options.contains("--workspace-registry")){
             if(!options.contains("--workspace"))throw std::invalid_argument("A workspace registry requires the native execution workspace");

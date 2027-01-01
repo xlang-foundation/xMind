@@ -26,6 +26,8 @@ public:
     void begin();
     void commit();
     void rollback();
+    void swap(XlangSqlite& other) noexcept { impl_.swap(other.impl_); }
+    std::unique_ptr<XlangSqlite> verified_copy(const std::string& destination);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

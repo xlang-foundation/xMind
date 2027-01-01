@@ -36,6 +36,43 @@ int main(int argc,char** argv) {
     try {
         Directory directory;const auto path=(directory.path/"state.sqlite").string();
         const std::vector<std::string> roots{argv[1],argv[2]};
+        {
+            const auto source=(directory.path/"before.sqlite").string();
+            const auto aborted=(directory.path/"aborted.sqlite").string();
+            const auto target=(directory.path/"after.sqlite").string();
+            PersistenceService service(source,roots);
+            service.create_session("first","Before move").get();
+#if defined(_WIN32)
+            const std::vector<std::uint8_t> secret{33,71,0,255};
+            service.put_credential("scope","example","model","Synthetic",SecretBytes(secret),0).get();
+#endif
+            for(const bool commit:{false,true}){
+                auto signal=std::make_shared<std::promise<void>>();
+                auto staged=signal->get_future();
+                std::promise<bool> decision;
+                auto moved=service.relocate(source,commit?target:aborted,std::move(signal),decision.get_future().share());
+                while(staged.wait_for(std::chrono::milliseconds(10))!=std::future_status::ready)
+                    if(moved.wait_for(std::chrono::seconds(0))==std::future_status::ready)moved.get();
+                staged.get();
+                auto queued=service.create_session(commit?"after":"retained","Queued write");
+                require(queued.wait_for(std::chrono::milliseconds(5))==std::future_status::timeout,"Writes must wait for the cutover");
+                decision.set_value(commit);
+                moved.get();
+                queued.get();
+                require(service.session("first").get().title=="Before move","Relocation lost committed history");
+            }
+            service.close();
+            PersistenceService restored(target,roots);
+            require(restored.sessions().get().size()==3,"Move must include earlier writes and drain queued work into the new store");
+            require(restored.session("after").get().title=="Queued write","Missing post-move write");
+#if defined(_WIN32)
+            auto saved=restored.resolve_credential("scope","example","model").get();
+            require(std::ranges::equal(saved.view(),secret),"Relocation changed encrypted credentials");
+#endif
+            Repository recovery(source,roots);
+            require(recovery.session("retained").title=="Queued write","Rollback lost a queued write");
+            rejects<NotFound>([&]{recovery.session("after");});
+        }
         const auto model_migration_path=(directory.path/"session-model-v21.sqlite").string();
         {Repository old_schema(model_migration_path,roots);old_schema.create_session("saved","Schema 21 model selection");old_schema.replace_session_model("saved",SessionModelSelection{"fixture-model","saved-profile","openai.chat"},0);}
         {XlangSqlite previous(model_migration_path,roots);remove_dynamic_plan_owner_scope_fixture(previous);previous.execute("DROP TABLE session_models");previous.execute("CREATE TABLE session_models(session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id),selection_json TEXT NOT NULL CHECK(length(CAST(selection_json AS BLOB))<=2048 AND json_valid(selection_json) AND json_type(selection_json)='object' AND json_type(selection_json,'$.version')='integer' AND json_extract(selection_json,'$.version')=1 AND json_type(selection_json,'$.model_id')='text' AND length(json_extract(selection_json,'$.model_id')) BETWEEN 1 AND 256 AND json_type(selection_json,'$.provider_profile_id')='text' AND length(json_extract(selection_json,'$.provider_profile_id')) BETWEEN 1 AND 256 AND json_type(selection_json,'$.provider_route_id')='text' AND length(json_extract(selection_json,'$.provider_route_id')) BETWEEN 1 AND 256),revision INTEGER NOT NULL CHECK(revision>0))");previous.execute("INSERT INTO session_models VALUES('saved','{\"version\":1,\"model_id\":\"fixture-model\",\"provider_profile_id\":\"saved-profile\",\"provider_route_id\":\"openai.chat\"}',1)");previous.execute("PRAGMA user_version=21");}

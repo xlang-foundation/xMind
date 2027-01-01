@@ -51,6 +51,13 @@ struct LocalWorkspaceProfile {
 // in the backend. A failed/unknown owner never authorizes a new empty profile.
 LocalProfileConnection connect_local_profile(const LocalProfileOptions &options);
 void start_default_server();
+class PersistenceService;
+class WorkspaceRegistry;
+std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std::string& database,PersistenceService& service);
+std::string workspace_storage(const std::string& root);
+void check_workspace_storage(const std::string& root,const std::string& folder);
+void move_workspace_storage(const std::string& root,const std::string& expected,
+                            const std::string& destination,WorkspaceRegistry& registry);
 struct WorkspaceLaunch {
     std::vector<std::string> arguments;
     SecretBytes auth;
