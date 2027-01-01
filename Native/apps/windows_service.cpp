@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "../src/windows_service_lifecycle.hpp"
+#include "../src/windows_service_token.hpp"
 #include <atomic>
 #include <stdexcept>
 
@@ -19,7 +20,19 @@ DWORD WINAPI control(DWORD command,DWORD,LPVOID,LPVOID){
 void WINAPI service_main(DWORD,LPWSTR*){
     handle=RegisterServiceCtrlHandlerExW(service_name,control,nullptr);
     if(!handle)return;
-    lifecycle.run(run_service_owner,[](bool stopped,int code){
+    lifecycle.run([](std::stop_token shutdown,const auto& ready,const auto& progress){
+        try{
+            windows_service::restrict_service_process();
+        }catch(const std::exception&){
+            if(auto log=RegisterEventSourceW(nullptr,service_name)){
+                const wchar_t* detail=L"xMind could not restrict its service token. Check that the service runs as the non-administrative data owner.";
+                ReportEventW(log,EVENTLOG_ERROR_TYPE,0,2,nullptr,1,0,&detail,nullptr);
+                DeregisterEventSource(log);
+            }
+            throw;
+        }
+        return run_service_owner(shutdown,ready,progress);
+    },[](bool stopped,int code){
         result.store(windows_service::process_exit_code(stopped,code));
         if(stopped&&code!=0){
             if(auto log=RegisterEventSourceW(nullptr,service_name)){

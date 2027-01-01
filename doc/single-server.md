@@ -513,9 +513,9 @@ The Windows entry point is `xmind.exe service`. The service name is
   runtime lives inside the owner's protected store, separate from the
   replaceable launcher. The service derives the protected record from its
   image path. It accepts no token, folder or profile path on its command line.
-* Use the same Windows account that owns the data and can decrypt the
-  protected record. Do not run an owner-writable image as LocalSystem or
-  grant it extra privileges. Use an SDK with owner-only global IPC objects.
+* Use the same non-administrative Windows account that owns the data and
+  can decrypt the protected record. Do not run an owner-writable image as
+  LocalSystem or grant it extra privileges. Use an SDK with owner-only global IPC objects.
   The tested [SDK revision](https://github.com/CantorAI/xlang3/commit/f9c86f710cabf0279a617590ea12644af128a5c1)
   includes both Windows owner access control and scoped LRPC deadlines.
   A different user or a second interactive session has not been qualified.
@@ -535,6 +535,19 @@ The Windows entry point is `xmind.exe service`. The service name is
   generation and verify it again under the store locks. In-place portable
   upgrades are disabled for a registered service. Changing the registered
   runtime requires an installer-controlled change while stopped.
+
+Before acquiring machine ownership, the service checks its own primary
+token. It rejects LocalSystem, LocalService, NetworkService and tokens
+with usable membership in the local Administrators group. It removes
+all token privileges except directory traversal (`SeChangeNotifyPrivilege`)
+and verifies the result before starting the server. A failed check stops
+startup and attempts to record event 2 in the Windows Application log.
+See [Windows privilege removal](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-adjusttokenprivileges).
+
+This check applies only to the service process. It leaves the account,
+portable launches, CLI and tray unchanged. Token privilege removal does
+not remove group memberships or file permissions. The installer must
+avoid granting extra access to the service identity or its groups.
 
 On Windows, `xmind server-status`, `xmind web` and the tray companion
 share the same service check. If an IPC read fails, recheck the service

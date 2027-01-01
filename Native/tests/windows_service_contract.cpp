@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "../src/windows_service_lifecycle.hpp"
+#include "../src/windows_service_token.hpp"
 #include "../src/windows_tray_link.hpp"
 #include <atomic>
 #include <chrono>
@@ -10,6 +11,65 @@
 namespace {
 using namespace agentflow::windows_service;
 using namespace std::chrono_literals;
+bool service_account(){
+    BYTE account[SECURITY_MAX_SID_SIZE]{},admins[SECURITY_MAX_SID_SIZE]{};
+    DWORD size=sizeof(admins);
+    if(!CreateWellKnownSid(WinBuiltinAdministratorsSid,nullptr,admins,&size))return false;
+    TOKEN_GROUPS groups{};
+    for(auto kind:{WinLocalSystemSid,WinLocalServiceSid,WinNetworkServiceSid}){
+        size=sizeof(account);
+        if(!CreateWellKnownSid(kind,nullptr,account,&size)||permitted_owner(account,groups))return false;
+    }
+    // A placeholder SID tests group policy independently of the local user.
+    size=sizeof(account);
+    if(!CreateWellKnownSid(WinBuiltinUsersSid,nullptr,account,&size))return false;
+    groups.GroupCount=1;
+    groups.Groups[0]={admins,SE_GROUP_ENABLED};
+    if(permitted_owner(account,groups))return false;
+    groups.Groups[0].Attributes=0;
+    if(permitted_owner(account,groups))return false;
+    groups.Groups[0].Attributes=SE_GROUP_USE_FOR_DENY_ONLY;
+    return permitted_owner(account,groups);
+}
+bool service_privileges(){
+    struct Token {
+        HANDLE value=nullptr;
+        ~Token(){if(value)CloseHandle(value);}
+    } source,copy,read_only;
+    if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY|TOKEN_DUPLICATE,&source.value)||
+       !DuplicateTokenEx(source.value,TOKEN_QUERY|TOKEN_ADJUST_PRIVILEGES,nullptr,
+                         SecurityImpersonation,TokenPrimary,&copy.value))return false;
+    if(permitted_owner(copy.value)!=permitted_owner(source.value))return false;
+    const auto original=token_information(source.value,TokenPrivileges);
+    const auto before=token_information(copy.value,TokenPrivileges);
+    const auto& initial=*reinterpret_cast<const TOKEN_PRIVILEGES*>(before.data());
+    LUID traverse{};
+    if(!LookupPrivilegeValueW(nullptr,L"SeChangeNotifyPrivilege",&traverse))return false;
+    const auto matches=[&](const LUID& id){
+        return id.HighPart==traverse.HighPart&&id.LowPart==traverse.LowPart;
+    };
+    DWORD expected=0;
+    for(DWORD i=0;i<initial.PrivilegeCount;++i)
+        if(matches(initial.Privileges[i].Luid))++expected;
+    if(initial.PrivilegeCount>expected){
+        if(!DuplicateHandle(GetCurrentProcess(),copy.value,GetCurrentProcess(),
+                            &read_only.value,TOKEN_QUERY,FALSE,0))return false;
+        try{restrict_privileges(read_only.value);return false;}catch(const std::runtime_error&){}
+        if(before!=token_information(copy.value,TokenPrivileges))return false;
+        std::cout<<"Query-only token rejected before startup\n";
+    }
+    restrict_privileges(copy.value);
+    restrict_privileges(copy.value);
+    const auto after=token_information(copy.value,TokenPrivileges);
+    const auto& reduced=*reinterpret_cast<const TOKEN_PRIVILEGES*>(after.data());
+    if(reduced.PrivilegeCount!=expected||
+       (expected&&!matches(reduced.Privileges[0].Luid)))return false;
+    if(original!=token_information(source.value,TokenPrivileges))return false;
+    try{restrict_privileges(nullptr);return false;}catch(const std::runtime_error&){}
+    std::cout<<"Duplicate token privileges "<<initial.PrivilegeCount<<" -> "<<reduced.PrivilegeCount
+             <<"; original token unchanged\n";
+    return true;
+}
 struct Recorder {
     std::vector<SERVICE_STATUS> statuses;
     int result=-1;
@@ -217,6 +277,7 @@ int main(){
     if(!startup_and_crash())return 10;
     if(!discovery_races())return 11;
     if(!desktop_reconnect())return 12;
+    if(!service_account()||!service_privileges())return 13;
     DWORD delay=0;
     for(size_t i=0;i+1<recovery.size();++i){
         if(recovery[i].Type!=SC_ACTION_RESTART||recovery[i].Delay<=delay)return 7;
