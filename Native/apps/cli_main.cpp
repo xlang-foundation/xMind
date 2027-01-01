@@ -1010,6 +1010,33 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
         return fail(5,"invalid_watch_response");
     }
 }
+// Both the terminal and one-shot client submit explicit goal commands. Never
+// classify free-form chat or silently turn an invalid command into a prompt.
+nlohmann::json goal_input(const std::string& action,const std::string& source){
+    using Json=nlohmann::json;
+    std::set<std::string> fields;
+    if(source.size()>640*1024)throw std::invalid_argument("Goal input too large");
+    Json value;
+    try{
+        value=Json::parse(source,[&](int depth,Json::parse_event_t event,Json& field){
+            if(depth>2||(event==Json::parse_event_t::key&&!fields.insert(field.get<std::string>()).second))
+                throw std::invalid_argument("Invalid nested or duplicate goal input");
+            return true;
+        });
+    }catch(const Json::exception&){throw std::invalid_argument("Invalid goal JSON");}
+    if(!value.is_object())throw std::invalid_argument("Goal input must be an object");
+    if(action=="run"){
+        for(const auto& name:{"id","expected_goal_revision","graph_id","graph_revision"})
+            if(!fields.erase(name))throw std::invalid_argument("Goal execution requires id, expected_goal_revision, graph_id and graph_revision");
+        fields.erase("model_id");
+        if(!fields.empty())throw std::invalid_argument("Unexpected goal execution field");
+    }else if(action=="set"){
+        if(fields!=std::set<std::string>{"expected_revision","objective","criteria"})
+            throw std::invalid_argument("Use expected_revision, objective and criteria");
+    }else if(action!="accept"||fields!=std::set<std::string>{"expected_revision","run_id","evidence"})
+        throw std::invalid_argument("Use expected_revision, run_id and evidence");
+    return value;
+}
 nlohmann::json flat_object(const std::string& bytes,const std::set<std::string>& allowed){
     using Json=nlohmann::json;
     std::set<std::string> fields;
@@ -2031,6 +2058,10 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
         if(prompt=="/exit")return exit_status();
         if(prompt.find_first_not_of(" \t\r\n")==std::string::npos)continue;
         if(prompt=="/help"){
+            std::cerr<<"/goal [REV] shows a goal and its attempts. /tasks shows the latest graph.\n"
+                       "/goal set {\"expected_revision\":0,\"objective\":\"...\",\"criteria\":[\"...\"]}\n"
+                       "/goal run {\"id\":\"run_id\",\"expected_goal_revision\":1,\"graph_id\":\"...\",\"graph_revision\":1}\n"
+                       "/goal accept {\"expected_revision\":1,\"run_id\":\"...\",\"evidence\":[\"node_id\"]}\n";
             std::cerr<<"After inspecting a retired command's saved output and workspace, use /reconcile-process OPERATION_ID --acknowledge-possible-side-effects AUDIT NOTE to release its quarantine. This records possible side effects; it never reruns the command or makes its failed run successful. Inspect saved output with the direct process-output command.\n";
             std::cerr<<"After checking a stopped xlang3 worker and its effects, use /reconcile-worker OPERATION_ID --acknowledge-possible-side-effects NOTE\n";
             std::cerr<<"After verifying a recorded MCP tool error and possible effects, use /reconcile-mcp-error OPERATION_ID --acknowledge-possible-side-effects AUDIT NOTE. Lost replies stay quarantined.\n";
@@ -2170,6 +2201,32 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
             if(renamed->status==400){std::cerr<<"Use a nonempty, single-line conversation title within 4096 bytes.\n";continue;}
             if(renamed->status!=200)throw std::runtime_error("Server rejected conversation rename");
             std::cout<<Json{{"type","session_renamed"},{"session",Json::parse(renamed->body)}}.dump()<<'\n'<<std::flush;continue;
+        }
+        if(prompt=="/goal"||prompt=="/tasks"||prompt.starts_with("/goal ")){
+            if(session.empty()){std::cerr<<"Select a conversation with /session ID first.\n";continue;}
+            try{
+                const auto path="/v1/sessions/"+session+"/goal";
+                const auto arg=prompt.size()>6?prompt.substr(6):std::string{};
+                const auto split=arg.find(' ');
+                Json result;
+                if(split==std::string::npos){
+                    result=request(arg.empty()?path:path+"/"+std::to_string(plan_revision(arg)));
+                    if(prompt=="/tasks")result=result.value("graph",Json::object());
+                }else{
+                    const auto action=arg.substr(0,split);
+                    auto change=goal_input(action,arg.substr(split+1));
+                    change.update(workspace_admission_binding(request("/v1/workspace"),request("/v1/workspace/membership")));
+                    if(action=="run"){
+                        change["session_id"]=session;
+                        if(!model.empty()&&!change.contains("model_id"))change["model_id"]=model;
+                        if(health.value("graph_provider_profile_admission",false)&&!provider_binding.value("provider_profile_id",std::string{}).empty())
+                            change.update(provider_binding);
+                        result=request("/v1/graph-runs",&change);
+                    }else result=request(action=="set"?path:path+"/accept",&change);
+                }
+                std::cout<<Json{{"type",prompt=="/tasks"?"tasks":"goal"},{"data",result}}.dump()<<'\n'<<std::flush;
+            }catch(const std::exception& error){std::cerr<<"Goal command failed. "<<error.what()<<'\n';}
+            continue;
         }
         if(prompt.starts_with("/session ")){
             const auto selected=prompt.substr(9);
@@ -2960,6 +3017,22 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             std::ifstream file(std::filesystem::u8path(argv[7]),std::ios::binary);if(!file)throw std::invalid_argument("Cannot read plan input file");std::string source;char byte;while(file.get(byte)){if(source.size()>=16384)throw std::invalid_argument("Plan input file exceeds limits");source.push_back(byte);}if(!file.eof())throw std::invalid_argument("Cannot read plan input file");validate_plan_input(source);
             path="/v1/runs/"+root+"/plan/human/"+request;body={{"input_json",source},{"expected_revision",revision},{"expected_state_sequence",sequence}};post=true;
         }
+        else if(command=="goal"&&(argc==4||argc==5)){
+            path="/v1/sessions/"+id(argv[3])+"/goal";
+            if(argc==5)path+="/"+std::to_string(plan_revision(argv[4]));
+        }
+        else if((command=="goal-set"||command=="goal-accept"||command=="goal-run")&&argc==5&&std::string_view(argv[4])=="--stdin"){
+            std::string source;char byte;
+            while(std::cin.get(byte)){
+                if(source.size()>=640*1024)throw std::invalid_argument("Goal input too large");
+                source.push_back(byte);
+            }
+            if(!std::cin.eof())throw std::invalid_argument("Goal input read failed");
+            const auto selected=id(argv[3]);
+            body=goal_input(std::string(command).substr(5),source);post=true;
+            if(command=="goal-run"){path="/v1/graph-runs";body["session_id"]=selected;}
+            else path="/v1/sessions/"+selected+"/goal"+(command=="goal-accept"?"/accept":"");
+        }
         else if(command=="graphs" && argc==3)path="/v1/graphs";
         else if(command=="graph" && argc==4)path="/v1/graph-runs/"+id(argv[3]);
         else if(command=="resume-graph"&&argc==5){path="/v1/graph-runs/"+id(argv[3])+"/resume";body={{"expected_checkpoint_revision",plan_revision(argv[4])}};post=true;}
@@ -3295,6 +3368,12 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
         }
         if(watch)return watch_run(client,headers,path,watch_cursor,graph_watch);
+        if(post&&(command=="goal-set"||command=="goal-accept"||command=="goal-run")){
+            const auto workspace=client.Get("/v1/workspace",headers),membership=client.Get("/v1/workspace/membership",headers);
+            if(!workspace||!membership||workspace->status!=200||membership->status!=200)
+                throw std::runtime_error("Cannot inspect goal workspace membership");
+            body.update(workspace_admission_binding(Json::parse(workspace->body),Json::parse(membership->body)));
+        }
         if(post&&(path=="/v1/runs"||path=="/v1/graph-runs"||command=="compact-context")){
             const auto current=client.Get("/v1/health",headers);if(!current||current->status!=200)throw std::runtime_error("Cannot inspect backend admission capabilities");
             const auto capability=Json::parse(current->body);if(command=="compact-context"&&!capability.value("context_controls",false))throw std::runtime_error("This backend has no registered context controls");if(capability.value(path=="/v1/graph-runs"?"graph_provider_profile_admission":"provider_profile_admission",false)){

@@ -4,6 +4,12 @@
 #include "agentflow/root_admission_pool.hpp"
 
 namespace agentflow {
+struct GoalGraphRequest {
+    std::string id,session,graph,model;
+    std::int64_t graph_revision=0,goal_revision=0;
+    WorkspaceAdmission workspace;
+    std::optional<ProviderProfileAdmission> profile;
+};
 struct ValidationRequest {
     WorkspaceAdmission workspace;
     std::string profile_id, workdir, folder_id;
@@ -32,6 +38,7 @@ public:
     virtual bool idle()const{return false;}
     virtual std::vector<GraphExecutionMetadata> graphs() const=0;
     virtual bool supports_graph_profile_admission()const{return false;}
+    virtual Run submit_goal_graph(GoalGraphRequest){throw RunUnavailable("Goal execution is unavailable");}
     virtual Run submit_graph_workspace(std::string,std::string,std::string,std::int64_t,std::string,std::string,
         WorkspaceAdmission,std::optional<ProviderProfileAdmission> = {}){throw RunUnavailable("Graph workspace-bound admission is unavailable");}
     virtual Run submit_graph_workspace_with_attachments(std::string id,std::string session,std::string graph,std::int64_t revision,
@@ -64,7 +71,8 @@ public:
     Run submit_graph(std::string id,std::string session,std::string graph,
         std::int64_t revision,std::string prompt,std::string model={}) override;
     Run submit_graph_with_attachments(std::string id,std::string session,std::string graph,std::int64_t revision,
-        std::string prompt,std::string model,std::vector<PromptFileAttachment> files,std::int64_t expected_workspace_revision);
+        std::string prompt,std::string model,std::vector<PromptFileAttachment> files,std::int64_t expected_workspace_revision,
+        std::int64_t goal_revision=0);
     Run start_validation(std::string id,std::string session,ValidationRequest request) override;
     Run restore_operation(std::string id,std::string session,std::string operation_id) override;
     GraphRootRecord human_input(const std::string& root,const std::string& node,

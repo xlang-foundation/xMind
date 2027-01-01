@@ -1,8 +1,12 @@
 # xMind single-server specification
 
-**Status** — Agreed target architecture for local xMind OSS. Implementation and
-platform acceptance are pending. This specification supersedes earlier designs
-that start a backend per workspace or require a local xMind profile.
+**Status** — Implementation is underway. Windows validation covers the
+[workspace catalogue](evidence/single-server-workspaces-windows-20261231.md),
+[storage relocation](evidence/single-server-storage-windows-20261231.md) and
+[portable owner recovery](evidence/single-server-windows-service-20261231.md).
+The acceptance table below describes the full target. This specification
+supersedes earlier designs that start a backend per workspace or require a
+local xMind profile.
 
 ## Operating model
 
@@ -199,6 +203,42 @@ When the goal changes, reevaluate affected pending work. Keep prior results
 and mark obsolete work explicitly. A worker from an older revision cannot
 declare the current goal complete. The parent checks the combined evidence
 against the current criteria and reports unresolved items.
+
+### Explicit goal operations
+
+The native console and the [local API](xmind-local.openapi.json) share
+session goal revisions. The console uses the selected workspace's IPC
+connection. Use `xmind --workspace DIR goal SESSION` to read the current
+revision or append a positive revision number to inspect history. Revision
+zero means the session has no goal. A new goal is opt-in.
+
+Each write reads one JSON object from standard input. In the interactive
+console, select a session and put the same object after the slash command.
+
+| One-shot command | Interactive command | Example input |
+| --- | --- | --- |
+| `goal-set SESSION --stdin` | `/goal set` | `{"expected_revision":0,"objective":"Compare two builds","criteria":["Check both reports","Explain differences"]}` |
+| `goal-run SESSION --stdin` | `/goal run` | `{"id":"compare_1","expected_goal_revision":1,"graph_id":"compare","graph_revision":1}` |
+| `goal-accept SESSION --stdin` | `/goal accept` | `{"expected_revision":1,"run_id":"compare_1","evidence":["check","join"]}` |
+
+The example assumes an administrator has registered a graph named
+`compare` with tasks `check` and `join`. The client supplies the observed
+workspace identity, authority and membership revision. A direct HTTP client
+must include these fields as specified in the API contract. The server takes
+the objective and criteria from the saved revision. Callers cannot replace
+them with a separate prompt during graph admission.
+
+Use `/goal`, `/goal 1` and `/tasks` to inspect the current goal, an earlier
+revision and the latest graph. A successful graph enters `review` until a
+reviewer confirms a completed node for each criterion in order. The server
+verifies ownership and task completion. The reviewer judges whether the
+results satisfy the criteria. A later revision preserves all previous
+reviews, supersedes the old graph and requests cancellation. If cancellation
+is unconfirmed, inspect the previous run and allow it to drain before
+starting another. Never resubmit a write just because its reply was lost.
+
+These explicit operations do not infer revisions from chat text. Automatic
+model proposals and review across ordinary turns are separate acceptance work.
 
 ## Crash recovery
 

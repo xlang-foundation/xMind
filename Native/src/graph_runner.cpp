@@ -409,12 +409,14 @@ Run GraphRunner::execute_owned(const std::string& id,std::stop_token external,bo
         }
         if(fault){if(flights.empty())std::rethrow_exception(fault);std::this_thread::sleep_for(std::chrono::milliseconds(10));continue;}
         root=store_.graph_run(id).get();
+        if(root.goal_superseded)stop.request_stop();
         if(preserve_human_pause&&external.stop_requested()&&root.run.state==RunState::paused&&flights.empty())return root.run;
         if(stop.stop_requested()){
             if(!flights.empty()){std::this_thread::sleep_for(std::chrono::milliseconds(10));continue;}
             // Descendant controllers relinquish metadata after draining leaves;
             // the ultimate root retires every remaining invocation atomically.
             if(scope->root_id!=id)return root.run;
+            if(root.goal_superseded)return retire_owner(RunState::cancelled,Json{{"reason","goal_superseded"}});
             return retire_owner(external.stop_requested()?RunState::cancelled:RunState::failed,Json{{"reason",external.stop_requested()?"graph_cancelled":timed_out.load()?"graph_active_segment_timeout":resolution_failed?"graph_data_resolution_failed":"graph_child_failed"}});
         }
         GraphCoordinator coordinator(plan,root.checkpoint_json,GraphRestoreMode::live);GraphDecision decisions;
@@ -441,9 +443,12 @@ Run GraphRunner::execute_owned(const std::string& id,std::stop_token external,bo
             }
             const auto snapshot=Json::parse(root.checkpoint_json);auto outputs=Json::array();for(const auto& node:snapshot.at("nodes"))outputs.push_back(node);
             const auto join=Json{{"content","Completed graph "+root.graph_id+".\n\n```json\n"+outputs.dump(2)+"\n```"},{"source","graph_join"},{"graph_id",root.graph_id},{"nodes",std::move(outputs)}}.dump();
-            if(context){try{return store_.complete_graph_context_owner(boundary(),join).get();}catch(const ContextSourceChanged&){continue;}catch(const ContextBudgetChanged&){continue;}
-                catch(const RootBudgetExhausted&){timed_out=true;stop.request_stop();continue;}}
-            return store_.complete_run(id,join).get();
+            try{
+                if(context)return store_.complete_graph_context_owner(boundary(),join).get();
+                return store_.complete_run(id,join).get();
+            }catch(const GoalSuperseded&){stop.request_stop();continue;}
+            catch(const ContextSourceChanged&){continue;}catch(const ContextBudgetChanged&){continue;}
+            catch(const RootBudgetExhausted&){timed_out=true;stop.request_stop();continue;}
         }
         if(root.run.state==RunState::paused && flights.empty())return root.run;
         bool quiescent=flights.empty()&&decisions.ready.empty()&&decisions.skippable.empty()&&(!decisions.waiting_human.empty()||!decisions.running.empty());

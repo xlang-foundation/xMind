@@ -492,6 +492,18 @@ Run ProviderProfileRuntime::submit_workspace(std::string id,std::string session,
     if(profile)model=impl_->run_model(session,std::move(model),*profile);else impl_->validate_unbound_model(session,model);
     return impl_->service->submit_model(std::move(id),std::move(session),std::move(prompt),std::move(model));
 }
+Run ProviderProfileRuntime::submit_goal_graph(GoalGraphRequest request){
+    std::lock_guard lock(impl_->mutex);
+    validate_workspace_admission(request.workspace,impl_->workspace_metadata());
+    if(request.profile){
+        impl_->admission(*request.profile);
+        request.model=impl_->run_model(request.session,std::move(request.model),*request.profile);
+        request.profile.reset();
+    }else impl_->validate_unbound_model(request.session,request.model);
+    const auto actual=impl_->service->execution_workspace();
+    request.workspace={actual.workspace_id,actual.authority_id,request.workspace.revision};
+    return impl_->service->submit_goal_graph(std::move(request));
+}
 Run ProviderProfileRuntime::submit_graph_workspace(std::string id,std::string session,std::string graph,std::int64_t revision,std::string prompt,std::string model,WorkspaceAdmission expected,std::optional<ProviderProfileAdmission> profile){
     std::lock_guard lock(impl_->mutex);validate_workspace_admission(expected,impl_->workspace_metadata());if(profile)impl_->admission(*profile);
     if(profile)model=impl_->run_model(session,std::move(model),*profile);else impl_->validate_unbound_model(session,model);

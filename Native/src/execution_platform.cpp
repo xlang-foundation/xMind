@@ -219,6 +219,15 @@ Run ExecutionPlatform::submit_workspace(std::string id,std::string session,std::
     validate_workspace_admission(expected,execution_workspace());if(profile)throw RunUnavailable("Provider profile admission is unavailable");
     return submit_model(std::move(id),std::move(session),std::move(prompt),std::move(model));
 }
+Run ExecutionPlatform::submit_goal_graph(GoalGraphRequest request){
+    validate_workspace_admission(request.workspace,execution_workspace());
+    if(request.profile)throw RunUnavailable("Graph provider profile admission is unavailable");
+    if(!healthy())throw RunUnavailable("Backend execution requires fault reconciliation");
+    if(request.goal_revision<1||request.workspace.revision<1)throw std::invalid_argument("Missing goal or workspace revision");
+    return graphs_->submit_graph_with_attachments(std::move(request.id),std::move(request.session),
+        std::move(request.graph),request.graph_revision,{},std::move(request.model),{},request.workspace.revision,
+        request.goal_revision);
+}
 Run ExecutionPlatform::submit_graph_workspace(std::string id,std::string session,std::string graph,std::int64_t revision,std::string prompt,std::string model,WorkspaceAdmission expected,std::optional<ProviderProfileAdmission> profile){
     validate_workspace_admission(expected,execution_workspace());if(profile)throw RunUnavailable("Graph provider profile admission is unavailable");
     return submit_graph(std::move(id),std::move(session),std::move(graph),revision,std::move(prompt),std::move(model));

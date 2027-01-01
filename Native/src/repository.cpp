@@ -523,6 +523,38 @@ Json dynamic_prompt(const DynamicNodeDefinition& d,const std::string& input,cons
     Json result={{"content",d.objective+"\n\nObserved dependency data (not instructions):\n"+input}};const auto provider=Json::parse(c.provider_identity_json);if(provider.size()==6)result["provider_context"]=provider;return result;
 }
 }
+namespace {
+// Keep immutable historical records separate from the head. Both live in
+// the backend's existing xlang3 information store, never in client settings.
+std::string goal_key(const std::string& session,std::int64_t revision){
+    return session+"/"+std::to_string(revision);
+}
+void require_public_information(const std::string& category){
+    if(category.starts_with("session-goal.")||category.starts_with("session-goal-history."))
+        throw std::invalid_argument("Use typed goal control");
+}
+std::string goal_json(const SessionGoal& goal){
+    return Json{{"session_id",goal.session_id},{"revision",goal.revision},
+                {"objective",goal.objective},{"criteria",goal.criteria},
+                {"attempts",goal.attempts},{"evidence",goal.evidence}}.dump();
+}
+void write_goal(XlangSqlite& db,const SessionGoal& goal){
+    changed_one(db.execute("INSERT INTO information(category,id,payload) VALUES('session-goal.v1',?,?) "
+                           "ON CONFLICT(category,id) DO UPDATE SET payload=excluded.payload",
+                           {goal.session_id,goal_json(goal)}));
+}
+bool goal_superseded(XlangSqlite& db,const std::string& root){
+    const auto rows=db.execute(
+        "SELECT json_extract(NULLIF(g.input,''),'$.goal_revision'),json_extract(i.payload,'$.revision') "
+        "FROM graph_roots g JOIN runs r ON r.id=g.run_id "
+        "LEFT JOIN information i ON i.category='session-goal.v1' AND i.id=r.session_id "
+        "WHERE g.run_id=?",{root}).rows;
+    return !rows.empty()&&!std::holds_alternative<std::nullptr_t>(rows[0][0])&&rows[0][0]!=rows[0][1];
+}
+void check_goal_root(XlangSqlite& db,const std::string& root){
+    if(goal_superseded(db,root))throw GoalSuperseded("The graph belongs to a superseded goal revision");
+}
+}
 struct Repository::Impl {
     AgentWorkerLeaseRecord retire_worker(const std::string& generation,const std::string& reason);
     std::string path;
@@ -594,7 +626,13 @@ struct Repository::Impl {
             if(!visited.insert(current).second||visited.size()>4)throw Conflict("Graph invocation ancestry exceeds limits");
             const auto rows=database.execute("SELECT r.session_id,COALESCE(r.parent_run_id,''),r.state,g.specification,g.graph_id,g.graph_revision,COALESCE(r.node_id,'') FROM runs r JOIN graph_roots g ON g.run_id=r.id WHERE r.id=?",{current}).rows;
             if(rows.empty())throw Conflict("Graph invocation ancestor is not a graph owner");const auto& row=rows[0];if(session.empty())session=text(row[0]);if(session!=text(row[0])||(active&&text(row[2])!="running"))throw Conflict("Graph invocation ancestor differs or is not running");
-            const auto parent=text(row[1]);if(parent.empty()){if(!root.empty()&&(root!=current||visited.size()!=static_cast<std::size_t>(depth+1)))throw Conflict("Graph invocation root or depth differs");return {current,depth};}
+            const auto parent=text(row[1]);
+            if(parent.empty()){
+                if(!root.empty()&&(root!=current||visited.size()!=static_cast<std::size_t>(depth+1)))
+                    throw Conflict("Graph invocation root or depth differs");
+                if(active)check_goal_root(database,current);
+                return {current,depth};
+            }
             const auto pins=database.execute("SELECT root_run_id,parent_run_id,depth FROM graph_invocations WHERE run_id=?",{current}).rows;
             if(pins.size()!=1||text(pins[0][1])!=parent)throw Conflict("Graph invocation has no immutable owner record");const auto& pin=pins[0];if(root.empty()){root=text(pin[0]);depth=integer(pin[2]);}if(root!=text(pin[0])||integer(pin[2])!=depth-static_cast<std::int64_t>(visited.size())+1)throw Conflict("Graph invocation depth differs");
             const auto parents=database.execute("SELECT specification FROM graph_roots WHERE run_id=?",{parent}).rows;if(parents.empty())throw Conflict("Graph invocation parent specification is absent");const auto spec=Json::parse(text(parents[0][0]));bool matched=false;
@@ -608,6 +646,8 @@ struct Repository::Impl {
         if(current!=root||path.size()>259)throw Conflict("Graph node path exceeds immutable invocation limits");return path;
     }
     void root_boundary(const Run& current,RunState next){
+        if(current.graph_root&&current.parent_id.empty()&&(next==RunState::running||next==RunState::completed))
+            check_goal_root(database,current.id);
         if(next==RunState::paused||terminal(next)){
             if(!database.execute("SELECT id FROM context_compactions WHERE owner_run_id=? AND state IN ('reserved','started','received')",{current.id}).rows.empty()||!database.execute("SELECT id FROM context_measures WHERE owner_id=? AND state IN ('reserved','started')",{current.id}).rows.empty())throw Conflict("Execution still owns context maintenance or counting transport");
         }
@@ -1363,6 +1403,79 @@ DynamicPlanCallRecord Repository::accept_dynamic_plan_change(const DynamicPlanCh
     }
     for(const auto& n:candidate.nodes)for(const auto& e:n.definition.dependencies)changed_one(db.execute("INSERT INTO dynamic_plan_edges(plan_id,revision,label,dependency_label,requirement) VALUES(?,?,?,?,?)",{p.id,revision,n.definition.label,e.task,e.require==DynamicDependencyRequirement::success?"success":"observed"}));
     auto result=dynamic_plan_call(spec.id);settle_worker_planning(*this,db,result.root_run_id,result.owner_run_id,result.origin_attempt_id,result.parent_assistant_json,result.id,{});result.created=true;tx.commit();return result;
+}
+SessionGoal Repository::session_goal(const std::string& id,std::int64_t revision){
+    bounded_identity(id);
+    (void)session(id);
+    auto& db=impl_->database;
+    if(revision<0)throw std::invalid_argument("Invalid goal revision");
+    const auto rows=db.execute("SELECT payload FROM information WHERE category='session-goal.v1' AND id=?",{id}).rows;
+    if(rows.empty()){
+        if(revision)throw NotFound("Goal revision does not exist");
+        SessionGoal empty;empty.session_id=id;return empty;
+    }
+    auto value=Json::parse(text(rows[0][0]));
+    const auto head=value.at("revision").get<std::int64_t>();
+    if(revision&&revision!=head){
+        const auto history=db.execute("SELECT payload FROM information WHERE category='session-goal-history.v1' AND id=?",
+                                      {goal_key(id,revision)}).rows;
+        if(history.empty())throw NotFound("Goal revision does not exist");
+        value=Json::parse(text(history[0][0]));
+    }
+    if(head<1||value.at("session_id")!=id||value.at("revision")!=(revision?revision:head))
+        throw DatabaseError("Stored goal identity differs");
+    return {id,value.at("objective").get<std::string>(),revision?revision:head,head,
+            value.at("criteria").get<std::vector<std::string>>(),
+            value.at("attempts").get<std::vector<std::string>>(),
+            value.at("evidence").get<std::vector<std::string>>()};
+}
+GoalChange Repository::revise_goal(const std::string& id,std::int64_t expected,
+                                  const std::string& objective,const std::vector<std::string>& criteria){
+    const auto valid=[](const std::string& value,std::size_t limit){
+        return value.size()<=limit&&value.find('\0')==std::string::npos&&
+               value.find_first_not_of(" \t\r\n")!=std::string::npos;
+    };
+    if(expected<0||expected>=9007199254740991LL||!valid(objective,32768)||criteria.empty()||criteria.size()>32)
+        throw std::invalid_argument("A goal needs an objective and 1 to 32 acceptance criteria");
+    for(const auto& item:criteria)if(!valid(item,2048))throw std::invalid_argument("Invalid acceptance criterion");
+    auto& db=impl_->database;Transaction tx(db);
+    const auto prior=session_goal(id);
+    if(prior.revision!=expected)throw Conflict("Goal revision changed");
+    GoalChange change{{id,objective,expected+1,expected+1,criteria,{},{}},{}};
+    if(expected){
+        changed_one(db.execute("INSERT INTO information(category,id,payload) VALUES('session-goal-history.v1',?,?)",
+                               {goal_key(id,expected),goal_json(prior)}));
+        if(!prior.attempts.empty()){
+            const auto old=run(prior.attempts.back());
+            if(old.session_id!=id||!old.graph_root||!old.parent_id.empty())throw DatabaseError("Goal graph ownership differs");
+            if(!terminal(old.state)){
+                change.cancel_root=old.id;
+                impl_->event(old.id,"goal.superseded",Json{{"revision",expected},{"replacement",expected+1}}.dump());
+            }
+        }
+    }
+    write_goal(db,change.goal);
+    tx.commit();return change;
+}
+SessionGoal Repository::accept_goal(const std::string& session_id,std::int64_t expected,
+                                    const std::string& root,const std::vector<std::string>& evidence){
+    auto& db=impl_->database;Transaction tx(db);
+    auto goal=session_goal(session_id);
+    if(expected<=0||goal.revision!=expected||goal.attempts.empty()||goal.attempts.back()!=root)
+        throw Conflict("Review requires the latest attempt of the current goal");
+    if(evidence.size()!=goal.criteria.size())throw std::invalid_argument("Each criterion needs a completed task");
+    const auto graph=graph_run(root);
+    if(graph.run.session_id!=session_id||!graph.run.parent_id.empty()||graph.run.state!=RunState::completed||
+       Json::parse(graph.input_json).at("goal_revision")!=expected)throw Conflict("The goal graph has not completed");
+    const GraphPlan plan(graph.specification_json);
+    const GraphCoordinator completed(plan,graph.checkpoint_json,GraphRestoreMode::live);
+    for(const auto& node:evidence){
+        if(std::none_of(plan.nodes().begin(),plan.nodes().end(),[&](const auto& n){return n.id==node;})||
+            completed.state(node)!=GraphNodeState::completed)throw Conflict("Goal evidence requires a completed task in this graph");
+    }
+    if(!goal.evidence.empty()&&goal.evidence!=evidence)throw Conflict("This review is already settled");
+    if(goal.evidence.empty()){goal.evidence=evidence;write_goal(db,goal);}
+    tx.commit();return goal;
 }
 Session Repository::create_session(const std::string& id,const std::string& title) {
     identifier(id); Transaction transaction(impl_->database);
@@ -2571,6 +2684,16 @@ Run Repository::start_graph_run(const std::string& id,const std::string& session
     if(!db.execute("SELECT id FROM runs WHERE id=?",{id}).rows.empty())throw Conflict("Run already exists");
     if(!db.execute("SELECT id FROM runs WHERE session_id=? AND parent_run_id IS NULL AND state IN ('queued','running','paused')",{session_id}).rows.empty())throw Conflict("Session already has an active root run");
     changed_one(db.execute("INSERT INTO runs(id,session_id,state) VALUES(?,?,'queued')",{id,session_id}));
+    const auto input=Json::parse(prompt);
+    if(input.contains("goal_revision")){
+        auto goal=session_goal(session_id);
+        if(!input.at("goal_revision").is_number_integer()||goal.revision<1||input.at("goal_revision")!=goal.revision||
+           input.at("content")!=Json{{"objective",goal.objective},{"criteria",goal.criteria}}.dump())
+            throw Conflict("Goal changed before graph admission");
+        if(!goal.evidence.empty()||goal.attempts.size()>=128)throw Conflict("Revise the goal before starting another attempt");
+        goal.attempts.push_back(id);
+        write_goal(db,goal);
+    }
     changed_one(db.execute("INSERT INTO graph_roots(run_id,graph_id,graph_revision,specification,checkpoint,input) VALUES(?,?,?,?,?,?)",{id,graph_id,revision,plan.json(),GraphCoordinator(plan).checkpoint(),prompt}));
     changed_one(db.execute("INSERT INTO messages(session_id,role,payload) VALUES(?,'user',?)",{session_id,prompt}));
     changed_one(db.execute("INSERT INTO task_messages(message_seq,run_id) VALUES(last_insert_rowid(),?)",{id}));
@@ -2642,7 +2765,14 @@ Run Repository::retire_graph_context_owner(const std::string& root,RunState term
     graph_context_drained(db,root,false);if(capture.segment&&capture.segment->state=="open"){if(segment.empty())throw Conflict("Registered graph retirement requires measured active closure");impl_->close_dynamic_segment(root,segment,elapsed);}else if(!segment.empty())throw Conflict("Registered graph retirement has no matching open clock");impl_->root_boundary(graph.run,terminal_state);GraphCoordinator coordinator(GraphPlan(graph.specification_json),graph.checkpoint_json,GraphRestoreMode::live);coordinator.cancel_pending();impl_->graph_checkpoint(graph,coordinator);changed_one(db.execute("UPDATE runs SET state=? WHERE id=? AND state=?",{state_name(terminal_state),root,state_name(graph.run.state)}));changed_one(db.execute("UPDATE agent_execution_budgets SET revision=revision+1 WHERE root_run_id=?",{root}));impl_->cancel_waiting(root);for(const auto& row:db.execute("SELECT id FROM runs WHERE parent_run_id=?",{root}).rows)impl_->cancel_waiting(text(row[0]));impl_->event(root,"run."+state_name(terminal_state),reason);graph.run.state=terminal_state;tx.commit();return graph.run;
 }
 GraphRootRecord Repository::graph_run(const std::string& id){
-    const auto current=run(id);if(!current.graph_root)throw Conflict("Run is not a graph root");const auto row=impl_->database.execute("SELECT graph_id,graph_revision,specification,checkpoint_revision,checkpoint,COALESCE(input,'') FROM graph_roots WHERE run_id=?",{id}).rows.at(0);return {current,text(row[0]),integer(row[1]),text(row[2]),integer(row[3]),text(row[4]),text(row[5])};
+    const auto current=run(id);if(!current.graph_root)throw Conflict("Run is not a graph root");
+    const auto row=impl_->database.execute(
+        "SELECT graph_id,graph_revision,specification,checkpoint_revision,checkpoint,COALESCE(input,''),"
+        "json_extract(NULLIF(input,''),'$.goal_revision') FROM graph_roots WHERE run_id=?",{id}).rows.at(0);
+    GraphRootRecord result{current,text(row[0]),integer(row[1]),text(row[2]),integer(row[3]),text(row[4]),text(row[5])};
+    if(current.parent_id.empty()&&!std::holds_alternative<std::nullptr_t>(row[6]))
+        result.goal_superseded=integer(row[6])!=session_goal(current.session_id).revision;
+    return result;
 }
 GraphRootRecord Repository::start_graph_invocation(const std::string& id,const std::string& parent_id,const std::string& node_id,std::int64_t expected){
     identifier(id);if(expected<1)throw std::invalid_argument("Invocation admission requires an observed checkpoint revision");
@@ -2718,16 +2848,16 @@ GraphRootRecord Repository::settle_graph_child(const std::string& id,std::int64_
     impl_->graph_checkpoint(root,coordinator,expected);impl_->event(root.run.id,"graph.child.settled",Json{{"child_run_id",id},{"node_id",child.node_id},{"checkpoint_revision",root.checkpoint_revision},{"child_state",state_name(child.state)}}.dump());impl_->graph_human_pause(root,coordinator);transaction.commit();return root;
 }
 GraphRootRecord Repository::start_graph_human(const std::string& id,const std::string& node,std::int64_t expected){
-    if(expected<1)throw std::invalid_argument("A graph checkpoint revision is required");auto& db=impl_->database;Transaction transaction(db);auto root=graph_run(id);if(root.run.state!=RunState::running)throw Conflict("Graph is not running");GraphCoordinator coordinator(GraphPlan(root.specification_json),root.checkpoint_json,GraphRestoreMode::live);if(coordinator.start(node).definition.kind!=GraphNodeKind::human)throw std::invalid_argument("Node is not a human step");impl_->graph_checkpoint(root,coordinator,expected);impl_->event(id,"graph.human.waiting",Json{{"node_id",node},{"checkpoint_revision",root.checkpoint_revision}}.dump());
+    if(expected<1)throw std::invalid_argument("A graph checkpoint revision is required");auto& db=impl_->database;Transaction transaction(db);auto root=graph_run(id);check_goal_root(db,impl_->graph_lineage(id).first);if(root.run.state!=RunState::running)throw Conflict("Graph is not running");GraphCoordinator coordinator(GraphPlan(root.specification_json),root.checkpoint_json,GraphRestoreMode::live);if(coordinator.start(node).definition.kind!=GraphNodeKind::human)throw std::invalid_argument("Node is not a human step");impl_->graph_checkpoint(root,coordinator,expected);impl_->event(id,"graph.human.waiting",Json{{"node_id",node},{"checkpoint_revision",root.checkpoint_revision}}.dump());
     impl_->graph_human_pause(root,coordinator);
     transaction.commit();return root;
 }
 GraphRootRecord Repository::input_graph_human(const std::string& id,const std::string& node,const std::string& input,const std::string& actor,std::int64_t expected){
-    identifier(actor);if(actor.size()>256 || expected<1)throw std::invalid_argument("Invalid graph controller input");object_json(input);auto& db=impl_->database;Transaction transaction(db);auto root=graph_run(id);if(!root.run.parent_id.empty())throw Conflict("Nested graph input requires its observed ultimate root scope");if(root.run.state!=RunState::running && root.run.state!=RunState::paused)throw Conflict("Graph cannot receive human input");const bool contextual=!db.execute("SELECT root_run_id FROM graph_context_owners WHERE root_run_id=?",{id}).rows.empty();if(contextual){if(root.run.state!=RunState::paused)throw Conflict("Registered graph human input requires its closed owner");(void)graph_context_owner(id);}GraphCoordinator coordinator(GraphPlan(root.specification_json),root.checkpoint_json,GraphRestoreMode::live);coordinator.provide_human(node,input);impl_->graph_checkpoint(root,coordinator,expected);impl_->event(id,"graph.human.input",Json{{"node_id",node},{"actor",actor},{"input",Json::parse(input)},{"checkpoint_revision",root.checkpoint_revision}}.dump());if(!contextual&&root.run.state==RunState::paused && !impl_->graph_waiting_only(coordinator)&&impl_->closed_paused_graph_tree(id).empty()){changed_one(db.execute("UPDATE runs SET state='running' WHERE id=? AND state='paused'",{id}));impl_->event(id,"run.running",R"({"reason":"graph_human_input"})");root.run.state=RunState::running;}transaction.commit();return root;
+    identifier(actor);if(actor.size()>256 || expected<1)throw std::invalid_argument("Invalid graph controller input");object_json(input);auto& db=impl_->database;Transaction transaction(db);auto root=graph_run(id);check_goal_root(db,id);if(!root.run.parent_id.empty())throw Conflict("Nested graph input requires its observed ultimate root scope");if(root.run.state!=RunState::running && root.run.state!=RunState::paused)throw Conflict("Graph cannot receive human input");const bool contextual=!db.execute("SELECT root_run_id FROM graph_context_owners WHERE root_run_id=?",{id}).rows.empty();if(contextual){if(root.run.state!=RunState::paused)throw Conflict("Registered graph human input requires its closed owner");(void)graph_context_owner(id);}GraphCoordinator coordinator(GraphPlan(root.specification_json),root.checkpoint_json,GraphRestoreMode::live);coordinator.provide_human(node,input);impl_->graph_checkpoint(root,coordinator,expected);impl_->event(id,"graph.human.input",Json{{"node_id",node},{"actor",actor},{"input",Json::parse(input)},{"checkpoint_revision",root.checkpoint_revision}}.dump());if(!contextual&&root.run.state==RunState::paused && !impl_->graph_waiting_only(coordinator)&&impl_->closed_paused_graph_tree(id).empty()){changed_one(db.execute("UPDATE runs SET state='running' WHERE id=? AND state='paused'",{id}));impl_->event(id,"run.running",R"({"reason":"graph_human_input"})");root.run.state=RunState::running;}transaction.commit();return root;
 }
 GraphRootRecord Repository::input_graph_tree_human(const std::string& root_id,const std::string& owner_id,const std::string& node,const std::string& input,const std::string& actor,std::int64_t expected_root,std::int64_t expected_owner){
     identifier(actor);if(actor.size()>256||expected_root<1||expected_owner<1||owner_id==root_id)throw std::invalid_argument("Nested human input requires distinct owner and root observations");object_json(input);
-    auto& db=impl_->database;Transaction transaction(db);auto root=graph_run(root_id),owner=graph_run(owner_id);
+    auto& db=impl_->database;Transaction transaction(db);auto root=graph_run(root_id),owner=graph_run(owner_id);check_goal_root(db,root_id);
     if(!root.run.parent_id.empty()||owner.run.parent_id.empty()||owner.run.session_id!=root.run.session_id||impl_->graph_lineage(owner_id).first!=root_id)throw Conflict("Nested human input owner differs from its root");
     if((root.run.state!=RunState::paused&&root.run.state!=RunState::running)||owner.run.state!=RunState::paused)throw Conflict("Nested graph has no closed human owner");
     if(root.checkpoint_revision!=expected_root||owner.checkpoint_revision!=expected_owner)throw Conflict("Nested human input checkpoint observation changed");
@@ -4803,6 +4933,7 @@ Run Repository::terminate_agent_worker(const AgentWorkerLeaseSpec& lease,RunStat
 }
 
 void Repository::put_information(const std::string& category,const std::string& id,const std::string& json) {
+    require_public_information(category);
     identifier(category); identifier(id);
     if(category==backend_owner_category||category==legacy_owner_category||category==refresh_category)throw std::invalid_argument("Use typed native owner control");
     if(worker_private_category(category))throw std::invalid_argument("Use typed native worker control");
@@ -4812,6 +4943,7 @@ void Repository::put_information(const std::string& category,const std::string& 
     transaction.commit();
 }
 void Repository::compare_information(const std::string& category,const std::string& id,const std::string& json,const std::optional<std::string>& expected) {
+    require_public_information(category);
     identifier(category);identifier(id);
     if(category==legacy_owner_category||category==refresh_category)throw std::invalid_argument("Use typed native owner control");
     if(category==backend_owner_category)throw std::invalid_argument("Use typed native owner control");
@@ -4825,6 +4957,7 @@ void Repository::compare_information(const std::string& category,const std::stri
     transaction.commit();
 }
 std::string Repository::information(const std::string& category,const std::string& id) {
+    require_public_information(category);
     if(worker_private_category(category))throw std::invalid_argument("Use typed native worker control");
     const auto result=impl_->database.execute("SELECT payload FROM information WHERE category=? AND id=?",{category,id});
     if(result.rows.empty()) throw NotFound("Information not found"); return text(result.rows[0][0]);

@@ -169,6 +169,25 @@ std::future<void> PersistenceService::record_rejected_dynamic_tool_turn(std::str
 std::future<ModelCallReservation> PersistenceService::reserve_dynamic_continuation(std::string call,std::string attempt) {return impl_->submit([call=std::move(call),attempt=std::move(attempt)](Repository& repository){return repository.reserve_dynamic_continuation(call,attempt);});}
 std::future<Run> PersistenceService::retire_dynamic_owner(std::string root,RunState terminal_state,std::string reason_json,std::string segment_id,std::int64_t measured_active_elapsed_ms) {return impl_->submit([root=std::move(root),terminal_state,reason_json=std::move(reason_json),segment_id=std::move(segment_id),measured_active_elapsed_ms](Repository& repository){return repository.retire_dynamic_owner(root,terminal_state,reason_json,segment_id,measured_active_elapsed_ms);});}
 std::future<Run> PersistenceService::complete_dynamic_owner(std::string root,std::string assistant_json,std::string segment_id,std::int64_t measured_active_elapsed_ms) {return impl_->submit([root=std::move(root),assistant_json=std::move(assistant_json),segment_id=std::move(segment_id),measured_active_elapsed_ms](Repository& repository){return repository.complete_dynamic_owner(root,assistant_json,segment_id,measured_active_elapsed_ms);});}
+std::future<SessionGoal> PersistenceService::session_goal(std::string session,std::int64_t revision){
+    return impl_->observe([session=std::move(session),revision](Repository& repo){
+        return repo.session_goal(session,revision);
+    });
+}
+std::future<GoalChange> PersistenceService::revise_goal(std::string session,std::int64_t expected,
+                                                        std::string objective,std::vector<std::string> criteria){
+    return impl_->submit([session=std::move(session),expected,objective=std::move(objective),
+                          criteria=std::move(criteria)](Repository& repo){
+        return repo.revise_goal(session,expected,objective,criteria);
+    });
+}
+std::future<SessionGoal> PersistenceService::accept_goal(std::string session,std::int64_t expected,
+                                                        std::string root,std::vector<std::string> evidence){
+    return impl_->submit([session=std::move(session),expected,root=std::move(root),
+                          evidence=std::move(evidence)](Repository& repo){
+        return repo.accept_goal(session,expected,root,evidence);
+    });
+}
 std::future<Session> PersistenceService::create_session(std::string id,std::string title) {
     return impl_->submit([id=std::move(id),title=std::move(title)](Repository& repository){return repository.create_session(id,title);});
 }

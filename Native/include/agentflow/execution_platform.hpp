@@ -48,6 +48,7 @@ public:
     WorkspaceSessionSkills replace_session_skills(const std::string& session,std::vector<std::string> ids,std::int64_t revision,WorkspaceAdmission expected)override;
     Run submit_workspace(std::string id,std::string session,std::string prompt,std::string model,
         WorkspaceAdmission expected,std::optional<ProviderProfileAdmission> profile={})override;
+    Run submit_goal_graph(GoalGraphRequest request) override;
     Run submit_graph_workspace(std::string id,std::string session,std::string graph,std::int64_t revision,
         std::string prompt,std::string model,WorkspaceAdmission expected,std::optional<ProviderProfileAdmission> profile={})override;
     Run submit_graph_workspace_with_attachments(std::string id,std::string session,std::string graph,std::int64_t revision,

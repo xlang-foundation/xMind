@@ -9,6 +9,7 @@
 #include "agentflow/skill_records.hpp"
 #include "agentflow/agent_definition_records.hpp"
 #include "agentflow/session_model_records.hpp"
+#include "agentflow/session_goal_records.hpp"
 #include "agentflow/backend_owner.hpp"
 #include "agentflow/mcp_oauth_refresh_records.hpp"
 #include "agentflow/mcp_input_records.hpp"
@@ -54,6 +55,11 @@ public:
     BackendOwnerState request_backend_retirement(const BackendLease&,const BackendOwnerReceipt&,std::optional<BackendOwnerTarget> target={});
     BackendOwnerState activate_backend_replacement(const BackendLease&,const BackendOwnerReceipt&,const BackendOwnerTarget&);
     Session create_session(const std::string& id,const std::string& title);
+    SessionGoal session_goal(const std::string& session,std::int64_t revision=0);
+    GoalChange revise_goal(const std::string& session,std::int64_t expected,
+                           const std::string& objective,const std::vector<std::string>& criteria);
+    SessionGoal accept_goal(const std::string& session,std::int64_t expected,
+                            const std::string& root,const std::vector<std::string>& evidence);
     Session import_session(const std::string& id,const std::string& title,const std::vector<Message>& messages,std::optional<AgentDefinition> agent={});
     SessionArchive export_session(const std::string& id);
     Session fork_session(const std::string& id,const std::string& source_id,std::optional<std::int64_t> before_sequence={});

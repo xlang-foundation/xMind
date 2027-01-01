@@ -1010,6 +1010,12 @@ if(BUILD_TESTING)
     target_link_libraries(agentflow_secret_contract PRIVATE agentflow_secrets)
     add_test(NAME native_secret_protection_contract COMMAND agentflow_secret_contract)
     set_tests_properties(native_secret_protection_contract PROPERTIES TIMEOUT 30)
+    add_executable(xmind_goal_contract tests/session_goal_contract.cpp)
+    target_include_directories(xmind_goal_contract PRIVATE third_party)
+    target_link_libraries(xmind_goal_contract PRIVATE agentflow_graph_execution)
+    add_test(NAME native_session_goal_contract COMMAND xmind_goal_contract
+      "${CMAKE_CURRENT_BINARY_DIR}" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+    set_tests_properties(native_session_goal_contract PROPERTIES TIMEOUT 45)
   endif()
   if(WIN32 AND AGENTFLOW_NODE_EXECUTABLE)
     add_test(NAME native_a2a_task_control_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/a2a_task_control_http_contract.mjs"

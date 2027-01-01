@@ -107,6 +107,10 @@ struct GraphService::Impl {
             if(!run.graph_root || run.state!=RunState::paused)continue;
             if(active.size()>=capacity)throw RunBusy("Paused graph ownership exceeds service capacity");
             const auto root=store.graph_run(run.id).get();
+            if(root.goal_superseded){
+                runner.retire(run.id,RunState::cancelled,R"({"reason":"goal_superseded"})");
+                continue;
+            }
             if(root.input_json.empty())throw RunUnavailable("Paused legacy graph input requires review");
             const auto input=Json::parse(root.input_json);
             if(!input.contains("content") || !input["content"].is_string())throw DatabaseError("Paused graph has invalid task input");
@@ -258,7 +262,14 @@ Run GraphService::submit_graph(std::string id,std::string session,std::string gr
     return submit_graph_with_attachments(std::move(id),std::move(session),std::move(graph),revision,std::move(prompt),std::move(model),{},0);
 }
 Run GraphService::submit_graph_with_attachments(std::string id,std::string session,std::string graph,
-    std::int64_t revision,std::string prompt,std::string model,std::vector<PromptFileAttachment> files,std::int64_t expected_workspace_revision) {
+    std::int64_t revision,std::string prompt,std::string model,std::vector<PromptFileAttachment> files,
+    std::int64_t expected_workspace_revision,std::int64_t goal_revision) {
+    if(goal_revision){
+        if(!prompt.empty()||!files.empty())throw std::invalid_argument("Goal graphs use the saved objective");
+        const auto goal=impl_->store.session_goal(session).get();
+        if(goal.revision!=goal_revision||!goal.evidence.empty())throw Conflict("Goal revision changed or already accepted");
+        prompt=Json{{"objective",goal.objective},{"criteria",goal.criteria}}.dump();
+    }
     if(prompt.empty() || prompt.size()>1024*1024 || prompt.find('\0')!=std::string::npos)throw std::invalid_argument("Graph task must contain valid bounded content");
     if(files.size()>32)throw std::invalid_argument("A graph task can include up to 32 workspace files");
     if(!files.empty()&&expected_workspace_revision<1)throw ToolAccessDenied("Graph file attachments require current workspace membership admission");
@@ -275,10 +286,11 @@ Run GraphService::submit_graph_with_attachments(std::string id,std::string sessi
     }
     impl_->runner.validate(entry->plan,model);
     const auto membership=impl_->runner.workspace_membership_admission();
-    if(!files.empty()&&(!membership||membership->revision!=expected_workspace_revision))throw Conflict("Workspace membership changed while selecting graph attachments");
+    if((!files.empty()||goal_revision)&&(!membership||membership->revision!=expected_workspace_revision))throw Conflict("Graph workspace membership changed");
     const auto budget=impl_->runner.execution_budget(entry->plan,model);
     const auto context_authority=impl_->runner.execution_context(entry->plan,model);
     auto input_record=Json{{"content",std::move(prompt)},{"model_id",model}};
+    if(goal_revision)input_record["goal_revision"]=goal_revision;
     if(!files.empty()){input_record["files"]=Json::parse(impl_->runner.capture_prompt_attachments_json(files,expected_workspace_revision));std::string summary="Attached workspace files:";for(const auto& file:input_record["files"])summary+="\n- "+file.at("path").get<std::string>();input_record["content"]=input_record["content"].get<std::string>()+"\n\n"+summary;}
     const auto context=impl_->runner.provider_context(model);if(!context.empty())input_record["provider_context"]=Json::parse(context);const auto input=input_record.dump();if(input.size()>2*1024*1024)throw std::invalid_argument("Graph prompt and file attachments exceed the 2 MiB persisted input limit");
     auto job=std::make_shared<Impl::Job>();job->id=id;job->admission=impl_->root_admission->try_reserve();if(!job->admission)throw RunBusy("Combined agent and graph root capacity is full");

@@ -34,6 +34,8 @@ void help(){
         "  xmind [connection options] chat | --continue | --resume SESSION\n"
         "  xmind [connection options] -p PROMPT  Run once and emit JSONL. Use - for stdin.\n"
         "  xmind server-status\n"
+        "  xmind [connection options] goal SESSION [REVISION]\n"
+        "  xmind [connection options] goal-set | goal-run | goal-accept SESSION --stdin\n"
 #if defined(_WIN32)
         "  xmind tray\n"
         "  xmind service                        Windows Service Control Manager only\n"

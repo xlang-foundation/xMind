@@ -1262,10 +1262,18 @@ struct HttpServer::Impl {
             }));
             server.Post("/v1/graph-runs",guarded([graphs](const Request& request,Response& response){
                 if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Graph admission does not accept query parameters");
-                const auto value=body(request,{"id","session_id","graph_id","graph_revision","prompt","files","model_id","provider_profile_id","expected_provider_revision","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});
+                const auto value=body(request,{"id","session_id","graph_id","graph_revision","prompt","files","model_id","provider_profile_id","expected_provider_revision","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision","expected_goal_revision"});
                 const auto id=value.contains("id")?identifier(string_field(value,"id",128)):new_id();
                 const auto model=value.contains("model_id")?string_field(value,"model_id",256):std::string{};
                 const auto binding=profile_admission(value);const auto workspace=workspace_admission(value);const auto files=prompt_file_attachments(value);
+                if(value.contains("expected_goal_revision")){
+                    if(!workspace||workspace->revision<1||!value.contains("id")||value.contains("prompt")||value.contains("files"))
+                        throw std::invalid_argument("Goal execution requires a run ID and workspace revision and uses only the saved objective");
+                    GoalGraphRequest goal{id,identifier(string_field(value,"session_id",128)),string_field(value,"graph_id",64),
+                        model,graph_revision(value,"graph_revision"),graph_revision(value,"expected_goal_revision"),*workspace,binding};
+                    reply(response,encode(graphs->submit_goal_graph(std::move(goal))),202);
+                    return;
+                }
                 if(!files.empty()&&(!workspace||workspace->revision<1))throw std::invalid_argument("Graph file attachments require the observed workspace membership revision");
                 const auto session=identifier(string_field(value,"session_id",128)),graph=string_field(value,"graph_id",64),prompt=string_field(value,"prompt",1024*1024);const auto revision=graph_revision(value,"graph_revision");
                 reply(response,encode(!files.empty()?graphs->submit_graph_workspace_with_attachments(id,session,graph,revision,prompt,model,*workspace,binding,files):workspace?graphs->submit_graph_workspace(id,session,graph,revision,prompt,model,*workspace,binding):binding?graphs->submit_graph_profile(id,session,graph,revision,prompt,model,*binding):graphs->submit_graph(id,session,graph,revision,prompt,model)),202);
@@ -1401,6 +1409,70 @@ struct HttpServer::Impl {
             server.Post(R"(/v1/terminals/([0-9a-f]{32})/close)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Terminal close does not accept query parameters");body(request,{});terminals->close(request.matches[1]);reply(response,{{"closed",true}});}));
         }
 #endif
+        const auto goal_view=[this](const SessionGoal& goal){
+            Json value={{"session_id",goal.session_id},{"objective",goal.objective},{"revision",goal.revision},
+                {"current_revision",goal.current_revision},{"criteria",goal.criteria},
+                {"attempts",goal.attempts},{"evidence",goal.evidence}};
+            std::string status=goal.revision?"active":"unset";
+            if(!goal.attempts.empty()){
+                const auto graph=persistence.graph_run(goal.attempts.back()).get();
+                if(graph.run.session_id!=goal.session_id)throw Conflict("Goal graph ownership changed");
+                value["graph"]=graph_record(graph);
+                status=to_string(graph.run.state);
+                if(graph.run.state==RunState::completed)status=goal.evidence.empty()?"review":"completed";
+            }
+            if(goal.revision!=goal.current_revision)status="superseded";
+            value["status"]=status;
+            return value;
+        };
+        server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/goal(?:/([0-9]+))?)",guarded([this,goal_view](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos)throw std::invalid_argument("Unexpected goal query");
+            std::int64_t revision=0;
+            if(request.matches[2].matched){
+                const std::string raw=request.matches[2];
+                const auto parsed=std::from_chars(raw.data(),raw.data()+raw.size(),revision);
+                if(parsed.ec!=std::errc{}||parsed.ptr!=raw.data()+raw.size()||revision<1||revision>9007199254740991LL)
+                    throw std::invalid_argument("Invalid goal revision");
+            }
+            reply(response,goal_view(persistence.session_goal(identifier(request.matches[1]),revision).get()));
+        }));
+        server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/goal)",guarded([this,goal_view](const Request& request,Response& response){
+            if(!executor)throw RunUnavailable("Goals require an opened workspace");
+            if(request.target.find('?')!=std::string::npos||request.body.size()>640*1024)throw std::invalid_argument("Invalid goal request");
+            const auto value=body(request,{"expected_revision","objective","criteria","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});
+            const auto workspace=workspace_admission(value);
+            if(!workspace||workspace->revision<1)throw std::invalid_argument("Goal changes require workspace membership");
+            validate_workspace_admission(*workspace,executor->execution_workspace());
+            if(!value.contains("expected_revision")||!value["expected_revision"].is_number_integer()||
+               value["expected_revision"]<0||value["expected_revision"]>=9007199254740991LL||
+               !value.contains("criteria")||!value["criteria"].is_array()||value["criteria"].size()>32)
+                throw std::invalid_argument("Invalid goal revision or acceptance criteria");
+            const auto change=persistence.revise_goal(identifier(request.matches[1]),value["expected_revision"].get<std::int64_t>(),
+                string_field(value,"objective",32768),value["criteria"].get<std::vector<std::string>>()).get();
+            auto result=goal_view(change.goal);
+            if(!change.cancel_root.empty()){
+                result["superseded_run_id"]=change.cancel_root;
+                try{executor->cancel(change.cancel_root);}
+                catch(const std::exception&){
+                    // The revision is already durable. Return its identity even
+                    // if the client must wait for the old owner to drain.
+                    result["cancellation_unconfirmed"]=true;
+                }
+            }
+            reply(response,result);
+        }));
+        server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/goal/accept)",guarded([this,goal_view](const Request& request,Response& response){
+            if(!executor)throw RunUnavailable("Goal review requires an opened workspace");
+            if(request.target.find('?')!=std::string::npos||request.body.size()>16384)throw std::invalid_argument("Invalid review request");
+            const auto value=body(request,{"expected_revision","run_id","evidence","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});
+            const auto workspace=workspace_admission(value);
+            if(!workspace||workspace->revision<1)throw std::invalid_argument("Goal review requires workspace membership");
+            validate_workspace_admission(*workspace,executor->execution_workspace());
+            if(!value.contains("evidence")||!value["evidence"].is_array()||value["evidence"].size()>32)
+                throw std::invalid_argument("Invalid goal evidence");
+            reply(response,goal_view(persistence.accept_goal(identifier(request.matches[1]),graph_revision(value,"expected_revision"),
+                identifier(string_field(value,"run_id",128)),value["evidence"].get<std::vector<std::string>>()).get()));
+        }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/access)",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Access mode does not accept query parameters");
             if(!executor)throw RunUnavailable("Access mode requires an opened workspace");

@@ -120,6 +120,316 @@
         }
       }
     },
+    "/v1/sessions/{session}/goal": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSessionGoal",
+        "summary": "Read the current goal and latest graph",
+        "responses": {
+          "200": {
+            "description": "Revision zero indicates an unset goal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionGoal"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      },
+      "post": {
+        "operationId": "reviseSessionGoal",
+        "summary": "Create or revise a goal and request cancellation of superseded work",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740990
+                  },
+                  "objective": {
+                    "type": "string",
+                    "maxLength": 32768,
+                    "minLength": 1
+                  },
+                  "criteria": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "minLength": 1
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "expected_workspace_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_authority_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "objective",
+                  "criteria",
+                  "expected_workspace_id",
+                  "expected_workspace_authority_id",
+                  "expected_workspace_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Create or revise a goal and request cancellation of superseded work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionGoal"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session}/goal/{revision}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "in": "path",
+          "name": "revision",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSessionGoalRevision",
+        "summary": "Read a specific goal revision",
+        "responses": {
+          "200": {
+            "description": "Earlier reviews remain attached to their original revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionGoal"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session}/goal/accept": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "acceptSessionGoal",
+        "summary": "Confirm one completed task per criterion in order for the latest attempt",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "run_id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "expected_workspace_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_authority_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "run_id",
+                  "evidence",
+                  "expected_workspace_id",
+                  "expected_workspace_authority_id",
+                  "expected_workspace_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirm one completed task per criterion in order for the latest attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionGoal"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/v1/graph-runs": {
+      "post": {
+        "operationId": "submitGoalGraph",
+        "summary": "Run a registered graph using the saved goal and criteria",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "session_id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "graph_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "graph_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "expected_goal_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "expected_workspace_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_authority_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "model_id": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "provider_profile_id": {
+                    "type": "string"
+                  },
+                  "expected_provider_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "session_id",
+                  "graph_id",
+                  "graph_revision",
+                  "expected_goal_revision",
+                  "expected_workspace_id",
+                  "expected_workspace_authority_id",
+                  "expected_workspace_revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Run a registered graph using the saved goal and criteria",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
     "/v1/runs": {
       "post": {
         "operationId": "submitRun",
@@ -401,6 +711,73 @@
       }
     },
     "schemas": {
+      "SessionGoal": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "current_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "objective": {
+            "type": "string"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 0,
+            "maxItems": 32
+          },
+          "status": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "minItems": 0,
+            "maxItems": 128
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 0,
+            "maxItems": 32
+          },
+          "graph": {
+            "type": "object"
+          },
+          "superseded_run_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "cancellation_unconfirmed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "revision",
+          "current_revision",
+          "objective",
+          "criteria",
+          "status",
+          "attempts",
+          "evidence"
+        ]
+      },
       "Id": {
         "type": "string",
         "pattern": "^[A-Za-z0-9_-]{1,128}$"

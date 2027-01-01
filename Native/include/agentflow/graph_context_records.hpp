@@ -3,7 +3,8 @@
 #include "agentflow/context_records.hpp"
 
 namespace agentflow {
-struct GraphRootRecord {Run run;std::string graph_id;std::int64_t graph_revision;std::string specification_json;std::int64_t checkpoint_revision;std::string checkpoint_json;std::string input_json;};
+struct GoalSuperseded : Conflict {using Conflict::Conflict;};
+struct GraphRootRecord {Run run;std::string graph_id;std::int64_t graph_revision;std::string specification_json;std::int64_t checkpoint_revision;std::string checkpoint_json;std::string input_json;bool goal_superseded=false;};
 // Backend-private configured authority. No provider credential or receipt is
 // returned to views. Each registered agent keeps its own selected model.
 struct GraphContextAgent {
