@@ -12,6 +12,7 @@
 #include "embedded_web.hpp"
 #include "../src/native_request_router.hpp"
 #include "../src/view_delete_routes.hpp"
+#include "../src/browser_workspace_scope.hpp"
 #include <bcrypt.h>
 #include "nlohmann/json.hpp"
 #define NOMINMAX
@@ -508,6 +509,13 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                 std::string body = request.body;
                 std::string requested_browser_origin;
                 const std::string browser_origin = request.get_header_value("X-XMind-View-Origin");
+                if(!host){
+                    const auto binding=browser_workspace(supplied,browser_origin);
+                    if(!agentflow::browser_workspace_matches(request,binding.first,web!=nullptr)){
+                        response(output,409,"Workspace changed in another tab. Select the workspace again before continuing.");
+                        return;
+                    }
+                }
                 const bool folder_listing = request.path == "/v1/workspace/folders/files";
                 const bool folder_preview = request.path == "/v1/workspace/folders/file";
                 const bool folder_find = request.path == "/v1/workspace/folders/find";
@@ -714,6 +722,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     }
                     output.status = 200;
                     output.set_content(Json{{"can_add", true}, {"can_rename", true},
+                                            {"require_workspace_header",web!=nullptr},
                                             {"storage",agentflow::workspace_storage(profile_root_utf8)},
                                             {"selected_workspace_id", workspace_id},
                                             {"workspaces", std::move(entries)}}.dump(),
@@ -944,7 +953,12 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     const auto metadata = metadata_client.Get(
                         "/v1/workspace", httplib::Headers{{"Authorization", "View " + replacement},
                                                            {"X-XMind-View-Origin", browser_origin}});
-                    if (!metadata || metadata->status != 200) {
+                    // Confirm the destination before revoking the old tab's
+                    // access. A successful read alone cannot identify it.
+                    const auto destination=metadata&&metadata->status==200
+                        ? Json::parse(metadata->body,nullptr,false) : Json{};
+                    if (!destination.is_object() || !destination.contains("workspace_id") ||
+                        destination.at("workspace_id")!=requested_id) {
                         revoke_browser_session(replacement, target, browser_origin);
                         response(output, 503, "Selected native workspace is unavailable");
                         return;
@@ -976,7 +990,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                     output.set_content(Json{{"credential", replacement},
                                             {"expires_unix_ms", issued.at("expires_unix_ms")},
                                             {"max_age_seconds", issued.at("max_age_seconds")},
-                                            {"workspace", Json::parse(metadata->body)}}.dump(),
+                                            {"workspace", destination}}.dump(),
                                        "application/json");
                     return;
                 }

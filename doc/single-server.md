@@ -231,6 +231,20 @@ Clients and workers never open the server's SQLite database directly.
 
 ### Windows browser access
 
+Browser tabs share a session cookie. Once an embedded Web UI tab has
+selected a workspace, it must send its own `X-XMind-Workspace` header on
+workspace API requests, including event subscriptions. Require this even
+when the catalogue initially has one workspace, since another tab can
+create a second one. Compare the header with the server's authenticated
+session binding before dispatch. A mismatch returns HTTP 409. Never route
+by this header or retry a write against the other tab's workspace.
+
+Initial health and workspace metadata, catalogue controls and browser
+session management can operate before a tab has a selection. A supplied
+workspace header must still match. When switching, verify the destination's
+workspace ID before retiring the current browser session. A switch affects
+future requests. Already admitted work retains its workspace and revision.
+
 The built-in browser tool requires an active Windows login and a visible
 window station. A service in Session 0 cannot launch a managed browser or
 attach to a user's existing browser. The Browser panel explains how to

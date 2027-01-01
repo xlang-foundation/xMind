@@ -1,3 +1,7 @@
+#if defined(_WIN32)
+#include "../src/browser_workspace_scope.hpp"
+#include "agentflow/workspace_tools.hpp"
+#endif
 #include "agentflow/session_inbox.hpp"
 #if defined(_WIN32)
 #include "agentflow/agent_service.hpp"
@@ -113,6 +117,77 @@ struct Owner final:RunExecutor{
         return store.start_prompt_run(id,session,Json{{"content",prompt}}.dump(),spec,{},inbox,revision).get();
     }
 };
+#if defined(_WIN32)
+void active_workspace_switch(const std::string& file_a,const std::string& file_b,const std::vector<std::string>& paths){
+    struct Folder {
+        std::filesystem::path path;
+        explicit Folder(const std::string& name):path(std::filesystem::current_path()/(name+"-workspace")){
+            check(std::filesystem::create_directory(path),"Expected a fresh workspace directory");
+        }
+        ~Folder(){std::error_code ec;std::filesystem::remove(path,ec);}
+        std::string identity()const{
+            const auto utf8=path.u8string();
+            return WorkspaceTools(std::string(reinterpret_cast<const char*>(utf8.data()),utf8.size())).identity();
+        }
+    } first(file_a),second(file_b);
+    const auto a=first.identity(),b=second.identity();
+    check(a!=b,"Test workspaces have the same file identity");
+    PersistenceService left(file_a,paths),right(file_b,paths);
+    Owner original(left,a,4,'a'),selected(right,b,6,'b');
+    SessionInboxService inbox_a(left,&original),inbox_b(right,&selected);
+    left.create_session("same","First").get();
+    right.create_session("same","Second").get();
+    httplib::Request request;
+    request.method="POST";request.path="/v1/sessions/same/inbox";
+    request.headers.emplace("X-XMind-Workspace",a);
+    check(browser_workspace_matches(request,a,true),"Valid first tab refused");
+    const WorkspaceAdmission admission{a,original.authority,4};
+    inbox_a.enqueue("same",{"prompt","First workspace",{},admission});
+    inbox_a.start();
+    until([&]{return !left.runs("same").get().empty();});
+    const auto run=left.claimed_input("same","prompt").get().run_id;
+    left.transition(run,RunState::queued,RunState::running).get();
+
+    // The other tab selected B and replaced the shared cookie. These
+    // delayed requests still belong to A, including the event subscription.
+    for(const auto& [method,path]:std::vector<std::pair<std::string,std::string>>{
+            {"POST","/v1/sessions/same/inbox"},{"GET","/v1/runs/"+run+"/events/stream"},
+            {"GET","/v1/workspace/folders/files"},{"POST","/v1/runs/"+run+"/cancel"},
+            {"DELETE","/v1/sessions/same"}}){
+        request.method=method;request.path=path;
+        check(!browser_workspace_matches(request,b,true),"Delayed browser request followed the new cookie");
+    }
+    request.method="POST";request.path="/v1/sessions/same/inbox";
+    request.headers.emplace("x-xmind-workspace",b);
+    check(!browser_workspace_matches(request,b,true),"Ambiguous workspace header accepted");
+    request.headers.clear();
+    check(!browser_workspace_matches(request,b,true),"Unbound browser mutation accepted");
+    request.method="GET";request.path="/v1/workspace";
+    check(browser_workspace_matches(request,b,true),"Workspace bootstrap refused");
+    request.headers.emplace("X-XMind-Workspace",a);
+    check(!browser_workspace_matches(request,b,true),"Stale metadata header ignored");
+    request.method="POST";request.path="/v1/sessions/same/inbox";
+    request.headers.clear();request.headers.emplace("X-XMind-Workspace",b);
+    check(browser_workspace_matches(request,b,true),"Current workspace refused");
+    conflict([&]{inbox_b.enqueue("same",{"prompt","Stale",{},admission});});
+    check(inbox_b.list("same").empty(),"Stale admission reached the selected workspace");
+    inbox_b.enqueue("same",{"prompt","Second workspace",{},WorkspaceAdmission{b,selected.authority,6}});
+    inbox_b.start();
+    until([&]{return !right.runs("same").get().empty();});
+    const auto other=right.claimed_input("same","prompt").get().run_id;
+    right.transition(other,RunState::queued,RunState::running).get();
+    right.complete_run(other,R"({"content":"Second finished"})").get();
+    check(left.run(run).get().state==RunState::running,"Switch interrupted original work");
+    left.complete_run(run,R"({"content":"First finished"})").get();
+    const auto one=inbox_a.receipt("same","prompt"),two=inbox_b.receipt("same","prompt");
+    check(one.workspace_id==a&&one.workspace_revision==4&&one.run_id==run&&
+          two.workspace_id==b&&two.workspace_revision==6&&two.run_id==other&&
+          original.submissions==1&&selected.submissions==1&&
+          left.runs("same").get().size()==1&&right.runs("same").get().size()==1&&
+          left.run(run).get().state==RunState::completed&&right.run(other).get().state==RunState::completed,
+          "Workspace switch redirected work, changed membership or repeated admission");
+}
+#endif
 }
 int main(int argc,char** argv){
     if(argc!=3)return 2;
@@ -126,6 +201,8 @@ int main(int argc,char** argv){
 #if defined(_WIN32)
         Cleanup receipts{"receipts-"+path};
         application_receipt_contract(receipts.path,paths);
+        Cleanup first{"active-a-"+path},second{"active-b-"+path};
+        active_workspace_switch(first.path,second.path,paths);
 #endif
         const std::string original="posix-local-file-v1:3:4",other="posix-local-file-v1:3:5";
         const std::string attempt(32,'c');

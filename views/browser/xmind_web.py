@@ -367,7 +367,7 @@ class BrowserApp:
             if raw_target is None and request.url.query:
                 target += '?' + request.url.query
             workspace = request.headers.get('x-xmind-workspace')
-            if workspace is not None and (not re.fullmatch(r'posix-local-file-v1:[0-9:]{1,200}', workspace)
+            if workspace is not None and (not re.fullmatch(r'(?:posix-local-file-v1:[0-9:]{1,200}|windows-local-file-v1:[0-9a-f]{16}:[0-9a-f]{32})', workspace)
                                           or len(request.headers.getlist('x-xmind-workspace')) != 1):
                 raise ValueError('Invalid workspace identity')
             result = await self.invoke(request.method, target, body, credential, workspace=workspace,

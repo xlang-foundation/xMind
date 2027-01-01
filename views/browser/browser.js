@@ -1399,12 +1399,14 @@ else {
     if(generation!==connectionGeneration)return;
     let catalogue=initialCatalogue;if(restorePreferred)catalogue=await restoreWorkspacePreference(catalogue,generation,signal);
     if(generation!==connectionGeneration)return;
+    // After a selection change, even the metadata refresh can require a
+    // connection binding. Pin it before issuing any more workspace requests.
+    if(catalogue.require_workspace_header===true)client.workspaceHeader=catalogue.selected_workspace_id;
     const workspace=catalogue.selected_workspace_id===initialCatalogue.selected_workspace_id?observedWorkspace:await client.workspace();
     if(!workspace.configured||workspace.workspace_id!==catalogue.selected_workspace_id)throw new Error('The browser session and native workspace catalogue disagree.');
     showWorkspaceCatalogue(catalogue);workspaceControl.dataset.switching='true';picker.disabled=true;element('workspace-config-open').disabled=true;
     const health=catalogue.selected_workspace_id===initialCatalogue.selected_workspace_id?observedHealth:await client.health();
     if(generation!==connectionGeneration)return;
-    if(catalogue.require_workspace_header===true)client.workspaceHeader=workspace.workspace_id;
     client.bindTurnStore(workspace.workspace_id,{
       authority:workspace.authority_id,
       onDispatch:(...args)=>made.next.onSendDispatch?.(...args),
