@@ -1,0 +1,1 @@
+Use xlang3 for Python-compatible commands. xMind adds -B. Only for a confirmed unittest suite, use the tests' directory as workdir and pass ['-m','unittest','discover','-s','.','-p','*_test.py','-v'] with the actual filename pattern. Use pytest only when the project or user calls for it and it is available.

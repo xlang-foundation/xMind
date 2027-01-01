@@ -593,6 +593,13 @@ test('recovery notice explains a skipped action and stays scoped to the selected
   const select=id=>send({type:'runs',selected:id,runs:[{id,state:'running'}]});
   const emit=(seq,kind,run_id='app_one',type='event')=>send({type,event:{seq,run_id,kind,data:{text:'PRIVATE'}}});
   const note=doc.querySelector('.activity-recovery');
+  select('timeout');
+  send({type:'event',event:{seq:1,run_id:'timeout',kind:'agent.model_timeout_retry',
+    data:{source:'provider',phase:'response_body',text:'PRIVATE'}}});
+  assert.match(note.textContent,/provider timed out before returning any model output/);
+  assert.doesNotMatch(note.textContent,/PRIVATE|headers/);
+  emit(2,'agent.model_timeout_retry','timeout');
+  assert.match(note.textContent,/No response headers/);
   for(const [shape,reason] of [['missing_tool',/omitted the tool name/],['non_object',/JSON object/],
       ['syntax',/malformed JSON/],['trailing_content',/extra content/],['receipt',/unverified tool result/]]){
     const id='correction_'+shape;

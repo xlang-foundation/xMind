@@ -1,1 +1,1 @@
-Build and run the registered suite early. Verify counts from CTest output instead of searching source for a number. Use -N for inventory only, never as a pass. Test the built artifacts, not an unrelated interpreter.
+After a successful CMake build, check for the registered suite in that build directory using CTest. Run the suite against the built artifacts. Verify counts from CTest output. Use -N for inventory only. Interpreter discovery cannot verify a native build.

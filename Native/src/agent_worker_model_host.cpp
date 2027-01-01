@@ -98,7 +98,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     auto selected=provider_;
     const auto correction=pending_correction_;
     pending_correction_=Correction::none;
-    selected.document_after_empty_stream=correction!=Correction::none;
+    const bool upstream_retry=correction==Correction::upstream_timeout;
+    selected.document_after_empty_stream=correction!=Correction::none&&!upstream_retry;
     selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
     auto projected=after_empty_plan_inspection(selected,request);
@@ -112,10 +113,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
     const bool prior_projection=static_cast<bool>(projected);
-    if(length_pending_){
+    if(length_pending_||upstream_retry){
         length_pending_=false;
         if(!projected)projected=request;
-        const auto hint=announcement_pending_?
+        const auto hint=upstream_retry?session_prompts::short_reply:announcement_pending_?
             session_prompts::announcement:
             incomplete_replies_==2?
             session_prompts::no_progress:
@@ -315,6 +316,16 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         }
         catch(const ModelProtocolError& error){
             code=AgentWorkerModelFailure::provider_failure;
+            // A terminal provider timeout in an otherwise empty HTTP 200
+            // stream is distinct from a broken or stalled socket. The store
+            // must also prove the exact request, status, body and error.
+            if(model_protocol_diagnostic(error)=="chat_upstream_timeout"&&
+               !model_output_seen&&independent_request_deadline.value_or(false)&&
+               policy_.request_context&&!request.canonical_window&&!request.recovery_read&&
+               !selected.document_after_empty_stream&&!reviewing&&!linked.stop_requested()&&
+               supports_empty_stream_recovery(selected,offered)&&
+               deadline_-std::chrono::steady_clock::now()>=std::chrono::minutes(1))
+                code=AgentWorkerModelFailure::recoverable_upstream_timeout;
             if(explicit_empty&&!first_token&&!request.recovery_read&&!selected.document_after_empty_stream&&
                policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
                model_protocol_diagnostic(error)=="chat_content_missing"&&!linked.stop_requested()&&
@@ -342,6 +353,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         try{rejected=store_.interrupt_agent_worker_model(claim,code,timeout,input_limit_details,availability).get().state=="rejected";}
         catch(...){throw AgentWorkerModelOutcomeUnrecorded("Worker model dispatch outcome could not be recorded");}
         if(rejected&&code==AgentWorkerModelFailure::recoverable_header_timeout)throw AgentWorkerTimeoutRetry();
+        if(rejected&&code==AgentWorkerModelFailure::recoverable_upstream_timeout){
+            pending_correction_=Correction::upstream_timeout;
+            throw AgentWorkerTimeoutRetry();
+        }
         if(rejected&&(code==AgentWorkerModelFailure::recoverable_empty_stream||
                      code==AgentWorkerModelFailure::recoverable_invalid_action)){
             pending_correction_=code==AgentWorkerModelFailure::recoverable_empty_stream?Correction::empty:

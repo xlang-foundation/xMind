@@ -1,5 +1,13 @@
 # Windows CLI and Edge verification, 2027-01-01
 
+## Upstream timeout and project scope
+
+Two separate clean coding attempts ended after the provider reported a timeout in an HTTP 200 stream, about 660 seconds into the affected requests. The second attempt built Release in 219.503 seconds using the corrected local Cargo path. It placed the build one level outside the requested checkout. The build registered 65 tests, but the agent used unittest discovery and found zero. That attempt provides no passing test count.
+
+The compact process instructions now cover project-relative working directories, test runner selection and empty test inventories. For a provider timeout, the worker checks the response, first body and terminal timeout for the same claim. There must be no model output or usage. The extra attempt consumes the same one-retry allowance as the missing-header case and stays within the turn deadline. Activity distinguishes these two causes. The timeout test uses a simulated provider. It does not establish that a live request recovered.
+
+The browser layout tests passed 59/59. The first Windows suite failed test 45 because the two timeout fixtures shared an output filename. After assigning distinct paths the focused test passed in 11.15 seconds. A new full run passed 197/197 in 769.42 seconds. The input inventory hash before and after was `d630d434c383325acf66a230c13fec84a1d5b63d3fca277ca6e8cd12b95c572e`. The executable hash was `e69bfcbd2820e1e48e1da2eabf4603b81204e97f528fcf660dc11b0d72485045`.
+
 ## Single executable
 
 The Windows x64 Release build tested for [the original 24 turns](../multiturn-browser-matrix.md) corresponds to `76a1dba5`. The one application image in `out/build/x64-Release/bin` had SHA-256 `8e1cbc416675da051c4ac5bec30ef7f7f69dd64146c60832e46f876df48d5ce4`. CLI, server and worker processes used the same path. No Windows service was installed.

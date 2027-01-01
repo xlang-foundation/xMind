@@ -480,13 +480,26 @@ public:
     ModelCompletion complete(const ChatProviderConfig& config,const ModelRequest& request,
         ChatCompletionStream::Sink sink,std::stop_token)override{
         const auto turn=++calls;
-        if(mode.starts_with("header-")){
-            if(mode=="header-after"&&turn==1)
-                return {"","","tool_calls","{}",{{"timeout-write","create_file",R"({"path":"timeout.txt","content":"once"})"}},"[]"};
-            if(mode=="header-after"){
+        if(mode.starts_with("header-")||mode.starts_with("upstream-")){
+            if(mode.ends_with("-after")&&turn==1)
+                return {"","","tool_calls","{}",{{"timeout-write","create_file",
+                    Json{{"path",mode+".txt"},{"content","once"}}.dump()}},"[]"};
+            if(mode.ends_with("-after")){
                 require(request.messages.back().role==MessageRole::tool&&request.messages.back().tool_call_id=="timeout-write",
                         "Timeout retry lost the completed command");
-                if(turn==3)return {"Finished.","","stop","{}",{},"[]"};
+                if(turn==3){
+                    require((request.messages.front().content.find("Use a short response")!=std::string::npos)==
+                        mode.starts_with("upstream-"),"Missing timeout-specific guidance");
+                    return {"Finished.","","stop","{}",{},"[]"};
+                }
+            }
+            if(mode.starts_with("upstream-")&&!(mode=="upstream-header"&&turn>1)){
+                sink({"model.http_response",mode=="upstream-uncorrelated"?R"({"status":200})":
+                    R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
+                sink({"model.http_first_body","{}"});
+                if(mode=="upstream-partial")sink({"model.text",R"({"text":"partial"})"});
+                if(mode=="upstream-usage")sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
+                throw ModelProtocolError("Chat provider reported a request timeout");
             }
             if(mode=="header-partial")sink({"model.text",R"({"text":"partial"})"});
             throw TransportTimeout("Header timeout",{TransportTimeoutSource::deadline,TransportTimeoutPhase::response_headers});
@@ -569,10 +582,13 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     // Inject the gateway, never contact the public endpoint.
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
-    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","unavailable","invalid-partial","proposal","proposal-trailing","proposal-partial","header-after","header-twice","header-partial"}){
+    for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","unavailable","invalid-partial",
+        "proposal","proposal-trailing","proposal-partial","header-after","header-twice","header-partial",
+        "upstream-after","upstream-twice","upstream-header","upstream-partial","upstream-uncorrelated","upstream-usage"}){
         if(mode=="cap")for(int turn:{2,4,6})
             std::filesystem::create_directories(std::filesystem::u8path(*settings.workspace)/("step-"+std::to_string(turn)));
-        if(mode.starts_with("header-")){
+        const bool timeout_mode=mode.starts_with("header-")||mode.starts_with("upstream-");
+        if(timeout_mode){
             settings.run_timeout=180s;
             settings.provider.deadline=90s;
         }
@@ -586,15 +602,16 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
         const auto until=std::chrono::steady_clock::now()+10s;
         while(!service.idle()&&std::chrono::steady_clock::now()<until){
             for(const auto& op:store.operations(root).get())if(op.state==OperationState::awaiting_approval){
-                require((mode=="after"||mode=="progress"||mode=="header-after")&&op.spec.tool=="create_file","Unexpected operation");
+                require((mode=="after"||mode=="progress"||mode=="header-after"||mode=="upstream-after")&&op.spec.tool=="create_file","Unexpected operation");
                 store.decide_operation(op.id,OperationDecision::allow,"fixture-controller").get();
             }
             std::this_thread::sleep_for(5ms);
         }
         const auto events=store.events(root).get();
-        if(mode.starts_with("header-")){
-            const bool after=mode=="header-after",partial=mode=="header-partial";
-            const int calls=after?3:partial?1:2;
+        if(timeout_mode){
+            const bool after=mode.ends_with("-after");
+            const bool ineligible=mode.ends_with("-partial")||mode=="upstream-uncorrelated"||mode=="upstream-usage";
+            const int calls=after?3:ineligible?1:2;
             if(gateway->calls!=calls||store.run(root).get().state!=(after?RunState::completed:RunState::failed)){
                 std::cerr<<mode<<" calls "<<gateway->calls<<" reserved "<<store.root_budget(root).get().model_calls_reserved<<std::endl;
                 for(const auto& e:events)std::cerr<<e.kind<<" ";
@@ -602,7 +619,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
             require(service.idle()&&service.healthy()&&gateway->calls==calls&&
                 store.root_budget(root).get().model_calls_reserved==calls&&
                 store.run(root).get().state==(after?RunState::completed:RunState::failed),"Incorrect model timeout recovery");
-            require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_timeout_retry";})==(partial?0:1),
+            require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_timeout_retry";})==(ineligible?0:1),
                 "Retry requires a single silent model timeout");
             const auto operations=store.operations(root).get();
             require(after?(operations.size()==1&&operations.front().state==OperationState::succeeded):operations.empty(),

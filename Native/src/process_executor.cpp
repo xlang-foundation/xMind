@@ -258,7 +258,7 @@ ModelToolDefinition ProcessExecutor::definition() const {
     properties["background"]={{"type","boolean"}};
     properties["persistent"]={{"type","boolean"},{"description","Keep a bounded service running after this agent response; requires background=true and can be stopped with stop_process."}};
     const auto schema=Json{{"type","object"},{"properties",properties},{"required",Json::array({"profile","arguments"})},{"additionalProperties",false}}.dump();
-    std::string description=session_prompts::run_process;
+    std::string description=std::string(session_prompts::run_process)+session_prompts::project_scope;
     append_process_profile_limits(description,profiles_);
     append_cmake_profile_guidance(description,profiles_,false);
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";})){
@@ -299,11 +299,11 @@ ModelToolDefinition ProcessExecutor::compact_coding_definition() const {
     for(auto& [name,property]:schema.at("properties").items())
         if(name!="folder_id")property.erase("description");
     tool.input_schema_json=schema.dump();
-    tool.description="Run in foreground. Omit background and persistent. Supply arguments after the fixed prefix. Paths are relative to workdir (default folder root). Never include the executable, detach, or launch CPython.";
+    tool.description=std::string(session_prompts::run_process_short)+session_prompts::project_scope;
     append_compact_profile_limits(tool.description,profiles_);
     append_cmake_profile_guidance(tool.description,profiles_,true);
     if(std::any_of(profiles_.begin(),profiles_.end(),[](const auto& profile){return profile.id=="xlang3";}))
-        tool.description+=" Use xlang3 for Python-compatible commands; xMind adds -B. For unittest, use the tests' directory as workdir and pass ['-m','unittest','discover','-s','.','-p','*_test.py','-v'], adjusting the filename pattern as needed. Use pytest only when the project calls for it and it is available.";
+        tool.description+=session_prompts::xlang_tests_short;
     return tool;
 }
 ModelToolDefinition ProcessExecutor::wait_definition() const {

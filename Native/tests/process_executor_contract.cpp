@@ -225,6 +225,11 @@ int main(int argc,char** argv){const bool background_only=argc==11&&std::string(
                 ProcessExecutor hints(store,workspace,root.string(),std::move(profiles));
                 const auto full=hints.definition().description;
                 const auto compact=hints.compact_coding_definition().description;
+                for(const auto* help:{&full,&compact}){
+                    require(help->find("set workdir to that project directory")!=std::string::npos&&
+                            help->find("Zero tests discovered is not a pass")!=std::string::npos,
+                            "Process guidance must preserve project scope and require real test results");
+                }
                 require((full.find("Use the cmake profile for CMake projects")!=std::string::npos)==expect_cmake&&
                         (full.find("['-S','.','-B','<build-dir>']")!=std::string::npos)==expect_cmake&&
                         (full.find("['--build','<build-dir>','--config','<configuration>']")!=std::string::npos)==expect_cmake&&

@@ -1,0 +1,1 @@
+Run in foreground. Omit background and persistent. Supply arguments after the fixed prefix. Paths are relative to workdir (default folder root). Never include the executable, detach, or launch CPython.

@@ -4460,7 +4460,7 @@ std::optional<std::string> worker_attempt_generation(XlangSqlite& db,const std::
     if(rows.empty())return {};if(rows.size()!=1)throw DatabaseError("Model reservation has ambiguous funding provenance");const auto saved=Json::parse(text(rows[0][0]));
     if(!saved.contains("worker_generation"))return {};if(!saved.at("worker_generation").is_string()||saved.at("worker_generation").get_ref<const std::string&>().empty())throw DatabaseError("Invalid model funding generation");return saved.at("worker_generation").get<std::string>();
 }
-bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimSpec& spec,bool empty,bool invalid_action){
+bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimSpec& spec,bool empty,bool invalid_action,bool upstream_timeout){
     // Only the native model host writes these receipts. Read the exact claim's
     // observation ledger so a nearby failure or usage event cannot prove this one.
     // Only registered non-output markers may be excluded from rejection proof.
@@ -4475,13 +4475,16 @@ bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimS
          std::int64_t(invalid_action),markers.dump()}).rows;
     // Rejected text requires a correlated success, body, optional usage and
     // the adapter's terminal diagnostic. Any intervening output disqualifies it.
-    if(empty){
+    const bool accepted_stream=empty||upstream_timeout;
+    if(accepted_stream){
         if((events.size()!=3&&events.size()!=4)||text(events[0][0])!="model.http_response"||
            text(events[1][0])!="model.http_first_body"||
            (events.size()==4&&text(events[2][0])!="model.usage")||
            text(events.back()[0])!="model.provider_error")return false;
         const auto diagnostic=Json::parse(text(events.back()[1]));
-        if(invalid_action){
+        if(upstream_timeout){
+            if(events.size()!=3||diagnostic!=Json{{"code","chat_upstream_timeout"}})return false;
+        }else if(invalid_action){
             if(diagnostic!=Json{{"code","chat_review_choice_invalid"}} &&
                diagnostic!=Json{{"code","chat_action_unavailable"}} &&
                diagnostic!=Json{{"code","chat_proposal_rejected"}})return false;
@@ -4489,7 +4492,7 @@ bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimS
     }else if(events.empty()||events.size()>2)return false;
     bool headers=false,body=false;
     for(const auto& row:events){
-        if(empty&&body)break;
+        if(accepted_stream&&body)break;
         const auto& kind=text(row[0]);
         if(kind!="model.http_response"&&kind!="model.http_first_body")return false;
         const auto receipt=Json::parse(text(row[1]));
@@ -4498,7 +4501,7 @@ bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimS
             continue;
         }
         if(kind!="model.http_response"||headers||!receipt.is_object()||receipt.size()!=2||
-           !receipt.contains("status")||!receipt["status"].is_number_integer()||receipt["status"]!=(empty?200:400)||
+           !receipt.contains("status")||!receipt["status"].is_number_integer()||receipt["status"]!=(accepted_stream?200:400)||
            !receipt.contains("request_id")||!receipt["request_id"].is_string())return false;
         auto id=std::string_view(receipt["request_id"].get_ref<const std::string&>());
         const bool prefixed=id.starts_with("req_");
@@ -4518,9 +4521,11 @@ bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimS
     return headers;
 }
 bool worker_can_retry_inference(Repository& repository,XlangSqlite& db,const AgentWorkerModelClaimSpec& spec,
-    const std::optional<ProviderInputLimitDetails>& limit,bool empty,bool invalid_action,bool header_timeout){
+    const std::optional<ProviderInputLimitDetails>& limit,bool empty,bool invalid_action,AgentWorkerModelFailure failure){
+    const bool header_timeout=failure==AgentWorkerModelFailure::recoverable_header_timeout;
+    const bool upstream_timeout=failure==AgentWorkerModelFailure::recoverable_upstream_timeout;
     if(spec.owner_run_id!=spec.root_run_id)return false;
-    if(!header_timeout&&!empty&&(!limit||!limit->valid()||limit->input_tokens==0||limit->max_input_tokens>4096))return false;
+    if(!header_timeout&&!upstream_timeout&&!empty&&(!limit||!limit->valid()||limit->input_tokens==0||limit->max_input_tokens>4096))return false;
     const auto lease=read_worker_lease(db,spec.generation);
     if(lease.spec.root_run_id!=spec.root_run_id||lease.spec.owner_run_id!=spec.owner_run_id||lease.state!="active")return false;
     WorkerScopeSnapshot captured;
@@ -4536,12 +4541,12 @@ bool worker_can_retry_inference(Repository& repository,XlangSqlite& db,const Age
     const auto provider=Json::parse(lease.spec.provider_identity_json);
     if(!header_timeout&&(provider.at("wire")!="chat-completions"||provider.contains("chat_dialect")))return false;
     if(worker_attempt_generation(db,spec.root_run_id,spec.owner_run_id,spec.attempt_id)!=spec.generation)return false;
-    if(header_timeout){
-        // Only an entirely silent dispatch is eligible. Count the retry
-        // across worker generations and keep the original call charged.
+    if(header_timeout||upstream_timeout){
+        // Both timeout types share one retry across worker generations.
+        // Charge the original call and require the matching evidence below.
         if(!db.execute("SELECT 1 FROM events WHERE run_id=? AND kind='agent.model_timeout_retry' LIMIT 1",
-            {spec.owner_run_id}).rows.empty() ||
-           !db.execute("SELECT 1 FROM information WHERE category=? AND json_extract(payload,'$.spec')=? LIMIT 1",
+            {spec.owner_run_id}).rows.empty())return false;
+        if(header_timeout&&!db.execute("SELECT 1 FROM information WHERE category=? AND json_extract(payload,'$.spec')=? LIMIT 1",
             {std::string(worker_event_category),worker_claim_spec_json(spec).dump()}).rows.empty())return false;
     }else if(empty){
         // A successful tool separates independent model mistakes. Require its
@@ -4558,7 +4563,7 @@ bool worker_can_retry_inference(Repository& repository,XlangSqlite& db,const Age
     const auto call=db.execute("SELECT 1 FROM agent_model_call_reservations WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? "
         "AND state='started' AND role='parent' AND purpose='inference' AND inference_step_id IS NULL AND actual_assistant_json IS NULL",
         {spec.root_run_id,spec.attempt_id,spec.owner_run_id}).rows;
-    return call.size()==1&&(header_timeout||worker_chat_rejection_observed(db,spec,empty,invalid_action));
+    return call.size()==1&&(header_timeout||worker_chat_rejection_observed(db,spec,empty,invalid_action,upstream_timeout));
 }
 std::string worker_assistant_receipt(Repository& repository,XlangSqlite& db,const AgentWorkerLeaseSpec& lease,const std::string& attempt,bool final,bool planning_root){
     worker_current_scope(repository,db,lease);if(planning_root&&(!final||lease.root_run_id!=lease.owner_run_id||repository.root_budget(lease.root_run_id).spec.policy_id!="native.dynamic-plan"||!repository.dynamic_capabilities(lease.root_run_id).catalogue_finalized))throw Conflict("Worker final planning completion lost its captured root");if(!planning_root&&!worker_agent_owner(repository,lease)&&(final||(!worker_planning_root_owner(repository,lease)&&!worker_planning_attempt(repository,db,lease,attempt))))throw Conflict("Worker completion requires its exact agent admission");
@@ -4742,6 +4747,7 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
         case AgentWorkerModelFailure::provider_failure:
         case AgentWorkerModelFailure::provider_input_limit:
         case AgentWorkerModelFailure::recoverable_invalid_action:
+        case AgentWorkerModelFailure::recoverable_upstream_timeout:
         case AgentWorkerModelFailure::recoverable_empty_stream:
         case AgentWorkerModelFailure::recoverable_chat_input_limit:
         case AgentWorkerModelFailure::provider_unsupported_capability:code="provider_failure";break;
@@ -4766,26 +4772,28 @@ AgentWorkerModelClaimRecord Repository::interrupt_agent_worker_model(const Agent
         impl_->event(spec.owner_run_id,"worker.model.provider_error",receipt.dump());
     };
     const bool invalid_action=failure==AgentWorkerModelFailure::recoverable_invalid_action;
+    const bool upstream_timeout=failure==AgentWorkerModelFailure::recoverable_upstream_timeout;
     const bool empty=invalid_action||failure==AgentWorkerModelFailure::recoverable_empty_stream;
-    if(header_timeout||empty||failure==AgentWorkerModelFailure::recoverable_chat_input_limit){
-        if(record.state=="dispatching"&&worker_can_retry_inference(*this,db,spec,input_limit,empty,invalid_action,header_timeout)){
+    if(header_timeout||upstream_timeout||empty||failure==AgentWorkerModelFailure::recoverable_chat_input_limit){
+        if(record.state=="dispatching"&&worker_can_retry_inference(*this,db,spec,input_limit,empty,invalid_action,failure)){
             changed_one(db.execute("UPDATE agent_model_call_reservations SET state='finished' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='started'",
                 {spec.root_run_id,spec.attempt_id,spec.owner_run_id}));
             impl_->event(spec.owner_run_id,"budget.model_call.finished",Json{{"root_run_id",spec.root_run_id},{"attempt_id",spec.attempt_id},{"role",call_role(ModelCallRole::parent)},{"was_started",true}}.dump());
             record.state="rejected";
             changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",
                 {worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));
-            if(header_timeout)impl_->event(spec.owner_run_id,"agent.model_timeout_retry",
-                Json{{"rejected_attempt",spec.attempt_id},{"source",timeout_source},{"phase",timeout_phase}}.dump());
+            if(header_timeout||upstream_timeout)impl_->event(spec.owner_run_id,"agent.model_timeout_retry",
+                Json{{"rejected_attempt",spec.attempt_id},{"source",upstream_timeout?"provider":timeout_source},
+                     {"phase",upstream_timeout?"response_body":timeout_phase}}.dump());
             else if(empty)impl_->event(spec.owner_run_id,"agent.incomplete_action_retry",
                 Json{{"rejected_attempt",spec.attempt_id},{"action_error",invalid_action?"invalid_action":"empty"},{"retry_format","json"}}.dump());
             else input_limit_receipt();
-            impl_->event(spec.owner_run_id,"worker.model.rejected",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"failure_code",header_timeout?"provider_header_timeout":invalid_action?"provider_invalid_action":empty?"provider_empty_stream":"provider_input_limit"}}.dump());
+            impl_->event(spec.owner_run_id,"worker.model.rejected",Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id},{"failure_code",header_timeout?"provider_header_timeout":upstream_timeout?"provider_upstream_timeout":invalid_action?"provider_invalid_action":empty?"provider_empty_stream":"provider_input_limit"}}.dump());
             tx.commit();
             return record;
         }
         failure=header_timeout?AgentWorkerModelFailure::provider_request_timeout:
-            empty?AgentWorkerModelFailure::provider_failure:AgentWorkerModelFailure::provider_input_limit;
+            (empty||upstream_timeout)?AgentWorkerModelFailure::provider_failure:AgentWorkerModelFailure::provider_input_limit;
     }
     if(record.state=="responded")throw Conflict("Acknowledged worker response cannot become uncertain");if(record.state=="uncertain"){tx.commit();return record;}record.state="uncertain";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_claim_json(record).dump(),std::string(worker_claim_category),worker_claim_key(spec.root_run_id,spec.attempt_id)}));auto detail=Json{{"generation",spec.generation},{"attempt_id",spec.attempt_id}};if(!code.empty())detail["failure_code"]=code;impl_->event(spec.owner_run_id,"worker.model.uncertain",detail.dump());
     // The backend observed this fixed provider fact. Keep it separate from

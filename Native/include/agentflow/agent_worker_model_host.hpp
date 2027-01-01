@@ -45,7 +45,7 @@ private:
     PersistenceService& store_;
     AgentWorkerLeaseSpec lease_;
     ChatProviderConfig provider_;
-    enum class Correction { none, empty, invalid_action, trailing_action };
+    enum class Correction { none, empty, invalid_action, trailing_action, upstream_timeout };
     Correction pending_correction_=Correction::none;
     std::string pending_source_review_;
     bool source_reviewed_=false;

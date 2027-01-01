@@ -1593,7 +1593,9 @@
         recoveryNote.hidden=false;return;
       }
       const code=data?.previous_exit_code;
-      recoveryNote.textContent=kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
+      recoveryNote.textContent=kind==='agent.model_timeout_retry'&&data.source==='provider'&&data.phase==='response_body'
+        ?'The provider timed out before returning any model output. Retrying once with the recorded tool results.':
+        kind==='agent.command_repeat_skipped'&&Number.isInteger(code)&&code>=0&&code<=255
         ?'Skipped a duplicate command. Previous exit code '+code+'.' :
         kind==='agent.file_continuation'&&data.timeout_kind==='deadline'
         ?'The model timed out while drafting a file. xMind requested the rest of the file. The draft has not been written.':

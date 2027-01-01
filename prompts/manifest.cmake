@@ -91,9 +91,12 @@ set(xmind_prompt_files
     tools/result_citation
     tools/revise_plan
     tools/run_process
+    tools/run_process_short
+    tools/project_scope
     tools/shared_browser
     tools/test_execution
     tools/xlang_execution
     tools/xlang_packages
     tools/xlang_tests
+    tools/xlang_tests_short
 )
