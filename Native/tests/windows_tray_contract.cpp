@@ -6,8 +6,35 @@
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+bool has_smooth_corners(HBITMAP color,int size){
+    BITMAPINFO info{};
+    info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=size;
+    info.bmiHeader.biHeight=-size;
+    info.bmiHeader.biPlanes=1;
+    info.bmiHeader.biBitCount=32;
+    info.bmiHeader.biCompression=BI_RGB;
+    std::vector<RGBQUAD> pixels(size*size);
+    const auto dc=CreateCompatibleDC(nullptr);
+    if(!dc)return false;
+    const auto rows=GetDIBits(dc,color,0,size,pixels.data(),&info,DIB_RGB_COLORS);
+    DeleteDC(dc);
+    if(rows!=size)return false;
+    // A binary transparency mask produces stair steps. Check coverage on
+    // the actual small Windows icon, independently in all four corners.
+    for(int corner=0;corner<4;++corner){
+        bool partial=false;
+        for(int y=0;y<size/4;++y)for(int x=0;x<size/4;++x){
+            const auto alpha=pixels[(corner&2?size-1-y:y)*size+(corner&1?size-1-x:x)].rgbReserved;
+            if(alpha>16&&alpha<240)partial=true;
+        }
+        if(!partial)return false;
+    }
+    return true;
+}
 void check_application_icon(){
     wchar_t path[MAX_PATH]{};
     const auto length=GetModuleFileNameW(nullptr,path,MAX_PATH);
@@ -22,10 +49,12 @@ void check_application_icon(){
         BITMAP bitmap{};
         const bool ok=GetIconInfo(icon,&info)&&GetObjectW(info.hbmColor,sizeof(bitmap),&bitmap)
             &&bitmap.bmWidth==size&&bitmap.bmHeight==size&&bitmap.bmBitsPixel==32;
+        const bool smooth=ok&&(size>32||has_smooth_corners(info.hbmColor,size));
         if(info.hbmColor)DeleteObject(info.hbmColor);
         if(info.hbmMask)DeleteObject(info.hbmMask);
         DestroyIcon(icon);
         require(ok,"Unexpected application icon dimensions or depth");
+        require(smooth,"Small application icon lacks antialiased corners");
     }
     FreeLibrary(module);
 }
