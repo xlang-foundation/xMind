@@ -19,6 +19,7 @@ public:
     bool visible() const noexcept;
     std::uintptr_t native_window() const noexcept;
 private:
+    friend int run_tray_client();
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

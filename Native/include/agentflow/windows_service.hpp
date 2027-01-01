@@ -12,8 +12,9 @@ bool require_installed_server(bool recovering_observer=false);
 std::optional<ServerObservation> locate_installed_server(bool recovering_observer=false);
 // Recheck under the store locks without waiting for service initialization.
 std::optional<ServerObservation> poll_installed_server();
-// One polling cycle. Never block the tray waiting for a scheduled restart.
-std::optional<ServerObservation> observe_tray_server();
+// One discovery cycle for status, web and the tray. A registered service
+// must match the IPC owner. Never wait here for a scheduled restart.
+std::optional<ServerObservation> observe_desktop_server();
 int dispatch_windows_service();
 void set_service_recovery();
 int run_service_owner(std::stop_token,const std::function<void()>& ready,const std::function<void()>& progress);

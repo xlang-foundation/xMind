@@ -164,7 +164,11 @@ int dispatch(int argc,char** argv){
         if(mode=="service"&&argc==2)return run_server(argc,argv);
 #endif
         if(mode=="server-status"&&argc==2){
+#if defined(_WIN32)
+            const auto owner=agentflow::observe_desktop_server();
+#else
             const auto owner=agentflow::observe_machine_server();
+#endif
             if(!owner){std::cout<<"{\"state\":\"offline\"}\n";return 1;}
             std::cout<<nlohmann::json{{"state",owner->state},{"process_id",owner->pid},
                 {"generation",std::to_string(owner->generation)},{"api_version",agentflow::machine_service_version},
@@ -186,7 +190,7 @@ int dispatch(int argc,char** argv){
             agentflow::start_default_server();
             const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
             do{
-                const auto owner=agentflow::observe_machine_server();
+                const auto owner=agentflow::observe_desktop_server();
                 if(owner&&owner->state=="ready"&&owner->web_port){
                     const auto url=L"http://127.0.0.1:"+std::to_wstring(owner->web_port)+L"/ui/";
                     if(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)

@@ -150,7 +150,7 @@ int race(){
         observed=observe_machine_server();
         require(observed&&observed->state=="ready"&&observed->generation&&machine_workspace_locator(*observed)==tag,
                 "The winning generation was not ready");
-        const auto tray=observe_tray_server();
+        const auto tray=observe_desktop_server();
         require(tray&&tray->pid==observed->pid&&tray->generation==observed->generation&&
                 !poll_installed_server()&&!locate_installed_server(),
                 "Portable discovery was confused with installed service ownership");
@@ -163,7 +163,7 @@ int race(){
             require(child.pid==observed->pid,"Wrong winner PID");
         }else require(child.result()==0,"Observer failed");
     }
-    require(winners==1&&!wait_for_machine_server()&&!observe_tray_server(),"Expected one retired owner");
+    require(winners==1&&!wait_for_machine_server()&&!observe_desktop_server(),"Expected one retired owner");
     std::cout<<"4 cold contenders, 2 working directories, 1 owner PID "<<observed->pid
              <<", generation "<<observed->generation<<", 3 verified observers, offline after exit\n";
     return 0;

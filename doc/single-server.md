@@ -524,14 +524,23 @@ The Windows entry point is `xmind.exe service`. The service name is
 * Start, stop and disable the service through Windows Services. Start
   `xmind tray` separately in the owner's interactive session when desired.
   While registered, a stopped or inaccessible service prevents ordinary
-    clients from starting a competing portable owner. Clients check the
-    running service PID before and after reading the ready xlang3 listener.
-    Both checks must match the listener PID. Workspace clients retain that
-    generation and verify it again under the store locks. The tray companion
-    clears its link when the service stops or changes during discovery.
-    It polls again without waiting for a scheduled restart. In-place portable
+  clients from starting a competing portable owner. Clients check the
+  running service PID before and after reading the ready xlang3 listener.
+  Both checks must match the listener PID. Workspace clients retain that
+  generation and verify it again under the store locks. In-place portable
   upgrades are disabled for a registered service. Changing the registered
   runtime requires an installer-controlled change while stopped.
+
+On Windows, `xmind server-status`, `xmind web` and the tray companion
+share the same service check. If an IPC read fails, recheck the service
+before deciding whether an observer can wait for recovery. Preserve the
+error if the same process is still running. A stop or replacement
+invalidates the entire observation, including its Web UI address.
+
+The companion polls for availability without blocking the desktop menu.
+Choosing **Open Web UI** requires a fresh check that starts after the
+click. Never use an address cached by a previous poll or replay a failed
+click on a later reconnect.
 
 During startup the service reports progress after acquiring machine
 ownership, preparing the workspace, opening persistence and binding the

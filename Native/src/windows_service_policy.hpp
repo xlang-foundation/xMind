@@ -2,6 +2,7 @@
 #include "agentflow/machine_server.hpp"
 #include <windows.h>
 #include <array>
+#include <exception>
 
 namespace agentflow::windows_service {
 enum class Decision {wait, attach, unavailable, mismatch};
@@ -28,10 +29,15 @@ Sample sample(Query query,Probe probe,bool recovering_observer){
     const auto before=query();
     if(before.dwCurrentState!=SERVICE_RUNNING)
         return {decide(before,{},recovering_observer),{}};
-    const auto owner=probe();
+    std::optional<ServerObservation> owner;
+    std::exception_ptr failure;
+    try{owner=probe();}catch(const std::exception&){failure=std::current_exception();}
     const auto after=query();
     if(after.dwCurrentState==SERVICE_RUNNING&&before.dwProcessId!=after.dwProcessId)
         return {Decision::wait,{}};
+    // A disconnect can coincide with replacement or a stop. Only discard
+    // the error if SCM confirms that the service actually transitioned.
+    if(failure&&after.dwCurrentState==SERVICE_RUNNING)std::rethrow_exception(failure);
     const auto decision=decide(after,owner,recovering_observer);
     if(decision==Decision::attach)return {decision,owner};
     return {decision,{}};

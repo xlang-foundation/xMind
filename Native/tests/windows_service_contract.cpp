@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "../src/windows_service_lifecycle.hpp"
+#include "../src/windows_tray_link.hpp"
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -101,6 +102,55 @@ bool startup_and_crash(){
     }
     return true;
 }
+bool desktop_reconnect(){
+    SERVICE_STATUS_PROCESS scm{};
+    scm.dwCurrentState=SERVICE_RUNNING;
+    scm.dwProcessId=712;
+    int queries=0;
+    const auto query=[&]{++queries;return scm;};
+    const agentflow::ServerObservation first{712,23,"ready",4001},second{713,24,"ready",4002};
+    const auto disconnect=[]()->std::optional<agentflow::ServerObservation>{
+        throw std::runtime_error("Discovery disconnected");
+    };
+    // A live, nonresponding owner is still an error. A confirmed replacement
+    // or scheduled recovery may be observed again without starting a server.
+    try{(void)sample(query,disconnect,true);return false;}catch(const std::runtime_error&){}
+    if(queries!=2)return false;
+    auto replaced=sample(query,[&]{scm.dwProcessId=713;return disconnect();},true);
+    if(replaced.owner||replaced.decision!=Decision::wait)return false;
+    for(const bool failed:{true,false}){
+        scm.dwCurrentState=SERVICE_RUNNING;
+        const auto stopped=sample(query,[&]{
+            scm.dwCurrentState=SERVICE_STOPPED;
+            scm.dwWin32ExitCode=failed?ERROR_PROCESS_ABORTED:NO_ERROR;
+            return disconnect();
+        },true);
+        if(stopped.owner||stopped.decision!=(failed?Decision::wait:Decision::unavailable))return false;
+    }
+    scm.dwCurrentState=SERVICE_RUNNING;
+    scm.dwProcessId=first.pid;
+    agentflow::TrayLink link;
+    // Simulate a click arriving while an earlier discovery is in flight.
+    const auto old=link.poll([&]{link.request();return sample(query,[&]{return first;},false).owner;});
+    if(old.open||old.port!=4001||!link.pending())return false;
+    scm.dwProcessId=second.pid;
+    const auto current=link.poll([&]{return sample(query,[&]{return second;},false).owner;});
+    if(!current.open||current.port!=4002||link.pending())return false;
+    link.request();
+    const auto stale=link.poll([&]{return sample(query,[&]{return first;},false).owner;});
+    if(stale.open||stale.port!=-1||link.pending())return false;
+    link.request();
+    if(link.poll(disconnect).open||link.pending())return false;
+    const auto reconnected=link.poll([&]{return sample(query,[&]{return second;},false).owner;});
+    if(reconnected.open||reconnected.port!=4002)return false;
+    for(const auto& invalid:{agentflow::ServerObservation{713,0,"ready",4002},
+                             agentflow::ServerObservation{713,24,"stopping",4002},
+                             agentflow::ServerObservation{713,24,"ready",0}}){
+        link.request();
+        if(link.poll([&]{return std::optional{invalid};}).open||link.pending())return false;
+    }
+    return true;
+}
 bool discovery_races(){
     SERVICE_STATUS_PROCESS scm{};
     scm.dwCurrentState=SERVICE_RUNNING;
@@ -166,6 +216,7 @@ int main(){
     if(!intentional_stop(SERVICE_CONTROL_STOP,0)||!intentional_stop(SERVICE_CONTROL_SHUTDOWN,1))return 6;
     if(!startup_and_crash())return 10;
     if(!discovery_races())return 11;
+    if(!desktop_reconnect())return 12;
     DWORD delay=0;
     for(size_t i=0;i+1<recovery.size();++i){
         if(recovery[i].Type!=SC_ACTION_RESTART||recovery[i].Delay<=delay)return 7;

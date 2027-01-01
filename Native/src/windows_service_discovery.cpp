@@ -46,7 +46,7 @@ void set_service_recovery(){
         throw std::runtime_error("Windows could not apply all recovery settings. Check XMindServer recovery in Services.");
 }
 namespace {
-enum class Check {startup,reconnect,verify,tray};
+enum class Check {startup,reconnect,verify,desktop};
 std::optional<ServerObservation> installed_server(Check check){
     const bool recovering_observer=check==Check::reconnect;
     ServiceHandle scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};
@@ -54,7 +54,7 @@ std::optional<ServerObservation> installed_server(Check check){
     ServiceHandle service{OpenServiceW(scm.value,L"XMindServer",SERVICE_QUERY_STATUS)};
     if(!service.value){
         if(GetLastError()==ERROR_SERVICE_DOES_NOT_EXIST)
-            return check==Check::tray?observe_machine_server():std::nullopt;
+            return check==Check::desktop?observe_machine_server():std::nullopt;
         throw std::runtime_error("Cannot verify the installed xMind service");
     }
     const auto recovery_delay=recovering_observer?windows_service::recovery.at(windows_service::recovery.size()-2).Delay:0;
@@ -69,7 +69,8 @@ std::optional<ServerObservation> installed_server(Check check){
     };
     for(;;){
         const auto result=windows_service::sample(query,observe_machine_server,recovering_observer);
-        if(check==Check::tray||check==Check::verify)return result.owner;
+        if(check==Check::verify||(check==Check::desktop&&result.decision!=windows_service::Decision::mismatch))
+            return result.owner;
         switch(result.decision){
         case windows_service::Decision::attach:return result.owner;
         case windows_service::Decision::mismatch:
@@ -93,7 +94,7 @@ std::optional<ServerObservation> locate_installed_server(bool recovering_observe
 std::optional<ServerObservation> poll_installed_server(){
     return installed_server(Check::verify);
 }
-std::optional<ServerObservation> observe_tray_server(){
-    return installed_server(Check::tray);
+std::optional<ServerObservation> observe_desktop_server(){
+    return installed_server(Check::desktop);
 }
 }
