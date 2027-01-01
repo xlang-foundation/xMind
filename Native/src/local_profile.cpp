@@ -1641,7 +1641,12 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
             // previously mounted workspace still names the old generation.
             // Follow only that same owner, with a matching verified launcher.
             const auto prior=absolute(state.at("runtime").get<std::string>());
-            require(previous_pid&&state.at("phase")=="ready"&&!state.contains("mount_ticket")&&
+            // consume_workspace_ticket retires the capability before the
+            // workspace initializes. If that owner died during initialization,
+            // the protected record can still say starting. The exit check
+            // above and a fresh ticket keep the previous request retired.
+            const bool mounted=state.at("phase")=="ready"||state.at("phase")=="starting";
+            require(previous_pid&&mounted&&!state.contains("mount_ticket")&&
                     state.value("runtime_owner",std::string{})==owner&&
                     prior.parent_path()==shared.parent_path()&&shared.parent_path()!=store.directory&&
                     shared.parent_path()==root.directory/wide(owner)&&

@@ -333,8 +333,9 @@ or omit it from the next move.
 
 When a stopped primary server is upgraded, a previously mounted workspace
 can follow the new runtime on its next connection. Verify the prior
-process has exited, the saved mount was ready and the new runtime belongs
-to the same protected primary directory. Verify both the loaded launcher
+process has exited, the saved mount was ready or had consumed its startup
+ticket, and the new runtime belongs to the same protected primary directory.
+Issue a fresh mount ticket. Verify both the loaded launcher
 and the managed copy against the live server's manifest before updating
 the mount. A different runtime owner, pending mount ticket or unresolved
 upgrade requires separate recovery. Keep the existing workspace identity,
