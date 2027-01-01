@@ -5,16 +5,18 @@ browser and VS Code. The backend owns agents, tools, permissions, sessions and
 SQLite through embedded xlang3. The CLI reads command/event contracts and does
 not access the database or run a separate agent.
 
-The [product design](runtime-product-design.md) consolidates these roles into
-`xmind serve` and `xmind [--port PORT] [COMMAND ...]`. The native `xmind` target
-shares the server/console/admin/schema handlers. On Windows, running the console
-without `--port` discovers the managed profile for the selected workspace or
-starts its backend with the same `xmind.exe`; browser and VS Code attach to that
-profile. The default workspace is the current directory, overridable with
-`--workspace`. Explicit `--port` remains an operator-selected external backend.
-Managed profile startup on other operating systems remains unverified;
-agent-worker execution is pending.
-No legacy profile migration is required.
+On Windows, `xmind` and `xmind serve` start or discover the
+[machine server](single-server.md). Use `xmind cli` for the interactive
+console, or `xmind cli --workspace DIR --resume SESSION` to select a project
+and resume a session. Without `--workspace`, the console asks the server
+which workspace contains the current folder. If multiple workspaces match,
+specify the primary folder explicitly.
+
+Managed console commands use native xlang3 IPC. An explicit `--port`
+selects an authenticated HTTP backend. Closing the console leaves the
+server running. Use `xmind server-status` to check the owner and
+`xmind workspaces` to list workspaces. See the
+[Windows checks and remaining platform tests](evidence/single-server-acceptance-windows-20261231.md).
 
 ## Project instructions on macOS and Linux
 

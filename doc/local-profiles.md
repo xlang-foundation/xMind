@@ -1,21 +1,30 @@
-# Native local workspace profiles
+# Windows workspace discovery and storage
 
-The native profile controller is the startup and discovery boundary for the
-local `xmind` console. The backend owns execution and the SQLite database;
-database operations continue through embedded xlang3. The profile controller
-does not read or modify agent tables.
+Choose a workspace in the Web UI or pass `--workspace DIR` to the
+console. One Windows server can host several workspaces. Each workspace
+has a protected startup record, called a profile in older commands.
+There is no extra user profile to select. Saved model profiles are
+separate. The server owns execution and SQLite access through embedded
+xlang3. The controller does not read or modify agent tables.
 
-Without `--port`, the console selects its current directory, or the explicit
-`--workspace DIR`, and resolves `%USERPROFILE%\.xMind\p`. The VS Code extension
-uses the same default; its machine-level `agentflow.profileRoot` setting can
-select a shared custom root, and `agentflow.openOnStartup` can open its sidebar
-automatically when desired. The browser launcher accepts the same root through
-`--profile-root DIR`. If the default path exceeds 84 characters, console and
-VS Code use `%USERPROFILE%\p`; if that path also exceeds the limit, startup
-fails with a clear error. `--profile-root DIR` selects an explicit private
-storage location. Storage that overlaps an opened workspace is rejected. The
-profile directory is keyed by the native workspace directory identity, not a
-spelling of its path or a package revision.
+## Finding the store
+
+1. A running managed server publishes a protected locator. An authorized
+   client verifies the owner and discovers the store, including a custom
+   one. An explicit conflicting root is rejected.
+2. On a cold start, `--profile-root DIR` selects a private startup root.
+   Use the editor's `agentflow.profileRoot` setting for the same override.
+3. Without an override, Windows preserves an existing
+   `%USERPROFILE%\.xMind\p` directory. If that path exceeds 84 characters,
+   it checks for an existing `%USERPROFILE%\p` instead. Otherwise a new store
+   uses the Windows LocalAppData known folder under `XLangFoundation\xMind\p`.
+   If the new path is too long, select a shorter private root.
+
+The startup record is keyed by the workspace folder's native identity.
+Workspace folders cannot overlap storage. To move the databases while
+keeping the runtime and protected startup records in place, use
+[Settings → Storage](single-server.md#storage-and-upgrades). Review the
+affected workspaces and shared model data before confirming the move.
 
 ```powershell
 xmind --workspace D:\Projects\Example --config D:\Private\.config\providers.yaml
@@ -37,10 +46,15 @@ Invalid console commands are rejected before profile creation.
 
 ## Startup and ownership
 
-The controller serializes creation with an OS-held startup lock. A new profile
-gets a protected rendezvous record before process startup. It retains an exact
-verified runtime inventory outside the workspace, including the same `xmind.exe`
-and xlang3 dependencies. It never fetches or substitutes another interpreter.
+Use `xmind server-status` to identify the owner. Cold launchers serialize
+startup and repeat discovery under a machine-wide startup lock. The
+server holds a separate ownership lock for its lifetime. It publishes
+one generation on `lrpc:17642`. A new workspace can join this owner even
+when its local API port differs from another workspace's port.
+
+On a cold start the controller prepares a protected record and a verified
+runtime outside the workspace, including `xmind.exe` and its paired xlang3
+dependencies. It never fetches or substitutes another interpreter.
 
 The backend starts suspended in a Windows Job Object assigned atomically by
 `CreateProcess`. Until startup is published, a lost controller closes the job
@@ -50,12 +64,10 @@ before the controller resumes that process.
 After binding an available loopback port, the backend validates the prepared
 record against its actual process, runtime, workspace and authentication and
 publishes readiness. The controller then releases startup-only job termination
-and checks authenticated workspace/owner HTTP metadata before returning the
-connection. The record is a rendezvous channel; model, tool and session commands
-use the backend's existing HTTP protocol. Console pipes are not used for startup
-coordination. Out-of-process C++ AgentRunner placement remains a separate
-pending feature; its target contract is documented in
-[agent execution placement](agent-process-placement.md).
+and checks the authenticated workspace and owner metadata before returning
+the connection. The managed CLI sends commands through native xlang3 IPC.
+The browser and authorized local applications use loopback HTTP.
+[Interface and ABI details](single-server.md#interfaces-and-abi).
 
 Clients validate PID, creation time, actual executable identity, runtime
 inventory, workspace identity and backend authority. A live but unreachable
@@ -80,7 +92,12 @@ passed on the command line or imported into model context.
 This controller is not an OS sandbox. Trusted code running as the same Windows
 user retains that user's operating-system permissions.
 
-## Verification boundary
+## Verification history
+
+See the [single-server acceptance record](evidence/single-server-acceptance-windows-20261231.md)
+for current Windows evidence, including simultaneous launches from two
+workspaces, one tray icon and owner recovery. The earlier tests below
+apply to their recorded builds.
 
 The actual unified executable passed managed startup, four concurrent reconnects,
 an authenticated native owner check, console detach, protected-record damage
@@ -95,7 +112,5 @@ no provider requests and does not establish release-package or installed-editor
 acceptance. The initial path-length and directory-lock failures and the test
 reporting failure are recorded in the evidence.
 
-Existing installed VS Code 0.1.5 still uses its separately accepted runtime and
-managed launcher; it has not adopted this controller. Client adoption, shared
-UI SSE and agent-worker IPC remain separate delivery work. There is one current
-format, with no migration of existing installations or profiles.
+At that checkpoint VS Code 0.1.5 used its separately accepted runtime and
+managed launcher. The earlier controller test did not cover its adoption.

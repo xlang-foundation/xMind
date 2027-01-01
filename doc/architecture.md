@@ -1,8 +1,10 @@
 # xMind / AgentFlow architecture proposal
 
-The [single-server specification](single-server.md) defines the target process
-model, client interfaces, workspace ownership and crash recovery. Existing
-workspace-specific backend behavior remains documented for current builds.
+The [single-server specification](single-server.md) defines the process
+model, client interfaces, workspace ownership and crash recovery. The
+[Windows acceptance record](evidence/single-server-acceptance-windows-20261231.md)
+distinguishes tested portable behavior from remaining installed-service and
+cross-platform checks.
 
 ## Native process IPC contract
 

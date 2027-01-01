@@ -13,10 +13,8 @@ programs through the native authoring API. See the [architecture](doc/architectu
 
 ## Current preview
 
-The latest recorded qualified local installation is **0.1.80**, including the
-VS Code authentication-persistence fix. This is a development preview, without
-a Marketplace or general-release claim. That installation is a preserved
-baseline; it does not qualify subsequent source changes as a new release.
+The preserved **0.1.80** installation includes the VS Code
+authentication-persistence fix. Its results apply to that preview.
 [Installed qualification](doc/evidence/vscode-auth-persistence-0.1.80-20261025.json).
 
 The current delivery goal is reliable browser, VS Code and CLI coding through
@@ -26,11 +24,10 @@ Keep original project tests and failed-run evidence, and verify restoration
 without replaying completed effects. A local contract pass alone does not
 establish installed or model-backed acceptance.
 
-Current source work includes a tested fix for cold-start run selection and an
-investigation of Windows compiler-server lifetimes. A matching xlang3 runtime
-has been rebuilt from main; native and packaged qualification remain in progress.
-The registered native inventory currently contains 189 tests, not a claim that
-they have all passed on this source.
+The [Windows single-server acceptance record](doc/evidence/single-server-acceptance-windows-20261231.md)
+tracks the current development build separately. It covers portable startup,
+shared workspaces and recovery tests. Installed service recovery, a second
+Windows user and platform acceptance on Linux and macOS remain open.
 
 [Working v1 goal and current acceptance](doc/WORKING_V1_GOAL.md),
 [validation history](doc/VALIDATION_STATUS.md),
@@ -59,21 +56,44 @@ not imported from the opened project. After changing trusted runtime/process
 configuration, use **xMind: Apply Trusted Runtime Configuration** for a
 profile-preserving handoff.
 
+## Start xMind on Windows
+
+Keep the packaged directory intact. Double-click `xmind.exe` to start the
+portable server. The launcher exits when the server is ready. Opening it
+again reuses the same server. One tray icon serves all workspaces on the
+desktop. Choose **Open Web UI** to see the workspace list or **Stop server**
+to confirm shutdown for all workspaces.
+
+With the packaged executable on PATH, these commands use that same server.
+
+| Command | Effect |
+| --- | --- |
+| `xmind serve` | Same startup behavior as double-clicking the executable. |
+| `xmind server-status` | Check server readiness, process ID and generation without starting a server. |
+| `xmind web` | Open the shared Web UI, starting the portable server if needed. |
+| `xmind workspaces` | List accessible workspaces. |
+| `xmind cli` | Open an interactive session for the current directory. |
+
+The server can run from a protected runtime copy. A CLI or task worker
+may also appear as `xmind.exe` in Task Manager. Use `server-status` to
+identify the server. Portable startup never installs a Windows service.
+[Single-server guide](doc/single-server.md).
+
 ## Use the console
 
-A verified native distribution contains `xmind.exe` and its paired runtime,
-modules and pure standard-library source. Keep that directory intact. With
-`xmind.exe` on PATH, start the managed console for a project:
+To choose a project explicitly, run
 
 ```powershell
 xmind --workspace D:\Projects\Example chat
 ```
 
-The default profile root is `%USERPROFILE%\.xMind\p`. If the editor uses a
-custom `agentflow.profileRoot`, supply that same path with `--profile-root` to
-share its backend and sessions. Reconnecting reuses the profile's saved provider
-settings; omit first-launch configuration options unless you intend to change
-the trusted launch configuration. No key belongs on the command line.
+New Windows installations normally use
+`%LOCALAPPDATA%\XLangFoundation\xMind\p`. Existing stores retain their
+locations. A client discovers the running server's store automatically.
+For a cold start with a custom root, use the same `--profile-root` as
+the editor's `agentflow.profileRoot`. To move databases, use **Settings →
+Storage**. [Workspace and storage details](doc/local-profiles.md).
+Keep credentials off the command line.
 
 ```powershell
 xmind --workspace D:\Projects\Example sessions
