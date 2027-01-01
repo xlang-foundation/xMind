@@ -24,6 +24,7 @@ set(xmind_prompt_files
     context/discovery_checkpoint
     context/diverse_sample
     context/edit_history
+    context/execution_budget
     context/exit_history
     context/file_excerpt
     context/historical_matches

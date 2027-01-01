@@ -2274,7 +2274,7 @@ bool add_native_process_failure_feedback(ModelRequest& request,const std::vector
 }
 std::string execution_budget_advisory(std::int64_t remaining_ms,std::size_t inspections){
     if(remaining_ms<0)remaining_ms=0;
-    return "\n\nNative execution budget snapshot: remaining_active_ms="+std::to_string(remaining_ms)+"; inspection_calls_completed="+std::to_string(inspections)+". This is time already available, not an extension. Prefer configured command profiles over searching the shell PATH. For build and repair work, get a baseline early. Use failing diagnostics to guide a focused inspection, make the smallest justified change, then rebuild and run the requested checks. When a tool establishes a useful fact, briefly state that finding alongside the next tool call so it survives history trimming. Batch independent inspections. Once existing observations are sufficient, perform the user's pending changes and validation instead of gathering more broad context. If validation has passed, report its actual results immediately. If time is insufficient, report remaining work honestly; never claim an unrun check passed.";
+    return "\n\nNative execution budget snapshot: remaining_active_ms="+std::to_string(remaining_ms)+"; inspection_calls_completed="+std::to_string(inspections)+". "+session_prompts::execution_budget;
 }
 static Json recovery_read_json(const ModelRecoveryRead& read){
     const auto valid=[](const std::string& value,std::size_t limit){

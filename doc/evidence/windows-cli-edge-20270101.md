@@ -68,3 +68,13 @@ The first clean coding run reached the default ten-minute limit before editing a
 The first full run with these changes failed test 110. The child had stopped waiting during cancellation. The operation was already cancelled but the owner had yet to commit the undispatched read result. The fixture now observes the same claim within the original five-second bound. It still requires a returned result, no dispatch, exactly two model calls, unchanged history and post-exit retirement.
 
 A fresh Windows x64 Release run passed 197/197 in 758.03 seconds. Test 110 passed in 50.86 seconds. The pre- and post-run inventory hashes matched at `b5ee099e02fc3f879877a5777624678fe150578fb1cff960ab47ea105ec2b6e7`. The deployed executable hash was `e0247ddc0ad4711adf4580482534fe75fb80c525348c6bd41862843880ca3a38`.
+
+## Clean build environment
+
+The second coding attempt lasted 2,699.906 seconds. Eight requests with timing data accounted for 2,618.724 seconds. Of these, 351.443 seconds preceded the first tokens and 2,267.281 seconds followed them. The ninth request was interrupted. Reported usage was 48,919 cached out of 66,728 input tokens and 18,557 output tokens. The 7.081-second CMake configuration failed because Cargo was installed outside the inherited search path. No tracked source changed. This is a failed attempt.
+
+The trusted process profile now accepts an optional `path_extensions` array of absolute directories. Select only trusted tool installation directories outside the workspace. The launcher appends them to the inherited PATH for that profile's children in the listed order. It leaves the machine, parent and unrelated profiles alone. Changing the order rotates the profile revision. Approval records include the directories and tool arguments cannot override them. The test configuration enables this for CMake only.
+
+Shared coding guidance no longer asks for multiple actions or commentary alongside a single text action. The backend still supplies the remaining time and inspection count. A first full run failed two contracts. Test 45 pinned the previous workflow bytes. Both original platform hashes were reproduced before updating the expected hashes. Test 116 encountered a Windows source port collision while connecting to read status. The fixture now uses the same bounded loopback GET handling as its other reads. It never retries writes.
+
+The fresh full Windows run passed 197/197 in 768.09 seconds. Tests 45, 79, 81 and 116 passed in 9.25, 0.58, 9.73 and 34.84 seconds respectively. Both inventory hashes were `a0ebd46013ba828e87d7b3610eab06fcd9417638ecc71af6ee7666c89a1753f5`. The executable hash was `be08e5852053d332c2d63f77ac9808ecfb169d6fba8302e9f70ebf0588262bd7`.

@@ -2168,7 +2168,7 @@ const startCodingServer=async (database,modelArguments,launchEnv,profiles=proces
   if(!origin)await delay(20);
  }
  assert(origin,stderr);
- return new BackendClient(origin,()=>auth,(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(5000)}));
+ return new BackendClient(origin,()=>auth,(url,options)=>loopbackFetch(url,{...options,signal:AbortSignal.timeout(5000)}));
 };
 const stopCodingServer=async()=>{
  if(!child||child.exitCode!==null)return;
