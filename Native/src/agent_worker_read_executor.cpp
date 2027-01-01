@@ -356,6 +356,10 @@ public:
         catch(...){failure=std::current_exception();}
         try{
             if(!supervisor->admitted()){physical();if(failure)std::rethrow_exception(failure);throw Conflict("Worker lease was not admitted");}
+            // Observe the retained OS process handle before any drain closes
+            // the channel. A later exit during shutdown is expected and must
+            // not turn a provider error or a rejected dispatch into a crash.
+            const bool exited_before_reply=failure&&!supervisor->alive();
             // A worker may consume its last funded call on a tool batch, or
             // exhaust the budget before its local loop limit. Keep the owner
             // alive for this run's already-dispatched nonpersistent jobs.
@@ -379,7 +383,9 @@ public:
             for(;;){try{
                     if(store_.run(request.run_id).get().state==RunState::completed)return supervisor->drain_completed(Clock::now()+5s).run;
                     if((segment||planning_child())&&store_.run(request.run_id).get().state==RunState::paused)return supervisor->drain_paused(segment?segment->id:dynamic_owner_->budget->segment_id(),Clock::now()+5s).run;
-                    const bool cancelled=cancel.stop_requested();std::string reason=cancelled?"cancelled":Clock::now()>=deadline?"deadline":"dispatch_error";
+                    const bool cancelled=cancel.stop_requested();
+                    std::string reason=cancelled?"cancelled":Clock::now()>=deadline?"deadline":
+                        exited_before_reply?"worker_exit":"dispatch_error";
                     // Preserve the backend's model deadline even when the root
                     // still has time. Only this worker generation's durable
                     // model-host facts can refine a generic dispatch failure.

@@ -2978,6 +2978,8 @@ function runFailure(data,runId,seq){
     ?(observed?.requestTimeoutMessage??'A time limit was reached before this run completed. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.')
     :data?.reason==='agent_timeout'
     ?'This run reached its time limit before completing. Review the recorded edits and command results before sending a follow-up prompt for the remaining work.'
+    :data?.reason==='worker_exit'
+    ?'The worker exited before returning a result. Check Activity for saved commands and file changes. Review any uncertain effects before trying again.'
     :data?.reason==='dispatch_error'
     ?'A worker request failed before this run could finish. Completed edits and command results remain saved. Review the recorded activity and outcomes before sending a follow-up prompt.'
     :data?.reason==='workspace_effect_uncertain'
