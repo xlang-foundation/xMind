@@ -23,6 +23,8 @@ The [approval restart checks](evidence/single-server-approval-windows-20261231.m
 cover offline expiry, preserved pauses, and a command interrupted before approval.
 The [local app checks](evidence/single-server-app-grants-windows-20261231.md)
 cover CLI issuance over IPC, session isolation and revocation over loopback HTTP.
+The [Windows observer checks](evidence/single-server-observers-windows-20261231.md)
+cover read recovery with a native SDK fixture and service restart policy.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
@@ -409,6 +411,13 @@ Clients reconnect automatically, authenticate again and resume from their last
 confirmed event cursor. If the cursor has expired, fetch a fresh snapshot.
 Reconcile unacknowledged submissions by stable request ID. Losing a reply must
 never create another run. A reconnect must not reset execution budgets.
+
+The managed Windows CLI can repeat an interrupted observation at its
+current cursor. It first verifies that the captured process has exited.
+It reconnects only to the existing protected store, checks the original
+credential and workspace identity, and verifies the new workspace authority.
+It retries the read once. This path never retries a submission, cancellation
+or tool decision. The CLI still reports an invalid event cursor explicitly.
 
 ### Checking a proposal after restart
 
