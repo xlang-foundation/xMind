@@ -975,9 +975,13 @@ resubmitting. A saved credential that cannot be opened has a separate
 `provider_key_unavailable` diagnostic. Neither condition calls for an
 automatic retry.
 
-Save the original envelope and workspace before launching. If the receipt
-is lost, use the read-only recovery example below first. An exact retry
-on the same backend database replays the existing run from sequence zero.
+Save the original envelope and workspace before launching. If the transport
+loses the admission reply, the CLI looks up the request ID with a read-only
+operation. It checks the original workspace, membership revision, requested
+session and prompt digest before following an existing run. The CLI sends
+the prompt only once. If admission is still unconfirmed, use the read-only
+recovery example below first. An exact retry on the same backend database
+reads the existing run's events from sequence zero when that run exists.
 Keep omitted fields omitted. A different prompt, session or workspace binding
 under the same ID conflicts. After receiving a run ID, use watch with the
 last processed sequence. Never switch IDs to recover a lost receipt.
@@ -992,7 +996,8 @@ Exit 8 means all workers were occupied and the backend confirmed that this
 request had no run at the admission check. The backend reserves the request
 ID and input digest. Offer an explicit retry with the identical envelope
 and workspace. Changing the prompt under that ID conflicts. A generic 503,
-a mismatched receipt or a lost connection after submission remains unconfirmed.
+a mismatched receipt or a lost connection without a verified receipt leaves
+admission unconfirmed.
 Older clients can report 7 for a capacity rejection. Never infer a capacity
 rejection from a timeout, a missing run or the text of an error.
 

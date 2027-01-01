@@ -1,4 +1,5 @@
 #include "agentflow/saved_test_counts.hpp"
+#include "agentflow/application_receipt.hpp"
 #include "browser_session.hpp"
 #include "view_delete_routes.hpp"
 #include "connection_binding_values.hpp"
@@ -1883,6 +1884,32 @@ struct HttpServer::Impl {
                 reply(response,{{"schema_version",1},{"run_id",result.spec.run_id},{"operation_id",result.id},
                     {"review_id",review.at("review_id")},{"decision",decision},{"state",to_string(result.state)}});
             }));
+        server.Get(R"(/v1/application-runs/receipts/([A-Za-z0-9_-]+))",guarded([this](const Request& request,Response& response){
+            if(!equal_token(request.get_header_value("Authorization"),authorization)||request.has_header("X-XMind-View-Origin")){
+                reply(response,{{"detail","Local owner required"}},403);return;
+            }
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())
+                throw std::invalid_argument("Receipt lookup does not accept query parameters");
+            if(!executor)throw RunUnavailable("Execution workspace unavailable");
+            const auto request_id=identifier(request.matches[1]);
+            const auto id=application_receipt::run_id(request_id);
+            // Wait for an overlapping admission to finish. A binding alone can
+            // also mean capacity was exhausted before a run was ever created.
+            std::lock_guard lock(application_admission_mutex);
+            const auto stored=Json::parse(persistence.information("application-run-v1",id).get());
+            const auto run=persistence.run(id).get();
+            const auto workspace=executor->execution_workspace();
+            const auto membership=executor->workspace_membership_snapshot();
+            if(!workspace.configured||workspace.workspace_id!=membership.workspace_id||membership.revision<1||
+               stored.at("workspace_id")!=workspace.workspace_id||stored.at("request_id")!=request_id||
+               (stored.contains("workspace_revision")&&stored.at("workspace_revision")!=membership.revision)||
+               stored.at("session_id")!=run.session_id||!run.parent_id.empty()||run.graph_root)
+                throw Conflict("Application receipt binding changed");
+            (void)persistence.session(run.session_id).get();
+            response.set_header("Cache-Control","no-store");
+            reply(response,{{"schema_version",1},{"request_id",request_id},{"run_id",id},{"session_id",run.session_id},
+                {"workspace_id",workspace.workspace_id},{"workspace_revision",membership.revision},{"digest",stored.at("digest")}});
+        }));
         server.Post("/v1/application-runs",guarded([this](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos||!request.params.empty())
                 throw std::invalid_argument("Application submission does not accept query parameters");
@@ -1905,8 +1932,8 @@ struct HttpServer::Impl {
 
             // A local backend has one authenticated owner. Keep only a digest
             // and the generated session identity outside ordinary run history.
-            const auto id="app_"+context_digest("xmind.exec.v1/"+request_id);
-            const auto digest=context_digest(Json::array({target->workspace_id,target->revision,supplied,prompt}).dump());
+            const auto id=application_receipt::run_id(request_id);
+            const auto digest=application_receipt::binding(target->workspace_id,target->revision,supplied,prompt);
             auto session=supplied;
             Json receipt;
             try{receipt=Json::parse(persistence.information("application-run-v1",id).get());}
@@ -1946,7 +1973,8 @@ struct HttpServer::Impl {
                 if(!supplied.empty())(void)persistence.session(session).get();
                 if(receipt.is_null()){
                     if(session.empty())session=new_id();
-                    receipt={{"request_id",request_id},{"session_id",session},{"digest",digest},{"workspace_id",target->workspace_id}};
+                    receipt={{"request_id",request_id},{"session_id",session},{"digest",digest},
+                             {"workspace_id",target->workspace_id},{"workspace_revision",target->revision}};
                     persistence.compare_information("application-run-v1",id,receipt.dump(),{}).get();
                 }
                 // Keep the request binding for an exact retry, but do not

@@ -2,6 +2,7 @@
 #include "agentflow/provider_diagnostics.hpp"
 #include "application_outcomes.hpp"
 #include "application_usage.hpp"
+#include "application_submission.hpp"
 #include "lost_process_review.hpp"
 #include "local_server_prompt.hpp"
 #include "work_plan.hpp"
@@ -1373,7 +1374,8 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
         value["expected_workspace_revision"]=revision;
         value["protocol"]=1;
         attempted=true;
-        const auto receipt=client.Post("/v1/application-runs",headers,value.dump(),"application/json");
+        const auto submission=agentflow::submit_application_once(client,headers,value);
+        const auto& receipt=submission.response;
         if(!receipt)return fail(7,"admission_unconfirmed_retry_same_request");
         if(receipt->status==401||receipt->status==403)return fail(3,"admission_denied");
         if(receipt->status==409){
@@ -1400,7 +1402,7 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
                busy.at("reason")=="capacity_full")
                 return fail(8,"capacity_full_not_admitted");
         }
-        if(receipt->status!=202)return fail(7,"admission_unconfirmed_retry_same_request");
+        if(!submission.reconciled&&receipt->status!=202)return fail(7,"admission_unconfirmed_retry_same_request");
         const auto accepted=Json::parse(receipt->body);
         const auto id=accepted.at("run_id").get<std::string>();
         const auto session=accepted.at("session_id").get<std::string>();

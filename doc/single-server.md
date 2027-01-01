@@ -462,6 +462,24 @@ credential and workspace identity, and verifies the new workspace authority.
 It retries the read once. This path never retries a submission, cancellation
 or tool decision. The CLI still reports an invalid event cursor explicitly.
 
+### Recovering a lost one-shot submission reply
+
+Both `xmind -p` and [`xmind exec`](native-interactive-cli.md#submit-a-turn-from-an-application)
+send a request ID with their single submission. If the connection drops
+before an admission reply arrives, the CLI asks the owner for the receipt
+using the read-only `/v1/application-runs/receipts/{request_id}` operation.
+The managed CLI uses xlang3 IPC. The operation requires the local owner.
+Browser views and scoped application grants cannot inspect these bindings.
+
+The server checks for a committed root in the recorded session. A reserved
+ID without a run cannot establish admission. The CLI checks the request ID,
+derived run ID, workspace ID, membership revision, session selection and
+digest of the original input. A match attaches the observer at sequence
+zero. No lookup creates a session, resends the prompt or changes a budget.
+An unconfirmed submission still exits with code 7 and reports the request
+ID. Use `exec` with an application-supplied stable ID when recovery must
+also survive the client process exiting before it can report that ID.
+
 ### Checking a proposal after restart
 
 Open Activity or use `xmind --workspace DIR operations RUN_ID`. For a

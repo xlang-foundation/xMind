@@ -1,6 +1,7 @@
 #include "agentflow/session_inbox.hpp"
 #if defined(_WIN32)
 #include "agentflow/agent_service.hpp"
+void application_receipt_contract(const std::string& file,const std::vector<std::string>& paths);
 #endif
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/xlang_sqlite.hpp"
@@ -122,6 +123,10 @@ int main(int argc,char** argv){
     } cleanup{path};
     try{
         const std::vector<std::string> paths{argv[1],argv[2]};
+#if defined(_WIN32)
+        Cleanup receipts{"receipts-"+path};
+        application_receipt_contract(receipts.path,paths);
+#endif
         const std::string original="posix-local-file-v1:3:4",other="posix-local-file-v1:3:5";
         const std::string attempt(32,'c');
         std::int64_t checkpoint=0,terminal=0;
