@@ -438,6 +438,9 @@ std::future<std::vector<SessionInboxItem>> PersistenceService::inbox_receipt_con
         return repository.inbox_receipt_context(session_id,input_id);
     });
 }
+std::future<std::vector<std::string>> PersistenceService::queued_session_ids(){
+    return impl_->submit([](Repository& repository){return repository.queued_session_ids();});
+}
 std::future<std::vector<SessionInboxItem>> PersistenceService::session_inbox(std::string session_id,std::string input_id) {
     return impl_->submit([session_id=std::move(session_id),input_id=std::move(input_id)](Repository& repository){return repository.session_inbox(session_id,input_id);});
 }

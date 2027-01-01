@@ -1885,7 +1885,7 @@ if(process.platform!=='win32'){
        calls=[];writes=0;
        await assert.rejects(recover({...saved,prompt}),/saved queue identity/);
        assert.deepEqual(calls,[]);
-       for(const hold_reason of ['previous_turn_failed','earlier_prompt','workspace_unverified','workspace_changed','provider_key_unavailable']){
+       for(const hold_reason of ['previous_turn_failed','goal_changed','earlier_prompt','workspace_unverified','workspace_changed','provider_key_unavailable']){
         scenario='queueHold-'+hold_reason;
         assert.deepEqual(await recover(),{item:{...saved,state:'queued',hold_reason}});
        }

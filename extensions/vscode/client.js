@@ -1674,7 +1674,7 @@ async function observeOwnedRun(client,run,session,after){
 function planFields(value,required,optional=[]){if(!value||typeof value!=='object'||Array.isArray(value)||required.some(field=>!Object.hasOwn(value,field))||Object.keys(value).some(field=>!required.includes(field)&&!optional.includes(field)))throw new Error('Invalid public planning metadata');}
 function skillIds(ids){if(!Array.isArray(ids)||ids.length>8||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id||new TextEncoder().encode(id).length>256||id==='.'||id==='..'||/[\/\\:\x00]/.test(id)))throw new Error('Choose at most eight distinct catalogue skills.');return ids;}
 function validateInboxHold(value){
-  if(value?.hold_reason!==undefined&&(value.state!=='queued'||!['workspace_unverified','workspace_changed','earlier_prompt','previous_turn_failed','provider_key_unavailable'].includes(value.hold_reason)))throw new Error('Invalid inbox hold reason.');
+  if(value?.hold_reason!==undefined&&(value.state!=='queued'||!['workspace_unverified','workspace_changed','earlier_prompt','previous_turn_failed','goal_changed','provider_key_unavailable'].includes(value.hold_reason)))throw new Error('Invalid inbox hold reason.');
 }
 function validateInboxItem(value,session){
   validateInboxHold(value);

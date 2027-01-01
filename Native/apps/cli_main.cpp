@@ -1157,7 +1157,7 @@ void queue_chat_input(agentflow::ConsoleTransport& client,const httplib::Headers
         }
         if(item.contains("hold_reason")){
             const auto& reason=item.at("hold_reason");
-            if(state!="queued"||(reason!="previous_turn_failed"&&(!lookup||
+            if(state!="queued"||(reason!="previous_turn_failed"&&reason!="goal_changed"&&(!lookup||
                (reason!="earlier_prompt"&&reason!="workspace_changed"&&reason!="workspace_unverified"&&
                 reason!="provider_key_unavailable"))))
                 throw std::runtime_error("Invalid queue hold");
@@ -1213,6 +1213,7 @@ bool show_held_input(const nlohmann::json& item){
     if(item.at("state")!="queued"||!item.contains("hold_reason"))return false;
     static const std::map<std::string,std::string> explanations{
         {"previous_turn_failed","The previous turn failed. Review its effects before continuing."},
+        {"goal_changed","The goal changed. Review the current goal, then cancel and resubmit the prompt if it still applies."},
         {"workspace_changed","Workspace membership changed. Check the original workspace."},
         {"workspace_unverified","Workspace membership could not be verified."},
         {"provider_key_unavailable","The provider key is unavailable. Check the provider in Settings."},
@@ -1272,7 +1273,7 @@ int application_inbox(agentflow::ConsoleTransport& client,const httplib::Headers
             if(item.contains("hold_reason")){
                 const auto reason=item.at("hold_reason").get<std::string>();
                 if(state!="queued"||(reason!="earlier_prompt"&&reason!="workspace_changed"&&
-                   reason!="workspace_unverified"&&reason!="previous_turn_failed"&&reason!="provider_key_unavailable"))
+                   reason!="workspace_unverified"&&reason!="previous_turn_failed"&&reason!="goal_changed"&&reason!="provider_key_unavailable"))
                     throw std::runtime_error("Invalid hold reason");
                 result["hold_reason"]=reason;
             }

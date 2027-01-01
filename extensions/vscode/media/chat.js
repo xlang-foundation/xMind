@@ -5429,6 +5429,7 @@ window.addEventListener('message',event=>{
         const reason=item.hold_reason==='workspace_changed'?'Workspace changed. Return to the original workspace or cancel this prompt.':
           item.hold_reason==='provider_key_unavailable'?'Cannot unlock the saved provider key. Restore access or save it again in Settings. This prompt will retry automatically.':
           item.hold_reason==='previous_turn_failed'?'An earlier turn failed. Review its results, then cancel this prompt to edit its text and resend if needed.':
+          item.hold_reason==='goal_changed'?'The goal changed. Review the current goal, then cancel this prompt to edit and resend it if it still applies.':
           item.hold_reason==='earlier_prompt'?'Waiting for an earlier held prompt.':'Cannot verify the original workspace. Cancel and resend after checking the project.';
         const message='On hold · '+reason;
         if(!held)text.append(node('strong',message,'inbox-hold'));

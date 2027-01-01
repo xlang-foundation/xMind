@@ -120,6 +120,184 @@
         }
       }
     },
+    "/v1/sessions/{session}/inbox": {
+      "parameters": [
+        {
+          "name": "session",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listInbox",
+        "summary": "List up to 128 prompts, including all queued entries, or retrieve a single claimed prompt by ID",
+        "parameters": [
+          {
+            "name": "claimed_id",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List up to 128 prompts, including all queued entries, or retrieve a single claimed prompt by ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 128,
+                      "items": {
+                        "$ref": "#/components/schemas/InboxReceipt"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      },
+      "post": {
+        "operationId": "enqueueSessionInput",
+        "summary": "Queue a prompt under the current workspace and goal revision",
+        "description": "Use a stable ID. After losing a response, read the receipt by ID. Reusing an ID cannot replace an earlier prompt or change its goal binding. Content is limited to 1048576 UTF-8 bytes. Supply the workspace identity and authority together when binding a workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "content"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/components/schemas/Id"
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1048576
+                  },
+                  "expected_workspace_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_authority_id": {
+                    "type": "string"
+                  },
+                  "expected_workspace_revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "folder_id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queue a prompt under the current workspace and goal revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session}/inbox/{input}": {
+      "parameters": [
+        {
+          "name": "session",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "input",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getInboxReceipt",
+        "summary": "Read one receipt without the prompt text or attachments",
+        "responses": {
+          "200": {
+            "description": "Read one receipt without the prompt text or attachments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxReceipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelSessionInput",
+        "summary": "Cancel a pending prompt without stopping an already claimed run",
+        "description": "Read the receipt afterwards to distinguish a cancelled input from a claim that won the race.",
+        "responses": {
+          "204": {
+            "description": "Cancel a pending prompt without stopping an already claimed run"
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
     "/v1/sessions/{session}/goal": {
       "parameters": [
         {
@@ -813,6 +991,64 @@
       }
     },
     "schemas": {
+      "InboxReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "state",
+          "created_ms"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "claimed",
+              "cancelled"
+            ]
+          },
+          "created_ms": {
+            "type": "integer"
+          },
+          "run_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "workspace_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "content": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "hold_reason": {
+            "description": "Only present on held queued inputs. A goal change requires review and explicit cancellation before a replacement is submitted.",
+            "enum": [
+              "previous_turn_failed",
+              "goal_changed",
+              "workspace_changed",
+              "workspace_unverified",
+              "earlier_prompt",
+              "provider_key_unavailable"
+            ]
+          }
+        }
+      },
       "SessionGoal": {
         "type": "object",
         "properties": {

@@ -1366,7 +1366,7 @@ test('cancellation checks the actual claim, including after loss of the DELETE r
  const cancel=()=>client.cancelSessionInput('saved','entry',item);
  await assert.rejects(cancel(),{message:/already started/,claimedRunId:'live'});
  drop=true;state='queued';await assert.rejects(cancel(),/not confirmed/);
- for(hold of ['workspace_changed','workspace_unverified','previous_turn_failed','earlier_prompt','provider_key_unavailable'])
+ for(hold of ['workspace_changed','workspace_unverified','previous_turn_failed','goal_changed','earlier_prompt','provider_key_unavailable'])
   await assert.rejects(cancel(),/not confirmed/);
  hold='invalid';await assert.rejects(cancel(),/Invalid inbox hold reason/);
  state='cancelled';hold='earlier_prompt';await assert.rejects(cancel(),/Invalid inbox hold reason/);

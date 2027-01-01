@@ -258,7 +258,7 @@ async function activate(context) {
     if(!current())return;
     inboxCancellation={};
     const confirmed=()=>post({type:'queued-input-cancelled',id,session,ticket,
-      ...(item.hold_reason==='previous_turn_failed'?{heldText:item.content,heldFiles:item.files}:{})});
+      ...(['previous_turn_failed','goal_changed'].includes(item.hold_reason)?{heldText:item.content,heldFiles:item.files}:{})});
     // A verified point receipt is final even if the next list read disconnects.
     if(receipt?.state==='cancelled'&&receipt.session_id===session&&receipt.id===id){
       inboxRows=inboxRows.filter(row=>row.id!==id);

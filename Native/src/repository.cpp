@@ -543,6 +543,23 @@ void write_goal(XlangSqlite& db,const SessionGoal& goal){
                            "ON CONFLICT(category,id) DO UPDATE SET payload=excluded.payload",
                            {goal.session_id,goal_json(goal)}));
 }
+// Pin the explicit revision without loading a session's objective, task
+// evidence or chat history during a queue poll. Revision zero means no goal.
+std::int64_t inbox_goal_revision(XlangSqlite& db,const std::string& session){
+    const auto rows=db.execute(
+        "SELECT json_extract(payload,'$.session_id'),json_extract(payload,'$.revision') "
+        "FROM information WHERE category='session-goal.v1' AND id=?",{session}).rows;
+    if(rows.empty())return 0;
+    const auto revision=integer(rows.front()[1]);
+    if(text(rows.front()[0])!=session||revision<1||revision>9007199254740991LL)
+        throw DatabaseError("Invalid queued session goal identity");
+    return revision;
+}
+void describe_queue_binding(SessionInboxItem& item,bool failed,std::int64_t saved,std::int64_t current){
+    if(item.state!="queued")return;
+    if(failed)item.hold_reason="previous_turn_failed";
+    else if(saved!=current)item.hold_reason="goal_changed";
+}
 bool goal_superseded(XlangSqlite& db,const std::string& root){
     const auto rows=db.execute(
         "SELECT json_extract(NULLIF(g.input,''),'$.goal_revision'),json_extract(i.payload,'$.revision') "
@@ -753,7 +770,7 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
     auto& db=impl_->database; Transaction transaction(db);
     const auto version=integer(db.execute("PRAGMA user_version").rows.at(0).at(0));
     const auto application=integer(db.execute("PRAGMA application_id").rows.at(0).at(0));
-    if(version>37)throw DatabaseError("Database schema requires a newer xMind runtime");
+    if(version>38)throw DatabaseError("Database schema requires a newer xMind runtime");
     if((version==0 && application!=0) || (version!=0 && application!=0x584d494e))
         throw DatabaseError("Database is not the target xMind repository");
     // Reject a closed or malformed durable owner before schema writes. Direct
@@ -782,7 +799,7 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
             "CREATE INDEX session_messages ON messages(session_id,seq)",
             "CREATE TABLE information(category TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL CHECK(json_valid(payload)),PRIMARY KEY(category,id))",
             "PRAGMA application_id=0x584d494e", "PRAGMA user_version=1"}) db.execute(sql);
-    } else if(version<1 || version>37) throw DatabaseError("Unsupported target repository version");
+    } else if(version<1 || version>38) throw DatabaseError("Unsupported target repository version");
     if(version<2) {
         db.execute("CREATE TABLE credentials(scope TEXT NOT NULL,id TEXT NOT NULL,purpose TEXT NOT NULL,label TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),protection TEXT NOT NULL,ciphertext BLOB NOT NULL CHECK(length(ciphertext)>0),PRIMARY KEY(scope,id))");
         db.execute("CREATE TABLE retired_credentials(scope TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(scope,id))");
@@ -1257,6 +1274,15 @@ Repository::Repository(const std::string& file,const std::vector<std::string>& r
         db.execute("PRAGMA defer_foreign_keys=OFF");
         if(integer(db.execute("PRAGMA defer_foreign_keys").rows.at(0).at(0))!=0||integer(db.execute("PRAGMA foreign_keys").rows.at(0).at(0))!=1)throw DatabaseError("Coding budget migration foreign key enforcement differs");
         db.execute("PRAGMA user_version=37");
+    }
+    if(version<38){
+        // Older queues never recorded an explicit goal. Do not assume they
+        // were submitted under a goal that happens to exist at migration.
+        const auto columns=db.execute("PRAGMA table_info(session_inbox)").rows;
+        if(std::none_of(columns.begin(),columns.end(),[](const auto& row){return text(row[1])=="goal_revision";}))
+            db.execute("ALTER TABLE session_inbox ADD COLUMN goal_revision INTEGER NOT NULL DEFAULT 0 CHECK(goal_revision BETWEEN 0 AND 9007199254740991)");
+        db.execute("CREATE INDEX IF NOT EXISTS session_inbox_pending ON session_inbox(session_id) WHERE state='queued'");
+        db.execute("PRAGMA user_version=38");
     }
     // Per-fragment ordinals must count only this dispatch. Index just the
     // immutable worker receipts, keeping the existing schema and ordinal rules.
@@ -1981,8 +2007,10 @@ Run Repository::start_prompt_run(const std::string& id,const std::string& sessio
     if(!db.execute("SELECT id FROM runs WHERE id=?",{id}).rows.empty()) throw Conflict("Run already exists");
     if(!db.execute("SELECT id FROM runs WHERE session_id=? AND parent_run_id IS NULL AND state IN ('queued','running','paused')",{session_id}).rows.empty()) throw Conflict("Session already has an active root run");
     if(!inbox_id.empty()){
-        identifier(inbox_id);const auto queued=db.execute("SELECT content,files_json,workspace_id,workspace_revision FROM session_inbox WHERE id=? AND session_id=? AND state='queued' AND prior_failure=0 AND run_id IS NULL AND rowid=(SELECT rowid FROM session_inbox WHERE session_id=? AND state='queued' ORDER BY rowid LIMIT 1)",{inbox_id,session_id,session_id}).rows;
+        identifier(inbox_id);const auto queued=db.execute("SELECT content,files_json,workspace_id,workspace_revision,goal_revision FROM session_inbox WHERE id=? AND session_id=? AND state='queued' AND prior_failure=0 AND run_id IS NULL AND rowid=(SELECT rowid FROM session_inbox WHERE session_id=? AND state='queued' ORDER BY rowid LIMIT 1)",{inbox_id,session_id,session_id}).rows;
         if(queued.size()!=1)throw Conflict("Queued session input is not the next available prompt");
+        if(integer(queued[0][4])!=inbox_goal_revision(db,session_id))
+            throw Conflict("Queued prompt belongs to an earlier goal revision");
         // The transaction that claims an inbox item must also check its target.
         // Manual /runs claims cannot bypass the dispatcher's workspace checks.
         const auto saved_workspace=text(queued[0][2]);
@@ -3327,18 +3355,27 @@ SessionInboxItem Repository::enqueue_session_input(const std::string& id,const s
     for(const auto& file:files)if(!file.is_object()||!file.contains("path")||!file["path"].is_string()||file["path"].get<std::string>().empty()||!file.contains("folder_id")||!file["folder_id"].is_string())throw std::invalid_argument("Queued attachment metadata is invalid");
     auto& db=impl_->database;Transaction transaction(db);session(session_id);
     if(!db.execute("SELECT id FROM context_idle_owners WHERE session_id=? AND state='active'",{session_id}).rows.empty())throw Conflict("Session has an exclusive maintenance owner");
-    const auto existing=db.execute("SELECT session_id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision,prior_failure FROM session_inbox WHERE id=?",{id}).rows;
+    const auto revision=inbox_goal_revision(db,session_id);
+    const auto existing=db.execute("SELECT session_id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision,prior_failure,goal_revision FROM session_inbox WHERE id=?",{id}).rows;
     if(!existing.empty()){
         if(text(existing[0][0])!=session_id||text(existing[0][1])!=content||text(existing[0][5])!=files_json||text(existing[0][6])!=workspace_id||integer(existing[0][7])!=workspace_revision)throw Conflict("Queued session input identity was reused with different content");
         if(text(existing[0][2])=="cancelled")throw Conflict("Cancelled session input identity cannot be reused");
         SessionInboxItem item{id,session_id,content,text(existing[0][2]),{},integer(existing[0][3]),files_json,workspace_id,workspace_revision};if(!std::holds_alternative<std::nullptr_t>(existing[0][4]))item.run_id=text(existing[0][4]);
-        if(item.state=="queued"&&integer(existing[0][8]))item.hold_reason="previous_turn_failed";
+        describe_queue_binding(item,integer(existing[0][8])!=0,integer(existing[0][9]),revision);
         transaction.commit();return item;
     }
     // SQLite counts characters in TEXT, while the admission limit uses UTF-8 bytes.
     const auto pending=db.execute("SELECT count(*),coalesce(sum(length(CAST(content AS BLOB))+length(CAST(files_json AS BLOB))),0) FROM session_inbox WHERE session_id=? AND state='queued'",{session_id}).rows;
     if(integer(pending[0][0])>=32||integer(pending[0][1])+static_cast<std::int64_t>(content.size()+files_json.size())>4*1024*1024)throw RunBusy("Session input queue is full");
-    const auto created=now_ms();changed_one(db.execute("INSERT INTO session_inbox(id,session_id,content,state,created_ms,files_json,workspace_id,workspace_revision) VALUES(?,?,?,'queued',?,?,?,?)",{id,session_id,content,created,files_json,workspace_id,workspace_revision}));transaction.commit();return {id,session_id,content,"queued",{},created,files_json,workspace_id,workspace_revision};
+    const auto created=now_ms();changed_one(db.execute("INSERT INTO session_inbox(id,session_id,content,state,created_ms,files_json,workspace_id,workspace_revision,goal_revision) VALUES(?,?,?,'queued',?,?,?,?,?)",{id,session_id,content,created,files_json,workspace_id,workspace_revision,revision}));transaction.commit();return {id,session_id,content,"queued",{},created,files_json,workspace_id,workspace_revision};
+}
+std::vector<std::string> Repository::queued_session_ids(){
+    std::vector<std::string> result;
+    for(const auto& row:impl_->database.execute(
+        "SELECT DISTINCT session_id FROM session_inbox q WHERE state='queued' "
+        "AND NOT EXISTS(SELECT 1 FROM deleted_sessions d WHERE d.id=q.session_id) ORDER BY session_id").rows)
+        result.push_back(text(row[0]));
+    return result;
 }
 SessionInboxItem Repository::claimed_input(const std::string& session_id,const std::string& input_id) {
     bounded_identity(session_id,128);identifier(input_id);session(session_id);
@@ -3353,14 +3390,15 @@ SessionInboxItem Repository::claimed_input(const std::string& session_id,const s
 // prompts nor their attachments belong in a point receipt.
 std::vector<SessionInboxItem> Repository::inbox_receipt_context(const std::string& session_id,const std::string& input_id) {
     bounded_identity(session_id,128);identifier(input_id);session(session_id);
+    const auto revision=inbox_goal_revision(impl_->database,session_id);
     std::vector<SessionInboxItem> items;
     for(const auto& row:impl_->database.execute(
-        "SELECT id,state,created_ms,run_id,workspace_id,workspace_revision,prior_failure FROM session_inbox "
+        "SELECT id,state,created_ms,run_id,workspace_id,workspace_revision,prior_failure,goal_revision FROM session_inbox "
         "WHERE (session_id=? AND state='queued') OR (id=? AND session_id=?) ORDER BY rowid",
         {session_id,input_id,session_id}).rows){
         SessionInboxItem item{text(row[0]),session_id,{},text(row[1]),{},integer(row[2]),"[]",text(row[4]),integer(row[5])};
         if(!std::holds_alternative<std::nullptr_t>(row[3]))item.run_id=text(row[3]);
-        if(item.state=="queued"&&integer(row[6]))item.hold_reason="previous_turn_failed";
+        describe_queue_binding(item,integer(row[6])!=0,integer(row[7]),revision);
         items.push_back(std::move(item));
         if(items.back().id==input_id)return items;
     }
@@ -3372,14 +3410,15 @@ std::vector<SessionInboxItem> Repository::session_inbox(const std::string& sessi
         return {std::move(context.back())};
     }
     bounded_identity(session_id,128);session(session_id);std::vector<SessionInboxItem> items;
+    const auto revision=inbox_goal_revision(impl_->database,session_id);
     // Reserve room for every pending item (at most 32). A long conversation
     // otherwise hides its queue forever behind the first 128 claimed rows.
     for(const auto& row:impl_->database.execute(
-        "SELECT id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision,prior_failure FROM "
-        "(SELECT rowid AS ordinal,id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision,prior_failure "
+        "SELECT id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision,prior_failure,goal_revision FROM "
+        "(SELECT rowid AS ordinal,id,content,state,created_ms,run_id,files_json,workspace_id,workspace_revision,prior_failure,goal_revision "
         "FROM session_inbox WHERE session_id=? AND state!='cancelled' "
         "ORDER BY (state='queued') DESC,rowid DESC LIMIT 128) ORDER BY ordinal",{session_id}).rows){SessionInboxItem item{text(row[0]),session_id,text(row[1]),text(row[2]),{},integer(row[3]),text(row[5]),text(row[6]),integer(row[7])};if(!std::holds_alternative<std::nullptr_t>(row[4]))item.run_id=text(row[4]);
-        if(item.state=="queued"&&integer(row[8]))item.hold_reason="previous_turn_failed";
+        describe_queue_binding(item,integer(row[8])!=0,integer(row[9]),revision);
         items.push_back(std::move(item));
     }
     return items;

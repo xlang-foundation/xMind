@@ -1,5 +1,6 @@
 #include "agentflow/session_inbox.hpp"
 #include "agentflow/persistence_service.hpp"
+#include "agentflow/xlang_sqlite.hpp"
 #include "nlohmann/json.hpp"
 #include <atomic>
 #include <chrono>
@@ -349,6 +350,76 @@ int main(int argc,char** argv){
             inspect.cancel("bytes","wide0");
             check(inspect.enqueue("bytes",{"smaller",message}).state=="queued","Cancelled bytes still billed");
         }
-        std::cout<<"Stream interruption, failed queue isolation and restart, workspace change, membership change, same-root recovery, manual claim, legacy and long queue passed\n";
+        Cleanup revisions{path+".revisions"};
+        {
+            PersistenceService store(revisions.path,paths);
+            Owner owner(store,original,4,'a');
+            SessionInboxService inbox(store,&owner);
+            // Historical session names need not be valid queue identifiers.
+            // Reading every session's inbox on boot used to abort discovery here.
+            store.create_session("old session","History only").get();
+            store.create_session("goal","Goal changes").get();
+            store.create_session("stable","Other session").get();
+            inbox.enqueue("goal",{"before","Check files"});
+            store.revise_goal("goal",0,"Inspect the build",{"Show evidence"}).get();
+            check(inbox.receipt("goal","before").hold_reason=="goal_changed",
+                  "First explicit goal silently adopted an existing prompt");
+            inbox.cancel("goal","before");
+            inbox.enqueue("goal",{"old","Check files"});
+            check(inbox.receipt("goal","old").hold_reason.empty(),"Current revision unexpectedly held");
+            store.revise_goal("goal",1,"Inspect the build",{"Check different evidence"}).get();
+            check(inbox.enqueue("goal",{"old","Check files"}).hold_reason=="goal_changed",
+                  "Duplicate request ID rebound a stale prompt");
+            conflict([&]{store.start_prompt_run("bypass","goal",R"({"content":"Check files"})",
+                                                budget(original),{},"old",4).get();});
+            check(store.runs("goal").get().empty(),"Claim conflict admitted a run");
+            inbox.enqueue("goal",{"new","Check files"});
+            store.revise_goal("stable",0,"Read project",{"Return findings"}).get();
+            inbox.enqueue("stable",{"peer","Check files"});
+            check(store.queued_session_ids().get()==std::vector<std::string>{"goal","stable"},
+                  "Startup must select distinct pending sessions");
+        }
+        {
+            PersistenceService store(revisions.path,paths);
+            Owner owner(store,original,4,'b');
+            SessionInboxService inbox(store,&owner);
+            inbox.start();
+            until([&]{return inbox.receipt("stable","peer").state=="claimed";});
+            const auto held=inbox.list("goal");
+            check(held.size()==2&&held.front().hold_reason=="goal_changed"&&
+                  held.back().hold_reason=="earlier_prompt"&&owner.submissions==1,
+                  "Restart dispatched a stale goal or blocked independent work");
+            check(inbox.receipt("goal","old").hold_reason=="goal_changed"&&
+                  inbox.receipt("goal","new").hold_reason=="earlier_prompt","Inconsistent goal receipts");
+            inbox.cancel("goal","old");
+            until([&]{return inbox.receipt("goal","new").state=="claimed";});
+            inbox.close();
+            check(owner.submissions==2&&store.queued_session_ids().get().empty()&&
+                  store.runs("goal").get().size()==1,"Expected exactly one new-revision claim");
+            for(const auto& session:{"goal","stable"}){
+                const auto runs=store.runs(session).get();
+                store.transition(runs.at(0).id,RunState::queued,RunState::cancelled).get();
+            }
+            store.create_session("plain","No goal").get();
+            store.enqueue_session_input("legacy-goal","goal","Old prompt","[]",original,4).get();
+            store.enqueue_session_input("legacy-plain","plain","Old prompt","[]",original,4).get();
+        }
+        {
+            XlangSqlite old(revisions.path,paths);
+            old.execute("DROP INDEX session_inbox_pending");
+            old.execute("ALTER TABLE session_inbox DROP COLUMN goal_revision");
+            old.execute("PRAGMA user_version=37");
+        }
+        {
+            PersistenceService store(revisions.path,paths);
+            Owner owner(store,original,4,'c');
+            SessionInboxService inbox(store,&owner);
+            inbox.start();
+            until([&]{return inbox.receipt("plain","legacy-plain").state=="claimed";});
+            inbox.close();
+            check(owner.submissions==1&&store.session_inbox("goal","legacy-goal").get().front().hold_reason=="goal_changed"&&
+                  store.runs("goal").get().size()==1,"Legacy migration inferred an unrecorded goal");
+        }
+        std::cout<<"Stream interruption, failure and goal holds, startup discovery, workspace and membership changes, manual claim, migration and long queue passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

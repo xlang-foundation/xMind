@@ -266,6 +266,32 @@ authorized API caller.
 These explicit operations do not infer revisions from chat text. Automatic
 model proposals and review across ordinary turns are separate acceptance work.
 
+### Queued prompts and goal revisions
+
+Queue a prompt with `xmind --workspace DIR enqueue SESSION --stdin --json`.
+Supply a JSON object with a stable `request_id`, the observed `workspace_id`
+and `workspace_revision`, and the `prompt`. Read a receipt with
+`xmind --workspace DIR inbox SESSION REQUEST_ID --json`. Omit the request
+ID to see the queue. Use `cancel-input SESSION REQUEST_ID --json` to cancel a
+pending input. Check the returned state. An input that already has a run ID
+requires separate run cancellation. The [REST API](xmind-local.openapi.json)
+exposes the same inbox and uses `id` and `content` for the request ID and prompt.
+
+The server records the session's explicit goal revision when it accepts a
+prompt and checks the revision again in the transaction that creates a run.
+Revision zero means there was no explicit goal. A change to the objective or
+criteria holds the original prompt with `goal_changed`. Creating the first
+goal also changes the revision. The server does not infer whether the prompt
+still applies. Review the new goal and cancel the held input before submitting
+a revised prompt with a fresh request ID. Reusing the old ID preserves the
+original binding. An earlier failure still takes precedence.
+
+The server restores pending inputs by session when it starts. A held input
+blocks later inputs in that session only. Schema 38 treats older inputs as
+having no recorded goal, so they remain held if a goal exists. This does
+not grant a new budget or run an already claimed input a second time.
+Back up a store before upgrading. Older runtimes reject the newer schema.
+
 ## Crash recovery
 
 **The OS restarts the process. xMind restores the work.**

@@ -176,7 +176,7 @@ int main(int argc,char** argv) {
 #if defined(_WIN32)
          require(upgraded.credentials("local").size()==1,"v2 migration must preserve encrypted credential metadata");
 #endif
-         XlangSqlite inspect(legacy,roots);require(std::get<std::int64_t>(inspect.execute("PRAGMA user_version").rows[0][0])==37,"Operation schema migration must advance to current version");}
+         XlangSqlite inspect(legacy,roots);require(std::get<std::int64_t>(inspect.execute("PRAGMA user_version").rows[0][0])==38,"Operation schema migration must advance to current version");}
         {
             using Json=nlohmann::json;
             const auto path=(folder.path/"lost-process.sqlite").string();

@@ -87,11 +87,15 @@ struct SessionInboxService::Impl {
         const auto active=[](RunState state){return state==RunState::queued||state==RunState::running||state==RunState::paused;};
         const auto runs=persistence.runs(session).get();return std::any_of(runs.begin(),runs.end(),[&](const auto& run){return run.parent_id.empty()&&active(run.state);});
     }
-    void recover_queued_sessions(){
-        try{for(const auto& session:persistence.sessions().get()){
-            const auto items=persistence.session_inbox(session.id).get();
-            if(std::any_of(items.begin(),items.end(),[](const auto& item){return item.state=="queued";}))enqueue_session_for_dispatch(session.id);
-        }}catch(...){}
+    bool recover_queued_sessions(){
+        try{
+            // Recover only pending session IDs. A bad historical session or
+            // a large claimed prompt must not prevent recovery of other work.
+            const auto sessions=persistence.queued_session_ids().get();
+            std::lock_guard lock(queued_sessions_mutex);
+            for(const auto& id:sessions)queued_sessions.try_emplace(id);
+            return true;
+        }catch(const std::exception&){return false;}
     }
     void dispatch_queued_session(const std::string& session,std::uint64_t generation){
         // A transient lookup failure must not leave a due session spinning.
@@ -107,7 +111,7 @@ struct SessionInboxService::Impl {
             if(next==items.end()){
                 std::lock_guard lock(queued_sessions_mutex);const auto found=queued_sessions.find(session);if(found!=queued_sessions.end()&&found->second.generation==generation)queued_sessions.erase(found);return;
             }
-            if(next->hold_reason=="previous_turn_failed"){
+            if(!next->hold_reason.empty()){
                 // Only cancellation can release this head. Do not poll the
                 // provider, unlock credentials or submit a held prompt.
                 std::lock_guard lock(queued_sessions_mutex);
@@ -160,8 +164,13 @@ struct SessionInboxService::Impl {
     void start_queued_session_dispatcher(){
         if(!executor||queued_session_dispatcher.joinable())return;
         queued_session_dispatcher=std::jthread([this](std::stop_token stop){
-            recover_queued_sessions();
+            bool recovered=false;
+            auto retry=std::chrono::steady_clock::time_point{};
             while(!stop.stop_requested()){
+                if(!recovered&&std::chrono::steady_clock::now()>=retry){
+                    recovered=recover_queued_sessions();
+                    retry=std::chrono::steady_clock::now()+std::chrono::seconds(1);
+                }
                 std::vector<std::pair<std::string,std::uint64_t>> due;
                 {
                     std::unique_lock lock(queued_sessions_mutex);
