@@ -516,7 +516,16 @@ current cursor. It first verifies that the captured process has exited.
 It reconnects only to the existing protected store, checks the original
 credential and workspace identity, and verifies the new workspace authority.
 It retries the read once. This path never retries a submission, cancellation
-or tool decision. The CLI still reports an invalid event cursor explicitly.
+or tool decision.
+
+An active JSONL watch can also receive `cursor_unavailable` after a
+previously successful read. It reports the gap and requests the current
+run state and retained events from zero. It keeps the previous output
+sequence and the run, session and request IDs. A stale or conflicting
+snapshot cannot rewind output. When watching for input, check for an
+outstanding approval even if its event has fallen outside the retained
+history. An unconfirmed initial cursor still requires explicit review.
+See [JSONL terminal results](native-interactive-cli.md#terminal-results).
 
 ### Recovering a lost one-shot submission reply
 

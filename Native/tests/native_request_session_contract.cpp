@@ -6,18 +6,26 @@
 #include <iostream>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 using agentflow::LocalProfileConnection;
 using agentflow::NativeRequestChannel;
 using Json=nlohmann::json;
 static void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+static Json watch_page(int after,int sequence,bool done=false){
+    auto events=Json::array();
+    if(sequence)events.push_back({{"seq",sequence},{"run_id","snapshot"},{"kind",done?"run.completed":"run.running"},
+                                  {"payload",Json::object()}});
+    return {{"schema_version",1},{"run_id","snapshot"},{"session_id","session"},{"request_id","receipt"},
+        {"after",after},{"after_terminal",false},{"state",done?"completed":"running"},{"events",events}};
+}
 
 // Real SDK IPC with a synthetic native service. No database, model or user
 // backend is involved. Protocol 2 also preserves the legacy snapshot contract.
 struct Fixture {
     X::Value module;
     std::atomic<int> factories=0,requests=0,capabilities=0;
-    std::atomic<int> observations=0;
+    std::atomic<int> observations=0,snapshot_reads=0;
     std::string workspace;
     X::Value WebRequests(std::string){++factories;return module;}
     std::int64_t ReplyProtocol(){++capabilities;return 2;}
@@ -29,6 +37,15 @@ struct Fixture {
                 {"body",workspace},{"streaming",false}});
         if(request.at("target")=="/v1/runs/observed/event-page?after=19"&&++observations==1)
             throw std::runtime_error("Interrupted read");
+        if(request.at("target").get<std::string>().starts_with("/v1/runs/snapshot/")){
+            const int step=++snapshot_reads;
+            const std::string cursor=step==1?"19":step==2?"20":"0";
+            require(step<=3&&request.at("method")=="GET"&&request.at("target")=="/v1/runs/snapshot/event-page?after="+cursor,
+                    "Unexpected snapshot request");
+            const Json body=step==1?watch_page(19,20):step==2?Json{{"code","cursor_unavailable"}}:watch_page(0,29,true);
+            return agentflow::sdk_values::to_value(Host(),Json{{"status",step==2?409:200},{"headers",Json::object()},
+                {"body",body.dump()},{"streaming",false}});
+        }
         return agentflow::sdk_values::to_value(Host(),Json{{"status",200},{"headers",Json::object()},
             {"body",Json{{"requests",count},{"factories",factories.load()},{"method",request.at("method")},
                 {"target",request.at("target")},{"body",request.at("body")}}.dump()},{"streaming",false}});
@@ -65,6 +82,62 @@ static void managed_console(const std::string& endpoint,Fixture& fixture){
     bool refused=false;
     try{client.Get("/v1/health",{});}catch(...){refused=true;}
     require(refused&&fixture.requests==admitted+1,"Missing IPC endpoint did not fail closed");
+}
+static void watch_snapshots(const std::string& endpoint,Fixture& fixture){
+    auto owner=std::make_shared<LocalProfileConnection>(connection(endpoint));
+    owner->workspace.clear();
+    agentflow::ConsoleTransport client(owner->port,{},owner);
+    std::ostringstream out,errors;
+    const auto before=fixture.requests.load();
+    require(agentflow::watch_jsonl(client,{},out,errors,"snapshot",19)==0&&fixture.snapshot_reads==3&&
+            fixture.requests==before+3&&errors.str().find("cursor_unavailable")!=std::string::npos,
+            "Confirmed cursor did not recover over IPC");
+    std::istringstream lines(out.str());
+    std::string line;
+    for(const int seq:{20,29}){
+        require(bool(std::getline(lines,line)),"Missing resumed event");
+        const auto event=Json::parse(line);
+        require(event.at("seq")==seq&&event.at("run_id")=="snapshot"&&event.at("session_id")=="session"&&
+                event.at("request_id")=="receipt","Snapshot crossed identities or repeated output");
+    }
+    require(!std::getline(lines,line),"Extra output after terminal event");
+
+    // Exercise refusal and empty retained pages through the same watch loop.
+    // A bound request handler avoids changing the live SDK fixture per case.
+    struct Step {std::string route;int status;Json body;};
+    const auto verify=[&](const std::vector<Step>& steps,int expected,bool approval=false){
+        std::size_t used=0;
+        bool invalid=false;
+        auto bound=std::make_shared<LocalProfileConnection>(connection(endpoint));
+        bound->workspace.clear();
+        bound->bound_requests=[&](auto& request,auto& response){
+            if(used>=steps.size()||request.method!="GET"||request.target!="/v1/runs/snapshot/"+steps[used].route){
+                invalid=true;response.status=500;return;
+            }
+            const auto& step=steps[used++];
+            response.status=step.status;response.body=step.body.dump();
+        };
+        agentflow::ConsoleTransport reader(bound->port,{},bound);
+        std::ostringstream output,diagnostic;
+        const int result=agentflow::watch_jsonl(reader,{},output,diagnostic,"snapshot",19,{}, {},approval);
+        require(result==expected&&!invalid&&used==steps.size()&&output.str().empty(),"Unsafe watch recovery");
+    };
+    const Step first{"event-page?after=19",200,watch_page(19,0)};
+    const Step missing{"event-page?after=19",409,{{"code","cursor_unavailable"}}};
+    const std::string reset="event-page?after=0";
+    verify({missing},2);
+    verify({first,{"event-page?after=19",409,{{"code","scope_changed"}}}},2);
+    verify({first,missing,{reset,409,missing.body}},2);
+    verify({first,missing,{reset,403,{}}},3);
+    for(const auto key:{"run_id","session_id","request_id"}){
+        auto wrong=watch_page(0,29,true);
+        wrong[key]="foreign";
+        verify({first,missing,{reset,200,wrong}},5);
+    }
+    verify({first,missing,{reset,200,watch_page(0,19,true)}},5);
+    verify({first,missing,{reset,200,watch_page(0,0,true)}},5);
+    verify({first,{"operations",200,Json::array()},missing,{reset,200,watch_page(0,0)},
+            {"operations",200,Json::array({{{"id","op"},{"state","awaiting_approval"},{"run_id","snapshot"}}})}},4,true);
 }
 static void complete_ready_records(){
     namespace fs=std::filesystem;
@@ -175,6 +248,7 @@ int main(){
             }
             managed_console(endpoint,fixture);
             observer_reconnect(endpoint,fixture);
+            watch_snapshots(endpoint,fixture);
             fixture.module=X::Value{};
         }
         std::cout<<"persistent SDK session: reuse, concurrent calls, generation/credential/PID invalidation, no replay, move and direct dispatch passed\n";

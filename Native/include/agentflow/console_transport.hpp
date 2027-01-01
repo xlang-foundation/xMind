@@ -1,6 +1,8 @@
 #pragma once
 #include "httplib.h"
 #include <functional>
+#include <cstdint>
+#include <iosfwd>
 #include <memory>
 #include <string>
 #include <stdexcept>
@@ -50,4 +52,7 @@ private:
 #endif
     std::string workspace_id_,root_,authority_,prefix_;
 };
+int watch_jsonl(ConsoleTransport& client,const httplib::Headers& headers,std::ostream& output,std::ostream& errors,
+                const std::string& run,std::int64_t cursor,std::string session={},std::string request_id={},
+                bool stop_on_input=false,bool diagnostics=false,bool tool_receipts=false,bool search_coverage=false);
 }

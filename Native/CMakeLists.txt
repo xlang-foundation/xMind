@@ -424,7 +424,7 @@ target_link_libraries(xmind_server PRIVATE agentflow_http agentflow_instruction_
 if(WIN32)
   target_link_libraries(xmind_server PRIVATE agentflow_runtime agentflow_worker_runner agentflow_process_configuration agentflow_language_server_configuration agentflow_mcp_oauth_service agentflow_mcp_resource_catalog bcrypt)
 endif()
-add_library(agentflow_console_transport STATIC src/console_transport.cpp)
+add_library(agentflow_console_transport STATIC src/console_transport.cpp src/console_watch.cpp)
 target_include_directories(agentflow_console_transport PUBLIC include third_party/cpp-httplib PRIVATE third_party)
 target_link_libraries(agentflow_console_transport PUBLIC Threads::Threads PRIVATE agentflow_xlang3 agentflow_secrets)
 if(WIN32)

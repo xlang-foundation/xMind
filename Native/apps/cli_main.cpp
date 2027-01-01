@@ -898,120 +898,6 @@ std::string queued_input_id(){
     for(int i=0;i<16;++i){const auto byte=static_cast<unsigned char>(random());result.push_back(digits[byte>>4]);result.push_back(digits[byte&15]);}
     return result;
 }
-// Application observers issue only authenticated reads. stdout backpressure
-// blocks this observer, never the executing agent or another subscriber.
-int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& headers,
-                const std::string& run,std::int64_t cursor,std::string session={},std::string request_id={},
-                bool stop_on_input=false,bool diagnostics=false,bool tool_receipts=false,bool search_coverage=false){
-    namespace protocol=agentflow::watch_protocol;
-    using Json=nlohmann::json;
-    const bool submission=!request_id.empty();
-    auto page_headers=headers;
-    if(diagnostics){
-        page_headers.emplace("X-XMind-Watch-Diagnostics","1");
-        page_headers.emplace("X-XMind-Watch-Edit-Skips","1");
-        page_headers.emplace("X-XMind-Watch-Provider-Traffic","1");
-        page_headers.emplace("X-XMind-Watch-Work-Plans","1");
-        page_headers.emplace("X-XMind-Watch-Response-Times","1");
-        page_headers.emplace("X-XMind-Watch-Rejected-Times","1");
-        page_headers.emplace("X-XMind-Watch-Action-Failures","1");
-        page_headers.emplace("X-XMind-Watch-Legacy-Receipts","1");
-    }
-    if(search_coverage)page_headers.emplace("X-XMind-Watch-Search-Coverage","1");
-    if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
-    bool check_saved=stop_on_input&&cursor>0;
-    const auto fail=[&](int code,const char* reason){
-        std::cerr<<reason<<" (run "<<run<<", after "<<cursor<<")\n";
-        return code;
-    };
-    try{
-        for(;;){
-            const auto response=client.Observe("/v1/runs/"+run+"/event-page?after="+std::to_string(cursor),page_headers);
-            if(!response)return fail(5,"watch_transport_unavailable");
-            if(response->status==401||response->status==403)return fail(3,"watch_access_denied");
-            if(response->status==409)return fail(2,"cursor_unavailable");
-            if(response->status==404)return fail(1,"run_or_watch_unavailable");
-            if(response->status!=200)return fail(5,"watch_read_failed");
-            const Json page=Json::parse(response->body);
-            const auto owner=page.at("session_id").get<std::string>();
-            const auto observed=page.value("request_id",run);
-            if(!protocol::identity(observed)||(!request_id.empty()&&observed!=request_id))
-                return fail(5,"invalid_watch_request");
-            request_id=observed;
-            const auto state=page.at("state").get<std::string>();
-            const auto& events=page.at("events");
-            const bool finished=protocol::terminal(state);
-            if(page.at("schema_version")!=1||page.at("run_id")!=run||page.at("after")!=cursor||
-               !protocol::identity(owner)||(!session.empty()&&session!=owner)||
-               (!finished&&state!="queued"&&state!="running"&&state!="paused")||
-               !events.is_array()||events.size()>protocol::page_size||!page.at("after_terminal").is_boolean())
-                return fail(5,"invalid_watch_page");
-            session=owner;
-            if(page.at("after_terminal")==true){
-                if(!finished||!cursor)return fail(5,"invalid_terminal_cursor");
-                return state=="completed"?0:state=="cancelled"?130:1;
-            }
-            bool raced=false;
-            for(const auto& event:events){
-                const auto& seq=event.at("seq");
-                if(event.at("run_id")!=run||!seq.is_number_integer()||seq<=cursor||seq>protocol::max_cursor)
-                    return fail(5,"invalid_watch_event");
-                const auto kind=event.at("kind").get<std::string>();
-                const bool terminal=kind.starts_with("run.")&&protocol::terminal(kind.substr(4));
-                if(terminal&&!finished){raced=true;break;}
-                if(terminal&&kind!="run."+state)return fail(5,"inconsistent_terminal_state");
-                auto record=protocol::project_page(kind,event.at("payload"),diagnostics,tool_receipts,search_coverage);
-                record["schema_version"]=1;
-                record["request_id"]=request_id;
-                record["session_id"]=session;
-                record["run_id"]=run;
-                record["seq"]=seq;
-                record["observed_ms"]=std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::system_clock::now().time_since_epoch()).count();
-                std::cout<<record.dump()<<'\n'<<std::flush;
-                if(!std::cout)return fail(5,"watch_output_closed");
-                cursor=seq.get<std::int64_t>();
-                if(terminal)return state=="completed"?0:state=="cancelled"?130:1;
-                if((submission||stop_on_input)&&!finished&&kind=="operation.awaiting_approval"){
-                    const auto operation=record.at("payload").at("operation_id").get<std::string>();
-                    const auto current=client.Observe("/v1/operations/"+operation,headers);
-                    if(current&&(current->status==401||current->status==403))return fail(3,"watch_access_denied");
-                    if(!current||current->status!=200)return fail(5,"approval_check_unavailable");
-                    const auto status=Json::parse(current->body);
-                    if(status.at("id")!=operation||status.at("run_id")!=run)return fail(5,"invalid_approval_identity");
-                    if(status.at("state")=="awaiting_approval"){
-                        std::cerr<<"approval_required "<<operation<<". Resume with watch "<<run<<" --after "<<cursor<<" --jsonl\n";
-                        return 4;
-                    }
-                }
-            }
-            if(events.size()==protocol::page_size&&!raced)continue;
-            if(finished)return fail(5,"missing_terminal_event");
-            if((submission||stop_on_input)&&state=="paused")return fail(4,"input_required");
-            // The saved cursor can already include the proposal. Check once
-            // after draining replay, without repeating a decision or emitting
-            // private operation arguments. New proposals arrive via events.
-            if(check_saved){
-                check_saved=false;
-                const auto response_ops=client.Observe("/v1/runs/"+run+"/operations",headers);
-                if(!response_ops)return fail(5,"approval_check_unavailable");
-                if(response_ops->status==401||response_ops->status==403)return fail(3,"watch_access_denied");
-                if(response_ops->status!=200)return fail(5,"approval_check_unavailable");
-                const auto operations=Json::parse(response_ops->body);
-                if(!operations.is_array())return fail(5,"invalid_operations");
-                for(const auto& operation:operations){
-                    if(operation.at("run_id")!=run||!protocol::identity(operation.at("id").get<std::string>())||
-                       !operation.at("state").is_string())return fail(5,"invalid_approval_identity");
-                    if(operation.at("state")=="awaiting_approval")return fail(4,"approval_required");
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        }
-    }catch(const std::exception&){
-        // Parsing errors may include snippets of a private backend response.
-        return fail(5,"invalid_watch_response");
-    }
-}
 // Both the terminal and one-shot client submit explicit goal commands. Never
 // classify free-form chat or silently turn an invalid command into a prompt.
 nlohmann::json goal_input(const std::string& action,const std::string& source){
@@ -1411,7 +1297,7 @@ int application_exec(agentflow::ConsoleTransport& client,const httplib::Headers&
            !agentflow::watch_protocol::identity(id)||!agentflow::watch_protocol::identity(session)||
            (value.contains("session_id")&&value.at("session_id")!=session))
             return fail(7,"invalid_admission_receipt");
-        return watch_jsonl(client,headers,id,0,session,request_id,false,diagnostics,tool_receipts,search_coverage);
+        return agentflow::watch_jsonl(client,headers,std::cout,std::cerr,id,0,session,request_id,false,diagnostics,tool_receipts,search_coverage);
     }catch(const agentflow::ConsoleScopeDenied&){return fail(3,"workspace_denied");}
     catch(const std::exception&){
         return attempted?fail(7,"admission_unconfirmed_retry_same_request"):fail(5,"workspace_unavailable");
@@ -3194,7 +3080,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(!sessions.is_array()||sessions.empty())throw std::runtime_error("No session to continue in this workspace");
             path=id(sessions.back().at("id").get<std::string>());
         }
-        if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input,diagnostics,tool_receipts,search_coverage);
+        if(stream_json)return agentflow::watch_jsonl(client,headers,std::cout,std::cerr,path,watch_cursor,{},{},stop_on_input,diagnostics,tool_receipts,search_coverage);
         if(command=="cancel" && json_flag){
             // Pin all reads and the single mutation to the caller's literal ID.
             // HTTP 202 only acknowledges dispatch. A status read is authoritative.

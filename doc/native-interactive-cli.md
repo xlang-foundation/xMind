@@ -2187,8 +2187,18 @@ does not certify files or tests. A cursor already on the terminal event produces
 no duplicate lines. Exit 0 indicates completion, 130 cancellation and 1 failed
 work or an unknown run. Check stderr and the terminal event to distinguish those
 outcomes. Exit 2 indicates invalid arguments or an unavailable cursor. Exit 3
-means access denied. Exit 5 indicates observation failure. If a cursor expires,
-inspect the saved run before intentionally replaying from zero.
+means access denied. Exit 5 indicates observation failure.
+
+If the server rejects the initial `--after` value, inspect the saved run
+before intentionally reading from zero. The CLI cannot establish whether
+that value ever belonged to this run. If a cursor confirmed during this
+JSONL watch becomes unavailable, the CLI reports `cursor_unavailable` on
+stderr and reads a fresh snapshot of the run and its retained events.
+The gap means earlier events may be missing. Consumers that need a complete
+audit trail should reconcile the run separately. The CLI checks the run,
+session and request IDs again and emits only newer sequence numbers.
+An older or repeated event causes an observation failure. A conflict on
+the fresh snapshot returns exit 2. No part of this recovery submits work.
 
 The older positional watch command retains its diagnostic output. Use the
 explicit JSONL flag for embedding. The extended terminal summary and graph
