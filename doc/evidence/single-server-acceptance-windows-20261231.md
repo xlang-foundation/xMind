@@ -1,5 +1,39 @@
 # Windows service shutdown and single-server acceptance
 
+## Service status in the tray and terminal, 2027-01-01
+
+At `37461f7b` the desktop service check retains the last Windows status
+from the same observation that verified the owner. A Windows service that
+exited with an error and one that stopped cleanly previously looked the
+same in the CLI. The companion displayed “Reconnecting” in both cases.
+
+The service contract injected start pending, stop pending, a clean stop,
+a failed stop, a failure during discovery, a change of PID during discovery
+and a recovered owner. It checked the diagnostic states and tray titles.
+Only the recovered owner supplied a usable port. A failed status remains
+visible even when a recovery observer can still wait. No result asserts
+that Windows will restart the service.
+
+The service and tray contracts passed in 0.11 seconds. All 96 native CTest
+registrations then passed in 166.60 seconds. All 7,742 validation paths and
+hashes matched before and after. Inventory SHA-256 was
+`14f2aee211b252bf98e8803fad2141e77db2ee7b5593d022fe3ec2d7005be526`.
+The 101 Node-dependent registrations remained excluded by request.
+Packaged xlang3 separately passed 18 workspace and seven storage checks.
+
+The x64 Release executable SHA-256 was
+`67ddfca86ea9bceac1e1a84726d2e04770b0c8b093397737a998fe78abbcd083`.
+The package matched all 1,730 manifest entries, 31 SDK files and ten icon
+sizes. The packaged `server-status` observed the existing portable owner
+through `lrpc:17642`. Its PID, generation and Web UI port matched the
+earlier ready observation. The Shell reported one icon belonging to that
+PID. The duplicate tray test retained the existing window.
+
+The desktop remained on its earlier running image. No Windows service was
+installed. Service status transitions were tested with injected inputs.
+The live check did not exercise a service failure or render the companion
+under a separate login.
+
 ## Service lifecycle
 
 The x64 Release build at `bb1c2f7d` separates the Service Control Manager
