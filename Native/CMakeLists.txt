@@ -157,9 +157,6 @@ add_library(agentflow_json_schema STATIC src/json_schema.cpp)
 target_include_directories(agentflow_json_schema PUBLIC include PRIVATE third_party/jsoncons/include)
 target_link_libraries(agentflow_json_schema PRIVATE agentflow_mcp_wire)
 target_link_libraries(agentflow_core PRIVATE agentflow_json_schema)
-add_executable(xmind_schema_worker apps/schema_worker_main.cpp)
-target_include_directories(xmind_schema_worker PRIVATE third_party)
-target_link_libraries(xmind_schema_worker PRIVATE agentflow_json_schema)
 add_library(agentflow_permission_grants STATIC src/agent_permission_grants.cpp)
 target_include_directories(agentflow_permission_grants PUBLIC include PRIVATE third_party)
 target_link_libraries(agentflow_permission_grants PUBLIC agentflow_core)
@@ -259,10 +256,6 @@ if(WIN32)
   add_library(agentflow_mcp_oauth_service STATIC src/mcp_oauth_service.cpp src/mcp_oauth_renewal.cpp)
   target_include_directories(agentflow_mcp_oauth_service PUBLIC include)
   target_link_libraries(agentflow_mcp_oauth_service PUBLIC agentflow_mcp_client_factory)
-  add_executable(xmind_admin apps/admin_main.cpp)
-  target_include_directories(xmind_admin PRIVATE third_party)
-  target_link_libraries(xmind_admin PRIVATE agentflow_mcp_configuration agentflow_mcp_client_factory agentflow_mcp_effects agentflow_process_configuration agentflow_instruction_configuration agentflow_graph agentflow_owner_process agentflow_backend_owner_control agentflow_runtime agentflow_xlang_python)
-  target_link_libraries(xmind_admin PRIVATE agentflow_legacy_owner_process)
 add_library(agentflow_agent STATIC src/agent_worker_journal_host.cpp src/agent_worker_model_host.cpp src/agent_backend_runtime.cpp src/agent_tool_host_factory.cpp src/agent_backend_catalog.cpp src/agent_model_gateway.cpp src/agent_file_tool_host.cpp src/agent_remote_tool_host.cpp src/agent_process_tool_host.cpp src/agent_read_tool_host.cpp src/agent_guidance_tool_host.cpp src/agent_callable_tool_host.cpp src/agent_runner.cpp src/agent_service.cpp src/root_execution_budget.cpp src/delegation_executor.cpp src/agent_authority.cpp src/native_child_executor.cpp src/dynamic_plan_executor.cpp src/context_manager.cpp src/context_model_policy.cpp src/a2a_tool_registry.cpp)
   add_library(agentflow_worker_model_rpc STATIC src/agent_worker_model_rpc.cpp)
   target_sources(agentflow_worker_model_rpc PRIVATE src/agent_worker_model_gateway.cpp)
@@ -406,9 +399,6 @@ if(WIN32)
   target_link_libraries(agentflow_schema_worker PRIVATE agentflow_ipc_api bcrypt)
   target_link_libraries(agentflow_ipc_api PRIVATE agentflow_json_schema agentflow_connection_profiles agentflow_connection_binding)
   target_link_libraries(agentflow_ipc_api PRIVATE agentflow_remote_connection_client)
-  target_link_libraries(xmind_schema_worker PRIVATE agentflow_ipc_api)
-  add_custom_command(TARGET xmind_schema_worker POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:xmind_schema_worker>")
   target_link_libraries(agentflow_http PRIVATE agentflow_backend_owner_control agentflow_mcp_configuration)
   target_link_libraries(agentflow_http PRIVATE agentflow_vcs agentflow_graph_execution)
   target_link_libraries(agentflow_http PRIVATE ws2_32 crypt32 bcrypt)
@@ -418,30 +408,16 @@ if(WIN32)
   target_link_libraries(agentflow_http PRIVATE agentflow_view_sessions)
   target_link_libraries(agentflow_http PRIVATE agentflow_mcp_oauth_service)
 endif()
-add_executable(xmind_server apps/server_main.cpp)
-target_include_directories(xmind_server PRIVATE third_party)
-target_link_libraries(xmind_server PRIVATE agentflow_http agentflow_instruction_configuration)
-if(WIN32)
-  target_link_libraries(xmind_server PRIVATE agentflow_runtime agentflow_worker_runner agentflow_process_configuration agentflow_language_server_configuration agentflow_mcp_oauth_service agentflow_mcp_resource_catalog bcrypt)
-endif()
 add_library(agentflow_console_transport STATIC src/console_transport.cpp src/console_watch.cpp)
 target_include_directories(agentflow_console_transport PUBLIC include third_party/cpp-httplib PRIVATE third_party)
 target_link_libraries(agentflow_console_transport PUBLIC Threads::Threads PRIVATE agentflow_xlang3 agentflow_secrets)
 if(WIN32)
   target_link_libraries(agentflow_console_transport PRIVATE agentflow_workspace ws2_32 crypt32)
 endif()
-add_executable(xmind_cli apps/cli_main.cpp src/context_digest.cpp)
-target_include_directories(xmind_cli PRIVATE third_party/cpp-httplib third_party)
-target_link_libraries(xmind_cli PRIVATE agentflow_console_transport agentflow_secrets Threads::Threads)
-if(WIN32)
-  target_link_libraries(xmind_cli PRIVATE agentflow_provider_transport ws2_32 crypt32 bcrypt shell32)
-  add_custom_command(TARGET xmind_server POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:xmind_server>")
-endif()
-add_executable(xmind_persistence_demo demos/persistence_demo.cpp)
+add_executable(agentflow_persistence_example EXCLUDE_FROM_ALL demos/persistence_demo.cpp)
 
-# Primary product executable. Separate handlers remain for internal contracts;
-# the production distribution contains only xmind and xlang3 dependencies.
+# All product modes, including internal workers, share the same entry point.
+
 if(WIN32)
   add_library(agentflow_local_profile STATIC src/local_profile.cpp src/workspace_registry.cpp src/workspace_command.cpp)
   target_include_directories(agentflow_local_profile PUBLIC include PRIVATE third_party third_party/cpp-httplib)
@@ -451,6 +427,27 @@ if(WIN32)
 endif()
 add_executable(xmind apps/xmind_main.cpp apps/server_main.cpp apps/cli_main.cpp apps/schema_worker_main.cpp)
 target_compile_definitions(xmind PRIVATE XMIND_UNIFIED_EXECUTABLE)
+if(WIN32)
+  # Select the compiler target rather than the host CPU when cross-compiling.
+  set(xmind_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+  if(NOT xmind_arch)
+    set(xmind_arch "${CMAKE_SYSTEM_PROCESSOR}")
+  endif()
+  string(TOLOWER "${xmind_arch}" xmind_arch)
+  if(xmind_arch MATCHES "^(amd64|x86_64)$")
+    set(xmind_arch x64)
+  elseif(xmind_arch STREQUAL "aarch64")
+    set(xmind_arch arm64)
+  endif()
+  if(NOT xmind_arch MATCHES "^[a-z0-9_]+$" OR (NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE))
+    message(FATAL_ERROR "xMind requires a target architecture and a build configuration")
+  endif()
+  set(XMIND_OUTPUT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../out/build" CACHE PATH "Parent directory for Windows application builds")
+  cmake_path(NORMAL_PATH XMIND_OUTPUT_ROOT)
+  set_target_properties(xmind PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${XMIND_OUTPUT_ROOT}/${xmind_arch}-$<CONFIG>/bin")
+  # Test hosts are separate from the distributable and use its actual image.
+  target_compile_definitions(agentflow_schema_worker PRIVATE XMIND_TEST_APP_DIR="$<TARGET_FILE_DIR:xmind>")
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # The installed bin/xmind must find its SDK after moving the package.
   set_property(TARGET xmind APPEND PROPERTY INSTALL_RPATH "$ORIGIN/../lib")
@@ -466,10 +463,9 @@ if(TARGET xmind_desktop_mcp)
   target_compile_definitions(xmind PRIVATE XMIND_DESKTOP_PEER)
 endif()
 if(MSVC)
-  # Both console entry points contain UTF-8 review text. Never compile those
+  # The console entry point contains UTF-8 review text. Never compile those
   # literals using the developer machine's active ANSI code page.
   target_compile_options(xmind PRIVATE /utf-8)
-  target_compile_options(xmind_cli PRIVATE /utf-8)
 endif()
 target_include_directories(xmind PRIVATE include third_party/cpp-httplib third_party "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(NOT WIN32)
@@ -509,7 +505,6 @@ if(WIN32)
   target_link_libraries(xmind PRIVATE agentflow_windows_tray)
   target_link_libraries(xmind PRIVATE agentflow_worker_runner agentflow_ipc_api)
   target_link_libraries(xmind PRIVATE agentflow_local_profile agentflow_runtime agentflow_process_configuration agentflow_language_server_configuration agentflow_mcp_configuration agentflow_mcp_client_factory agentflow_mcp_effects agentflow_mcp_resource_catalog agentflow_graph agentflow_owner_process agentflow_backend_owner_control agentflow_legacy_owner_process agentflow_xlang_python agentflow_xlang_worker bcrypt ws2_32 crypt32 shell32 ole32)
-  target_link_libraries(xmind_server PRIVATE agentflow_local_profile agentflow_ipc_api)
   # Stage dependencies even on an incremental build that skips linking xmind.
   # Only take redistributable binaries from the selected toolchain.
   function(xmind_stage_windows_runtime)
@@ -535,10 +530,10 @@ if(WIN32)
   endfunction()
   xmind_stage_windows_runtime()
 endif()
-target_link_libraries(xmind_persistence_demo PRIVATE agentflow_core)
+target_link_libraries(agentflow_persistence_example PRIVATE agentflow_core)
 if(WIN32)
-  add_custom_command(TARGET xmind_persistence_demo POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:xmind_persistence_demo>")
+  add_custom_command(TARGET agentflow_persistence_example POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_persistence_example>")
 endif()
 if(BUILD_TESTING)
   if(WIN32)
@@ -961,7 +956,7 @@ if(BUILD_TESTING)
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_context_control_contract PROPERTIES TIMEOUT 120)
     add_test(NAME native_context_cli_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/context_cli_contract.mjs" "$<TARGET_FILE:xmind_cli>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/context_cli_contract.mjs" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_context_cli_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_context_engine_contract tests/context_engine_contract.cpp)
     target_include_directories(agentflow_context_engine_contract PRIVATE third_party)
@@ -1025,7 +1020,7 @@ if(BUILD_TESTING)
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_child_executor_contract PROPERTIES TIMEOUT 30)
     add_executable(agentflow_dynamic_plan_engine_contract tests/dynamic_plan_engine_contract.cpp)
-    add_dependencies(agentflow_dynamic_plan_engine_contract xmind_cli xmind)
+    add_dependencies(agentflow_dynamic_plan_engine_contract xmind)
     target_include_directories(agentflow_dynamic_plan_engine_contract PRIVATE third_party)
     target_include_directories(agentflow_dynamic_plan_engine_contract PRIVATE third_party/cpp-httplib)
     target_link_libraries(agentflow_dynamic_plan_engine_contract PRIVATE agentflow_agent agentflow_http)
@@ -1037,7 +1032,7 @@ if(BUILD_TESTING)
     if(AGENTFLOW_NODE_EXECUTABLE)
       add_test(NAME native_dynamic_plan_engine_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/dynamic_plan_engine_peer.mjs" "$<TARGET_FILE:agentflow_dynamic_plan_engine_contract>"
-        "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind>")
+        "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>")
       set_tests_properties(native_dynamic_plan_engine_contract PROPERTIES TIMEOUT 120)
     endif()
     add_executable(agentflow_dynamic_plan_mcp_contract tests/dynamic_plan_mcp_contract.cpp)
@@ -1090,31 +1085,31 @@ if(BUILD_TESTING)
   endif()
   if(WIN32 AND AGENTFLOW_NODE_EXECUTABLE)
     add_test(NAME native_a2a_task_control_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/a2a_task_control_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_a2a_task_control_http_contract PROPERTIES TIMEOUT 45)
     add_test(NAME native_a2a_message_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/a2a_message_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_a2a_message_http_contract PROPERTIES TIMEOUT 60)
     add_test(NAME native_a2a_stream_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/a2a_stream_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_a2a_stream_http_contract PROPERTIES TIMEOUT 60)
     add_test(NAME native_a2a_v1_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/a2a_v1_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_a2a_v1_http_contract PROPERTIES TIMEOUT 60)
     add_test(NAME native_responses_agent_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/responses_agent_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_responses_agent_http_contract PROPERTIES TIMEOUT 60)
     add_test(NAME native_graph_service_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_service_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>")
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_graph_service_http_contract PROPERTIES TIMEOUT 90)
     add_test(NAME native_provider_cli_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/provider_cli_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_provider_cli_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_provider_setup_contract tests/provider_setup_contract.cpp)
     target_include_directories(agentflow_provider_setup_contract PRIVATE third_party third_party/cpp-httplib)
     target_link_libraries(agentflow_provider_setup_contract PRIVATE agentflow_runtime agentflow_http)
     add_test(NAME native_provider_setup_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/provider_setup_peer.mjs"
-      "$<TARGET_FILE:agentflow_provider_setup_contract>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind_cli>")
+      "$<TARGET_FILE:agentflow_provider_setup_contract>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_provider_setup_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_graph_mcp_contract tests/graph_mcp_contract.cpp)
     target_include_directories(agentflow_graph_mcp_contract PRIVATE third_party)
@@ -1128,11 +1123,11 @@ if(BUILD_TESTING)
       "$<TARGET_FILE:agentflow_graph_mcp_contract>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_graph_mcp_contract PROPERTIES TIMEOUT 90)
     add_test(NAME native_graph_mcp_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_mcp_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_graph_mcp_http_contract PROPERTIES TIMEOUT 60)
     add_test(NAME native_graph_mcp_http_subscription_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_mcp_http_subscription_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_graph_mcp_http_subscription_contract PROPERTIES TIMEOUT 60)
     add_executable(agentflow_native_delegation_contract tests/native_delegation_contract.cpp)
@@ -1147,7 +1142,7 @@ if(BUILD_TESTING)
       "$<TARGET_FILE:agentflow_native_delegation_contract>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_delegation_contract PROPERTIES TIMEOUT 120)
     add_test(NAME native_delegation_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/delegation_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_delegation_http_contract PROPERTIES TIMEOUT 90)
     add_executable(agentflow_graph_checkpoint_contract tests/graph_checkpoint_contract.cpp)
     target_include_directories(agentflow_graph_checkpoint_contract PRIVATE third_party)
@@ -1169,7 +1164,7 @@ if(BUILD_TESTING)
     endif()
     add_dependencies(agentflow_graph_contract xmind)
     add_test(NAME native_graph_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/graph_contract_peer.mjs"
-      "$<TARGET_FILE:agentflow_graph_contract>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind_server>")
+      "$<TARGET_FILE:agentflow_graph_contract>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_graph_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_instruction_configuration_contract tests/instruction_configuration_contract.cpp)
     target_include_directories(agentflow_instruction_configuration_contract PRIVATE third_party)
@@ -1185,7 +1180,7 @@ if(BUILD_TESTING)
     target_link_libraries(agentflow_process_configuration_contract PRIVATE agentflow_process_configuration)
     add_custom_command(TARGET agentflow_process_configuration_contract POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_process_configuration_contract>")
-    add_test(NAME native_process_configuration_contract COMMAND agentflow_process_configuration_contract "$<TARGET_FILE:xmind_schema_worker>"
+    add_test(NAME native_process_configuration_contract COMMAND agentflow_process_configuration_contract "$<TARGET_FILE:xmind>"
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_process_configuration_contract PROPERTIES TIMEOUT 30)
     add_executable(agentflow_msvc_helper_contract tests/msvc_helper_contract.cpp)
@@ -1212,11 +1207,11 @@ if(BUILD_TESTING)
     set_tests_properties(native_process_executor_contract PROPERTIES TIMEOUT 60)
     add_executable(agentflow_conpty_cli_harness tests/conpty_cli_harness.cpp)
     add_test(NAME native_agent_process_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_process_http_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:agentflow_conpty_cli_harness>")
     set_tests_properties(native_agent_process_http_contract PROPERTIES TIMEOUT 90)
     add_test(NAME native_xlang3_default_process_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xlang3_default_process_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_xlang3_default_process_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_process_contract tests/process_contract.cpp)
     target_include_directories(agentflow_process_contract PRIVATE third_party)
@@ -1369,7 +1364,7 @@ if(BUILD_TESTING)
     target_link_libraries(agentflow_language_server_configuration_contract PRIVATE agentflow_language_server_configuration)
     add_custom_command(TARGET agentflow_language_server_configuration_contract POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_language_server_configuration_contract>")
-    add_test(NAME native_language_server_configuration_contract COMMAND agentflow_language_server_configuration_contract "$<TARGET_FILE:xmind_schema_worker>"
+    add_test(NAME native_language_server_configuration_contract COMMAND agentflow_language_server_configuration_contract "$<TARGET_FILE:xmind>"
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_language_server_configuration_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_mcp_effect_contract tests/mcp_effect_contract.cpp)
@@ -1565,7 +1560,7 @@ if(BUILD_TESTING)
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_skill_state_contract PROPERTIES TIMEOUT 30)
     add_test(NAME native_skill_catalogue_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/skill_catalogue_contract.mjs"
-      "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_skill_catalogue_contract PROPERTIES TIMEOUT 90)
     add_executable(agentflow_create_executor_contract tests/create_executor_contract.cpp)
     target_include_directories(agentflow_create_executor_contract PRIVATE third_party)
@@ -1669,8 +1664,8 @@ if(BUILD_TESTING)
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_approved_edit_http_fixture>")
     if(AGENTFLOW_NODE_EXECUTABLE)
       add_test(NAME native_approved_edit_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/approved_edit_http_peer.mjs" "$<TARGET_FILE:agentflow_approved_edit_http_fixture>" "$<TARGET_FILE:xmind_cli>"
-        "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind>")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/approved_edit_http_peer.mjs" "$<TARGET_FILE:agentflow_approved_edit_http_fixture>" "$<TARGET_FILE:xmind>"
+        "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>")
       set_tests_properties(native_approved_edit_http_contract PROPERTIES TIMEOUT 45)
     endif()
     target_include_directories(agentflow_workspace_tools_contract PRIVATE third_party)
@@ -1767,23 +1762,23 @@ if(BUILD_TESTING)
   if(AGENTFLOW_NODE_EXECUTABLE)
     if(WIN32)
       add_test(NAME native_agent_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_http_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_http_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
         "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
       set_tests_properties(native_agent_http_contract PROPERTIES TIMEOUT 90)
       add_test(NAME native_agent_edit_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_edit_http_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_edit_http_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
         "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
       set_tests_properties(native_agent_edit_http_contract PROPERTIES TIMEOUT 60)
       add_test(NAME native_agent_patch_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_patch_http_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_patch_http_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
         "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
       set_tests_properties(native_agent_patch_http_contract PROPERTIES TIMEOUT 90)
       add_test(NAME native_agent_mcp_http_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_mcp_http_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_mcp_http_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
         "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
       set_tests_properties(native_agent_mcp_http_contract PROPERTIES TIMEOUT 90)
       add_test(NAME native_agent_mcp_http_subscription_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_mcp_http_subscription_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_mcp_http_subscription_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
         "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
       set_tests_properties(native_agent_mcp_http_subscription_contract PROPERTIES TIMEOUT 90)
       if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/sdk/node_modules/@modelcontextprotocol/server/package.json" OR
@@ -1792,26 +1787,26 @@ if(BUILD_TESTING)
       endif()
       foreach(mcp_sdk_era modern legacy)
         add_test(NAME native_mcp_sdk_${mcp_sdk_era}_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-          "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_mcp_http_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>" "$<TARGET_FILE:xmind_admin>"
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/agent_mcp_http_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
           "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "${mcp_sdk_era}")
         set_tests_properties(native_mcp_sdk_${mcp_sdk_era}_contract PROPERTIES TIMEOUT 90)
       endforeach()
     endif()
     add_test(NAME native_cli_output_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_output_contract.mjs" "$<TARGET_FILE:xmind_cli>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_output_contract.mjs" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_cli_output_contract PROPERTIES TIMEOUT 30)
     add_test(NAME native_http_cli_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/http_cli_contract.mjs" "$<TARGET_FILE:xmind_server>" "$<TARGET_FILE:xmind_cli>"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/http_cli_contract.mjs" "$<TARGET_FILE:xmind>" "$<TARGET_FILE:xmind>"
       "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
     set_tests_properties(native_http_cli_contract PROPERTIES TIMEOUT 90)
     add_test(NAME native_cli_vcs_status_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_vcs_status_contract.mjs" "$<TARGET_FILE:xmind_cli>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_vcs_status_contract.mjs" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_cli_vcs_status_contract PROPERTIES TIMEOUT 20)
     add_test(NAME native_cli_vcs_metadata_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_vcs_metadata_contract.mjs" "$<TARGET_FILE:xmind_cli>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_vcs_metadata_contract.mjs" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_cli_vcs_metadata_contract PROPERTIES TIMEOUT 20)
     add_test(NAME native_cli_vcs_diff_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_vcs_diff_contract.mjs" "$<TARGET_FILE:xmind_cli>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_vcs_diff_contract.mjs" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_cli_vcs_diff_contract PROPERTIES TIMEOUT 20)
     if(WIN32)
       add_test(NAME native_unified_program_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
@@ -2021,12 +2016,12 @@ if(BUILD_TESTING)
     add_executable(agentflow_provider_profile_runtime_contract tests/provider_profile_runtime_contract.cpp)
     target_include_directories(agentflow_provider_profile_runtime_contract PRIVATE third_party third_party/cpp-httplib)
     target_link_libraries(agentflow_provider_profile_runtime_contract PRIVATE agentflow_runtime agentflow_http agentflow_ipc_api)
-    add_dependencies(agentflow_provider_profile_runtime_contract xmind_server xmind)
+    add_dependencies(agentflow_provider_profile_runtime_contract xmind)
     add_custom_command(TARGET agentflow_provider_profile_runtime_contract POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_provider_profile_runtime_contract>")
     add_test(NAME native_provider_profile_runtime_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/provider_profile_runtime_peer.mjs" "$<TARGET_FILE:agentflow_provider_profile_runtime_contract>"
-      "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}")
+      "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_provider_profile_runtime_contract PROPERTIES TIMEOUT 45)
     add_executable(agentflow_provider_profile_cli_contract tests/provider_profile_cli_contract.cpp)
     target_include_directories(agentflow_provider_profile_cli_contract PRIVATE third_party third_party/cpp-httplib)
@@ -2038,7 +2033,7 @@ if(BUILD_TESTING)
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_provider_profile_cli_contract>")
     add_test(NAME native_provider_profile_cli_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/provider_profile_cli_peer.mjs" "$<TARGET_FILE:agentflow_provider_profile_cli_contract>"
-      "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind_cli>")
+      "${AGENTFLOW_XLANG3_RUNTIME_DIR}/modules" "${AGENTFLOW_PYTHON_LIB_SOURCE}" "$<TARGET_FILE:xmind>")
     set_tests_properties(native_provider_profile_cli_contract PROPERTIES TIMEOUT 60)
     add_executable(agentflow_gemini_catalogue_contract tests/gemini_catalogue_contract.cpp)
     target_include_directories(agentflow_gemini_catalogue_contract PRIVATE third_party)
@@ -2070,14 +2065,22 @@ if(BUILD_TESTING)
   endif()
 endif()
 
-# The common SDK root links backend libraries, including the parent schema adapter.
-# Keep the helper prerequisite on consumers, not on that static library cycle.
-if(WIN32)
+# A test that exercises a worker must be able to launch the real application.
+# Keep build-only test executables outside the release package.
+if(WIN32 AND BUILD_TESTING)
   get_property(schema_consumers DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
   foreach(schema_consumer IN LISTS schema_consumers)
     get_target_property(schema_consumer_type ${schema_consumer} TYPE)
-    if(schema_consumer_type STREQUAL "EXECUTABLE" AND NOT schema_consumer STREQUAL "xmind_schema_worker")
-      add_dependencies(${schema_consumer} xmind_schema_worker)
+    if(schema_consumer_type STREQUAL "EXECUTABLE" AND NOT schema_consumer STREQUAL "xmind" AND NOT schema_consumer STREQUAL "xmind_desktop_mcp")
+      add_dependencies(${schema_consumer} xmind)
+      if(schema_consumer MATCHES "^(agentflow_agent_worker_(graph_remote|ledger|model_rpc)_contract|xmind_windows_tray_contract)$")
+        target_compile_definitions(${schema_consumer} PRIVATE XMIND_TEST_APP="$<TARGET_FILE:xmind>")
+      endif()
     endif()
   endforeach()
 endif()
+  foreach(legacy IN ITEMS xmind_server xmind_cli xmind_admin xmind_schema_worker)
+    if(TARGET ${legacy})
+      message(FATAL_ERROR "Use an xmind subcommand instead of a separate ${legacy} executable")
+    endif()
+  endforeach()

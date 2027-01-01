@@ -18,7 +18,7 @@ for(let i=2;i<process.argv.length;i+=2){
   values.set(key,process.argv[i+1]);
 }
 const source=resolve(values.get('--runtime')||join(root,'extensions','vscode','native-runtime'));
-const server=resolve(values.get('--built-server')||join(root,'build','native','contract-bin','Release','xmind.exe'));
+const server=resolve(values.get('--built-server')||join(root,'out','build','x64-Release','bin','xmind.exe'));
 const sdkRuntime=values.has('--xlang-runtime')?resolve(values.get('--xlang-runtime')):undefined;
 const output=resolve(values.get('--out')||join(root,'.agentflow','local-browser-runtime'));
 const privateRoot=resolve(root,'.agentflow');

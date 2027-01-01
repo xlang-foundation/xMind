@@ -16,7 +16,7 @@ const token = randomBytes(32).toString('hex');
 const env = {...process.env, XMIND_AUTH_TOKEN: token};
 let processHandle, port;
 async function start() {
-  processHandle = spawn(serverExe, ['--db', join(folder, 'state.sqlite'), '--modules', modules, '--stdlib', stdlib, '--port', '0'], {env, windowsHide: true});
+  processHandle = spawn(serverExe, ['serve','--db', join(folder, 'state.sqlite'), '--modules', modules, '--stdlib', stdlib, '--port', '0'], {env, windowsHide: true});
   let output = '', errors = '';
   processHandle.stderr.on('data', data => { errors += data; });
   port = await new Promise((resolve, reject) => {
@@ -54,7 +54,7 @@ async function requestDelete(path) {
   return {status: response.status};
 }
 function cli(...args) {
-  const result = spawnSync(cliExe, [String(port), ...args], {env, encoding: 'utf8', timeout: 15000, windowsHide: true});
+  const result = spawnSync(cliExe, ['--port',String(port), ...args], {env, encoding: 'utf8', timeout: 15000, windowsHide: true});
   assert.equal(result.status, 0, result.stderr || 'CLI failed');return JSON.parse(result.stdout);
 }
 async function raw(headers) {
@@ -140,12 +140,12 @@ try {
   assert.deepEqual(cli('sessions'), []);
   if(process.platform==='win32'){
     assert.deepEqual(cli('a2a-agents'),{revision:0,agents:[]},'A2A registry starts empty and is available through the native CLI');
-    const secret='synthetic-cli-a2a-bearer-'+randomBytes(8).toString('hex'),registered=spawnSync(cliExe,[String(port),'a2a-register','research.cli','https://peer.invalid/agent-card.json','true','0','XMIND_A2A_TEST_TOKEN'],{env:{...env,XMIND_A2A_TEST_TOKEN:secret},encoding:'utf8',timeout:15000,windowsHide:true});
+    const secret='synthetic-cli-a2a-bearer-'+randomBytes(8).toString('hex'),registered=spawnSync(cliExe,['--port',String(port),'a2a-register','research.cli','https://peer.invalid/agent-card.json','true','0','XMIND_A2A_TEST_TOKEN'],{env:{...env,XMIND_A2A_TEST_TOKEN:secret},encoding:'utf8',timeout:15000,windowsHide:true});
     assert.equal(registered.status,0,registered.stderr);assert.ok(!registered.stdout.includes(secret)&&!registered.stderr.includes(secret),'A2A bearer must not appear in CLI output');const added=JSON.parse(registered.stdout);assert.equal(added.agent.id,'research.cli');assert.equal(added.agent.has_bearer,true);assert.deepEqual(cli('a2a-agents').agents,[added.agent]);
-    const unavailable=spawnSync(cliExe,[String(port),'a2a-inspect','missing-a2a-operation'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/HTTP 404/,'A2A task inspection must route through the shared native server endpoint');
-    const unavailableCancel=spawnSync(cliExe,[String(port),'a2a-cancel','missing-a2a-operation'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailableCancel.status,0);assert.match(unavailableCancel.stderr,/HTTP 404/,'A2A cancellation must route through the shared native server endpoint');
-    const unavailableFollowUp=spawnSync(cliExe,[String(port),'a2a-follow-up','missing-a2a-operation','1','synthetic follow-up'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailableFollowUp.status,0);assert.match(unavailableFollowUp.stderr,/HTTP 404/,'A2A follow-up must route through the shared native server endpoint');
-    const unavailableResubscribe=spawnSync(cliExe,[String(port),'a2a-resubscribe','missing-a2a-operation'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailableResubscribe.status,0);assert.match(unavailableResubscribe.stderr,/HTTP 404/,'A2A resubscription must route through the shared native server endpoint');
+    const unavailable=spawnSync(cliExe,['--port',String(port),'a2a-inspect','missing-a2a-operation'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailable.status,0);assert.match(unavailable.stderr,/HTTP 404/,'A2A task inspection must route through the shared native server endpoint');
+    const unavailableCancel=spawnSync(cliExe,['--port',String(port),'a2a-cancel','missing-a2a-operation'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailableCancel.status,0);assert.match(unavailableCancel.stderr,/HTTP 404/,'A2A cancellation must route through the shared native server endpoint');
+    const unavailableFollowUp=spawnSync(cliExe,['--port',String(port),'a2a-follow-up','missing-a2a-operation','1','synthetic follow-up'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailableFollowUp.status,0);assert.match(unavailableFollowUp.stderr,/HTTP 404/,'A2A follow-up must route through the shared native server endpoint');
+    const unavailableResubscribe=spawnSync(cliExe,['--port',String(port),'a2a-resubscribe','missing-a2a-operation'],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.notEqual(unavailableResubscribe.status,0);assert.match(unavailableResubscribe.stderr,/HTTP 404/,'A2A resubscription must route through the shared native server endpoint');
     assert.deepEqual(cli('a2a-enable','research.cli','false','1'),{agent:{...added.agent,revision:2,enabled:false}});
     assert.deepEqual(cli('a2a-remove','research.cli','2'),{removed:true,id:'research.cli'});assert.deepEqual(cli('a2a-agents'),{revision:3,agents:[]});
   }
@@ -193,7 +193,7 @@ try {
   assert.equal((await request('/v1/sessions/shared/messages?limit=5&limit=6')).status,400);
   assert.deepEqual(await request(`/v1/sessions/shared/messages/${selectedMessage.id}`),{status:200,data:selectedMessage},'Single-message lookup returns the durable typed history entry');
   assert.deepEqual(cli('message','shared',selectedMessage.id),selectedMessage,'Console CLI exposes the same single-message lookup');
-  const malformedMessage=spawnSync(cliExe,[String(port),'message','shared','msg_bad'],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.notEqual(malformedMessage.status,0,'Console CLI rejects malformed message IDs before making a request');
+  const malformedMessage=spawnSync(cliExe,['--port',String(port),'message','shared','msg_bad'],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.notEqual(malformedMessage.status,0,'Console CLI rejects malformed message IDs before making a request');
   assert.equal((await request('/v1/sessions/shared/messages/msg_999999')).status,404,'Single-message lookup reports an absent sequence');
   assert.equal((await request('/v1/sessions/shared/messages/msg_bad')).status,400,'Single-message lookup validates the public message ID');
   assert.equal((await request(`/v1/sessions/shared/messages/${selectedMessage.id}?unexpected=true`)).status,400,'Single-message lookup rejects unsupported query parameters');
@@ -211,14 +211,14 @@ try {
   assert.equal((await request('/v1/runs/run/transition',{expected:'queued',next:'running'})).status,404);
   assert.equal((await request('/v1/sessions/shared/messages',{role:'assistant',data:{content:'fabricated'}})).status,400);
   cli('append-message','shared','User message from native CLI');
-  const archiveFile=join(folder,'shared-session.xmind.json');const exportResult=spawnSync(cliExe,[String(port),'export-session','shared',archiveFile],{env,encoding:'utf8',timeout:15000,windowsHide:true});
+  const archiveFile=join(folder,'shared-session.xmind.json');const exportResult=spawnSync(cliExe,['--port',String(port),'export-session','shared',archiveFile],{env,encoding:'utf8',timeout:15000,windowsHide:true});
   assert.equal(exportResult.status,0,exportResult.stderr);assert.deepEqual(JSON.parse(exportResult.stdout),{exported:true,file:archiveFile});
   const archive=JSON.parse(await readFile(archiveFile,'utf8'));assert.equal(archive.format,'xmind.session');assert.equal(archive.version,2);assert.equal(archive.session.title,'HTTP and CLI');assert.equal(archive.session.agent,null);assert.equal(archive.messages.length,13);
   assert.equal((await request('/v1/sessions/shared/export')).data.messages.length,13,'HTTP export includes the complete settled transcript');
   assert.equal((await request('/v1/sessions/import',{archive:{...archive,version:3}})).status,400,'Unknown archive versions are rejected');
   const importedResponse=await request('/v1/sessions/import',{archive});assert.equal(importedResponse.status,201);assert.notEqual(importedResponse.data.id,'shared');assert.equal(importedResponse.data.title,'HTTP and CLI');
   assert.deepEqual(cli('history',importedResponse.data.id).map(({role,data})=>({role,data})),archive.messages,'HTTP import preserves transcript order and content');
-  const importedCli=spawnSync(cliExe,[String(port),'import-session',archiveFile],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.equal(importedCli.status,0,importedCli.stderr);const importedByCli=JSON.parse(importedCli.stdout);
+  const importedCli=spawnSync(cliExe,['--port',String(port),'import-session',archiveFile],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.equal(importedCli.status,0,importedCli.stderr);const importedByCli=JSON.parse(importedCli.stdout);
   assert.equal(importedByCli.title,'HTTP and CLI');assert.deepEqual(cli('history',importedByCli.id).map(({role,data})=>({role,data})),archive.messages,'Console import preserves transcript order and content');
   const legacyArchive={...archive,version:1,session:{title:archive.session.title}};assert.equal((await request('/v1/sessions/import',{archive:legacyArchive})).status,201,'Version 1 archives remain importable');
   const selectedAgent={id:'portable-agent',name:'portable-agent',description:'',revision:2,model_id:'openai/gpt-5.6-sol',instructions:'Keep changes focused.',mode:'all',hidden:false,default:false,tools:['read_file','apply_patch']};
@@ -257,12 +257,12 @@ try {
   const foreignMessage=await request('/v1/sessions/other/messages',{role:'user',data:{content:'foreign'}});assert.equal(foreignMessage.status,201);
   const foreignHistory=cli('history','other');assert.equal((await request('/v1/sessions/shared/fork',{before:`msg_${foreignHistory[0].seq}`})).status,404,'A message from another session cannot be used as a boundary');
   assert.deepEqual(cli('runs','shared'),[]);
-  const wrong = spawnSync(cliExe, [String(port), 'sessions'], {env: {...env, XMIND_AUTH_TOKEN: 'wrong'}, encoding: 'utf8', windowsHide: true});
+  const wrong = spawnSync(cliExe, ['--port',String(port), 'sessions'], {env: {...env, XMIND_AUTH_TOKEN: 'wrong'}, encoding: 'utf8', windowsHide: true});
   const savedSessions=cli('sessions'),savedHistory=cli('history','shared');
-  const readOnlyChat=spawnSync(cliExe,[String(port),'chat'],{env,input:'/sessions\n/session shared\n/runs\n/history\nDo not admit this unconfigured request\n/exit\n',encoding:'utf8',timeout:15000,windowsHide:true});
+  const readOnlyChat=spawnSync(cliExe,['--port',String(port),'chat'],{env,input:'/sessions\n/session shared\n/runs\n/history\nDo not admit this unconfigured request\n/exit\n',encoding:'utf8',timeout:15000,windowsHide:true});
   assert.equal(readOnlyChat.status,0,readOnlyChat.stderr);assert.match(readOnlyChat.stderr,/Configure a backend model before submitting/);
   const inspected=readOnlyChat.stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line));assert.ok(inspected.some(record=>record.type==='history'&&record.session_id==='shared'&&JSON.stringify(record.history)===JSON.stringify(savedHistory)));assert.ok(!inspected.some(record=>record.type==='run'));assert.deepEqual(cli('sessions'),savedSessions);assert.deepEqual(cli('history','shared'),savedHistory);assert.deepEqual(cli('runs','shared'),[]);
-  const emptyUnconfiguredChat=spawnSync(cliExe,[String(port),'chat'],{env,input:'No configured model\n/exit\n',encoding:'utf8',timeout:15000,windowsHide:true});assert.equal(emptyUnconfiguredChat.status,0,emptyUnconfiguredChat.stderr);assert.equal(emptyUnconfiguredChat.stdout,'');assert.deepEqual(cli('sessions'),savedSessions,'Unavailable inference cannot create a placeholder conversation');
+  const emptyUnconfiguredChat=spawnSync(cliExe,['--port',String(port),'chat'],{env,input:'No configured model\n/exit\n',encoding:'utf8',timeout:15000,windowsHide:true});assert.equal(emptyUnconfiguredChat.status,0,emptyUnconfiguredChat.stderr);assert.equal(emptyUnconfiguredChat.stdout,'');assert.deepEqual(cli('sessions'),savedSessions,'Unavailable inference cannot create a placeholder conversation');
   assert.deepEqual(inspected.find(record=>record.type==='runs'),{type:'runs',session_id:'shared',runs:[]},'Saved run inspection is available without a provider');
   assert.equal(wrong.status, 1);
   console.log('Native HTTP/CLI contracts passed: authentication, shared clients, concurrent messages, restart persistence; unconfigured execution rejects admission without creating a run');

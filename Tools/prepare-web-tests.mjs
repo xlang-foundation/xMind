@@ -8,7 +8,7 @@ import {stageNativeRuntime,webLibraryInputs} from '../extensions/vscode/scripts/
 import runtimeApi from '../extensions/vscode/native-runtime.js';
 import {findPythonStdlibLicense} from '../Native/tests/python-stdlib-license.mjs';
 if(process.env.GITHUB_ACTIONS!=='true')throw new Error('Web CI bootstrap requires an isolated runner.');
-const [executableArg,modulesArg,stdlibArg]=process.argv.slice(2);
+const [executableArg,modulesArg,stdlibArg,fixtureArg]=process.argv.slice(2);
 const root=path.resolve(import.meta.dirname,'..'),executable=path.resolve(executableArg),modules=path.resolve(modulesArg),stdlib=path.resolve(stdlibArg);
 const output=path.join(root,'build/web-test-runtime'),bundle=path.join(root,'build/web-test-source'),packages=path.join(root,'build/web-python');
 const sha=value=>createHash('sha256').update(value).digest('hex'),files={};
@@ -42,5 +42,5 @@ for(const [name,value]of await webLibraryInputs(packages)){
  const target=path.join(output,...name.split('/'));await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,value);runtimeManifest.files[name]=sha(value);
 }
 await fs.writeFile(path.join(output,'native-runtime-manifest.json'),JSON.stringify(runtimeManifest,null,2)+'\n');await runtimeApi.verifyNativeWebRuntime(output);
-const config={runtime:output,modules:path.join(output,'modules'),stdlib:path.join(output,'stdlib'),packages,fixture:path.join(path.dirname(executable),'xmind_browser_asgi_fixture.exe')};
+const config={runtime:output,modules:path.join(output,'modules'),stdlib:path.join(output,'stdlib'),packages,fixture:path.resolve(fixtureArg)};
 await fs.writeFile(path.join(root,'build/web-test-environment.json'),JSON.stringify(config,null,2)+'\n');console.log(JSON.stringify({prepared:true,scope:'Unqualified CI test bootstrap; embedded xlang3 pip, no inference',...config}));

@@ -77,7 +77,7 @@ const peer=createServer((request,response)=>{
   });
 });
 async function start(withKey=false) {
-  child=spawn(serverExe,['--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,
+  child=spawn(serverExe,['serve','--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,
     '--port','0','--model','synthetic-protocol-model','--model-endpoint',`http://127.0.0.1:${peer.address().port}/chat`,
     '--model-tools','supported','--workspace',workspace,'--credential-id','integration-provider','--workers','1','--queue-limit','1'],
     {env:withKey?{...baseEnv,XMIND_API_KEY:key}:baseEnv,windowsHide:true});
@@ -105,10 +105,10 @@ async function api(path,body,method) {
   return {status:response.status,data:response.status===204?{}:await response.json()};
 }
 function cli(...args) {
-  const result=spawnSync(cliExe,[String(port),...args],{env:baseEnv,encoding:'utf8',windowsHide:true,timeout:15000});
+  const result=spawnSync(cliExe,['--port',String(port),...args],{env:baseEnv,encoding:'utf8',windowsHide:true,timeout:15000});
   assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);
 }
-function cliRaw(...args){return spawnSync(cliExe,[String(port),...args],{env:baseEnv,encoding:'utf8',windowsHide:true,timeout:15000});}
+function cliRaw(...args){return spawnSync(cliExe,['--port',String(port),...args],{env:baseEnv,encoding:'utf8',windowsHide:true,timeout:15000});}
 async function until(read,predicate,label) {
   const deadline=Date.now()+10000;
   while(Date.now()<deadline) {
@@ -121,11 +121,11 @@ const terminal=(id,state)=>until(async()=> (await api(`/v1/runs/${id}`)).data,va
 const streaming=id=>until(async()=> (await api(`/v1/runs/${id}/events`)).data,events=>events.some(event=>event.kind==='model.text'),`${id} stream`);
 async function session(id) {assert.equal((await api('/v1/sessions',{id,title:id})).status,201);}
 async function chatResult(expectedExit,input,...args){
- const process=spawn(cliExe,[String(port),'chat',...args],{env:baseEnv,windowsHide:true});let output='',errors='';process.stdout.on('data',bytes=>output+=bytes);process.stderr.on('data',bytes=>errors+=bytes);const timer=setTimeout(()=>process.kill(),12000);
+ const process=spawn(cliExe,['--port',String(port),'chat',...args],{env:baseEnv,windowsHide:true});let output='',errors='';process.stdout.on('data',bytes=>output+=bytes);process.stderr.on('data',bytes=>errors+=bytes);const timer=setTimeout(()=>process.kill(),12000);
  const result=await new Promise((yes,no)=>{process.once('error',no);process.once('close',(code,signal)=>{clearTimeout(timer);yes({code,signal});});process.stdin.end(input);});assert.equal(result.signal,null,'Interactive CLI must finish without being killed');assert.equal(result.code,expectedExit,errors);assert.ok(!output.includes(key));return output.trim()?output.trim().split('\n').map(line=>JSON.parse(line)):[];
 }
 function liveChat(sessionId){
- const process=spawn(cliExe,[String(port),'chat',sessionId],{env:baseEnv,windowsHide:true});let output='',errors='';
+ const process=spawn(cliExe,['--port',String(port),'chat',sessionId],{env:baseEnv,windowsHide:true});let output='',errors='';
  process.stdout.on('data',bytes=>output+=bytes);process.stderr.on('data',bytes=>errors+=bytes);
  const records=()=>output.split(/\r?\n/).filter(Boolean).flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
  const waitFor=async(predicate,label)=>until(()=>records(),predicate,label);
@@ -135,7 +135,7 @@ const chat=(input,...args)=>chatResult(0,input,...args);
 try {
   await mkdir(workspace);await writeFile(join(workspace,'README.md'),'Actual workspace content\n');
   const agentSource=join(folder,'agents.yaml');await writeFile(agentSource,'agents:\n  - id: reviewer.v1\n    name: Repository Reviewer\n    description: Reviews workspace changes with source evidence.\n    model_id: synthetic-protocol-model\n    instructions: Preserve the exact persisted reviewer guidance marker.\n    tools:\n      - read_file\n    permissions:\n      - action: read_file\n        resource: "**/.env*"\n        effect: deny\n      - action: read_file\n        resource: .env.example\n        effect: allow\n');
-  const imported=spawnSync(adminExe,['--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'import-agents',agentSource],{encoding:'utf8',windowsHide:true,timeout:15000});assert.equal(imported.status,0,imported.stderr);assert.equal(JSON.parse(imported.stdout).agents[0].id,'reviewer.v1');
+  const imported=spawnSync(adminExe,['admin','--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'import-agents',agentSource],{encoding:'utf8',windowsHide:true,timeout:15000});assert.equal(imported.status,0,imported.stderr);assert.equal(JSON.parse(imported.stdout).agents[0].id,'reviewer.v1');
   await mkdir(join(workspace,'.config'));await writeFile(join(workspace,'.config','providers.yaml'),'private provider configuration\n');
   await mkdir(join(workspace,'.agentflow'));await writeFile(join(workspace,'.agentflow','state.sqlite'),'private AgentFlow state\n');
   await writeFile(join(workspace,'large.txt'),Array.from({length:100000},(_,i)=>`line ${i+1} 中\r\n`).join(''));

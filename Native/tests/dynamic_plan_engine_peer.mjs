@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
 const [executable,modules,stdlib,cliExecutable,runtimeExecutable]=process.argv.slice(2);
-assert.ok(executable&&modules&&stdlib&&cliExecutable&&runtimeExecutable,'Expected engine contract, actual xmind_cli and runtime module/source roots');
+assert.ok(executable&&modules&&stdlib&&cliExecutable&&runtimeExecutable,'Expected engine contract, actual xmind cli and runtime module/source roots');
 const folder=await mkdtemp(join(tmpdir(),'xmind-dynamic-engine-')),workspace=join(folder,'workspace');
 const key='synthetic-dynamic-engine-key-not-live',counts=new Map(),requests=[],barrier=[],planningBarrier=[],held=[];
 let failure;let completed=false;

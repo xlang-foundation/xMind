@@ -160,7 +160,7 @@ int main(int argc,char** argv) {
             else if(std::strcmp(argv[i],"/usage_ledger")==0)
                 execl("/node","/node","/check-edge-usage.test.mjs",static_cast<char*>(nullptr));
             else if(std::strcmp(argv[i],"/http_cli")==0){
-                execl("/node","/node","/http_cli_contract.mjs","/xmind_server","/xmind_cli","/","/tmp",static_cast<char*>(nullptr));
+                execl("/node","/node","/http_cli_contract.mjs","/xmind","/xmind","/","/tmp",static_cast<char*>(nullptr));
             }
             else if(std::strcmp(argv[i],"/sqlite")==0 ||
                     std::strcmp(argv[i],"/repository")==0 ||

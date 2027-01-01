@@ -2,7 +2,9 @@
 
 LLMs interpret intent. Never use keyword matching for goals or context selection.
 
-Keep this file below 16 KiB: xMind reads it as repository guidance. Historical checkpoint prose belongs in doc/evidence or the [verbatim archive](doc/development-checkpoints-20261103.md). [Current validation](doc/VALIDATION_STATUS.md) and [v1 acceptance](doc/working-v1-acceptance-20261103.md) record qualified scope.
+Keep this file below 16 KiB. See [validation](doc/VALIDATION_STATUS.md) and [archive](doc/development-checkpoints-20261103.md).
+
+Windows uses one xmind.exe for all modes in out/build/<target>-<config>/bin beside its dependencies. AppData holds data only. See [layout](doc/single-server.md).
 
 ## Current work and preserved installation
 

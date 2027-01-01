@@ -80,7 +80,7 @@ export async function verifyChatQueue(binary,workspace){
       posts=lookups=snapshots=0;saved=undefined;
       const held=['held','lateHold'].includes(scenario),waiting=held||scenario==='waiting';
       const port=String(server.address().port);
-      const child=spawn(binary,[...(root?['--port',port,'--workspace',root]:[port]),'chat',...(waiting?['session']:[])],
+      const child=spawn(binary,['--port',port,...(root?['--workspace',root]:[]),'chat',...(waiting?['session']:[])],
         {env:{...process.env,XMIND_AUTH_TOKEN:token,XMIND_CLI_OUTPUT:'json'},timeout:6000,windowsHide:true});
       let out='',err='',sent=false;
       child.stderr.setEncoding('utf8').on('data',chunk=>err+=chunk);

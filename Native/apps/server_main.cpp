@@ -196,7 +196,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         for(int i=1;i<argc;i+=2) {
             const std::string key=argv[i];
             if(i+1>=argc || (key!="--db" && key!="--modules" && key!="--stdlib" && key!="--port" && key!="--model" && key!="--model-endpoint" && key!="--model-wire" && key!="--model-tools" && key!="--models" && key!="--model-stream-usage" && key!="--workspace" && key!="--workspace-registry" && key!="--inspection-workspace" && key!="--workspace-edits" && key!="--credential-id" && key!="--workers" && key!="--queue-limit" && key!="--mcp-config" && key!="--process-config" && key!="--language-server-config" && key!="--instructions-config" && key!="--graphs-config" && key!="--provider-config" && key!="--python-tools-config" && key!="--runtime-manifest-sha256" && key!="--owner-receipt" && key!="--legacy-owner-ticket" && key!="--profile-state" && key!="--agent-execution" && key!="--web-assets" && key!="--web-packages" && key!="--web-module-dir" && key!="--web-provider-base" && key!="--web-commands" && key!="--web-validation-config" && key!="--web-workspaces" && key!="--web-port") || !options.emplace(key,argv[i+1]).second)
-                throw std::invalid_argument("Usage: xmind_server --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
+                throw std::invalid_argument("Usage: xmind serve --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
         }
 #if defined(XMIND_POSIX_WEB)
         std::string automatic_token;
@@ -278,7 +278,9 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
             if(options.contains("--profile-state")){
                 const auto owner_receipt=options.find("--owner-receipt");
                 agentflow::validate_local_profile_launch(options.at("--profile-state"),startup_workspace->root_path(),runtime_root,options.at("--runtime-manifest-sha256"),auth,owner_receipt==options.end()?std::string{}:owner_receipt->second,options.contains("--language-server-config")?options.at("--language-server-config"):std::string{},options.contains("--mcp-config")?options.at("--mcp-config"):std::string{},&protected_mcp_document,execution_mode,&protected_provider_route_config);
-                runtime_generation=std::make_unique<agentflow::VerifiedRuntimeGeneration>(agentflow::VerifiedRuntimeGeneration::managed_profile_copy(runtime_root,options.at("--runtime-manifest-sha256"),startup_workspace->root_path()));
+                // The server runs in the user-selected installation. Validate
+                // and pin the entire package, including DLLs and import roots.
+                runtime_generation=std::make_unique<agentflow::VerifiedRuntimeGeneration>(runtime_root,options.at("--runtime-manifest-sha256"),startup_workspace->root_path());
                 runtime_generation->require_loaded_server_image();
             }else{
                 runtime_generation=std::make_unique<agentflow::VerifiedRuntimeGeneration>(runtime_root,options.at("--runtime-manifest-sha256"),startup_workspace->root_path());runtime_generation->require_current_server();
@@ -818,10 +820,3 @@ int run_server(int argc,char** argv){
 #endif
     return run_workspace(argc,argv,nullptr,{});
 }
-#if !defined(XMIND_UNIFIED_EXECUTABLE)
-#if defined(_WIN32)
-int wmain(int argc,wchar_t** argv){std::vector<std::string> values;std::vector<char*> pointers;for(int i=0;i<argc;++i){const std::wstring value=argv[i];if(value.size()>32768)return 2;const int size=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);if(size<=0)return 2;std::string utf8(size,'\0');if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),utf8.data(),size,nullptr,nullptr)!=size)return 2;values.push_back(std::move(utf8));}for(auto& value:values)pointers.push_back(value.data());return run_server(argc,pointers.data());}
-#else
-int main(int argc,char** argv){return run_server(argc,argv);}
-#endif
-#endif

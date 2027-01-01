@@ -22,7 +22,7 @@ const peer=createServer((request,response)=>{
 async function start(model=true){
  const args=['--db',join(root,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'--port','0'];
  if(model)args.push('--model','synthetic-a2a-model','--model-endpoint',`http://127.0.0.1:${peer.address().port}/chat`);
- child=spawn(server,args,{env,windowsHide:true});let errors='';child.stderr.on('data',bytes=>errors+=bytes);
+ child=spawn(server,['serve',...args],{env,windowsHide:true});let errors='';child.stderr.on('data',bytes=>errors+=bytes);
  port=await new Promise((yes,no)=>{let output='';const timer=setTimeout(()=>no(new Error('Native readiness deadline: '+errors)),15000);child.once('error',error=>{clearTimeout(timer);no(error);});child.once('exit',code=>{clearTimeout(timer);no(new Error('Native exit '+code+': '+errors));});child.stdout.on('data',bytes=>{output+=bytes;const match=/listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timer);yes(Number(match[1]));}});});
 }
 async function stop(){if(child&&child.exitCode===null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill();await exited;}child=null;}

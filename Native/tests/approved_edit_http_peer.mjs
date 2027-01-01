@@ -17,7 +17,7 @@ async function request(path,body,headers={}) {
   const response=await fetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'}),...headers},body:body===undefined?undefined:typeof body==='string'?body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
   return {status:response.status,data:await response.json()};
 }
-function cli(...args) {const result=spawnSync(cliExe,[String(port),...args],{env,windowsHide:true,encoding:'utf8',timeout:5000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
+function cli(...args) {const result=spawnSync(cliExe,['--port',String(port),...args],{env,windowsHide:true,encoding:'utf8',timeout:5000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
 async function state(id,expected) {
   const deadline=Date.now()+5000;
   while(Date.now()<deadline) {const result=await request(`/v1/operations/${id}`);if(result.status===200 && result.data.state===expected) return result.data;await delay(10);}
@@ -134,7 +134,7 @@ try {
   process.stdout.write(output);
   async function startInspector(root) {
     errors='';output='';
-    child=spawn(serverExe,['--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'--port','0','--inspection-workspace',root],{env,windowsHide:true});
+    child=spawn(serverExe,['serve','--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'--port','0','--inspection-workspace',root],{env,windowsHide:true});
     child.stderr.on('data',data=>{errors+=data;});
     port=await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(new Error(`Product inspection readiness timeout: ${errors}`)),10000);

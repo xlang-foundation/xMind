@@ -31,7 +31,7 @@ public:
 
 void production_deep_human(const std::string& path,const std::vector<std::string>& imports){
     wchar_t buffer[32768]{};const auto length=GetModuleFileNameW(nullptr,buffer,32768);require(length&&length<32768,"Deep human image unavailable");
-    const auto image=ForegroundProcess::bind_executable((std::filesystem::path(buffer).parent_path()/"xmind.exe").string());
+    const auto image=ForegroundProcess::bind_executable((std::filesystem::u8path(XMIND_TEST_APP)).string());
     for(const bool coding:{false,true}){
         const auto id=std::string("production-deep-human-")+(coding?"coding":"read"),database=path+"-"+(coding?"coding":"read")+".sqlite";NestedCaseTiming timing(id);
         auto settings=dynamic_fixture_child(std::filesystem::path(path).parent_path().string());settings.planning=DynamicPlanningPolicy{};settings.approved_edits=coding;settings.tool_allowlist.reset();

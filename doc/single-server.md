@@ -313,7 +313,7 @@ or convention so redirected folders and sandbox containers work correctly.
 
 The server resolves a single effective location for the owner's workspaces,
 sessions, goals, settings and encrypted secrets. Keep project files at their
-registered paths. Store replaceable runtime copies, logs and caches separately.
+registered paths. Keep executable files out of the data store. Store logs and caches separately.
 An upgrade replaces binaries and retains the chosen data location. A service
 must use its configured owner and preserve that owner's access boundaries.
 
@@ -339,9 +339,15 @@ request and recomputes the confirmation under the startup lock. If the
 inventory or location changed, require a fresh review before copying.
 The confirmation identifies a selection and grants no authority.
 
-For managed Windows workspaces the protected startup folder remains the
-stable location for the runtime, OS access records, workspace index and
-encrypted location record. A location change moves the per-workspace
+On Windows, run the server, tray and workers from the same installation
+as the launcher. Keep xlang3, runtime DLLs, modules, libraries and browser
+assets beside the program in that installation. Verify the package manifest
+and pin its files before launch. A running server holds its files open.
+Stop it before replacing a build in place, or perform a verified handoff
+to a second installation. Never stage an executable in the data directory.
+
+The protected startup folder holds OS access records, the workspace index
+and the encrypted location record. A location change moves the per-workspace
 databases, including sessions, history, model profiles and encrypted
 provider credentials, and the owner's shared model database. Preserve
 the runtime identity and browser connection. Record each database when
@@ -352,9 +358,9 @@ or omit it from the next move.
 When a stopped primary server is upgraded, a previously mounted workspace
 can follow the new runtime on its next connection. Verify the prior
 process has exited, the saved mount was ready or had consumed its startup
-ticket, and the new runtime belongs to the same protected primary directory.
-Issue a fresh mount ticket. Verify both the loaded launcher
-and the managed copy against the live server's manifest before updating
+ticket, and the new server has the same protected primary workspace.
+Issue a fresh mount ticket. Verify the installed package against
+the live server's manifest before updating
 the mount. A different runtime owner, pending mount ticket or unresolved
 upgrade requires separate recovery. Keep the existing workspace identity,
 policies, encrypted credentials and database.
@@ -558,13 +564,13 @@ The Windows entry point is `xmind.exe service`. The service name is
 `XMindServer`. Registration is an explicit installation step. Running
 `xmind.exe` from Explorer never installs a service or changes recovery policy.
 
-* An installer must select a previously initialized, verified primary runtime
-  and stop its portable owner. Register the **quoted absolute path** to its
-  `runtime-…\xmind.exe` followed by ` service`, using the Windows own-process
-  service type. The deployment selects automatic startup. The primary
-  runtime lives inside the owner's protected store, separate from the
-  replaceable launcher. The service derives the protected record from its
-  image path. It accepts no token, folder or profile path on its command line.
+* Initialize the default landing workspace by starting the verified package
+  once as the data owner, then stop its portable server. Register the
+  **quoted absolute path** to that installation's `xmind.exe` followed by
+  ` service`, using the Windows own-process service type. The deployment
+  selects automatic startup. Service startup uses the same default landing
+  workspace as desktop startup and verifies its protected package binding.
+  It accepts no token, folder or profile path on its command line.
 * Use the same non-administrative Windows account that owns the data and
   can decrypt the protected record. Do not run an owner-writable image as
   LocalSystem or grant it extra privileges. Use an SDK with owner-only global IPC objects.
@@ -752,6 +758,14 @@ uses the SDK for managed commands. Explicit HTTP connections remain available.
 Preserve existing installations and histories. Automatic consolidation of old
 databases is outside this change. Detect existing owners and report conflicts
 before switching ownership.
+
+Windows builds publish one application in `out/build/<target>-<configuration>/bin`,
+for example `out/build/x64-Release/bin/xmind.exe`. Use the target compiler's
+architecture when cross-compiling. Keep the build cache and test fixtures
+outside this directory. Use this executable for server, CLI, worker, admin,
+schema validation, tray and service modes in tests and deployment. Store
+the workspace index and a separate SQLite database per workspace under
+the data root. Sessions share the workspace database.
 
 In the Windows x64 release, keep `xmind.exe`, `xlang3.exe`,
 `xlang3_runtime.dll`, `msvcp140.dll`, `msvcp140_atomic_wait.dll`,

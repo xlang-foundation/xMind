@@ -29,7 +29,7 @@ export async function verifyCliUsagePresentation(binary) {
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const invoke=async(mode='human')=>{
-    try{return {...await execute(binary,[String(server.address().port),fixture.children?'graph-watch':'watch','root'],{windowsHide:true,timeout:5000,env:{...process.env,XMIND_AUTH_TOKEN:token,XMIND_CLI_OUTPUT:mode}}),code:0};}
+    try{return {...await execute(binary,['--port',String(server.address().port),fixture.children?'graph-watch':'watch','root'],{windowsHide:true,timeout:5000,env:{...process.env,XMIND_AUTH_TOKEN:token,XMIND_CLI_OUTPUT:mode}}),code:0};}
     catch(error){if(typeof error.code==='number')return error;throw error;}
   };
   const set=(records,state='completed',children)=>{fixture={events:records.map(([kind,data={},run_id='root'],index)=>({seq:index+1,run_id,kind,data})),state,children};};
@@ -38,7 +38,7 @@ export async function verifyCliUsagePresentation(binary) {
     const preview=async(args,invalid=false)=>{
       set([],'running');
       fixture.plan={profile_id:'build',workdir:'src\u202eX',executable:'C:\\Tools\\CTest.exe',arguments:args};
-      const child=spawn(binary,[String(server.address().port),'chat'],{windowsHide:true,
+      const child=spawn(binary,['--port',String(server.address().port),'chat'],{windowsHide:true,
         env:{...process.env,XMIND_AUTH_TOKEN:token,XMIND_CLI_OUTPUT:'human'},timeout:5000});
       let log='',sent=false,closed=false;
       child.stdout.resume();

@@ -7,12 +7,12 @@ if(!cli)throw new Error('Actual native CLI executable is required for discovery 
 async function cliDiscovery(port){
   const env={...process.env,XMIND_AUTH_TOKEN:'synthetic-provider-setup-server-access-token',FIXTURE_DISCOVERY_KEY:'synthetic-provider-setup-key'};
   for(const args of [['provider-models'],['provider-models','FIXTURE_DISCOVERY_KEY','2']]){
-    const result=await execute(cli,[port,...args],{env,windowsHide:true,timeout:10000});assert.deepEqual(JSON.parse(result.stdout),{models:[{id:'fixture-model'},{id:'fixture-other'}]});assert.ok(!result.stdout.includes(env.FIXTURE_DISCOVERY_KEY));
+    const result=await execute(cli,['--port',port,...args],{env,windowsHide:true,timeout:10000});assert.deepEqual(JSON.parse(result.stdout),{models:[{id:'fixture-model'},{id:'fixture-other'}]});assert.ok(!result.stdout.includes(env.FIXTURE_DISCOVERY_KEY));
   }
-  const interactiveExecution=execute(cli,[port,'chat'],{env,windowsHide:true,timeout:10000});interactiveExecution.child.stdin.end('/provider-models\n/exit\n');const interactive=await interactiveExecution;
+  const interactiveExecution=execute(cli,['--port',port,'chat'],{env,windowsHide:true,timeout:10000});interactiveExecution.child.stdin.end('/provider-models\n/exit\n');const interactive=await interactiveExecution;
   const interactiveRecords=interactive.stdout.trim().split('\n').map(line=>JSON.parse(line));assert.equal(interactiveRecords.length,1);assert.equal(interactiveRecords[0].type,'provider_models');assert.equal(interactiveRecords[0].provider_revision,2);assert.deepEqual(interactiveRecords[0].catalogue,{models:[{id:'fixture-model'},{id:'fixture-other'}]});assert.ok(!interactive.stdout.includes(env.FIXTURE_DISCOVERY_KEY));
   for(const args of [['provider-models','FIXTURE_DISCOVERY_KEY','1'],['provider-models','XMIND_AUTH_TOKEN','2']]){
-    let rejected;try{await execute(cli,[port,...args],{env,windowsHide:true,timeout:10000});}catch(error){rejected=error;}assert.equal(rejected?.code,1,'Stale revision/auth-token substitution must fail actual CLI discovery');assert.ok(!rejected.stdout.includes(env.FIXTURE_DISCOVERY_KEY));assert.ok(!rejected.stderr.includes(env.XMIND_AUTH_TOKEN));
+    let rejected;try{await execute(cli,['--port',port,...args],{env,windowsHide:true,timeout:10000});}catch(error){rejected=error;}assert.equal(rejected?.code,1,'Stale revision/auth-token substitution must fail actual CLI discovery');assert.ok(!rejected.stdout.includes(env.FIXTURE_DISCOVERY_KEY));assert.ok(!rejected.stderr.includes(env.XMIND_AUTH_TOKEN));
   }
 }
 function finish(){if(response&&released){response.writeHead(200,{'Content-Type':'text/event-stream'});response.end(`data: ${JSON.stringify({choices:[{index:0,delta:{content:'Synthetic response over actual configured native transport'},finish_reason:'stop'}]})}\n\ndata: [DONE]\n\n`);response=undefined;}}

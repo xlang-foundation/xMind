@@ -161,13 +161,13 @@ async function stop(expected){
 }
 async function invoke(args,extra={},status=0){
  let result;
- try{result=await execute(cli,[String(proxy.address().port),...args],{env:{...environment,...extra},windowsHide:true,timeout:12000,maxBuffer:2*1024*1024});result.code=0;}
+ try{result=await execute(cli,['--port',String(proxy.address().port),...args],{env:{...environment,...extra},windowsHide:true,timeout:12000,maxBuffer:2*1024*1024});result.code=0;}
  catch(error){if(typeof error.code!=='number')throw error;result={stdout:error.stdout,stderr:error.stderr,code:error.code};}
  privateAbsent(result.stdout+result.stderr);assert.equal(result.code,status,result.stderr);if(failure)throw failure;
  return status===0?JSON.parse(result.stdout):result;
 }
 async function chat(session,input,{modelOverride,exit=0}={}){
- const args=[String(proxy.address().port),'chat',...(session?[session]:[]),...(modelOverride===undefined?[]:[modelOverride])];
+ const args=['--port',String(proxy.address().port),'chat',...(session?[session]:[]),...(modelOverride===undefined?[]:[modelOverride])];
  const running=execute(cli,args,{env:environment,windowsHide:true,timeout:16000,maxBuffer:2*1024*1024});running.child.stdin.end(input);
  let result;try{result=await running;result.code=0;}catch(error){if(typeof error.code!=='number')throw error;result={stdout:error.stdout,stderr:error.stderr,code:error.code};}
  privateAbsent(result.stdout+result.stderr);assert.equal(result.code,exit,result.stderr);if(failure)throw failure;

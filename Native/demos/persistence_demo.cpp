@@ -6,7 +6,7 @@
 using namespace agentflow;
 int main(int argc,char** argv) {
     if(argc!=5 && argc!=6) {
-        std::cerr<<"Usage: xmind_persistence_demo seed|read DATABASE PACKAGES STDLIB [EVENT_CURSOR]\n"; return 2;
+        std::cerr<<"Usage: agentflow_persistence_example seed|read DATABASE PACKAGES STDLIB [EVENT_CURSOR]\n"; return 2;
     }
     try {
         const std::string mode=argv[1],path=argv[2];

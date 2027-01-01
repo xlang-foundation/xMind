@@ -25,7 +25,7 @@ const server=createServer(async(request,response)=>{
   response.writeHead(200,{'Content-Type':'application/json'});response.end(JSON.stringify(result));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=String(server.address().port);
-const run=args=>execute(binary,[port,...args],{windowsHide:true,timeout:5000,env:{...process.env,XMIND_AUTH_TOKEN:token}});
+const run=args=>execute(binary,['--port',port,...args],{windowsHide:true,timeout:5000,env:{...process.env,XMIND_AUTH_TOKEN:token}});
 try{
   const observed=JSON.parse((await run(['context','session','model:variant/v1'])).stdout);assert.equal(observed.checkpoint.usage.total_tokens,undefined,'Missing metrics stay missing');
   assert.deepEqual(JSON.parse((await run(['context-request','session','request','model:variant/v1'])).stdout),{id:'request',state:'completed'});

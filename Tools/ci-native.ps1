@@ -72,7 +72,7 @@ Invoke-CiCommand 'native-configure' $ciCmake @('-S',(Join-Path $ciRoot 'Native')
 # A focused success is diagnostic only: the full build and exact complete
 # contract gate below are still required before packaging or acceptance.
 Invoke-CiCommand 'native-process-contract-build' $ciCmake @('--build',$ciNative,'--config','Release','--target','agentflow_process_executor_contract','xmind','xmind_browser_asgi_fixture','--parallel',$ciParallelism.ToString())
-Invoke-CiCommand 'web-test-bootstrap' $ciNode @((Join-Path $ciRoot 'Tools/prepare-web-tests.mjs'),(Join-Path $ciNative 'Release/xmind.exe'),(Join-Path $ciRelease 'modules'),$ciStdlib)
+Invoke-CiCommand 'web-test-bootstrap' $ciNode @((Join-Path $ciRoot 'Tools/prepare-web-tests.mjs'),(Join-Path $ciRoot 'out/build/x64-Release/bin/xmind.exe'),(Join-Path $ciRelease 'modules'),$ciStdlib,(Join-Path $ciNative 'Release/xmind_browser_asgi_fixture.exe'))
 $ciWeb=Get-Content -LiteralPath (Join-Path $ciRoot 'build/web-test-environment.json') -Raw | ConvertFrom-Json
 $env:XMIND_BROWSER_TEST_RUNTIME=$ciWeb.runtime
 $env:XMIND_BROWSER_TEST_PACKAGES=$ciWeb.packages
@@ -298,7 +298,7 @@ $ciBundle=Join-Path $ciRoot 'build/native-distribution'
 if(Test-Path -LiteralPath $ciBundle){throw 'Fresh native distribution directory required; do not mix old and unified binaries.'}
 New-Item -ItemType Directory -Force -Path (Join-Path $ciBundle 'modules'),(Join-Path $ciBundle 'licenses')|Out-Null
 foreach($ciBinary in @('xmind.exe','xlang3_runtime.dll','msvcp140.dll','msvcp140_atomic_wait.dll','vcruntime140.dll','vcruntime140_1.dll')){
-    Copy-Item -LiteralPath (Join-Path $ciNative ('Release/'+$ciBinary)) -Destination $ciBundle
+    Copy-Item -LiteralPath (Join-Path $ciRoot ('out/build/x64-Release/bin/'+$ciBinary)) -Destination $ciBundle
 }
 foreach($ciModule in @('xlang_json.x3pkg.dll','xlang_sqlite3.x3pkg.dll')){
     Copy-Item -LiteralPath (Join-Path $ciRelease ('modules/'+$ciModule)) -Destination (Join-Path $ciBundle 'modules')

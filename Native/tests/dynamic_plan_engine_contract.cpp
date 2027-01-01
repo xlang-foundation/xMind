@@ -76,16 +76,16 @@ CliProcessResult run_cli(const std::filesystem::path& executable,const std::file
     HANDLE child_error=CreateFileW(error_path.c_str(),GENERIC_WRITE,FILE_SHARE_READ,&security,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(child_input==INVALID_HANDLE_VALUE||child_output==INVALID_HANDLE_VALUE||child_error==INVALID_HANDLE_VALUE){for(const auto handle:{child_input,child_output,child_error})if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);throw std::runtime_error("Could not create interactive CLI standard streams");}
     STARTUPINFOW startup{};startup.cb=sizeof(startup);startup.dwFlags=STARTF_USESTDHANDLES;startup.hStdInput=child_input;startup.hStdOutput=child_output;startup.hStdError=child_error;
-    PROCESS_INFORMATION process{};auto command=quote_argument(executable.wstring())+L" "+std::to_wstring(port)+L" chat "+quote_argument(std::wstring(session.begin(),session.end()));
+    PROCESS_INFORMATION process{};auto command=quote_argument(executable.wstring())+L" --port "+std::to_wstring(port)+L" chat "+quote_argument(std::wstring(session.begin(),session.end()));
     std::vector<wchar_t> command_line(command.begin(),command.end());command_line.push_back(L'\0');
     std::vector<wchar_t> previous(32768);const DWORD old_length=GetEnvironmentVariableW(L"XMIND_AUTH_TOKEN",previous.data(),static_cast<DWORD>(previous.size()));const bool had_previous=old_length>0&&old_length<previous.size();
     if(!SetEnvironmentVariableW(L"XMIND_AUTH_TOKEN",L"synthetic-dynamic-engine-http-access-token")){CloseHandle(child_input);CloseHandle(child_output);CloseHandle(child_error);throw std::runtime_error("Could not prepare the authenticated CLI environment");}
     const BOOL created=CreateProcessW(executable.c_str(),command_line.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,folder.c_str(),&startup,&process);
     SetEnvironmentVariableW(L"XMIND_AUTH_TOKEN",had_previous?previous.data():nullptr);
     CloseHandle(child_input);CloseHandle(child_output);CloseHandle(child_error);
-    if(!created)throw std::runtime_error("Could not start the actual xmind_cli process");
-    const DWORD waited=WaitForSingleObject(process.hProcess,30000);if(waited!=WAIT_OBJECT_0){TerminateProcess(process.hProcess,124);WaitForSingleObject(process.hProcess,5000);CloseHandle(process.hThread);CloseHandle(process.hProcess);throw std::runtime_error("Interactive xmind_cli did not finish within 30 seconds");}
-    CliProcessResult result;if(!GetExitCodeProcess(process.hProcess,&result.exit_code)){CloseHandle(process.hThread);CloseHandle(process.hProcess);throw std::runtime_error("Could not inspect xmind_cli exit status");}
+    if(!created)throw std::runtime_error("Could not start the actual xmind cli process");
+    const DWORD waited=WaitForSingleObject(process.hProcess,30000);if(waited!=WAIT_OBJECT_0){TerminateProcess(process.hProcess,124);WaitForSingleObject(process.hProcess,5000);CloseHandle(process.hThread);CloseHandle(process.hProcess);throw std::runtime_error("Interactive xmind cli did not finish within 30 seconds");}
+    CliProcessResult result;if(!GetExitCodeProcess(process.hProcess,&result.exit_code)){CloseHandle(process.hThread);CloseHandle(process.hProcess);throw std::runtime_error("Could not inspect xmind cli exit status");}
     CloseHandle(process.hThread);CloseHandle(process.hProcess);result.output=read(output_path);result.error=read(error_path);return result;
 }
 #endif
@@ -258,7 +258,7 @@ int main(int argc,char** argv){
             const auto unauthorized=http_client.Get("/v1/runs/nested-multihuman-root/plan");require(unauthorized&&unauthorized->status==401,"Multi-branch plan inspection must require native bearer authentication");
 #if defined(_WIN32)
             const auto cli_result=run_cli(std::filesystem::u8path(argv[6]),folder,http_port,"nested-multihuman-session","/watch nested-multihuman-root\n/input "+left->second.id+" {\"answer\":\"left\"}\n/exit\n");
-            if(cli_result.exit_code!=0)throw std::runtime_error("Interactive xmind_cli /watch must finish successfully: "+cli_result.error);
+            if(cli_result.exit_code!=0)throw std::runtime_error("Interactive xmind cli /watch must finish successfully: "+cli_result.error);
             bool cli_saw_left=false,cli_saw_right=false,cli_sent_input=false;std::istringstream cli_lines(cli_result.output);std::string cli_line;
             while(std::getline(cli_lines,cli_line)){if(cli_line.empty())continue;const auto record=Json::parse(cli_line);if(record.value("type",std::string{})=="plan_human_review"&&record.contains("questions"))for(const auto& item:record["questions"]){if(item.value("id",std::string{})==left->second.id&&item.value("plan_id",std::string{})==left->first.id)cli_saw_left=true;if(item.value("id",std::string{})==right->second.id&&item.value("plan_id",std::string{})==right->first.id)cli_saw_right=true;}if(record.value("type",std::string{})=="plan_input_result")cli_sent_input=true;}
             require(cli_saw_left&&cli_saw_right&&cli_sent_input&&cli_result.error.find("Detached from run nested-multihuman-root")!=std::string::npos,"Interactive CLI must display both nested questions, answer the selected branch, then detach while its sibling remains active");

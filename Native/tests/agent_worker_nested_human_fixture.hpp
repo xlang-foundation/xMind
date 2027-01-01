@@ -94,7 +94,7 @@ void production_paused_root_fairness(PersistenceService& store,const std::string
 }
 void production_nested_human(PersistenceService& store,const std::string& path){
     auto buffer=std::vector<wchar_t>(32768);const auto length=GetModuleFileNameW(nullptr,buffer.data(),static_cast<DWORD>(buffer.size()));require(length&&length<buffer.size(),"Nested human image unavailable");
-    const auto image=ForegroundProcess::bind_executable((std::filesystem::path(buffer.data()).parent_path()/"xmind.exe").string());
+    const auto image=ForegroundProcess::bind_executable((std::filesystem::u8path(XMIND_TEST_APP)).string());
     for(const bool coding:{false,true})for(const bool counted:{false,true})for(const bool repeated:{false,true}){
         const auto id=std::string("production-nested-human-")+(coding?"coding-":"read-")+(counted?"counted":"plain")+(repeated?"-twice":"-once");
         NestedCaseTiming timing(id);

@@ -39,7 +39,7 @@ void check_application_icon(){
     wchar_t path[MAX_PATH]{};
     const auto length=GetModuleFileNameW(nullptr,path,MAX_PATH);
     require(length && length<MAX_PATH,"Cannot locate the tray contract executable");
-    const auto app=std::filesystem::path(path).parent_path()/L"xmind.exe";
+    const auto app=std::filesystem::u8path(XMIND_TEST_APP);
     const auto module=LoadLibraryExW(app.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     require(module!=nullptr,"Cannot inspect the xMind executable");
     for(int size:{16,20,24,32,40,48,64,96,128,256}){

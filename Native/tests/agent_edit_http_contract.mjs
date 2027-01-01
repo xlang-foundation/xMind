@@ -96,9 +96,9 @@ async function api(path,body) {
   const response=await fetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
   assert.ok(response.ok,await response.clone().text());return response.json();
 }
-function cli(...args) {const result=spawnSync(cliExe,[String(port),...args],{env,encoding:'utf8',windowsHide:true,timeout:5000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
+function cli(...args) {const result=spawnSync(cliExe,['--port',String(port),...args],{env,encoding:'utf8',windowsHide:true,timeout:5000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
 async function approvedChat(name,decision,attachedRun){
-  const process=spawn(cliExe,[String(port),'chat'],{env,windowsHide:true});let pending='',stderr='',failure,reviews=0;const records=[];
+  const process=spawn(cliExe,['--port',String(port),'chat'],{env,windowsHide:true});let pending='',stderr='',failure,reviews=0;const records=[];
   process.stderr.on('data',bytes=>stderr+=bytes);
   process.stdout.on('data',bytes=>{
     pending+=bytes;let newline;
@@ -145,7 +145,7 @@ async function scopedApproval(runId,label){
   throw new Error('Scoped approval missing: '+JSON.stringify({label,runState:run?.state,providerSteps:scopeSteps.get(label),operations:operations.map(item=>({tool:item.tool,state:item.state})),events:events.map(event=>({kind:event.kind,errorCode:event.data?.data?.error?.code}))}));
 }
 async function start() {
-  child=spawn(serverExe,['--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'--port','0','--model','synthetic-edit-protocol-model','--models','synthetic-edit-alternate','--model-stream-usage','supported','--model-endpoint',`http://127.0.0.1:${peer.address().port}/chat`,'--model-tools','supported','--workspace',workspace,'--workspace-edits','approved'],{env,windowsHide:true});
+  child=spawn(serverExe,['serve','--db',join(folder,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'--port','0','--model','synthetic-edit-protocol-model','--models','synthetic-edit-alternate','--model-stream-usage','supported','--model-endpoint',`http://127.0.0.1:${peer.address().port}/chat`,'--model-tools','supported','--workspace',workspace,'--workspace-edits','approved'],{env,windowsHide:true});
   child.stderr.on('data',data=>{errors+=data;});
   port=await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(new Error(`Readiness deadline: ${errors}`)),10000);child.on('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',code=>{clearTimeout(timer);reject(new Error(`Server exited ${code}: ${errors}`));});child.stdout.on('data',data=>{output+=data;const match=/listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timer);resolve(Number(match[1]));}});});
 }

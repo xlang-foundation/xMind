@@ -7,7 +7,7 @@ const [cliExe]=process.argv.slice(2);assert.ok(cliExe,'Pass the native xMind CLI
 const token=randomBytes(32).toString('hex'),calls=[];
 let reply={command:'git-info',body:{provider:'git',branch:{current:'feature/example',default:'main'}}};
 const invoke=(port,command,env,folderId)=>new Promise((resolve,reject)=>{
- const child=spawn(cliExe,[String(port),command,...(folderId?[folderId]:[])],{env,windowsHide:true,stdio:['ignore','pipe','pipe']});let stdout='',stderr='';
+ const child=spawn(cliExe,['--port',String(port),command,...(folderId?[folderId]:[])],{env,windowsHide:true,stdio:['ignore','pipe','pipe']});let stdout='',stderr='';
  const timer=setTimeout(()=>child.kill(),10000);child.stdout.on('data',chunk=>stdout+=chunk);child.stderr.on('data',chunk=>stderr+=chunk);
  child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('close',(status,signal)=>{clearTimeout(timer);resolve({status,signal,stdout,stderr});});
 });

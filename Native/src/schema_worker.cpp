@@ -18,15 +18,14 @@ namespace {
 SchemaWorkerExecutable adjacent_worker() {
     std::wstring path(32768,L'\0');const auto count=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
     if(!count || count>=path.size())throw SchemaEvaluationFailure("Cannot locate the native schema worker");path.resize(count);
-    const auto directory=std::filesystem::path(path).parent_path();
     const auto encode=[](const std::filesystem::path& value){const auto bytes=value.u8string();return std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size());};
-    // The unified product launches its own bounded schema mode. Transitional
-    // launchers/tests retain their adjacent helper until package migration.
-    const auto image=std::filesystem::path(path);
+    // A relocated package always uses its own image. Only a test host
+    // needs the configured target directory.
+    auto image=std::filesystem::path(path);
     const auto leaf=image.filename().wstring();
-    if(CompareStringOrdinal(leaf.data(),static_cast<int>(leaf.size()),L"xmind.exe",9,TRUE)==CSTR_EQUAL)
-        return {encode(image),encode(directory),{"schema-worker"}};
-    return {encode(directory/"xmind_schema_worker.exe"),encode(directory),{}};
+    if(CompareStringOrdinal(leaf.data(),static_cast<int>(leaf.size()),L"xmind.exe",9,TRUE)!=CSTR_EQUAL)
+        image=std::filesystem::u8path(XMIND_TEST_APP_DIR)/L"xmind.exe";
+    return {encode(image),encode(image.parent_path()),{"schema-worker"}};
 }
 }
 SchemaWorker::SchemaWorker(std::optional<SchemaWorkerExecutable> executable):executable_(executable?std::move(*executable):adjacent_worker()) {}

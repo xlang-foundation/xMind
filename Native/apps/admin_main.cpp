@@ -196,10 +196,3 @@ int run_admin(int argc,char** argv){
         store.close();return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }
-#if !defined(XMIND_UNIFIED_EXECUTABLE)
-int wmain(int argc,wchar_t** argv){
-    std::vector<std::string> values;std::vector<char*> pointers;
-    for(int i=0;i<argc;++i){const std::wstring value=argv[i];if(value.size()>32768)return 2;if(value.empty()){values.emplace_back();continue;}const int size=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);if(size<=0)return 2;std::string utf8(size,'\0');if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),utf8.data(),size,nullptr,nullptr)!=size)return 2;values.push_back(std::move(utf8));}
-    for(auto& value:values)pointers.push_back(value.data());return run_admin(argc,pointers.data());
-}
-#endif

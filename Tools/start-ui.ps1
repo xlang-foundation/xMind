@@ -47,7 +47,7 @@ if(Get-NetTCPConnection -State Listen -LocalPort $DebugPort -ErrorAction Silentl
 if(-not (Test-Path -LiteralPath $CodeExecutable)) {throw 'Select an installed VS Code executable or unpack the official portable ZIP under .agentflow/ui-host/vscode.'}
 $uiInstaller=@(Get-Process -ErrorAction SilentlyContinue|Where-Object {$_.ProcessName -like 'CodeSetup-*'})
 if($uiInstaller.Count){$uiInstallerNames=($uiInstaller.ProcessName|Sort-Object -Unique)-join ', ';throw ('VS Code setup/update is still running ('+$uiInstallerNames+'). Finish the installer before starting an xMind development host.')}
-$uiServer=if($ServerExecutable){[System.IO.Path]::GetFullPath($ServerExecutable)}else{Join-Path $uiProject 'build\native\contract-bin\Release\xmind.exe'}
+$uiServer=if($ServerExecutable){[System.IO.Path]::GetFullPath($ServerExecutable)}else{Join-Path $uiProject 'out\build\x64-Release\bin\xmind.exe'}
 $uiBuildProvenance=$null
 if($BundleDirectory){
     if($RuntimeDirectory){throw 'Select a complete native bundle or a runtime directory, not both.'}

@@ -75,7 +75,7 @@ jobs:
           $env:XMIND_BROWSER_TEST_ASSETS='build/browser-assets'
           node --test views/browser/tests/*.cjs > build/ci-evidence/browser-controller.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node views/browser/tests/native-contract.mjs build/native/Release/xmind.exe ../xlang3/build/Release/modules ../stdlib-source/Lib build/browser-assets > build/ci-evidence/browser-native.log
+          node views/browser/tests/native-contract.mjs out/build/x64-Release/bin/xmind.exe ../xlang3/build/Release/modules ../stdlib-source/Lib build/browser-assets > build/ci-evidence/browser-native.log
           exit $LASTEXITCODE
       - name: Stage the contract-tested native runtime and pinned pure library source
         working-directory: xmind
@@ -107,8 +107,8 @@ jobs:
         with:
           name: native-windows-diagnostic-images-${{ github.sha }}
           path: |
-            xmind/build/native/Release/xmind.exe
-            xmind/build/native/Release/xmind.pdb
+            xmind/out/build/x64-Release/bin/xmind.exe
+            xmind/out/build/x64-Release/bin/xmind.pdb
             xmind/build/native/Release/agentflow_agent_worker_model_rpc_contract.exe
             xmind/build/native/Release/agentflow_agent_worker_model_rpc_contract.pdb
             xmind/build/native/Release/agentflow_agent_worker_ledger_contract.exe

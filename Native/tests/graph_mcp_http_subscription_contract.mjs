@@ -47,8 +47,8 @@ const peer=createServer((request,response)=>{
     }catch(error){peerError=error;response.writeHead(500);response.end('graph MCP HTTP fixture failed');}
   });
 });
-async function admin(...args){const output=await execute(adminExe,['--db',database,'--modules',modules,'--stdlib',stdlib,...args],{env,windowsHide:true,timeout:20000});return JSON.parse(output.stdout);}
-async function cli(...args){const output=await execute(cliExe,[String(port),...args],{env,windowsHide:true,timeout:10000});return JSON.parse(output.stdout);}
+async function admin(...args){const output=await execute(adminExe,['admin','--db',database,'--modules',modules,'--stdlib',stdlib,...args],{env,windowsHide:true,timeout:20000});return JSON.parse(output.stdout);}
+async function cli(...args){const output=await execute(cliExe,['--port',String(port),...args],{env,windowsHide:true,timeout:10000});return JSON.parse(output.stdout);}
 async function api(path,body){const response=await fetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(5000)});assert.ok(response.ok,await response.clone().text());return response.json();}
 async function wait(read,predicate,label){const deadline=Date.now()+15000;while(Date.now()<deadline){if(peerError)throw peerError;const value=await read();if(predicate(value))return value;await delay(15);}throw new Error(`Timed out waiting for ${label}: ${backendErrors}`);}
 async function state(id,wanted){return wait(()=>client.graph(id),value=>value.run.state===wanted,`graph ${wanted}`);}
@@ -60,7 +60,7 @@ try{
   const catalogue=await admin('discover-mcp',setting.id,workspace);assert.equal(catalogue.tool_dispatch_performed,false);assert.equal(catalogue.tools.length,1);
   const tool=catalogue.tools[0],spec={nodes:[{id:'external',type:'tool',tool:tool.alias,mcp:{server_id:setting.id,config_revision:1},arguments_json:JSON.stringify({body})}]};
   await writeFile(graphs,JSON.stringify({graphs:[{id:'mcp.http',spec}]}));assert.equal((await admin('import-graphs',graphs)).graphs[0].revision,1);
-  child=spawn(serverExe,['--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0','--workspace',workspace,'--workers','1'],{env,windowsHide:true});child.stderr.on('data',data=>backendErrors+=data);let output='';
+  child=spawn(serverExe,['serve','--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0','--workspace',workspace,'--workers','1'],{env,windowsHide:true});child.stderr.on('data',data=>backendErrors+=data);let output='';
   port=await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error(`Backend readiness timed out: ${backendErrors}`)),12000);child.once('error',reject);child.once('exit',code=>reject(new Error(`Backend exited ${code}: ${backendErrors}`)));child.stdout.on('data',data=>{output+=data;const match=/listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timeout);resolve(Number(match[1]));}});});
   client=new BackendClient(`http://127.0.0.1:${port}`,()=>token);assert.ok((await client.graphs()).graphs.find(value=>value.id==='mcp.http').executable);
   const session=await client.createSession('Native graph HTTP MCP subscription');const run=await client.graphRun(session.id,'mcp.http',1,'Execute the configured HTTP graph tool.');

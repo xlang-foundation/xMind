@@ -17,6 +17,3 @@ int run_schema_worker(int argc,char**) {
     return 2;
 #endif
 }
-#if !defined(XMIND_UNIFIED_EXECUTABLE)
-int main(int argc,char** argv){return run_schema_worker(argc,argv);}
-#endif

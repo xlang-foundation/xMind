@@ -17,10 +17,10 @@ const body='Actual approved native graph MCP bytes\n',token=randomBytes(32).toSt
 const peer=fileURLToPath(new URL('./mcp_effect_peer.mjs',import.meta.url));
 let child,client,port;
 const setting={id:'graph-external',transport:'stdio',enabled:true,executable:process.execPath,working_directory:workspace,arguments:[peer,'subscription-no-change',effect,marker],credentials:[]};
-async function admin(...args){const output=await execute(adminExe,['--db',database,'--modules',modules,'--stdlib',stdlib,...args],{env,windowsHide:true,timeout:35000});return JSON.parse(output.stdout);}
-async function cli(...args){const output=await execute(cliExe,[String(port),...args],{env,windowsHide:true,timeout:12000});return JSON.parse(output.stdout);}
+async function admin(...args){const output=await execute(adminExe,['admin','--db',database,'--modules',modules,'--stdlib',stdlib,...args],{env,windowsHide:true,timeout:35000});return JSON.parse(output.stdout);}
+async function cli(...args){const output=await execute(cliExe,['--port',String(port),...args],{env,windowsHide:true,timeout:12000});return JSON.parse(output.stdout);}
 async function start(){
- child=spawn(serverExe,['--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0','--workspace',workspace,'--workers','1'],{env,windowsHide:true});
+ child=spawn(serverExe,['serve','--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0','--workspace',workspace,'--workers','1'],{env,windowsHide:true});
  let out='',err='';child.stderr.on('data',bytes=>err+=bytes);
  port=await new Promise((yes,no)=>{const timer=setTimeout(()=>no(new Error('Graph MCP server readiness timed out')),10000);child.once('error',error=>{clearTimeout(timer);no(error);});child.once('exit',code=>{clearTimeout(timer);no(new Error(`Graph MCP server exited ${code}: ${err}`));});child.stdout.on('data',bytes=>{out+=bytes;const match=/listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(out);if(match){clearTimeout(timer);yes(Number(match[1]));}});});
  client=new BackendClient(`http://127.0.0.1:${port}`,()=>token);
@@ -48,7 +48,7 @@ try {
  delete env[sourceEnv];await writeFile(config,JSON.stringify({servers:[setting]}));await admin('import-mcp',config);await absent(effect);await absent(marker);
  const spec={nodes:[{id:'human',type:'human',prompt:'Authorize continuation of the registered graph'},{id:'external',type:'tool',tool:tool.alias,mcp:{server_id:setting.id,config_revision:1},depends_on:['human'],arguments_json:'{"body":'+JSON.stringify(body)+',"decimal":1.00000000000000000001}'},{id:'read',type:'tool',tool:'read_file',depends_on:['external'],arguments:{path:'effect.txt'}}]};
  await writeFile(graphs,JSON.stringify({graphs:[{id:'mcp.read',spec}]}));assert.equal((await admin('import-graphs',graphs)).graphs[0].revision,1);
- for(const declaration of [[],['--model-tools','unknown'],['--model-tools','unsupported']])await assert.rejects(execute(serverExe,['--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0','--workspace',workspace,'--model','synthetic-unavailable-model','--model-endpoint','http://127.0.0.1:1/chat',...declaration],{env,windowsHide:true,timeout:10000}),error=>{assert.match(String(error.stderr||''),/Workspace model execution requires --model-tools supported/);return true;});
+ for(const declaration of [[],['--model-tools','unknown'],['--model-tools','unsupported']])await assert.rejects(execute(serverExe,['serve','--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0','--workspace',workspace,'--model','synthetic-unavailable-model','--model-endpoint','http://127.0.0.1:1/chat',...declaration],{env,windowsHide:true,timeout:10000}),error=>{assert.match(String(error.stderr||''),/Workspace model execution requires --model-tools supported/);return true;});
  await start();assert.deepEqual((await client.models()).models,[]);assert.ok((await client.graphs()).graphs.find(value=>value.id==='mcp.read').executable);
  // An offline inspection must not acquire a competing database/backend owner.
  await assert.rejects(admin('discover-mcp',setting.id,workspace));

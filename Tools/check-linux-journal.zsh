@@ -95,7 +95,7 @@ done
 tar --format=newc -cf "$tag.cpio" --no-recursion -s ',^\.$,lib,' \
   -s ",^lib,lib/lib," -s ",^$tag\\.dispatch.mjs$,dispatch.mjs," -s ",^node-v26.*$,node," \
   -s ",^$tag\\.init$,init," -s ",^$tag\\.,lib/," -s ',^linux-,,' \
-  . "${libs[@]}" xlang_sqlite3.x3pkg.so "$tag.init" node-v26.12.0-linux-arm64 "$tag.dispatch.mjs" linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-browser_session linux-mcp_dispatch linux-xmind_server linux-xmind_cli "${entries[@]}"
+  . "${libs[@]}" xlang_sqlite3.x3pkg.so "$tag.init" node-v26.12.0-linux-arm64 "$tag.dispatch.mjs" linux-sqlite linux-repository linux-persistence_service linux-session_inbox linux-permission_waiter linux-browser_session linux-mcp_dispatch linux-xmind "${entries[@]}"
 {
   print lib
   for lib in "${libs[@]}";do print "lib/${lib#$tag.}";done
@@ -103,7 +103,7 @@ tar --format=newc -cf "$tag.cpio" --no-recursion -s ',^\.$,lib,' \
   print init
   print node
   print dispatch.mjs
-  print -l sqlite repository persistence_service session_inbox permission_waiter browser_session mcp_dispatch xmind_server xmind_cli
+  print -l sqlite repository persistence_service session_inbox permission_waiter browser_session mcp_dispatch xmind
   for name in "${scripts[@]}";do print "$name.mjs";done
 } | cmp - <(tar -tf "$tag.cpio")
 shasum -a256 "$tag.vm" "$tag.cpio" >"$tag.boot"

@@ -53,9 +53,9 @@ const peer=createServer((request,response)=>{
     }catch(error){peerError=error;response.writeHead(500);response.end('Synthetic native process peer failed');}
   });
 });
-function cli(...args){const result=spawnSync(cliExe,[String(port),...args],{env,encoding:'utf8',timeout:10000,windowsHide:true});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
+function cli(...args){const result=spawnSync(cliExe,['--port',String(port),...args],{env,encoding:'utf8',timeout:10000,windowsHide:true});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
 async function cliInteractive(input,...args){
- const process=spawn(cliExe,[String(port),...args],{env,windowsHide:true});let stdout='',stderr='';process.stdout.setEncoding('utf8');process.stderr.setEncoding('utf8');process.stdout.on('data',value=>stdout+=value);process.stderr.on('data',value=>stderr+=value);
+ const process=spawn(cliExe,['--port',String(port),...args],{env,windowsHide:true});let stdout='',stderr='';process.stdout.setEncoding('utf8');process.stderr.setEncoding('utf8');process.stdout.on('data',value=>stdout+=value);process.stderr.on('data',value=>stderr+=value);
  const result=await new Promise((resolveResult,reject)=>{const timer=setTimeout(()=>{process.kill();reject(new Error('Interactive terminal CLI deadline'));},15000);process.once('error',reject);process.once('close',(code,signal)=>{clearTimeout(timer);resolveResult({code,signal});});process.stdin.end(input);});
  assert.equal(result.signal,null,'Interactive terminal CLI must close normally');assert.equal(result.code,0,stderr);return{stdout,stderr};
 }
@@ -69,19 +69,19 @@ async function conptyInteractive(...args){
  const result=await new Promise((resolveResult,reject)=>{const timer=setTimeout(()=>{process.kill();reject(new Error('Nested ConPTY terminal deadline'));},20000);process.once('error',error=>{clearTimeout(timer);reject(error);});process.once('close',(code,signal)=>{clearTimeout(timer);resolveResult({code,signal});});(async()=>{await delay(500);process.stdin.end('ping -n 3 127.0.0.1 >nul\recho XMIND_CONPTY_KEYBOARD_OK\rmode con\rexit\r');})();});
  assert.equal(result.signal,null,'Nested ConPTY client must close normally');assert.equal(result.code,0,stderr);return{stdout,stderr};
 }
-function admin(...args){const result=spawnSync(adminExe,['--db',database,'--modules',modules,'--stdlib',stdlib,...args],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
+function admin(...args){const result=spawnSync(adminExe,['admin','--db',database,'--modules',modules,'--stdlib',stdlib,...args],{env,encoding:'utf8',timeout:15000,windowsHide:true});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
 async function api(path,body){const response=await fetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});assert.ok(response.ok,await response.clone().text());return response.json();}
 async function viewApi(path,origin,credential,body){const response=await fetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:'View '+credential,'X-XMind-View-Origin':origin,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});assert.ok(response.ok,await response.clone().text());return response.json();}
 async function until(read,predicate){const end=Date.now()+10000;while(Date.now()<end){const value=await read();if(predicate(value))return value;if(peerError)throw peerError;await delay(20);}throw new Error('Actual process contract observation deadline');}
 async function start(model){
   const args=['--db',database,'--modules',modules,'--stdlib',stdlib,'--port','0'];
   if(model)args.push('--model','synthetic-native-process-model','--model-endpoint',`http://127.0.0.1:${peer.address().port}/chat`,'--model-tools','supported','--workspace',workspace);
-  child=spawn(serverExe,args,{env,windowsHide:true});let errors='';child.stderr.on('data',data=>errors+=data);
+  child=spawn(serverExe,['serve',...args],{env,windowsHide:true});let errors='';child.stderr.on('data',data=>errors+=data);
   port=await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(new Error('Readiness deadline: '+errors)),15000);child.once('error',error=>{clearTimeout(timer);reject(error);});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Native server exited '+code+': '+errors));});child.stdout.on('data',data=>{output+=data;const match=/listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(output);if(match){clearTimeout(timer);resolve(Number(match[1]));}});});
 }
 async function stop(){if(child&&child.exitCode===null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill();await exited;}child=null;}
 function watch(run,cursor=0){
-  observerText='';observerErrors='';observer=spawn(cliExe,[String(port),'watch',run,String(cursor)],{env,windowsHide:true});
+  observerText='';observerErrors='';observer=spawn(cliExe,['--port',String(port),'watch',run,String(cursor)],{env,windowsHide:true});
   observer.stdout.setEncoding('utf8');observer.stderr.setEncoding('utf8');observer.stdout.on('data',text=>observerText+=text);observer.stderr.on('data',text=>observerErrors+=text);
   observer.on('error',error=>observerErrors+=error.message);observerDone=new Promise(resolve=>observer.once('close',resolve));
 }
@@ -134,8 +134,8 @@ try {
   assert.deepEqual(cli('instructions'),{...instructionMetadata,scope:'server',runtime_state:'startup_snapshot'});assert.equal(JSON.stringify(await api('/v1/agent/instructions')).includes(instructionText),false,'Public discovery cannot expose instruction text');
   const metadata=JSON.stringify(await api('/v1/process/profiles'));assert.ok(!metadata.includes(executable)&&!metadata.includes('executable_id'),'Public registry must not expose command/binding metadata');
   // An offline importer cannot mutate the running backend's registry lease.
-  const busy=spawnSync(adminExe,['--db',database,'--modules',modules,'--stdlib',stdlib,'import-processes',configFile],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(busy.error);assert.equal(busy.status,1,'Native owner lease must reject concurrent admin import');
-  const busyInstructions=spawnSync(adminExe,['--db',database,'--modules',modules,'--stdlib',stdlib,'import-instructions',instructionFile],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(busyInstructions.error);assert.equal(busyInstructions.status,1,'Running backend must retain its immutable instruction snapshot');
+  const busy=spawnSync(adminExe,['admin','--db',database,'--modules',modules,'--stdlib',stdlib,'import-processes',configFile],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(busy.error);assert.equal(busy.status,1,'Native owner lease must reject concurrent admin import');
+  const busyInstructions=spawnSync(adminExe,['admin','--db',database,'--modules',modules,'--stdlib',stdlib,'import-instructions',instructionFile],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(busyInstructions.error);assert.equal(busyInstructions.status,1,'Running backend must retain its immutable instruction snapshot');
   let allowedOutput,watchCursor;
   for(const name of ['allowed','denied','cancelled','stale-guidance','background','stale-executable']){
     const runRepositoryText=repositoryText;
@@ -185,17 +185,17 @@ try {
     else if(name==='background'){assert.equal(await readFile(join(workspace,'background.txt'),'utf8'),'actual effect before streamed output');assert.equal(JSON.parse(operation.result_json).exit_code,0);assert.equal(continued.get(name).state,'succeeded');}
     else await assert.rejects(readFile(join(workspace,name+'.txt')),{code:'ENOENT'},'Undispatched commands must preserve absence');
     const history=cli('history',name);assert.equal(history[0].role,'user');if(name==='stale-executable'){assert.equal(continued.has(name),false);assert.deepEqual(history.map(item=>item.role),['user','assistant','tool'],'The actual original response and undispatched tool result remain committed without a new assistant');assert.equal(JSON.parse(history.at(-1).data.content).error.code,'process_not_dispatched');}else if(name!=='cancelled'){assert.ok(continued.has(name));assert.equal(history.at(-1).role,'assistant');}
-    if(name==='cancelled'){const watched=spawnSync(cliExe,[String(port),'watch',run.id],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(watched.error);assert.equal(watched.status,2,watched.stderr);assert.deepEqual(watchRecords(watched.stdout),cli('events',run.id));}
+    if(name==='cancelled'){const watched=spawnSync(cliExe,['--port',String(port),'watch',run.id],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(watched.error);assert.equal(watched.status,2,watched.stderr);assert.deepEqual(watchRecords(watched.stdout),cli('events',run.id));}
   }
-  for(const cursor of ['-1','not-a-cursor','9223372036854775808']){const rejected=spawnSync(cliExe,[String(port),'watch','run-allowed',cursor],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(rejected.error);assert.equal(rejected.status,1);assert.ok(rejected.stderr.includes('Invalid cursor'));assert.equal(rejected.stdout,'');}
-  for(const [run,watchEnv] of [['missing-run',env],['run-allowed',{...env,XMIND_AUTH_TOKEN:'synthetic invalid observer authentication'}]]){const rejected=spawnSync(cliExe,[String(port),'watch',run],{env:watchEnv,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(rejected.error);assert.equal(rejected.status,1);assert.ok(rejected.stderr.includes('Server rejected run observation'));assert.equal(rejected.stdout,'');}
+  for(const cursor of ['-1','not-a-cursor','9223372036854775808']){const rejected=spawnSync(cliExe,['--port',String(port),'watch','run-allowed',cursor],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(rejected.error);assert.equal(rejected.status,1);assert.ok(rejected.stderr.includes('Invalid cursor'));assert.equal(rejected.stdout,'');}
+  for(const [run,watchEnv] of [['missing-run',env],['run-allowed',{...env,XMIND_AUTH_TOKEN:'synthetic invalid observer authentication'}]]){const rejected=spawnSync(cliExe,['--port',String(port),'watch',run],{env:watchEnv,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(rejected.error);assert.equal(rejected.status,1);assert.ok(rejected.stderr.includes('Server rejected run observation'));assert.equal(rejected.stdout,'');}
   await viewApi('/v1/view-sessions/revoke',viewOrigin,viewCredential,{});
   if(peerError)throw peerError;assert.equal(requests,11,'Background job start/wait/final, existing approved command continuations, cancellation and sealed executable drift must each have their exact provider turn count');
   await stop();await start(false);assert.equal((await api('/v1/health')).agent_execution,false);
   assert.deepEqual(cli('instructions'),{...instructionMetadata,scope:'server',runtime_state:'startup_snapshot'},'Model-free restart must retain instruction metadata without fabricating execution');
   assert.equal(cli('operation',operationIds[0]).state,'succeeded');assert.equal(await readFile(join(workspace,'allowed.txt'),'utf8'),'actual child effect');
   assert.deepEqual(cli('events','run-allowed').filter(event=>event.kind==='process.output'),allowedOutput,'Model-free restart must replay the exact persisted command output');
-  const replayed=spawnSync(cliExe,[String(port),'watch','run-allowed'],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(replayed.error);assert.equal(replayed.status,0,replayed.stderr);assert.deepEqual(watchRecords(replayed.stdout),cli('events','run-allowed'),'Completed native watcher must replay actual model-free history without restarting work');
+  const replayed=spawnSync(cliExe,['--port',String(port),'watch','run-allowed'],{env,encoding:'utf8',timeout:5000,windowsHide:true});assert.ifError(replayed.error);assert.equal(replayed.status,0,replayed.stderr);assert.deepEqual(watchRecords(replayed.stdout),cli('events','run-allowed'),'Completed native watcher must replay actual model-free history without restarting work');
   assert.deepEqual(cli('process-profiles'),{profiles:[{id:'fixture',revision:1,max_timeout_ms:10000}],runtime_state:'per_operation'});
   console.log('Native process admin/server/model/CLI contract passed actual persisted registry, owner lease, exact approved process/file effects, denial/cancelled approval, changed-executable rejection, real tool-result continuation, metadata privacy and model-free restart. Inference is synthetic; no live-provider/editor/process parity completion claimed.');
 } finally {

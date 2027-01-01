@@ -35,14 +35,14 @@ if($Action -eq 'Build') {
     & $cmakeExecutable -S (Join-Path $projectRoot 'Native') -B $nativeBuild -G 'Visual Studio 18 2026' -A x64 "-DAGENTFLOW_XLANG3_SOURCE=$RuntimeSource" "-DAGENTFLOW_XLANG3_RUNTIME_DIR=$RuntimeDirectory" "-DAGENTFLOW_PYTHON_LIB_SOURCE=$PythonLibSource"
     if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
     Assert-NativePhaseAvailable 'compile'
-    & $cmakeExecutable --build $nativeBuild --config Release --parallel 1
+    & $cmakeExecutable --build $nativeBuild --config Release --target ALL_BUILD agentflow_persistence_example --parallel 1
     if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
     $ctestExecutable=Join-Path (Split-Path $cmakeExecutable -Parent) 'ctest.exe'
     Assert-NativePhaseAvailable 'contracts'
     & $ctestExecutable --test-dir $nativeBuild -C Release --output-on-failure
     exit $LASTEXITCODE
 }
-$demo=Join-Path $nativeBuild 'Release\xmind_persistence_demo.exe'
+$demo=Join-Path $nativeBuild 'Release\agentflow_persistence_example.exe'
 if(-not (Test-Path -LiteralPath $demo)) {throw 'Build the native milestone first; no executable is available yet.'}
 if(-not $Database) {$Database=Join-Path $projectRoot '.agentflow\milestones\persistence\state.sqlite'}
 $Database=[System.IO.Path]::GetFullPath($Database)

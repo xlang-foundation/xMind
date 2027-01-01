@@ -414,8 +414,6 @@ std::string default_root() {
     const auto legacy = primary.native().size() <= 84 ? primary : user_root / L"p";
     if (fs::exists(legacy)) return text(legacy);
     const auto data = known_folder(FOLDERID_LocalAppData) / L"XLangFoundation" / L"xMind" / L"p";
-    require(data.native().size() <= 84,
-            "Windows application data path is too long for runtime preparation. Select a shorter local data directory.");
     return text(data);
 }
 void shape(const Json &value, const Store &store, const WorkspaceTools &workspace) {
@@ -463,23 +461,27 @@ void shape(const Json &value, const Store &store, const WorkspaceTools &workspac
     if(value.contains("upgrade_intent"))require(value.at("upgrade_intent").is_boolean()&&value.at("upgrade_intent").get<bool>());
     if(value.contains("replacement_manifest"))require((value.contains("owner_receipt")||value.contains("upgrade_intent"))&&hex(value.at("replacement_manifest").get<std::string>(),64));
     require(!value.contains("replacement_port")||value.contains("owner_receipt")||value.contains("upgrade_intent"));
+    // A sealed record identifies an installation, never a source of code to
+    // launch on its own. Older records can still identify a running owner.
+    if(value.contains("runtime_owner"))require(hex(value.at("runtime_owner").get<std::string>(),64));
     const auto runtime=absolute(value.at("runtime").get<std::string>());
-    if(!contains(store.directory,runtime)){
-        // A workspace hosted in the same process can only use the verified
-        // runtime directly underneath a sibling's protected storage.
-        const auto owner=value.value("runtime_owner",std::string{});
+    const auto data=store.directory.parent_path();
+    if(contains(data,runtime)){
+        const auto owner=value.value("runtime_owner",utf8(store.directory.filename().native()));
         const auto leaf=utf8(runtime.filename().native());
-        require(hex(owner,64)&&runtime.parent_path()==store.directory.parent_path()/wide(owner)&&
+        // Older releases retained the previous mount's owner key when a
+        // workspace later became primary and stored its own runtime.
+        const auto parent=runtime.parent_path();
+        require((parent==store.directory||parent==data/wide(owner))&&
                 leaf.starts_with("runtime-")&&hex(leaf.substr(8),64),
-                "Saved runtime escaped its private storage");
+                "Invalid legacy runtime record");
     }
     if(value.contains("replacement_runtime")){
+        const auto replacement=absolute(value.at("replacement_runtime").get<std::string>());
         require((value.contains("owner_receipt")||value.contains("upgrade_intent"))&&
-                    value.contains("replacement_manifest")&&
-                    contains(store.directory,absolute(value.at("replacement_runtime").get<std::string>()))&&
-                    (absolute(value.at("replacement_runtime").get<std::string>())!=absolute(value.at("runtime").get<std::string>())||
-                     (value.contains("owner_receipt")&&value.at("manifest")==value.at("replacement_manifest"))),
-                "Replacement runtime escaped its private profile directory");
+                value.contains("replacement_manifest")&&!contains(data,replacement)&&
+                (replacement!=runtime||value.at("manifest")==value.at("replacement_manifest")),
+                "Invalid replacement package");
     }
     if (value.at("phase") != "preparing") {
         const auto birth = value.value("birth", std::string{});
@@ -853,21 +855,22 @@ Json profile_request(const Json& state,const std::string& path,const Json* paylo
     if(response->status<200||response->status>=300)throw ProfileRequestError(response->status,path,response->body);
     return parse(response->body);
 }
-std::pair<fs::path,std::string> stage_current_runtime(Store& store,const WorkspaceTools& workspace){
-    const auto source=absolute(loaded_root());const auto raw=file_bytes(source/L"native-runtime-manifest.json",4*1024*1024),digest=context_digest(raw);
-    VerifiedRuntimeGeneration source_generation(text(source),digest);source_generation.require_loaded_server_image();
-    const auto target=store.directory/(L"runtime-"+wide(random_id()));Store destination(target,true);const auto manifest=parse(raw);
-    std::map<fs::path,std::unique_ptr<Store>> prepared_directories;
-    for(const auto& [name,file_digest]:manifest.at("files").items()){
-        (void)file_digest;const auto relative=fs::u8path(name),parent=relative.parent_path();
-        if(!parent.empty()&&!prepared_directories.contains(parent))prepared_directories.emplace(parent,std::make_unique<Store>(destination.directory/parent,true));
-        require(CopyFileW(extended(source/relative).c_str(),extended(destination.directory/relative).c_str(),TRUE)!=0,"Cannot stage the verified replacement runtime");
-    }
-    auto output=destination.open(L"native-runtime-manifest.json",GENERIC_WRITE,CREATE_NEW);DWORD written=0;
-    require(WriteFile(output.value,raw.data(),static_cast<DWORD>(raw.size()),&written,nullptr)!=0&&written==raw.size()&&FlushFileBuffers(output.value)!=0,"Cannot publish the replacement runtime manifest");
-    require(CloseHandle(output.value)!=0,"Cannot close replacement runtime manifest");output.value=INVALID_HANDLE_VALUE;
-    VerifiedRuntimeGeneration verified(VerifiedRuntimeGeneration::managed_profile_copy(text(destination.directory),digest,workspace.root_path()));verified.revalidate();
-    return {destination.directory,digest};
+fs::path installation(const Store& store,const WorkspaceTools& workspace){
+    const auto package=absolute(loaded_root());
+    const auto data=store.directory.parent_path();
+    const auto project=absolute(workspace.root_path());
+    require(!contains(data,package)&&!contains(package,data),
+            "Keep the xMind installation separate from the data store");
+    require(!contains(project,package)&&!contains(package,project),
+            "Keep the xMind installation separate from the coding workspace");
+    return package;
+}
+std::pair<fs::path,std::string> verified_installation(const Store& store,const WorkspaceTools& workspace){
+    const auto package=installation(store,workspace);
+    const auto digest=context_digest(file_bytes(package/L"native-runtime-manifest.json",4*1024*1024));
+    VerifiedRuntimeGeneration generation(text(package),digest,workspace.root_path());
+    generation.require_loaded_server_image();
+    return {package,digest};
 }
 Json authority_body(const Json& workspace){
     require(workspace.value("configured",false)&&workspace.contains("workspace_id")&&workspace.contains("authority_id"));
@@ -911,21 +914,26 @@ void retire_for_upgrade(Store& store,Json& state,const WorkspaceTools& workspace
                 const auto& saved=state.at("owner_receipt");
                 BackendOwnerReceipt receipt{saved.at("generation").get<std::string>(),saved.at("receipt_id").get<std::string>(),saved.at("revision").get<std::int64_t>()};
                 require(owner.at("generation")==receipt.generation&&owner.at("revision")==receipt.revision&&owner.at("receipt_id")==receipt.receipt_id,"Interrupted backend receipt differs from protected profile");
-                if(allow_retarget&&state.at("replacement_manifest")!=digest){
-                    auto [replacement,manifest]=stage_current_runtime(store,workspace);
+                if(allow_retarget&&(state.at("replacement_manifest")!=digest||state.at("replacement_runtime")!=text(source))){
+                    auto [replacement,manifest]=verified_installation(store,workspace);
                     state["replacement_runtime"]=text(replacement);state["replacement_manifest"]=manifest;
                     // Persist the exact target before the transaction so a crash
                     // after commit resumes this intent rather than staging again.
                     store.write(state);
                 }
-                VerifiedRuntimeGeneration replacement(VerifiedRuntimeGeneration::managed_profile_copy(state.at("replacement_runtime").get<std::string>(),state.at("replacement_manifest").get<std::string>(),workspace.root_path()));
+                VerifiedRuntimeGeneration replacement(state.at("replacement_runtime").get<std::string>(),state.at("replacement_manifest").get<std::string>(),workspace.root_path());
                 const auto target=qualify_backend_target(replacement,workspace,state.at("auth").get<std::string>(),state.at("approved_edits").get<bool>(),false);
                 (void)finish_interrupted_backend_retirement(db,lease,receipt,target,pid,birth);
             }
         }
     }
-    VerifiedRuntimeGeneration target(VerifiedRuntimeGeneration::managed_profile_copy(state.at("replacement_runtime").get<std::string>(),state.at("replacement_manifest").get<std::string>(),workspace.root_path()));target.revalidate();
-    state["runtime"]=state.at("replacement_runtime");state["manifest"]=state.at("replacement_manifest");state["pid"]=static_cast<std::uint32_t>(0);state["birth"]="";state["port"]=0;state["phase"]="preparing";store.write(state);
+    VerifiedRuntimeGeneration target(state.at("replacement_runtime").get<std::string>(),state.at("replacement_manifest").get<std::string>(),workspace.root_path());
+    target.require_current_server();
+    state["runtime"]=state.at("replacement_runtime");state["manifest"]=state.at("replacement_manifest");
+    state["pid"]=static_cast<std::uint32_t>(0);state["birth"]="";state["port"]=0;state["phase"]="preparing";
+    state.erase("runtime_owner");
+    state["retired_owner"]=true;
+    store.write(state);
 }
 } // namespace
 std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std::string& database,PersistenceService& service){
@@ -1173,17 +1181,15 @@ void start_default_server(){
     (void)connect_local_profile(options);
 }
 WorkspaceLaunch prepare_service_workspace(){
-    // SCM launches the private, verified copy of the primary runtime under
-    // the same account as the original interactive owner. No credential,
-    // workspace selection, or mutable path is accepted on its command line.
-    const auto runtime=absolute(loaded_root());
-    const auto parent=runtime.parent_path();
-    const auto leaf=utf8(runtime.filename().native());
-    require(leaf.starts_with("runtime-")&&hex(leaf.substr(8),64)&&
-            hex(utf8(parent.filename().native()),64),"Service requires a prepared managed runtime");
-    Store root(parent.parent_path(),false);
+    // SCM runs the installed image. Resolve the same protected landing
+    // workspace as desktop startup without accepting a user-supplied path.
+    Store root(absolute(default_root()),false);
     auto startup=root.lock();
+    Store landing(root.directory.parent_path()/L"xMind-Start",false);
+    WorkspaceTools primary(text(landing.directory));
+    const auto parent=root.directory/wide(context_digest(primary.identity()));
     Store store(parent,false);
+    const auto runtime=installation(store,primary);
     auto lock=store.lock();
     auto state=store.state();
     WorkspaceTools workspace(state.at("workspace").get<std::string>());
@@ -1196,8 +1202,7 @@ WorkspaceLaunch prepare_service_workspace(){
     const auto old=state.at("pid").get<std::uint32_t>();
     require(observe_owner_exit(old,state.at("birth").get<std::string>(),0).exited,
             "The previous xMind owner has not exited");
-    auto generation=VerifiedRuntimeGeneration::managed_profile_copy(
-        text(runtime),state.at("manifest").get<std::string>(),workspace.root_path());
+    VerifiedRuntimeGeneration generation(text(runtime),state.at("manifest").get<std::string>(),workspace.root_path());
     generation.require_loaded_server_image();
     const auto args=server_arguments(store,state);
     const auto& auth=state.at("auth").get_ref<const std::string&>();
@@ -1373,7 +1378,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     Json state;
     bool started = false;
     bool recovered_stopped_owner = false;
-    std::unique_ptr<VerifiedRuntimeGeneration> source_generation, runtime;
+    std::unique_ptr<VerifiedRuntimeGeneration> runtime;
     const bool new_workspace=!fs::exists(store.directory / L"profile.state");
     if (!new_workspace) {
         require(!machine||!options.upgrade_backend||hosted==1,"Multiple workspaces are active. Stop the server before upgrading.");
@@ -1391,7 +1396,8 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
         std::string loaded_manifest;
         if(options.upgrade_backend&&!state.contains("owner_receipt"))
             loaded_manifest=context_digest(file_bytes(absolute(loaded_root())/L"native-runtime-manifest.json",4*1024*1024));
-        if(options.upgrade_backend&&!state.contains("owner_receipt")){
+        const bool legacy_copy=contains(root.directory,absolute(state.at("runtime").get<std::string>()));
+        if((options.upgrade_backend||(!machine&&legacy_copy&&!state.contains("upgrade_intent")))&&!state.contains("owner_receipt")){
             const auto phase=state.value("phase",std::string{});
             const bool recoverable_phase=phase=="ready"||phase=="starting"||phase=="preparing";
             const auto previous_pid=state.at("pid").get<std::uint32_t>();
@@ -1403,8 +1409,9 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
                 // arguments, so attempting to restart them can strand a healthy
                 // SQLite profile in "starting" forever.
                 const int saved_port=state.value("port",0);
-                auto [replacement,digest]=stage_current_runtime(store,workspace);
+                auto [replacement,digest]=verified_installation(store,workspace);
                 state["runtime"]=text(replacement);state["manifest"]=digest;
+                state.erase("runtime_owner");
                 state["phase"]="preparing";state["pid"]=0;state["birth"]="";state["port"]=saved_port;
                 // An interrupted upgrade may have persisted its intent before
                 // the old owner issued a quiescence receipt. If the owner is
@@ -1525,17 +1532,17 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
             state["approved_edits"]=requested_edits;state["agent_execution"]=requested_execution;
             store.write(state);
         }
-        if(state.contains("owner_receipt")||(options.upgrade_backend&&!recovered_stopped_owner&&(web_configuration_changed||provider_configuration_changed||process_reimport_requested||process_configuration_changed||mcp_configuration_changed||language_server_configuration_changed||edit_policy_changed||execution_changed||state.contains("upgrade_intent")||state.at("manifest").get<std::string>()!=loaded_manifest))){
+        if(state.contains("owner_receipt")||(options.upgrade_backend&&!recovered_stopped_owner&&(web_configuration_changed||provider_configuration_changed||process_reimport_requested||process_configuration_changed||mcp_configuration_changed||language_server_configuration_changed||edit_policy_changed||execution_changed||state.contains("upgrade_intent")||state.at("manifest").get<std::string>()!=loaded_manifest||state.at("runtime")!=loaded_root()))){
             bool deferred_busy_upgrade=false;
             if(!state.contains("owner_receipt")){
-                if(state.contains("upgrade_intent")&&state.value("replacement_manifest",std::string{})!=loaded_manifest){
+                if(state.contains("upgrade_intent")&&(state.value("replacement_manifest",std::string{})!=loaded_manifest||state.at("replacement_runtime")!=loaded_root())){
                     // A rejected preflight has not committed an owner handoff.
                     // An explicit upgrade may select another verified target
                     // only while the exact protected owner remains ready.
                     require(options.upgrade_backend&&state.at("phase")=="ready"&&authenticated(state),"Retargeting requires the authenticated ready owner");
                     const auto current_owner=profile_request(state,"/v1/backend/owner");
                     require(!current_owner.value("quiesced",true)&&!current_owner.value("retirement_requested",true)&&!current_owner.value("replacement_prepared",true),"A committed owner handoff cannot be retargeted");
-                    auto [target,digest]=stage_current_runtime(store,workspace);
+                    auto [target,digest]=verified_installation(store,workspace);
                     state["replacement_runtime"]=text(target);state["replacement_manifest"]=digest;state["replacement_port"]=state.at("port");
                     if(web_configuration_changed){state["web_assets"]=text(absolute(options.web_assets));state["web_packages"]=options.web_packages.empty()?std::string{}:text(absolute(options.web_packages));}
                     store.write(state);
@@ -1544,7 +1551,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
                     require(state.at("phase")=="ready"&&authenticated(state),"Only an authenticated ready owner can be upgraded");
                     const auto current_owner=profile_request(state,"/v1/backend/owner");
                     require(current_owner.value("retirement_supported",false),"Current managed runtime does not support profile-preserving upgrade");
-                    auto [target,digest]=stage_current_runtime(store,workspace);
+                    auto [target,digest]=verified_installation(store,workspace);
                     state["replacement_runtime"]=text(target);state["replacement_manifest"]=digest;state["replacement_port"]=state.at("port");
                     if(provider_configuration_changed)state["provider_config"]=requested_provider_path;
                     // Explicit reimport also binds a replacement executable at
@@ -1588,7 +1595,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
             }
             if(!deferred_busy_upgrade){
                 bool replacement_already_running=false;
-                if(state.contains("owner_receipt")&&state.at("phase")=="ready"&&state.at("pid").get<std::uint32_t>()){
+                if(state.value("retired_owner",false)&&state.contains("owner_receipt")&&state.at("phase")=="ready"&&state.at("pid").get<std::uint32_t>()){
                     try{auto replacement=state;replacement["runtime"]=state.at("replacement_runtime");replacement["manifest"]=state.at("replacement_manifest");verify_process(replacement);replacement_already_running=true;}catch(...){}
                 }
                 if(!replacement_already_running)retire_for_upgrade(store,state,workspace,options.upgrade_backend);
@@ -1605,12 +1612,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
         if(!valid_execution(execution))throw std::invalid_argument("Agent execution must be thread, process-read or process-code");
         if((execution=="process-code"&&!approved_edits)||(execution=="process-read"&&approved_edits))
             throw std::invalid_argument("Process execution mode differs from workspace edit policy");
-        const auto source = absolute(loaded_root());
-        const auto raw = file_bytes(source / L"native-runtime-manifest.json", 4 * 1024 * 1024),
-                   digest = context_digest(raw);
-        source_generation = std::make_unique<VerifiedRuntimeGeneration>(text(source), digest);
-        source_generation->require_loaded_server_image();
-        const auto target = store.directory / (L"runtime-" + wide(random_id()));
+        const auto [target,digest]=verified_installation(store,workspace);
         state = {
             {"schema", 1},
             {"phase", "preparing"},
@@ -1649,12 +1651,10 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
         require(!state.contains("owner_receipt")&&!state.contains("upgrade_intent"),
                 "Finish the workspace upgrade before joining the machine server");
         const auto shared=absolute(host->at("runtime").get<std::string>());
-        const auto owner=utf8(shared.parent_path().filename().native());
+        const auto owner=host->value("runtime_owner",context_digest(host->at("workspace_id").get<std::string>()));
         if(host->at("manifest")!=state.at("manifest")){
-            // Upgrading a stopped owner replaces its private runtime. A
-            // previously mounted workspace still names the old generation.
-            // Follow only that same owner, with a matching verified launcher.
-            const auto prior=absolute(state.at("runtime").get<std::string>());
+            // A mount follows the same primary workspace, independently
+            // of the directory that holds the current release.
             // consume_workspace_ticket retires the capability before the
             // workspace initializes. If that owner died during initialization,
             // the protected record can still say starting. The exit check
@@ -1662,15 +1662,13 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
             const bool mounted=state.at("phase")=="ready"||state.at("phase")=="starting";
             require(previous_pid&&mounted&&!state.contains("mount_ticket")&&
                     state.value("runtime_owner",std::string{})==owner&&
-                    prior.parent_path()==shared.parent_path()&&shared.parent_path()!=store.directory&&
-                    shared.parent_path()==root.directory/wide(owner)&&
+                    root.directory/wide(owner)!=store.directory&&
                     !host->contains("owner_receipt")&&!host->contains("upgrade_intent"),
                     "Workspace needs a compatible runtime before it can join the machine server");
             const auto digest=host->at("manifest").get<std::string>();
-            source_generation=std::make_unique<VerifiedRuntimeGeneration>(loaded_root(),digest);
-            source_generation->require_loaded_server_image();
-            runtime=std::make_unique<VerifiedRuntimeGeneration>(
-                VerifiedRuntimeGeneration::managed_profile_copy(text(shared),digest,workspace.root_path()));
+            require(installation(store,workspace)==shared,"Use the running server's package to update this mount");
+            runtime=std::make_unique<VerifiedRuntimeGeneration>(text(shared),digest,workspace.root_path());
+            runtime->require_loaded_server_image();
             state["manifest"]=digest;
         }
         state["runtime_owner"]=owner;
@@ -1684,61 +1682,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
         store.write(state);
         require(request_machine_workspace(*machine,context_digest(workspace.identity()),state.at("mount_ticket").get<std::string>()),
                 "The existing xMind server could not mount this workspace");
-    }else if (state.at("phase") == "preparing") {
-        if(state.contains("owner_receipt")){
-            // A receipt binds recovery to the fully staged target generation.
-            // The app package may have changed since staging; finish this
-            // handoff from its verified private copy, then a later launch can
-            // upgrade again to the newer package.
-            runtime=std::make_unique<VerifiedRuntimeGeneration>(VerifiedRuntimeGeneration::managed_profile_copy(
-                state.at("runtime").get<std::string>(),state.at("manifest").get<std::string>(),workspace.root_path()));
-        } else {
-            const auto source = absolute(loaded_root());
-            const auto raw = file_bytes(source / L"native-runtime-manifest.json", 4 * 1024 * 1024);
-            require(context_digest(raw) == state.at("manifest").get<std::string>(),
-                    "Prepared profile belongs to a different accepted package; operator recovery is required");
-            if (!source_generation) {
-                source_generation = std::make_unique<VerifiedRuntimeGeneration>(
-                    text(source), state.at("manifest").get<std::string>());
-                source_generation->require_loaded_server_image();
-            }
-            const auto target = store.directory / (L"runtime-" + wide(random_id()));
-            Store destination(target, true);
-            state["runtime"] = text(destination.directory);
-            store.write(state);
-            const auto manifest = parse(raw);
-            // Prepare and pin each destination directory once. Repeating recursive
-            // directory creation for every library file makes a cold profile pay
-            // the same path traversal thousands of times. Store applies the private
-            // ACL and rejects aliases; its handles keep these paths pinned through
-            // copying and the complete destination generation verification below.
-            std::map<fs::path, std::unique_ptr<Store>> prepared_directories;
-            for (const auto &[name, digest] : manifest.at("files").items()) {
-                const auto path = fs::u8path(name);
-                const auto parent = path.parent_path();
-                if (!parent.empty() && !prepared_directories.contains(parent))
-                    prepared_directories.emplace(parent, std::make_unique<Store>(destination.directory / parent, true));
-                require(CopyFileW(extended(source / path).c_str(), extended(destination.directory / path).c_str(),
-                                  TRUE) != 0,
-                        "Cannot copy the verified profile runtime inventory");
-            }
-            auto output = destination.open(L"native-runtime-manifest.json", GENERIC_WRITE, CREATE_NEW);
-            DWORD written = 0;
-            require(WriteFile(output.value, raw.data(), static_cast<DWORD>(raw.size()), &written, nullptr) != 0 &&
-                        written == raw.size() && FlushFileBuffers(output.value) != 0,
-                    "Cannot publish the verified profile runtime manifest");
-            CloseHandle(output.value);
-            output.value = INVALID_HANDLE_VALUE;
-            runtime = std::make_unique<VerifiedRuntimeGeneration>(
-                VerifiedRuntimeGeneration::managed_profile_copy(text(destination.directory),
-                                                                state.at("manifest").get<std::string>(),
-                                                                workspace.root_path()));
-        }
     }
-    if (!runtime)
-        runtime = std::make_unique<VerifiedRuntimeGeneration>(VerifiedRuntimeGeneration::managed_profile_copy(
-            state.at("runtime").get<std::string>(), state.at("manifest").get<std::string>(),
-            workspace.root_path()));
     std::unique_ptr<Child> child;
     const auto pid = state.at("pid").get<std::uint32_t>();
     bool exited = pid == 0;
@@ -1746,6 +1690,15 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
         exited = observe_owner_exit(pid, state.at("birth").get<std::string>(), 0).exited;
     if (exited) {
         require(!installed,"The installed server exited while opening this workspace");
+        // Never execute a path recovered from the data store. Pin this
+        // package and every manifest entry through child authentication.
+        const auto package=installation(store,workspace);
+        runtime=std::make_unique<VerifiedRuntimeGeneration>(text(package),state.at("manifest").get<std::string>(),workspace.root_path());
+        runtime->require_loaded_server_image();
+        if(state.contains("owner_receipt"))
+            require(state.at("runtime")==text(package),"Resume the handoff from its verified installation");
+        state["runtime"]=text(package);
+        state.erase("runtime_owner");
         state["phase"] = "preparing";
         store.write(state);
         child = std::make_unique<Child>(launch(store, state));
@@ -1769,7 +1722,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
                         owner=profile_request(state,"/v1/backend/owner");
                     }
                     require(!owner.value("quiesced",true),"Replacement owner remains quiesced; reconnect to resume activation");
-                    state.erase("owner_receipt");state.erase("replacement_port");state.erase("replacement_manifest");state.erase("replacement_runtime");store.write(state);
+                    state.erase("owner_receipt");state.erase("retired_owner");state.erase("replacement_port");state.erase("replacement_manifest");state.erase("replacement_runtime");store.write(state);
                 }
                 if(state.value("process_config_pending",false)){state.erase("process_config_pending");store.write(state);}
                 if(state.value("mcp_config_pending",false)){state.erase("mcp_config_pending");store.write(state);}
