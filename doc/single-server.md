@@ -29,6 +29,8 @@ The [local app checks](evidence/single-server-app-grants-windows-20261231.md)
 cover CLI issuance over IPC, session isolation and revocation over loopback HTTP.
 The [Windows observer checks](evidence/single-server-observers-windows-20261231.md)
 cover read recovery with a native SDK fixture and service restart policy.
+The [lost reply checks](evidence/single-server-receipts-windows-20261231.md)
+cover one-shot admission recovery, including a database reopen.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
