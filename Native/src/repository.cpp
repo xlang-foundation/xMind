@@ -576,9 +576,12 @@ void check_goal_root(XlangSqlite& db,const std::string& root){
 // Check at the transaction that grants new work. A goal revision can commit
 // while cancellation is in flight. Leave denial, cancellation, accounting and
 // late result recording available to the old owner so it can finish draining.
+bool task_goal_superseded(XlangSqlite& db,const Run& owner){
+    if(!owner.parent_id.empty())return goal_superseded(db,owner.parent_id);
+    return owner.graph_root&&goal_superseded(db,owner.id);
+}
 void check_task_goal(XlangSqlite& db,const Run& owner){
-    if(!owner.parent_id.empty())check_goal_root(db,owner.parent_id);
-    else if(owner.graph_root)check_goal_root(db,owner.id);
+    if(task_goal_superseded(db,owner))throw GoalSuperseded("The graph belongs to a superseded goal revision");
 }
 template<class Scope>
 void check_worker_goal(XlangSqlite& db,const Scope& scope){
@@ -2897,7 +2900,9 @@ GraphRootRecord Repository::graph_run(const std::string& id){
         "SELECT graph_id,graph_revision,specification,checkpoint_revision,checkpoint,COALESCE(input,''),"
         "json_extract(NULLIF(input,''),'$.goal_revision') FROM graph_roots WHERE run_id=?",{id}).rows.at(0);
     GraphRootRecord result{current,text(row[0]),integer(row[1]),text(row[2]),integer(row[3]),text(row[4]),text(row[5])};
-    if(current.parent_id.empty()&&!std::holds_alternative<std::nullptr_t>(row[6]))
+    if(!current.parent_id.empty())
+        result.goal_superseded=goal_superseded(impl_->database,id);
+    else if(!std::holds_alternative<std::nullptr_t>(row[6]))
         result.goal_superseded=integer(row[6])!=session_goal(current.session_id).revision;
     return result;
 }
@@ -5265,6 +5270,10 @@ SessionAccessMode Repository::set_session_access(const std::string& id,const std
     // Resolve existing prompts as well as future proposals. No effects are
     // dispatched here; immutable claims, cancellation and quarantine still apply.
     if(mode=="full")for(auto operation:pending_operations_for_session(id))if(operation.spec.workspace==workspace&&operation.expires_unix_ms>now_ms()){
+        // Changing the session mode can race cancellation of a superseded
+        // graph. Leave its prompts available for denial or cleanup without
+        // recording a new approval on behalf of the current revision.
+        if(task_goal_superseded(db,run(operation.spec.run_id)))continue;
         operation.state=OperationState::ready;operation.decision_actor="full-access:"+std::to_string(result.revision);
         changed_one(db.execute("UPDATE operations SET state='ready',decision_actor=? WHERE id=? AND state='awaiting_approval'",{operation.decision_actor,operation.id}));impl_->operation_state_event(operation);
     }

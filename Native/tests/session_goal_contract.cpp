@@ -322,6 +322,10 @@ int main(int argc,char** argv){
             require(store.operation("pending").get().state==OperationState::awaiting_approval&&
                     store.operation("approved").get().state==OperationState::ready,
                     "Rejected stale approvals changed durable state");
+            const auto access=store.set_session_access("other",pending.workspace,"full",0).get();
+            const auto unchanged=store.operation("pending").get();
+            require(access.mode=="full"&&access.revision==1&&unchanged.state==OperationState::awaiting_approval&&
+                    unchanged.decision_actor.empty(),"Full access granted an obsolete goal approval");
             store.decide_operation("pending",OperationDecision::deny,"reviewer").get();
             store.cancel_operation("approved",pending).get();
             store.transition("left",RunState::running,RunState::cancelled).get();
@@ -357,7 +361,14 @@ int main(int argc,char** argv){
             nested_pending.run_id="leaf";
             store.request_operation("nested-pending",nested_pending,expiry).get();
             store.decide_operation("nested-pending",OperationDecision::allow,"reviewer").get();
+            store.request_operation("nested-review",nested_pending,expiry).get();
+            require(!store.graph_run("inner").get().goal_superseded,"Active nested graph was marked obsolete");
             store.revise_goal("tree",1,"Changed",{"New check"}).get();
+            require(store.graph_run("inner").get().goal_superseded,"Nested graph lost its superseded goal");
+            store.set_session_access("tree",nested_pending.workspace,"full",0).get();
+            require(store.operation("nested-review").get().state==OperationState::awaiting_approval,
+                    "Full access approved an obsolete nested task");
+            store.decide_operation("nested-review",OperationDecision::deny,"reviewer").get();
             rejects<GoalSuperseded>([&]{store.claim_operation("nested-pending",nested_pending).get();});
             store.cancel_operation("nested-pending",nested_pending).get();
             store.transition("leaf",RunState::running,RunState::cancelled).get();

@@ -363,6 +363,11 @@ inside the transaction that authorizes a task start, approval, dispatch or
 model call. Nested graphs use the outermost goal owner. A previously granted
 approval cannot start an operation after that revision changes.
 
+Changing a session to **Full access** applies to eligible pending requests
+and future work. Skip requests from superseded goals when applying the
+change. They remain available for denial or cleanup. A nested graph
+reports the same superseded state as the outer goal that admitted it.
+
 Preserve results from operations that started before the change. Their
 receipts remain with the old task. Allow denials, cancellation, cleanup
 and accounting to finish. Record a reserved call that never started as
