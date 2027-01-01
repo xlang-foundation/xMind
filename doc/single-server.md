@@ -11,6 +11,9 @@ also exercises live updates and goal review in Edge. The
 cover silent, conflicting, incompatible and disappearing endpoints.
 The [interrupted command checks](evidence/single-server-interrupted-command-windows-20261231.md)
 cover owner death after a file change and cross-client review.
+The [worker crash checks](evidence/single-server-worker-crash-windows-20261231.md)
+cover a worker exiting during a command, continued service for a second
+session and review in Edge.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
