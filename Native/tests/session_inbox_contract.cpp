@@ -1,4 +1,7 @@
 #include "agentflow/session_inbox.hpp"
+#if defined(_WIN32)
+#include "agentflow/agent_service.hpp"
+#endif
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/xlang_sqlite.hpp"
 #include "nlohmann/json.hpp"
@@ -28,6 +31,59 @@ template<class F> void until(F test){
 RootBudgetSpec budget(std::string workspace){
     return {"native.direct-agent",1,std::move(workspace),R"({"wire":"chat-completions","model_id":"fixture"})",0,0,8,600000};
 }
+#if defined(_WIN32)
+// Use the real agent admission and job scheduler, but stop at the worker
+// boundary. No provider, desktop, or workspace effect is required.
+struct RecordingWorker final:AgentRootExecutor{
+    PersistenceService& store;
+    std::atomic<int> calls=0;
+    explicit RecordingWorker(PersistenceService& store):store(store){}
+    void validate(const AgentRootExecutionRequest& request)const override{
+        check(request.run_id=="agent-root"&&request.workspace&&request.workspace->revision==1,"Lost admitted workspace");
+    }
+    Run execute(const AgentRootExecutionRequest& request,std::stop_token)override{
+        validate(request);++calls;
+        conflict([&]{store.begin_inbox_dispatch(request.run_id).get();});
+        store.transition(request.run_id,RunState::queued,RunState::running).get();
+        return store.complete_run(request.run_id,R"({"content":"Observed once"})").get();
+    }
+};
+void scheduler_handoff(const std::string& file,const std::vector<std::string>& paths){
+    AgentSettings settings;
+    const auto root=std::filesystem::canonical(std::filesystem::current_path()).u8string();
+    settings.workspace=std::string(reinterpret_cast<const char*>(root.data()),root.size());
+    settings.provider={"https://fixture.invalid/v1/chat/completions","fixture",Capability::supported,Capability::supported};
+    settings.tool_allowlist=std::vector<std::string>{};
+    std::string workspace;
+    {
+        PersistenceService store(file,paths);
+        AgentRunner runner(store,settings);
+        workspace=runner.workspace_membership_snapshot().workspace_id;
+        store.create_session("admitted","Agent admission").get();
+        store.enqueue_session_input("request","admitted","Inspect","[]",workspace,1).get();
+        runner.start("agent-root","admitted","Inspect",{},{},"request",{},1);
+    }
+    {
+        PersistenceService store(file,paths);
+        auto pending=store.recovering_input("admitted").get();
+        check(pending&&pending->run_id=="agent-root","Agent admission did not survive restart");
+        auto worker=std::make_shared<RecordingWorker>(store);
+        AgentService service(store,settings,1,8,{},worker);
+        const WorkspaceAdmission target{workspace,std::string(32,'e'),1};
+        service.submit_queued(pending->run_id,pending->session_id,pending->content,{},pending->id,target,{},{});
+        until([&]{return store.run("agent-root").get().state==RunState::completed;});
+        check(worker->calls==1&&store.run_history("agent-root").get().size()==2&&
+            store.root_budget("agent-root").get().model_calls_reserved==0,
+            "Worker was repeated or admission consumed a model call");
+    }
+    {
+        PersistenceService store(file,paths);
+        check(!store.recovering_input("admitted").get()&&store.queued_session_ids().get().empty()&&
+            store.run("agent-root").get().state==RunState::completed,
+            "A settled root was offered for dispatch again");
+    }
+}
+#endif
 struct Owner final:RunExecutor{
     PersistenceService& store;
     std::string root,authority;
@@ -35,6 +91,7 @@ struct Owner final:RunExecutor{
     mutable std::atomic<int> observations=0;
     std::atomic<int> submissions=0;
     std::atomic<bool> locked=false;
+    std::string dispatch_authority;
     Owner(PersistenceService& store,std::string root,std::int64_t revision,char generation):
         store(store),root(std::move(root)),authority(32,generation),revision(revision){}
     bool healthy()const override{return true;}
@@ -51,7 +108,8 @@ struct Owner final:RunExecutor{
         if(locked)throw ProviderKeyUnavailable();
         if(!target||target->revision!=revision)throw Conflict("Wrong membership");
         validate_workspace_admission(*target,execution_workspace());
-        return store.start_prompt_run(id,session,Json{{"content",prompt}}.dump(),budget(root),{},inbox,revision).get();
+        auto spec=budget(root);spec.inbox_authority=dispatch_authority;
+        return store.start_prompt_run(id,session,Json{{"content",prompt}}.dump(),spec,{},inbox,revision).get();
     }
 };
 }
@@ -349,6 +407,76 @@ int main(int argc,char** argv){
             check(full && inspect.list("bytes").size()==3,"Queued content exceeded four MiB in UTF-8");
             inspect.cancel("bytes","wide0");
             check(inspect.enqueue("bytes",{"smaller",message}).state=="queued","Cancelled bytes still billed");
+        }
+#if defined(_WIN32)
+        Cleanup scheduling{path+".scheduling"};
+        scheduler_handoff(scheduling.path,paths);
+#endif
+        Cleanup handoffs{path+".handoff"};
+        const auto handoff_budget=[&]{auto spec=budget(original);spec.inbox_authority=std::string(64,'a');return spec;};
+        const auto handoff=[&](PersistenceService& store,const std::string& session,RootBudgetSpec spec){
+            return store.start_prompt_run("run-"+session,session,R"({"content":"One message"})",
+                spec,{},"input-"+session,4).get();
+        };
+        {
+            PersistenceService store(handoffs.path,paths);
+            for(const std::string session:{"untouched","started","changed","changed-goal","access","abandon","late-goal","late-access"}){
+                store.create_session(session,"Handoff").get();
+                store.enqueue_session_input("input-"+session,session,"One message","[]",original,4).get();
+                handoff(store,session,handoff_budget());
+                conflict([&]{handoff(store,session,handoff_budget());});
+            }
+            store.enqueue_session_input("later","changed-goal","Dependent","[]",original,4).get();
+            store.begin_inbox_dispatch("run-started").get();
+            conflict([&]{store.begin_inbox_dispatch("run-started").get();});
+            store.revise_goal("changed-goal",0,"Different objective",{"New requirement"}).get();
+            store.set_session_access("access",original,"full",0).get();
+        }
+        {
+            PersistenceService store(handoffs.path,paths);
+            check(!store.recovering_input("started").get()&&store.run("run-started").get().state==RunState::failed,
+                "Lost acknowledgement was treated as a fresh dispatch");
+            const auto saved=store.recovering_input("untouched").get();
+            check(saved&&saved->run_id=="run-untouched","Original queue claim lost");
+            conflict([&]{store.begin_inbox_dispatch("run-untouched").get();});
+            auto changed=handoff_budget();++changed.max_model_calls;
+            conflict([&]{handoff(store,"changed",changed);});
+            changed=handoff_budget();changed.inbox_authority=std::string(64,'b');
+            conflict([&]{handoff(store,"changed",changed);});
+            changed=handoff_budget();changed.provider_identity_json=R"({"wire":"chat-completions","model_id":"other"})";
+            conflict([&]{handoff(store,"changed",changed);});
+            handoff(store,"late-goal",handoff_budget());
+            handoff(store,"late-access",handoff_budget());
+            store.revise_goal("late-goal",0,"Different objective",{"Changed while waiting"}).get();
+            store.set_session_access("late-access",original,"full",0).get();
+            for(const std::string id:{"run-late-goal","run-late-access"}){
+                conflict([&]{store.begin_inbox_dispatch(id).get();});
+                check(store.run(id).get().state==RunState::failed,"Stale recovery entered a worker");
+            }
+            handoff(store,"untouched",handoff_budget());
+            conflict([&]{handoff(store,"changed-goal",handoff_budget());});
+            conflict([&]{handoff(store,"access",handoff_budget());});
+            check(store.retire_recovering_input("run-abandon",true).get()&&
+                !store.retire_recovering_input("run-abandon",true).get()&&
+                store.run("run-abandon").get().state==RunState::cancelled,"Cancellation did not retire exactly once");
+            check(store.retire_recovering_input("run-changed",false).get(),"Stale claim did not retire");
+        }
+        {
+            PersistenceService store(handoffs.path,paths);
+            Owner owner(store,original,4,'b');owner.dispatch_authority=std::string(64,'a');
+            SessionInboxService inbox(store,&owner);inbox.start();
+            until([&]{return !store.recovering_input("untouched").get()&&
+                store.run("run-changed-goal").get().state==RunState::failed&&
+                store.run("run-access").get().state==RunState::failed;});
+            inbox.close();
+            check(store.run("run-untouched").get().state==RunState::queued&&
+                store.run_history("run-untouched").get().size()==1&&store.runs("untouched").get().size()==1&&
+                store.events("run-untouched",0).get().size()==1&&store.root_budget("run-untouched").get().revision==1,
+                "Recovery duplicated a message, event, root or budget");
+            check(store.session_inbox("changed-goal","later").get().front().hold_reason=="previous_turn_failed",
+                "A dependent prompt ran after failed admission");
+            conflict([&]{handoff(store,"untouched",handoff_budget());});
+            store.begin_inbox_dispatch("run-untouched").get();
         }
         Cleanup revisions{path+".revisions"};
         {

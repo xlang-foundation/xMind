@@ -242,6 +242,9 @@ public:
     std::future<void> append_message(std::string id,std::string role,std::string json);
     std::future<SessionInboxItem> enqueue_session_input(std::string id,std::string session_id,std::string content,std::string files_json="[]",std::string workspace_id={},std::int64_t workspace_revision=0);
     std::future<std::vector<std::string>> queued_session_ids();
+    std::future<std::optional<SessionInboxItem>> recovering_input(std::string session);
+    std::future<void> begin_inbox_dispatch(std::string run);
+    std::future<bool> retire_recovering_input(std::string run,bool cancelled);
     std::future<std::vector<SessionInboxItem>> session_inbox(std::string session_id,std::string input_id={});
     std::future<std::vector<SessionInboxItem>> inbox_receipt_context(std::string session_id,std::string input_id);
     std::future<SessionInboxItem> claimed_input(std::string session,std::string id);

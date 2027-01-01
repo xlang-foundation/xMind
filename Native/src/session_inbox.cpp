@@ -106,11 +106,15 @@ struct SessionInboxService::Impl {
             // transaction. Read the queue after observing root state, so a
             // newly terminal root cannot release a pre-failure snapshot.
             const bool active=session_has_active_root(session);
-            const auto items=persistence.session_inbox(session).get();
-            const auto next=std::find_if(items.begin(),items.end(),[](const auto& item){return item.state=="queued";});
-            if(next==items.end()){
+            // A claimed, provably undispatched root keeps its original ID,
+            // budget and place ahead of any subsequent queued messages.
+            const auto recovery=active?persistence.recovering_input(session).get():std::optional<SessionInboxItem>{};
+            const auto items=recovery?std::vector<SessionInboxItem>{}:persistence.session_inbox(session).get();
+            const auto pending=std::find_if(items.begin(),items.end(),[](const auto& item){return item.state=="queued";});
+            if(!recovery&&pending==items.end()){
                 std::lock_guard lock(queued_sessions_mutex);const auto found=queued_sessions.find(session);if(found!=queued_sessions.end()&&found->second.generation==generation)queued_sessions.erase(found);return;
             }
+            const auto* next=recovery?&*recovery:&*pending;
             if(!next->hold_reason.empty()){
                 // Only cancellation can release this head. Do not poll the
                 // provider, unlock credentials or submit a held prompt.
@@ -120,7 +124,7 @@ struct SessionInboxService::Impl {
                     found->second.retry_at=std::chrono::steady_clock::time_point::max();
                 return;
             }
-            if(active)throw RunBusy("Waiting for the active turn");
+            if(active&&!recovery)throw RunBusy("Waiting for the active turn");
             auto admission=admit();
             if(stopping||!executor||!executor->healthy()||!executor->available()||!owner_admission_open())throw RunUnavailable("Queued session execution is not currently available");
             std::optional<ProviderProfileAdmission> profile;std::string model;
@@ -134,16 +138,31 @@ struct SessionInboxService::Impl {
             // Persist stable membership, then acquire the current generation's
             // authority only after matching that membership on recovery.
             const auto workspace=current_workspace();
-            if(!matches(*next,workspace))throw Conflict("Queued prompt workspace changed");
+            if(!matches(*next,workspace)){
+                if(recovery)persistence.retire_recovering_input(next->run_id,false).get();
+                throw Conflict("Queued prompt workspace changed");
+            }
             std::vector<PromptFileAttachment> files;
             if(!next->files_json.empty()&&next->files_json!="[]"){
                 if(!workspace)throw Conflict("Queued files require a workspace");
                 files=prompt_input::prompt_file_attachments(Json{{"files",Json::parse(next->files_json)}});
             }
             try{
-                executor->submit_queued(new_id(),session,next->content,model,next->id,workspace,profile,std::move(files));
+                executor->submit_queued(recovery?next->run_id:new_id(),session,next->content,model,next->id,workspace,profile,std::move(files));
             }catch(const ProviderKeyUnavailable&){
                 locked_input=next->id;
+            }catch(const ToolAccessDenied&){
+                if(recovery)persistence.retire_recovering_input(next->run_id,false).get();
+                throw;
+            }catch(const ToolFileError&){
+                if(recovery)persistence.retire_recovering_input(next->run_id,false).get();
+                throw;
+            }catch(const Conflict&){
+                if(recovery)persistence.retire_recovering_input(next->run_id,false).get();
+                throw;
+            }catch(const std::invalid_argument&){
+                if(recovery)persistence.retire_recovering_input(next->run_id,false).get();
+                throw;
             }
         }catch(...){}
         std::lock_guard lock(queued_sessions_mutex);

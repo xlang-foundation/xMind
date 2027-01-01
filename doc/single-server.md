@@ -339,6 +339,29 @@ having no recorded goal, so they remain held if a goal exists. This does
 not grant a new budget or run an already claimed input a second time.
 Back up a store before upgrading. Older runtimes reject the newer schema.
 
+### Recovery between admission and worker dispatch
+
+A claimed inbox item may have a run ID while its worker is still waiting
+for a slot. xMind saves a private dispatch record in the transaction that
+creates that run. The worker consumes the record before it can enter the
+thread runner or process executor.
+
+On startup the server can retain a claimed root when the record proves
+dispatch has not started. The root must still be queued with just its
+original queue event, an unused budget and no child, operation, budget
+segment or model reservation. The scheduler gives it priority over later
+messages in that session. It reacquires capacity using the original run
+ID and compares the prompt and attached file contents, workspace membership,
+goal revision, access revision, execution policy, agent and provider
+configuration against the admission. The worker checks the goal and access
+revision again when it gets a slot. A changed binding fails the run and
+holds dependent prompts. Cancel a pending recovery using its existing run ID.
+
+Recovery preserves the original user message, run, budget and event
+history. A root with no proof of an unused dispatch follows interrupted
+execution recovery. This includes a crash immediately after the dispatch
+record was consumed, even if the worker had no time to report progress.
+
 ## Crash recovery
 
 **The OS restarts the process. xMind restores the work.**

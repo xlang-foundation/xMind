@@ -1874,7 +1874,7 @@ if(BUILD_TESTING)
   target_include_directories(xmind_session_inbox_contract PRIVATE third_party)
   target_link_libraries(xmind_session_inbox_contract PRIVATE agentflow_inbox)
   if(WIN32)
-    target_link_libraries(xmind_session_inbox_contract PRIVATE agentflow_view_sessions)
+    target_link_libraries(xmind_session_inbox_contract PRIVATE agentflow_view_sessions agentflow_agent agentflow_graph_execution)
     add_custom_command(TARGET xmind_session_inbox_contract POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:xmind_session_inbox_contract>")
   endif()

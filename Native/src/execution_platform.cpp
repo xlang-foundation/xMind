@@ -277,6 +277,7 @@ void ExecutionPlatform::cancel(const std::string& id){
     const auto run=store_.run(id).get();
     if(run.graph_root){graphs_->cancel(id,"local-owner");return;}
     if(!run.parent_id.empty())throw Conflict("Graph children are controlled through their owning root");
+    if(run.state==RunState::queued&&store_.retire_recovering_input(id,true).get())return;
     if(!agents_)throw RunUnavailable("Provider is not configured");agents_->cancel(id);
 }
 bool ExecutionPlatform::healthy() const{return (!agents_ || agents_->healthy()) && graphs_->healthy();}

@@ -199,6 +199,9 @@ public:
     void append_message(const std::string& id,const std::string& role,const std::string& json);
     SessionInboxItem enqueue_session_input(const std::string& id,const std::string& session_id,const std::string& content,const std::string& files_json="[]",const std::string& workspace_id={},std::int64_t workspace_revision=0);
     std::vector<std::string> queued_session_ids();
+    std::optional<SessionInboxItem> recovering_input(const std::string& session);
+    void begin_inbox_dispatch(const std::string& run);
+    bool retire_recovering_input(const std::string& run,bool cancelled);
     std::vector<SessionInboxItem> session_inbox(const std::string& session_id,const std::string& input_id={});
     std::vector<SessionInboxItem> inbox_receipt_context(const std::string& session_id,const std::string& input_id);
     SessionInboxItem claimed_input(const std::string& session,const std::string& id);

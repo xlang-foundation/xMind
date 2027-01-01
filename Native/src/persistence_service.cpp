@@ -441,6 +441,15 @@ std::future<std::vector<SessionInboxItem>> PersistenceService::inbox_receipt_con
 std::future<std::vector<std::string>> PersistenceService::queued_session_ids(){
     return impl_->submit([](Repository& repository){return repository.queued_session_ids();});
 }
+std::future<std::optional<SessionInboxItem>> PersistenceService::recovering_input(std::string session){
+    return impl_->submit([session=std::move(session)](Repository& repository){return repository.recovering_input(session);});
+}
+std::future<void> PersistenceService::begin_inbox_dispatch(std::string run){
+    return impl_->submit([run=std::move(run)](Repository& repository){repository.begin_inbox_dispatch(run);});
+}
+std::future<bool> PersistenceService::retire_recovering_input(std::string run,bool cancelled){
+    return impl_->submit([run=std::move(run),cancelled](Repository& repository){return repository.retire_recovering_input(run,cancelled);});
+}
 std::future<std::vector<SessionInboxItem>> PersistenceService::session_inbox(std::string session_id,std::string input_id) {
     return impl_->submit([session_id=std::move(session_id),input_id=std::move(input_id)](Repository& repository){return repository.session_inbox(session_id,input_id);});
 }

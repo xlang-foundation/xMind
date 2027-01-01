@@ -12,6 +12,9 @@ struct RootBudgetSpec {
     std::int64_t policy_revision=1;
     std::string workspace_identity,provider_identity_json;
     std::int64_t max_children=8,max_parallel=2,max_model_calls=32,wall_limit_ms=600000;
+    // Admission-only fingerprint for a durable inbox handoff. Never a
+    // credential, worker capability, or a way to replenish a saved budget.
+    std::string inbox_authority;
 };
 struct RootBudgetRecord {
     std::string root_run_id;

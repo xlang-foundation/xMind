@@ -49,7 +49,7 @@ ContextFailureCode context_failure(const std::exception_ptr& failure){
 }
 struct AgentService::Impl {
     enum class Phase {queued,working,waiting,faulted};
-    struct Job {std::string id,model,agent_instructions,placement;std::optional<std::vector<std::string>> agent_tools;std::vector<AgentPermissionRule> agent_permissions;std::shared_ptr<const WorkspaceMembershipSnapshot> execution_workspace;Phase phase=Phase::queued;std::stop_source stop;bool user_cancel=false;std::unique_ptr<RootAdmissionPool::Lease> admission;std::unique_ptr<RootAdmissionPool::DispatchTicket> dispatch;std::unique_ptr<RootWorkExecutor::Ticket> work;bool work_committed=false;};
+    struct Job {bool inbox_dispatch=false;std::string id,model,agent_instructions,placement;std::optional<std::vector<std::string>> agent_tools;std::vector<AgentPermissionRule> agent_permissions;std::shared_ptr<const WorkspaceMembershipSnapshot> execution_workspace;Phase phase=Phase::queued;std::stop_source stop;bool user_cancel=false;std::unique_ptr<RootAdmissionPool::Lease> admission;std::unique_ptr<RootAdmissionPool::DispatchTicket> dispatch;std::unique_ptr<RootWorkExecutor::Ticket> work;bool work_committed=false;};
     struct ContextJob {std::string request_id,session,model,owner_id;std::optional<AgentDefinition> agent;ContextBinding binding;std::int64_t head_revision=0;Phase phase=Phase::queued;};
     struct Prepared {};
     PersistenceService& persistence;
@@ -246,6 +246,10 @@ struct AgentService::Impl {
                 if(!work_pool&&!dispatch)throw DatabaseError("Agent root lost its shared dispatch ticket");
                 auto execution=work_pool?std::unique_ptr<RootAdmissionPool::Execution>{}:root_admission->acquire_execution(*dispatch,job->stop.get_token());
                 validate_execution(job);
+                if(job->inbox_dispatch){
+                    persistence.begin_inbox_dispatch(job->id).get();
+                    job->inbox_dispatch=false;
+                }
                 const auto observed=uses_executor(job)?root_executor->execute(execution_request(job),job->stop.get_token()):runner.execute(job->id,job->stop.get_token(),job->model,{},job->agent_instructions,job->agent_tools,false,job->agent_permissions);
                 if(uses_executor(job)){const auto actual=persistence.run(job->id).get();
                     if(observed.id!=actual.id||observed.session_id!=actual.session_id||(terminal(observed.state)&&observed.state!=actual.state))throw DatabaseError("Agent root executor returned without matching durable facts");}
@@ -521,6 +525,7 @@ Run AgentService::submit_queued(std::string id,std::string session,std::string p
     if(!model.empty()&&!impl_->runner.provider_bound_model_overrides()){const auto configured=impl_->runner.models();if(std::find(configured.begin(),configured.end(),model)==configured.end())throw std::invalid_argument("Model is not configured on this backend");}
     job->model=std::move(model);impl_->capture_execution(job);if(!impl_->active.emplace(id,job).second)throw Conflict("Run already exists");
     try{impl_->reserve_wake(job);}catch(...){impl_->active.erase(id);throw;}
+    job->inbox_dispatch=true;
     Run result;try{result=impl_->runner.start(id,std::move(session),std::move(prompt),job->model,agent,inbox_id,std::move(files),workspace?workspace->revision:0);}
     catch(...){impl_->remove_ticket(job);impl_->active.erase(id);throw;}
     impl_->publish_locked();lock.unlock();impl_->changed.notify_one();return result;

@@ -530,6 +530,7 @@ std::string goal_key(const std::string& session,std::int64_t revision){
     return session+"/"+std::to_string(revision);
 }
 void require_public_information(const std::string& category){
+    if(category=="native-inbox-dispatch.v1")throw std::invalid_argument("Use typed inbox dispatch");
     if(category.starts_with("session-goal.")||category.starts_with("session-goal-history."))
         throw std::invalid_argument("Use typed goal control");
 }
@@ -590,6 +591,8 @@ struct Repository::Impl {
         changed_one(database.execute("INSERT INTO dynamic_capabilities(root_run_id,backend_identity,capabilities_json,catalogue_finalized) VALUES(?,?,?,0)",{id,caps->backend_identity,dynamic_caps_json(*caps).dump()}));
     }
     Event event(const std::string& id,const std::string& kind,const std::string& json) {
+        if(kind=="run.running"||kind=="run.cancelled"||kind=="run.failed"||kind=="run.completed")
+            database.execute("DELETE FROM information WHERE category='native-inbox-dispatch.v1' AND id=?",{id});
         const auto result=database.execute("INSERT INTO events(run_id,kind,payload) VALUES(?,?,?)",{id,kind,json});
         changed_one(result);
         if(!result.last_insert_id) throw DatabaseError("Event insert ID missing");
@@ -2018,7 +2021,35 @@ std::optional<std::string> Repository::incoming_message_payload(const std::strin
 Run Repository::start_prompt_run(const std::string& id,const std::string& session_id,const std::string& prompt_json,std::optional<RootBudgetSpec> budget,std::optional<DynamicPlanCapabilities> dynamic,const std::string& inbox_id,std::int64_t inbox_workspace_revision) {
     identifier(id);const auto provider=prompt_context(prompt_json);auto& db=impl_->database;Transaction transaction(db);session(session_id);refresh_admission(db);
     if(!db.execute("SELECT id FROM context_idle_owners WHERE session_id=? AND state='active'",{session_id}).rows.empty())throw Conflict("Session has an exclusive maintenance owner");
-    if(!db.execute("SELECT id FROM runs WHERE id=?",{id}).rows.empty()) throw Conflict("Run already exists");
+    Json dispatch;
+    if(!inbox_id.empty()&&budget&&!budget->inbox_authority.empty()&&inbox_workspace_revision>0){
+        const auto& b=*budget;
+        const auto access=session_access(session_id,b.workspace_identity);
+        const Json binding=Json::array({session_id,inbox_id,prompt_json,b.workspace_identity,inbox_workspace_revision,
+            b.inbox_authority,b.policy_id,b.policy_revision,budget_provider_identity(b),b.max_children,b.max_parallel,
+            b.max_model_calls,b.wall_limit_ms,dynamic?dynamic_caps_json(*dynamic):Json(),access.revision,access.mode});
+        dispatch={{"binding",context_digest(binding.dump())},{"phase","waiting"},{"access_revision",access.revision}};
+    }
+    if(!db.execute("SELECT id FROM runs WHERE id=?",{id}).rows.empty()){
+        if(dispatch.is_null())throw Conflict("Run already exists");
+        // A recovery admits the existing root once. It must never append a
+        // second user message or initialize a new budget for the same input.
+        const auto saved=db.execute(
+            "SELECT q.goal_revision,i.payload,m.payload FROM session_inbox q JOIN runs r ON r.id=q.run_id "
+            "JOIN information i ON i.id=r.id AND i.category='native-inbox-dispatch.v1' "
+            "JOIN task_messages t ON t.run_id=r.id JOIN messages m ON m.seq=t.message_seq "
+            "WHERE q.session_id=? AND q.id=? AND q.state='claimed' AND r.id=? AND r.session_id=q.session_id "
+            "AND r.state='queued' AND m.role='user' AND json_extract(i.payload,'$.phase')='recovering'",
+            {session_id,inbox_id,id}).rows;
+        if(saved.size()!=1||integer(saved[0][0])!=inbox_goal_revision(db,session_id)||
+           Json::parse(text(saved[0][1])).at("binding")!=dispatch.at("binding")||text(saved[0][2])!=prompt_json)
+            throw Conflict("Queued run is already owned or its admission changed");
+        dispatch["phase"]="rebound";
+        changed_one(db.execute("UPDATE information SET payload=? WHERE category='native-inbox-dispatch.v1' AND id=? AND payload=?",
+            {dispatch.dump(),id,text(saved[0][1])}));
+        const auto original=run(id);
+        transaction.commit();return original;
+    }
     if(!db.execute("SELECT id FROM runs WHERE session_id=? AND parent_run_id IS NULL AND state IN ('queued','running','paused')",{session_id}).rows.empty()) throw Conflict("Session already has an active root run");
     if(!inbox_id.empty()){
         identifier(inbox_id);const auto queued=db.execute("SELECT content,files_json,workspace_id,workspace_revision,goal_revision FROM session_inbox WHERE id=? AND session_id=? AND state='queued' AND prior_failure=0 AND run_id IS NULL AND rowid=(SELECT rowid FROM session_inbox WHERE session_id=? AND state='queued' ORDER BY rowid LIMIT 1)",{inbox_id,session_id,session_id}).rows;
@@ -2045,7 +2076,14 @@ Run Repository::start_prompt_run(const std::string& id,const std::string& sessio
     changed_one(db.execute("INSERT INTO runs(id,session_id,state) VALUES(?,?,'queued')",{id,session_id}));
     changed_one(db.execute("INSERT INTO messages(session_id,role,payload) VALUES(?,'user',?)",{session_id,prompt_json}));
     changed_one(db.execute("INSERT INTO task_messages(message_seq,run_id) VALUES(last_insert_rowid(),?)",{id}));
-    changed_one(db.execute("INSERT INTO task_history_owners(run_id) VALUES(?)",{id}));if(!inbox_id.empty())changed_one(db.execute("UPDATE session_inbox SET state='claimed',run_id=? WHERE id=? AND session_id=? AND state='queued'",{id,inbox_id,session_id}));if(budget)impl_->initialize_budget(id,prompt_json,*budget);impl_->initialize_dynamic(id,budget,dynamic);impl_->event(id,"run.queued","{}");transaction.commit();return {id,session_id,RunState::queued,{},{},false,provider};
+    changed_one(db.execute("INSERT INTO task_history_owners(run_id) VALUES(?)",{id}));
+    if(!inbox_id.empty())changed_one(db.execute("UPDATE session_inbox SET state='claimed',run_id=? WHERE id=? AND session_id=? AND state='queued'",{id,inbox_id,session_id}));
+    if(budget)impl_->initialize_budget(id,prompt_json,*budget);
+    impl_->initialize_dynamic(id,budget,dynamic);
+    if(!inbox_id.empty()&&dispatch.is_null())dispatch={{"phase","live-only"}};
+    if(!dispatch.is_null())changed_one(db.execute(
+        "INSERT INTO information(category,id,payload) VALUES('native-inbox-dispatch.v1',?,?)",{id,dispatch.dump()}));
+    impl_->event(id,"run.queued","{}");transaction.commit();return {id,session_id,RunState::queued,{},{},false,provider};
 }
 ContextSnapshot Repository::context_snapshot(const ContextScope& scope,const ContextBinding& binding,ContextReadBound bound){Transaction tx(impl_->database);auto result=read_context_snapshot(impl_->database,scope,binding,bound);tx.commit();return result;}
 ContextStatusObservation Repository::context_status_observation(const ContextScope& scope,const ContextBinding& binding){
@@ -3386,10 +3424,58 @@ SessionInboxItem Repository::enqueue_session_input(const std::string& id,const s
 std::vector<std::string> Repository::queued_session_ids(){
     std::vector<std::string> result;
     for(const auto& row:impl_->database.execute(
-        "SELECT DISTINCT session_id FROM session_inbox q WHERE state='queued' "
+        "SELECT DISTINCT session_id FROM session_inbox q WHERE (state='queued' OR (state='claimed' AND run_id IN "
+        "(SELECT id FROM information WHERE category='native-inbox-dispatch.v1' AND json_extract(payload,'$.phase')='recovering'))) "
         "AND NOT EXISTS(SELECT 1 FROM deleted_sessions d WHERE d.id=q.session_id) ORDER BY session_id").rows)
         result.push_back(text(row[0]));
     return result;
+}
+std::optional<SessionInboxItem> Repository::recovering_input(const std::string& session_id){
+    const auto rows=impl_->database.execute(
+        "SELECT q.id FROM information i JOIN session_inbox q ON q.run_id=i.id JOIN runs r ON r.id=i.id "
+        "WHERE i.category='native-inbox-dispatch.v1' AND json_extract(i.payload,'$.phase')='recovering' "
+        "AND q.session_id=? AND q.state='claimed' AND r.session_id=q.session_id AND r.state='queued'",{session_id}).rows;
+    if(rows.empty())return {};
+    if(rows.size()!=1)throw DatabaseError("Multiple queued roots require reconciliation");
+    return claimed_input(session_id,text(rows.front()[0]));
+}
+void Repository::begin_inbox_dispatch(const std::string& id){
+    auto& db=impl_->database;Transaction tx(db);
+    const auto rows=db.execute("SELECT payload FROM information WHERE category='native-inbox-dispatch.v1' AND id=?",{id}).rows;
+    if(rows.empty())throw Conflict("Inbox dispatch has already started");
+    const auto dispatch=Json::parse(text(rows[0][0]));
+    const auto phase=dispatch.at("phase").get<std::string>();
+    const auto current=run(id);
+    if((phase!="waiting"&&phase!="live-only"&&phase!="rebound")||current.state!=RunState::queued)
+        throw Conflict("Inbox dispatch is no longer owned");
+    if(phase=="rebound"){
+        // The executor can wait for a slot after admission. Revalidate the
+        // mutable session policy immediately before consuming the handoff.
+        const auto claim=db.execute("SELECT workspace_id,goal_revision FROM session_inbox "
+            "WHERE run_id=? AND session_id=? AND state='claimed'",{id,current.session_id}).rows;
+        if(claim.size()!=1||integer(claim[0][1])!=inbox_goal_revision(db,current.session_id)||
+           session_access(current.session_id,text(claim[0][0])).revision!=dispatch.at("access_revision").get<std::int64_t>()){
+            changed_one(db.execute("UPDATE runs SET state='failed' WHERE id=? AND state='queued'",{id}));
+            impl_->event(id,"run.failed",R"({"reason":"inbox_admission_changed_before_dispatch"})");
+            tx.commit();
+            throw Conflict("Recovered session policy changed before dispatch");
+        }
+    }
+    // Commit before invoking either the thread runner or the process
+    // executor. An interrupted dispatch can no longer be auto-resumed.
+    changed_one(db.execute("DELETE FROM information WHERE category='native-inbox-dispatch.v1' AND id=?",{id}));
+    tx.commit();
+}
+bool Repository::retire_recovering_input(const std::string& id,bool cancelled){
+    auto& db=impl_->database;Transaction tx(db);
+    const auto pending=db.execute("SELECT id FROM information WHERE category='native-inbox-dispatch.v1' "
+        "AND id=? AND json_extract(payload,'$.phase')='recovering'",{id}).rows;
+    if(pending.empty()){tx.commit();return false;}
+    changed_one(db.execute("UPDATE runs SET state=? WHERE id=? AND state='queued'",
+        {std::string(cancelled?"cancelled":"failed"),id}));
+    impl_->event(id,cancelled?"run.cancelled":"run.failed",cancelled?
+        R"({"reason":"cancelled_before_start"})":R"({"reason":"inbox_admission_changed_before_restart"})");
+    tx.commit();return true;
 }
 SessionInboxItem Repository::claimed_input(const std::string& session_id,const std::string& input_id) {
     bounded_identity(session_id,128);identifier(input_id);session(session_id);
@@ -5455,7 +5541,31 @@ std::size_t Repository::recover_interrupted(const BackendLease& owner,std::vecto
     // Prove clean pauses before recovery changes any owner, effect or transport state.
     std::set<std::string> preserved_pauses;
     for(const auto& row:db.execute("SELECT r.id FROM runs r WHERE r.parent_run_id IS NULL AND r.state='paused' AND EXISTS(SELECT 1 FROM graph_invocations gi WHERE gi.root_run_id=r.id)").rows){const auto closed=impl_->closed_paused_graph_tree(text(row[0]));preserved_pauses.insert(closed.begin(),closed.end());}
+    // A queued state alone is not proof that execution never started. The
+    // private handoff survives only until the worker takes its dispatch slot.
+    const auto untouched=db.execute(
+        "SELECT i.id,i.payload FROM information i JOIN runs r ON r.id=i.id "
+        "JOIN session_inbox q ON q.run_id=r.id AND q.session_id=r.session_id "
+        "JOIN agent_execution_budgets b ON b.root_run_id=r.id "
+        "WHERE i.category='native-inbox-dispatch.v1' AND json_extract(i.payload,'$.phase') IN ('waiting','recovering','rebound') "
+        "AND q.state='claimed' AND r.state='queued' AND r.parent_run_id IS NULL AND b.revision=1 "
+        "AND b.children_admitted=0 AND b.model_calls_reserved=0 AND b.parent_calls_held=0 "
+        "AND (SELECT count(*) FROM events e WHERE e.run_id=r.id)=1 "
+        "AND EXISTS(SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='run.queued') "
+        "AND NOT EXISTS(SELECT 1 FROM operations o WHERE o.run_id=r.id) "
+        "AND NOT EXISTS(SELECT 1 FROM runs c WHERE c.parent_run_id=r.id) "
+        "AND NOT EXISTS(SELECT 1 FROM agent_budget_segments s WHERE s.root_run_id=r.id) "
+        "AND NOT EXISTS(SELECT 1 FROM agent_model_call_reservations m WHERE m.root_run_id=r.id)").rows;
+    std::set<std::string> retained;
+    for(const auto& row:untouched){
+        const auto id=text(row[0]);auto handoff=Json::parse(text(row[1]));
+        handoff["phase"]="recovering";
+        changed_one(db.execute("UPDATE information SET payload=? WHERE category='native-inbox-dispatch.v1' AND id=?",
+            {handoff.dump(),id}));
+        retained.insert(id);
+    }
     auto roots=db.execute("SELECT id FROM runs WHERE state IN ('queued','running')").rows;
+    std::erase_if(roots,[&](const auto& row){return retained.contains(text(row[0]));});
     // Only a fully closed, typed human pause survives. A paused run without
     // this complete proof is interrupted rather than silently adopted.
     for(const auto& row:db.execute("SELECT r.id FROM runs r JOIN dynamic_capabilities a ON a.root_run_id=r.id WHERE r.state='paused'").rows){
