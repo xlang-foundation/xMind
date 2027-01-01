@@ -1,5 +1,6 @@
 #include "agentflow/agent_length_recovery.hpp"
 #include "source_review.hpp"
+#include "turn_goal.hpp"
 #include "agentflow/draft_progress.hpp"
 #include "agentflow/agent_coding_workflow.hpp"
 #include "agentflow/invalid_tool_arguments.hpp"
@@ -615,7 +616,14 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
             // Profiled budget owners obtain checked originals after sealing
             // their tool catalogue. Unbudgeted graph agents still need their
             // execution-local objective and ordinary tool continuation here.
-            if(!settings_.context&&(!settings_.provider_identity||!budget))for(const auto& stored:journal_.run_history(id).get())request.messages.push_back(message(stored));
+            if(!settings_.context&&(!settings_.provider_identity||!budget)){
+                TurnGoalProjection turn;
+                for(const auto& stored:journal_.run_history(id).get()){
+                    turn.capture(stored,request.messages.size());
+                    request.messages.push_back(message(stored));
+                }
+                turn.apply(request);
+            }
         };
         reload_history();
         std::set<std::string> worker_callables;if(coding_workspace_)for(const auto& name:coding_workspace_->callable_tool_names())if(!worker_callables.insert(name).second)throw Conflict("Duplicate backend worker callable alias");
@@ -874,11 +882,14 @@ Run AgentRunner::execute(const std::string& id,std::stop_token token,const std::
                         {admitted.parent_id.empty()?ContextScopeKind::session:ContextScopeKind::execution,admitted.parent_id.empty()?admitted.session_id:id},
                         execution_identity(settings_,provider.model),context_authority_identity(leaf?settings_:execution_settings,provider.model,workspace_?workspace_->identity():"workspace:none",backend_catalog_->credential_versions(settings_))};
                     const auto history=context_journal_.provider_history(owner).get();std::vector<std::size_t> projected;
+                    TurnGoalProjection turn;
                     for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){
+                        turn.capture(original,request.messages.size());
                         auto decoded=message(original);
                         if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")projected.push_back(request.messages.size());
                         request.messages.push_back(std::move(decoded));
                     }
+                    turn.apply(request);
                     const bool bounded_reads=bound_historical_file_reads(request,&projected);
                     if(!projected.empty())request=reproject_checked_provider_history(provider,request,projected);
                     if(!projected.empty()){

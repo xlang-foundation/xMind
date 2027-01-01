@@ -1,4 +1,5 @@
 #include "agentflow/context_manager.hpp"
+#include "turn_goal.hpp"
 #include "agentflow/model_provider.hpp"
 #include "agentflow/persistence_service.hpp"
 #include <algorithm>
@@ -87,6 +88,7 @@ class Preparation {
     ModelRequest append_history(const ContextSnapshot& snapshot,ModelRequest request,const std::vector<std::int64_t>& ordinals){
         check();
         if(!ordinals.empty()){
+            TurnGoalProjection turn;
             if(budget){
                 std::vector<std::size_t> reprojected;
                 const bool profiled=nlohmann::json::parse(owner.binding.provider_identity_json).size()==6;
@@ -101,20 +103,28 @@ class Preparation {
                             throw ContextBindingChanged("History replay belongs to another execution workspace");
                     }
                     for(const auto& original:payload.source.originals){
+                        turn.capture(original,request.messages.size());
                         auto message=decode(original);
                         if(payload.reproject_provider_items&&message.role==MessageRole::assistant&&message.provider_items_json!="[]")
                             reprojected.push_back(request.messages.size());
                         request.messages.push_back(std::move(message));
                     }
                 }
+                turn.apply(request);
                 if(!reprojected.empty()){
                     request=profiled?reproject_checked_provider_history(request,reprojected):reproject_authority_history(request,reprojected);
                     const auto digest=context_digest(serialize_responses_request(provider,request));
                     if(profiled)store.record_provider_history_replay({target,selection,checked->source_binding,digest}).get();
                     else store.record_context_history_replay({owner.root_run_id,owner.owner_run_id,owner.role,snapshot,ordinals,digest}).get();
                 }
-            }else for(const auto& payload:store.context_group_payloads(snapshot,ordinals,bound).get())
-                for(const auto& original:payload.originals)request.messages.push_back(decode(original));
+            }else{
+                for(const auto& payload:store.context_group_payloads(snapshot,ordinals,bound).get())
+                    for(const auto& original:payload.originals){
+                        turn.capture(original,request.messages.size());
+                        request.messages.push_back(decode(original));
+                    }
+                turn.apply(request);
+            }
         }
         return project_provider_history(provider,request);
     }

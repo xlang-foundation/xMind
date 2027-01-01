@@ -2018,9 +2018,34 @@ std::optional<std::string> Repository::incoming_message_payload(const std::strin
     run(id);if(!message.empty()){const auto continuation=impl_->database.execute("SELECT payload FROM a2a_continuation_messages WHERE run_id=? AND message_id=?",{id,message}).rows;if(!continuation.empty())return text(continuation[0][0]);const auto incoming=impl_->database.execute("SELECT identity FROM incoming_messages WHERE run_id=? AND message_id=?",{id,message}).rows;if(!incoming.empty())return text(incoming[0][0]);return {};}
     const auto rows=impl_->database.execute("SELECT identity FROM incoming_messages WHERE run_id=?",{id}).rows;if(rows.empty())return {};return text(rows[0][0]);
 }
-Run Repository::start_prompt_run(const std::string& id,const std::string& session_id,const std::string& prompt_json,std::optional<RootBudgetSpec> budget,std::optional<DynamicPlanCapabilities> dynamic,const std::string& inbox_id,std::int64_t inbox_workspace_revision) {
-    identifier(id);const auto provider=prompt_context(prompt_json);auto& db=impl_->database;Transaction transaction(db);session(session_id);refresh_admission(db);
+Run Repository::start_prompt_run(const std::string& id,const std::string& session_id,const std::string& supplied_prompt,std::optional<RootBudgetSpec> budget,std::optional<DynamicPlanCapabilities> dynamic,const std::string& inbox_id,std::int64_t inbox_workspace_revision) {
+    identifier(id);const auto provider=prompt_context(supplied_prompt);auto& db=impl_->database;Transaction transaction(db);session(session_id);refresh_admission(db);
     if(!db.execute("SELECT id FROM context_idle_owners WHERE session_id=? AND state='active'",{session_id}).rows.empty())throw Conflict("Session has an exclusive maintenance owner");
+    // Pin the goal with this user turn. Neither a later edit nor a second
+    // inference for this run may rewrite its admitted objective.
+    auto input=Json::parse(supplied_prompt);
+    if(input.contains("session_goal"))throw std::invalid_argument("Session goals are owned by the backend");
+    const auto revision=inbox_goal_revision(db,session_id);
+    if(revision){
+        const auto goal=session_goal(session_id,revision);
+        Json snapshot={{"revision",revision},{"status","active"}};
+        if(!goal.evidence.empty()){
+            snapshot["status"]="accepted";
+        }else{
+            snapshot["objective"]=goal.objective;
+            snapshot["criteria"]=goal.criteria;
+            if(!goal.attempts.empty()){
+                const auto last=run(goal.attempts.back());
+                if(last.session_id!=session_id||!last.graph_root||!last.parent_id.empty())
+                    throw DatabaseError("Goal attempt ownership differs");
+                snapshot["attempt"]={{"id",last.id},{"state",state_name(last.state)}};
+                if(last.state==RunState::completed)snapshot["status"]="review";
+            }
+        }
+        input["session_goal"]=std::move(snapshot);
+    }
+    const auto prompt_json=revision?input.dump():supplied_prompt;
+    if(revision&&prompt_json.size()>2*1024*1024)throw std::invalid_argument("Prompt and saved goal exceed the persisted input limit");
     Json dispatch;
     if(!inbox_id.empty()&&budget&&!budget->inbox_authority.empty()&&inbox_workspace_revision>0){
         const auto& b=*budget;
@@ -2041,7 +2066,7 @@ Run Repository::start_prompt_run(const std::string& id,const std::string& sessio
             "WHERE q.session_id=? AND q.id=? AND q.state='claimed' AND r.id=? AND r.session_id=q.session_id "
             "AND r.state='queued' AND m.role='user' AND json_extract(i.payload,'$.phase')='recovering'",
             {session_id,inbox_id,id}).rows;
-        if(saved.size()!=1||integer(saved[0][0])!=inbox_goal_revision(db,session_id)||
+        if(saved.size()!=1||integer(saved[0][0])!=revision||
            Json::parse(text(saved[0][1])).at("binding")!=dispatch.at("binding")||text(saved[0][2])!=prompt_json)
             throw Conflict("Queued run is already owned or its admission changed");
         dispatch["phase"]="rebound";
@@ -2054,7 +2079,7 @@ Run Repository::start_prompt_run(const std::string& id,const std::string& sessio
     if(!inbox_id.empty()){
         identifier(inbox_id);const auto queued=db.execute("SELECT content,files_json,workspace_id,workspace_revision,goal_revision FROM session_inbox WHERE id=? AND session_id=? AND state='queued' AND prior_failure=0 AND run_id IS NULL AND rowid=(SELECT rowid FROM session_inbox WHERE session_id=? AND state='queued' ORDER BY rowid LIMIT 1)",{inbox_id,session_id,session_id}).rows;
         if(queued.size()!=1)throw Conflict("Queued session input is not the next available prompt");
-        if(integer(queued[0][4])!=inbox_goal_revision(db,session_id))
+        if(integer(queued[0][4])!=revision)
             throw Conflict("Queued prompt belongs to an earlier goal revision");
         // The transaction that claims an inbox item must also check its target.
         // Manual /runs claims cannot bypass the dispatcher's workspace checks.

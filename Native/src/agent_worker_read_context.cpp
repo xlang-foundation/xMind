@@ -1,4 +1,5 @@
 #include "agentflow/agent_worker_read_context.hpp"
+#include "turn_goal.hpp"
 #include "agentflow/agent_worker_planning_owner.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/persistence_service.hpp"
@@ -89,7 +90,15 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
     result.request.tools=policy_.tools;result.request.include_usage=policy_.include_usage;result.request.max_output_tokens=policy_.max_output_tokens;
     if(policy_.history_owner){
         const auto history=store_.provider_history(*policy_.history_owner).get();std::vector<std::size_t> projected;
-        for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){auto decoded=model_message_from_history(original);if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")projected.push_back(result.request.messages.size());result.request.messages.push_back(std::move(decoded));}
+        TurnGoalProjection turn;
+        for(const auto& payload:history.groups)for(const auto& original:payload.source.originals){
+            turn.capture(original,result.request.messages.size());
+            auto decoded=model_message_from_history(original);
+            if(payload.reproject_provider_items&&decoded.role==MessageRole::assistant&&decoded.provider_items_json!="[]")
+                projected.push_back(result.request.messages.size());
+            result.request.messages.push_back(std::move(decoded));
+        }
+        turn.apply(result.request);
         const bool native_read_offered=std::any_of(policy_.tools.begin(),policy_.tools.end(),
             [](const auto& tool){return tool.name=="read_file";});
         const auto primary_folder=owner_.workspace_members?
@@ -126,7 +135,12 @@ AgentWorkerReadContext::Preview AgentWorkerReadContext::preview(std::stop_token 
         if(bounded||result.recovered_literal_edits)result.excerpt_source_binding=history.source_binding;
     }else{
         const auto history=std::get<std::vector<Message>>(store_.read_agent_worker_journal(lease_,{AgentWorkerJournalReadKind::history,lease_.owner_run_id}).get());
-        for(const auto& message:history)result.request.messages.push_back(model_message_from_history(message));
+        TurnGoalProjection turn;
+        for(const auto& message:history){
+            turn.capture(message,result.request.messages.size());
+            result.request.messages.push_back(model_message_from_history(message));
+        }
+        turn.apply(result.request);
         bound_historical_file_reads(result.request,nullptr,&result.repeated_reads,policy_.compact_process_tool.has_value());
         result.recovered_literal_edits=reference_recovered_literal_edits(result.request,recovered_literal_read_call_id_);
         if(policy_.native_process_failure_feedback)result.process_failure_feedback=add_native_process_failure_feedback(result.request);

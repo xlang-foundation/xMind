@@ -312,8 +312,24 @@ the recorded evidence. An origin-bound browser view can read the summary
 and submit this review. Goal creation and revision use the CLI or an
 authorized API caller.
 
-These explicit operations do not infer revisions from chat text. Automatic
-model proposals and review across ordinary turns are separate acceptance work.
+### Ordinary chat with a saved goal
+
+At admission the server records the current revision alongside the original
+user message. An open goal includes its objective, criteria and the latest
+attempt ID and state, if any. A completed attempt still needs review. An
+accepted goal supplies only its revision and accepted status. A later edit
+does not rewrite an earlier turn.
+
+The native runner and worker present this snapshot once on the latest user
+message in the history window, before provider token counting and replay
+checks. Attached files remain separate untrusted data. Without a saved goal,
+the request keeps its normal format.
+
+The [turn instructions](../prompts/goals/turn_goal.md) ask the model to
+interpret the new message, propose task dependencies when useful and identify
+missing evidence. A proposal in a reply does not grant permissions, change the
+saved revision or accept a result. Those changes require explicit operations.
+Live evaluation of model proposals and evidence review remains open.
 
 ### Queued prompts and goal revisions
 

@@ -1,5 +1,6 @@
 #pragma once
 namespace agentflow::session_prompts {
+inline constexpr char turn_goal[] = R"XMIND(@xm_turn_goal@)XMIND";
 inline constexpr char adjacent_requests[] = R"XMIND(
 @xm_adjacent_requests@)XMIND";
 inline constexpr char advance[] = R"XMIND(@xm_advance@)XMIND";

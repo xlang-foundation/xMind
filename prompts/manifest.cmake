@@ -51,6 +51,7 @@ set(xmind_prompt_files
     core/identity
     goals/conversation
     goals/history_boundary
+    goals/turn_goal
     protocols/actions
     protocols/answer_only
     protocols/browser

@@ -1,4 +1,5 @@
 #include "context_prompts.hpp"
+#include "turn_goal.hpp"
 #include "agentflow/agent_model_values.hpp"
 #include "agentflow/records.hpp"
 #include "agentflow/context_records.hpp"
@@ -1399,6 +1400,29 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
     }
     return false;
 }
+void TurnGoalProjection::capture(const Message& stored,std::size_t index){
+    if(stored.role=="user"){
+        payload_=stored.json;
+        index_=index;
+    }
+}
+void TurnGoalProjection::apply(ModelRequest& request) const{
+    if(payload_.empty())return;
+    const auto data=Json::parse(payload_);
+    if(!data.contains("session_goal"))return;
+    auto& target=request.messages.at(index_);
+    const auto& goal=data.at("session_goal");
+    if(target.role!=MessageRole::user||!goal.is_object()||
+       !goal.contains("revision")||!goal.at("revision").is_number_integer()||
+       !goal.contains("status")||!goal.at("status").is_string())
+        throw ModelProtocolError("Invalid saved goal snapshot");
+    // Keep both fields at user authority and preserve the untrusted attachment tail.
+    const auto& content=data.at("content").get_ref<const std::string&>();
+    if(!target.content.starts_with(content))throw ModelProtocolError("Saved user turn differs");
+    target.content.replace(0,content.size(),std::string(session_prompts::turn_goal)+"\n"+
+        Json{{"goal",goal},{"message",content}}.dump());
+}
+
 ModelMessage model_message_from_history(const Message& stored) {
     const auto data=Json::parse(stored.json);
     if(!data.is_object() || !data.contains("content") || !data["content"].is_string()) throw ModelProtocolError("Unsupported stored conversation content");
