@@ -2,6 +2,7 @@
 #include "agentflow/provider_diagnostics.hpp"
 #include "application_outcomes.hpp"
 #include "application_usage.hpp"
+#include "lost_process_review.hpp"
 #include "local_server_prompt.hpp"
 #include "work_plan.hpp"
 #include "agentflow/console_transport.hpp"
@@ -2063,6 +2064,7 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
                        "/goal run {\"id\":\"run_id\",\"expected_goal_revision\":1,\"graph_id\":\"...\",\"graph_revision\":1}\n"
                        "/goal accept {\"expected_revision\":1,\"run_id\":\"...\",\"evidence\":[\"node_id\"]}\n";
             std::cerr<<"After inspecting a retired command's saved output and workspace, use /reconcile-process OPERATION_ID --acknowledge-possible-side-effects AUDIT NOTE to release its quarantine. This records possible side effects; it never reruns the command or makes its failed run successful. Inspect saved output with the direct process-output command.\n";
+            std::cerr<<"After a restart, verify that the process stopped and inspect its effects before using /"<<lost_process_review::usage<<'\n';
             std::cerr<<"After checking a stopped xlang3 worker and its effects, use /reconcile-worker OPERATION_ID --acknowledge-possible-side-effects NOTE\n";
             std::cerr<<"After verifying a recorded MCP tool error and possible effects, use /reconcile-mcp-error OPERATION_ID --acknowledge-possible-side-effects AUDIT NOTE. Lost replies stay quarantined.\n";
             std::cerr<<"MCP sign-in: /mcp lists configured OAuth status; /mcp-login SERVER signs in and /mcp-refresh SERVER renews an existing grant using current native revisions. /mcp-status REQUEST, /mcp-open REQUEST, /mcp-cancel REQUEST and /mcp-watch REQUEST inspect, open, cancel or observe that backend-owned attempt. Closing chat only detaches.\n";
@@ -2113,6 +2115,28 @@ int chat_session(agentflow::ConsoleTransport& client,const httplib::Headers& hea
                 if(!acknowledged["editable"].get<bool>()||acknowledged["revision"]!=observed["revision"].get<std::int64_t>()+1||!selection_matches)throw std::runtime_error("Backend agent acknowledgement changed selection or revision");
                 std::cout<<Json{{"type","agent_selection"},{"catalogue",catalogue},{"selection",acknowledged}}.dump()<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("Agent selection output unavailable");agent_result=0;
             }catch(const std::invalid_argument&){agent_result=1;std::cerr<<"Use /agents, /agent or /agent ID|default.\n";}catch(const std::exception& error){agent_result=1;std::cerr<<error.what()<<'\n';}
+            continue;
+        }
+        if(prompt=="/review-lost-process"||prompt.starts_with("/review-lost-process ")){
+            try{
+                std::string_view rest=prompt;
+                const auto next=[&](){
+                    const auto space=rest.find(' ');
+                    if(space==std::string_view::npos)throw std::invalid_argument(lost_process_review::usage);
+                    std::string field(rest.substr(0,space));
+                    rest.remove_prefix(space+1);
+                    return field;
+                };
+                next();
+                const auto op=next(),run=next(),stop=next(),effects=next();
+                const auto body=lost_process_review::request(op,run,stop,effects,std::string(rest));
+                const auto result=request("/v1/operations/"+op+"/reconcile",&body);
+                const auto review=lost_process_review::confirmed(result,op,body);
+                std::cout<<Json{{"type","lost_process_review"},{"operation",review}}.dump()<<'\n'<<std::flush;
+                if(!std::cout)throw std::runtime_error("Inspect the saved review before retrying");
+                std::cerr<<"Review recorded. The command remains failed with incomplete output. It was not rerun.\n";
+                recovery_result=0;
+            }catch(const std::exception& error){std::cerr<<error.what()<<'\n';recovery_result=1;}
             continue;
         }
         const bool reconcile_mcp=prompt=="/reconcile-mcp-error"||prompt.starts_with("/reconcile-mcp-error ");
@@ -2923,6 +2947,11 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         else if(command=="tree-events"&&(argc==4||argc==5)){const auto after=event_cursor(argc==5?argv[4]:"0");path="/v1/runs/"+id(argv[3])+"/tree-events?after="+std::to_string(after);}
         else if(command=="operation" && argc==4) path="/v1/operations/"+id(argv[3]);
         else if(command=="inspect-edit" && argc==4) path="/v1/operations/"+id(argv[3])+"/inspection";
+        else if(command=="review-lost-process"){
+            if(argc!=8)throw std::invalid_argument(lost_process_review::usage);
+            body=lost_process_review::request(argv[3],argv[4],argv[5],argv[6],argv[7]);
+            path="/v1/operations/"+id(argv[3])+"/reconcile";post=true;
+        }
         else if((command=="reconcile-worker"||command=="reconcile-process"||command=="reconcile-mcp-error")&&argc==6){
             path="/v1/operations/"+id(argv[3])+"/reconcile";
             body=reconciliation_body(argv[3],argv[4],argv[5],command=="reconcile-mcp-error",command=="reconcile-worker");post=true;
@@ -3501,6 +3530,8 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         if(command=="session-interrupt"&&(!result.is_object()||result.size()!=1||!result.contains("interrupted")||!result["interrupted"].is_boolean()))throw std::runtime_error("Invalid native session interruption response");
         if(command=="session-skills")skill_snapshot(result,id(argv[3]));
         if(command=="set-skills")skill_acknowledgement(result,id(argv[3]),body);
+        if(command=="review-lost-process")
+            result=lost_process_review::confirmed(result,id(argv[3]),body);
         if(command=="reconcile-worker"||command=="reconcile-process"||command=="reconcile-mcp-error")
             reconciliation_acknowledgement(result,id(argv[3]),body.at("note").get<std::string>(),command=="reconcile-mcp-error",command=="reconcile-worker");
         std::cout<<result.dump(2)<<'\n'<<std::flush;

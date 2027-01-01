@@ -1,4 +1,5 @@
 #include "agentflow/program_entries.hpp"
+#include "lost_process_review.hpp"
 #include "agentflow/machine_server.hpp"
 #include "agentflow/windows_tray.hpp"
 #include "agentflow/windows_service.hpp"
@@ -82,6 +83,7 @@ void help(){
         "  xmind [connection options] reconcile-worker OPERATION_ID --acknowledge-possible-side-effects NOTE\n"
         "  xmind [connection options] reconcile-mcp-error OPERATION_ID --acknowledge-possible-side-effects NOTE\n"
         "  xmind [connection options] reconcile-process OPERATION_ID --acknowledge-possible-side-effects NOTE\n"
+        "  xmind [connection options] "<<lost_process_review::usage<<"\n"
         "  xmind [connection options] git-info [FOLDER_ID]\n"
         "  xmind [connection options] git-branches [FOLDER_ID]\n"
         "  xmind [connection options] git-base [FOLDER_ID]\n"

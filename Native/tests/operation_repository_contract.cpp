@@ -1,4 +1,5 @@
 #include "graph_schema_fixture.hpp"
+#include "../apps/lost_process_review.hpp"
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/backend_lease.hpp"
 #include "agentflow/xlang_sqlite.hpp"
@@ -202,6 +203,31 @@ int main(int argc,char** argv) {
             const auto foreground=store.acknowledge_lost_process("foreground","local-owner",note,"foreground");
             require(foreground.state==OperationState::failed&&Json::parse(foreground.result_json).at("reconciliation").at("output_incomplete")==true,"Foreground review must retain failure and missing output");
             const auto reviewed=store.acknowledge_lost_process("lost","local-owner",note,"lost");
+            constexpr auto stop="--confirm-stopped-and-accept-lost-output";
+            constexpr auto effects="--acknowledge-possible-side-effects";
+            using lost_process_review::request;
+            using lost_process_review::confirmed;
+            rejects<std::invalid_argument>([&]{request("lost","lost","",effects,note);});
+            rejects<std::invalid_argument>([&]{request("lost","lost",stop,"",note);});
+            rejects<std::invalid_argument>([&]{request("lost","../lost",stop,effects,note);});
+            rejects<std::invalid_argument>([&]{request("lost","lost",stop,effects,"missing");});
+            const auto body=request("lost","lost",stop,effects,note);
+            require(body.at("expected_run_id")=="lost"&&body.at("expected_tool")=="run_process"&&
+                    body.at("owner_checked_stop_and_accepts_lost_output")==true&&
+                    body.at("acknowledge_possible_side_effects")==true,"CLI did not bind restart review");
+            const Json response={{"id",reviewed.id},{"run_id",reviewed.spec.run_id},{"tool",reviewed.spec.tool},
+                {"state","failed"},{"result_json",reviewed.result_json},{"arguments_json","private"}};
+            const auto summary=confirmed(response,"lost",body);
+            require(summary.at("output_incomplete")==true&&!summary.contains("arguments_json")&&
+                    !summary.contains("result_json")&&!summary.contains("note"),"Unsafe CLI restart review receipt");
+            rejects<std::runtime_error>([&]{confirmed(response,"other",body);});
+            rejects<std::runtime_error>([&]{confirmed(response,"lost",request("lost","other",stop,effects,note));});
+            for(const auto* field:{"owner_checked_process_stop","output_incomplete","acknowledges_possible_side_effects","kind","note"}){
+                auto altered=response,receipt=Json::parse(reviewed.result_json);
+                receipt.at("reconciliation").erase(field);
+                altered["result_json"]=receipt.dump();
+                rejects<std::runtime_error>([&]{confirmed(altered,"lost",body);});
+            }
             const auto result=Json::parse(reviewed.result_json);
             require(reviewed.state==OperationState::failed&&result.at("reason")=="server_restart"&&
                     !result.contains("process_tree_retired")&&result.at("reconciliation").at("output_incomplete")==true&&
