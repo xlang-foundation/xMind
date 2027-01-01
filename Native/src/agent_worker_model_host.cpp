@@ -105,7 +105,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(selected.document_after_empty_stream){
         if(!projected)projected=request;
         std::string hint=correction==Correction::empty?session_prompts::empty:session_prompts::invalid_action;
-        if(correction==Correction::trailing_action)hint+="\n"+std::string(session_prompts::trailing_action);
+        selected.retry_named_action=correction==Correction::trailing_action;
+        if(selected.retry_named_action)hint+="\n"+std::string(session_prompts::trailing_action);
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+hint;
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});

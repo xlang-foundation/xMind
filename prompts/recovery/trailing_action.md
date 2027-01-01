@@ -1,1 +1,1 @@
-The previous reply had extra characters after a complete JSON object. For a tool call, send one line beginning with ACTION followed by a single JSON object with the keys "tool" and "arguments". Stop at the matching outer brace. Do not append another brace, an explanation, a code fence or a second action.
+The previous reply had extra characters after a complete JSON object. Start fresh using the format below. End the response as soon as the arguments object closes.

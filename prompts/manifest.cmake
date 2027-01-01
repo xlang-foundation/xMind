@@ -54,6 +54,7 @@ set(xmind_prompt_files
     goals/history_boundary
     goals/turn_goal
     protocols/actions
+    protocols/named_actions
     protocols/answer_only
     protocols/browser
     protocols/search_observation

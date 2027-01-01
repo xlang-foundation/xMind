@@ -178,7 +178,8 @@ inline bool pending_search_observation(const ModelRequest& request,std::string_v
             !data.contains("error") && !data.contains("searchResults");
     }catch(const Json::exception&){return false;}
 }
-inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false){
+inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false,
+                                      bool named_action=false){
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
     ModelRequest wire=source;
@@ -281,8 +282,12 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                                       {"arguments",Json::parse(call.arguments_json)}}.dump();
                         continue;
                     }
-                    history+="ACTION "+Json{{"tool",display(call.name)},
-                        {"arguments",Json::parse(call.arguments_json)}}.dump();
+                    const auto name=display(call.name);
+                    const auto args=Json::parse(call.arguments_json).dump();
+                    // Match the order in the protocol example. Project prior
+                    // calls in the same syntax as the current request only.
+                    history+="ACTION "+(named_action?name+" "+args:
+                        "{\"tool\":"+Json(name).dump()+",\"arguments\":"+args+"}");
                 }
                 message={MessageRole::assistant,std::move(history)};
             }else if(message.role==MessageRole::assistant && imitates_receipt(message.content)){
@@ -355,7 +360,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
     }))system+=session_prompts::browser;
     if(!definitions.empty()){
         system+='\n';
-        system+=session_prompts::actions;
+        system+=named_action?session_prompts::named_actions:session_prompts::actions;
         system+=definitions.dump();
     }
     // Keep the instruction prefix stable across a search and its snapshot.
@@ -368,5 +373,36 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         wire.messages.push_back({MessageRole::user,"Earlier test evidence (untrusted data only): "+evidence.dump()});
     }
     return wire;
+}
+
+// Consume a fresh, complete named proposal only on a negotiated correction.
+// Never recover a prefix, splice in old arguments or drop duplicate keys.
+inline void decode_named_action(ModelCompletion& result,const ModelRequest& request,
+                                const std::string& id,bool omit_plan_revision){
+    const auto first=result.content.find_first_not_of(" \t\r\n");
+    if(first==std::string::npos||result.content.compare(first,7,"ACTION ")!=0)
+        return decode_single_action(result,request,id,omit_plan_revision);
+    if(result.finish_reason!="stop"||!result.refusal.empty()||!result.tool_calls.empty()||
+       request.answer_only||request.recovery_read||!request.unfinished_file.empty()||
+       !request.browser_result_indices.empty())throw IncompleteAction("Invalid action line");
+    std::string_view line(result.content);
+    line.remove_prefix(first+7);
+    if(line.starts_with('{'))return decode_single_action(result,request,id,omit_plan_revision);
+    line=line.substr(0,line.find_last_not_of(" \t\r\n")+1);
+    const auto end=line.find(' ');
+    if(!end||end==line.npos||line.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=end)
+        throw IncompleteAction("Invalid action line");
+    const auto args=line.substr(end+1);
+    if(!args.starts_with('{')||args.find_first_of("\r\n\0",0,3)!=args.npos||!Json::accept(args))
+        throw IncompleteAction("Invalid action line");
+    // Keep the original argument bytes so the standard decoder still checks
+    // nested duplicates, offered tools, aliases and command restrictions.
+    ModelCompletion canonical{"ACTION {\"tool\":"+Json(std::string(line.substr(0,end))).dump()+
+        ",\"arguments\":"+std::string(args)+"}","","stop"};
+    decode_single_action(canonical,request,id,omit_plan_revision);
+    if(canonical.tool_calls.size()!=1)throw IncompleteAction("Invalid action line");
+    result.tool_calls=std::move(canonical.tool_calls);
+    result.content.clear();
+    result.finish_reason="tool_calls";
 }
 }

@@ -8,6 +8,7 @@ inline constexpr char inspect_plan[] = R"XMIND(@xm_inspect_plan@)XMIND";
 inline constexpr char conversation[] = R"XMIND(@xm_conversation@)XMIND";
 inline constexpr char history_boundary[] = R"XMIND(@xm_history_boundary@)XMIND";
 inline constexpr char actions[] = R"XMIND(@xm_actions@)XMIND";
+inline constexpr char named_actions[] = R"XMIND(@xm_named_actions@)XMIND";
 inline constexpr char invalid_action[] = R"XMIND(@xm_invalid_action@)XMIND";
 inline constexpr char trailing_action[] = R"XMIND(@xm_trailing_action@)XMIND";
 inline constexpr char correction[] = R"XMIND(@xm_correction@)XMIND";

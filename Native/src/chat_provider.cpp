@@ -50,8 +50,11 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
     const bool text_mode=mode!=Exchange::native_stream;
     const auto& request=original;
     std::optional<ModelRequest> wire;
+    const bool named_action=mode==Exchange::text_document&&config.retry_named_action&&
+        !request.answer_only&&!request.recovery_read&&request.unfinished_file.empty()&&
+        request.browser_result_indices.empty()&&!request.tools.empty()&&shared_browser_alias(request).empty();
     if(text_mode){
-        wire=conversation_wire(request,config.omit_plan_revision,mode==Exchange::text_document);
+        wire=conversation_wire(request,config.omit_plan_revision,mode==Exchange::text_document,named_action);
     }
     const auto body=config.chat_dialect==ChatDialect::deepseek?serialize_deepseek_request(config,request):
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);
@@ -128,7 +131,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         id<<std::hex<<std::setfill('0');
         for(int i=0;i<4;++i)id<<std::setw(8)<<static_cast<std::uint32_t>(source());
         try{
-            cantorserve::decode_action(result,request,id.str(),config.omit_plan_revision);
+            if(named_action)cantorserve::decode_named_action(result,request,id.str(),config.omit_plan_revision);
+            else cantorserve::decode_action(result,request,id.str(),config.omit_plan_revision);
             cantorserve::check_execution_limit(request,result);
             cantorserve::check_entry_edits(request,result);
             cantorserve::restore_observed_paths(request,result);

@@ -519,6 +519,7 @@ public:
         if(mode=="after")require(request.messages.back().role==MessageRole::tool&&
             request.messages.back().tool_call_id=="write-once","Recovery lost the approved result");
         require(config.document_after_empty_stream==(turn>first),"Document mode must require an empty stream");
+        require(config.retry_named_action==(turn>first&&mode=="proposal-trailing"),"Incorrect retry protocol");
         if(turn>first){
             const auto hint=(mode=="invalid"||mode=="unavailable"||mode.starts_with("proposal"))?"last proposed action was invalid":"last response was empty";
             require(request.messages.front().role==MessageRole::system&&

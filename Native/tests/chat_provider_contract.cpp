@@ -2224,6 +2224,33 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
             }
             ModelRequest browser;
             browser.tools={{"browser_use","browse","{}"}};
+            {
+                ModelRequest task;
+                task.tools={{"read_file","Read","{}"}};
+                task.messages={{MessageRole::system,"Agent"},{MessageRole::user,"Review"},
+                    {MessageRole::assistant,"",{{"previous","read_file",R"({"path":"prior"})"}}},
+                    {MessageRole::tool,"observation",{},"previous"}};
+                const auto normal=cantorserve::conversation_wire(task,false);
+                const auto retry=cantorserve::conversation_wire(task,false,true,true);
+                require(normal.messages[2].content==R"(ACTION {"tool":"read_file","arguments":{"path":"prior"}})"&&
+                    retry.messages[2].content==R"(ACTION read_file {"path":"prior"})"&&
+                    retry.messages.front().content.find("ACTION NAME {}")!=std::string::npos&&
+                    task.messages[2].tool_calls.size()==1,"Retry changed canonical history or mixed wire formats");
+                ModelCompletion fresh{"ACTION read_file {\"path\":\"new file\"}\r\n","","stop"};
+                cantorserve::decode_named_action(fresh,task,"new",false);
+                require(fresh.tool_calls.size()==1&&fresh.tool_calls.front().id=="new"&&
+                    fresh.tool_calls.front().name=="read_file"&&fresh.tool_calls.front().arguments_json==R"({"path":"new file"})",
+                    "Named retry did not preserve the fresh proposal");
+                for(const std::string draft:{R"(ACTION read_file {"path":"a"}})",R"(ACTION read_file {} {})",
+                    R"(ACTION read_file {"a":{"b":1,"b":2}})",R"(ACTION read_file {},"path":"x")",
+                    R"(ACTION unavailable {})","ACTION read_file {}\nACTION read_file {}","ACTION read_file []",
+                    "ACTION read_file {} extra","ACTION read_file "}) {
+                    ModelCompletion rejected{draft,"","stop"};
+                    try{cantorserve::decode_named_action(rejected,task,"new",false);throw std::runtime_error("Invalid named proposal accepted");}
+                    catch(const ModelProtocolError&){}
+                    require(rejected.tool_calls.empty(),"Rejected named proposal dispatched a tool");
+                }
+            }
             for(const auto& [draft,shape]:std::vector<std::pair<std::string,std::string>>{
                 {R"({"tool":"browser_use","arguments":{"text":"private"})","syntax"},
                 {R"(ACTION {"tool":"browser_use","arguments":{}} private)","trailing_content"},
