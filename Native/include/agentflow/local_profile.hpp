@@ -67,6 +67,7 @@ struct WorkspaceLaunch {
     std::vector<std::string> arguments;
     SecretBytes auth;
 };
+WorkspaceLaunch prepare_service_workspace();
 WorkspaceLaunch consume_workspace_ticket(const std::string& primary_record,
     const std::string& key,const std::string& ticket);
 // Read the same protected profile and authenticate an already active replacement

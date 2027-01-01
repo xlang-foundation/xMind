@@ -2,6 +2,7 @@
 #include "agentflow/persistence_service.hpp"
 #include "agentflow/workspace_registry.hpp"
 #include "agentflow/machine_server.hpp"
+#include "agentflow/windows_service.hpp"
 #include "agentflow/provider_yaml_config.hpp"
 #include "agentflow/client_auth.hpp"
 #include "agentflow/local_auth.hpp"
@@ -1043,6 +1044,7 @@ std::string protect_workspace_locator(const std::string& profile){
     return encode(protect_secret(bytes,locator_context(GetCurrentProcessId())).ciphertext);
 }
 std::optional<LocalProfileConnection> connect_workspace_catalogue(const std::string& root){
+    require_installed_server();
     if(const auto owner=observe_machine_server())return discover_workspace_owner(*owner,root);
     // A cold catalogue has no token yet. Bootstrap from an existing protected
     // binding only. No workspace is created, selected in the UI or given work.
@@ -1080,6 +1082,7 @@ std::string workspace_command(const LocalProfileConnection& connection,const std
     return result.dump();
 }
 void start_default_server(){
+    if(require_installed_server())return;
     // A desktop launch has no trustworthy project selection. Never grant the
     // agent access to an arbitrary shortcut directory or the install tree.
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
@@ -1095,6 +1098,44 @@ void start_default_server(){
     options.workspace=text(landing.directory);
     options.new_profile_execution=LocalProfileOptions::NewProfileExecutionPolicy{"thread",false};
     (void)connect_local_profile(options);
+}
+WorkspaceLaunch prepare_service_workspace(){
+    // SCM launches the private, verified copy of the primary runtime under
+    // the same account as the original interactive owner. No credential,
+    // workspace selection, or mutable path is accepted on its command line.
+    const auto runtime=absolute(loaded_root());
+    const auto parent=runtime.parent_path();
+    const auto leaf=utf8(runtime.filename().native());
+    require(leaf.starts_with("runtime-")&&hex(leaf.substr(8),64)&&
+            hex(utf8(parent.filename().native()),64),"Service requires a prepared managed runtime");
+    Store root(parent.parent_path(),false);
+    auto startup=root.lock();
+    Store store(parent,false);
+    auto lock=store.lock();
+    auto state=store.state();
+    WorkspaceTools workspace(state.at("workspace").get<std::string>());
+    shape(state,store,workspace);
+    require(context_digest(workspace.identity())==utf8(parent.filename().native())&&
+            state.at("runtime")==text(runtime)&&!state.contains("owner_receipt")&&
+            !state.contains("upgrade_intent")&&!state.contains("mount_ticket")&&
+            (state.at("phase")=="ready"||state.at("phase")=="starting"),
+            "Service registration does not match a settled primary runtime");
+    const auto old=state.at("pid").get<std::uint32_t>();
+    require(observe_owner_exit(old,state.at("birth").get<std::string>(),0).exited,
+            "The previous xMind owner has not exited");
+    auto generation=VerifiedRuntimeGeneration::managed_profile_copy(
+        text(runtime),state.at("manifest").get<std::string>(),workspace.root_path());
+    generation.require_loaded_server_image();
+    const auto args=server_arguments(store,state);
+    const auto& auth=state.at("auth").get_ref<const std::string&>();
+    WorkspaceLaunch launch{{text(runtime)},SecretBytes({reinterpret_cast<const std::uint8_t*>(auth.data()),auth.size()})};
+    for(std::size_t i=2;i<args.size();++i)launch.arguments.push_back(utf8(args[i]));
+    state["pid"]=GetCurrentProcessId();
+    state["birth"]=inspect_owner_process_birth(GetCurrentProcessId());
+    state["phase"]="starting";
+    state["port"]=0;
+    store.write(state);
+    return launch;
 }
 WorkspaceLaunch consume_workspace_ticket(const std::string& primary_record,
                                         const std::string& key,const std::string& ticket){
@@ -1172,6 +1213,9 @@ std::vector<LocalWorkspaceProfile> list_local_workspace_profiles(const std::stri
     return result;
 }
 LocalProfileConnection connect_local_profile(const LocalProfileOptions &options) {
+    const bool installed=require_installed_server();
+    require(!installed||!options.upgrade_backend,
+            "Use Windows Services to stop the managed installation before replacing its runtime");
     const auto valid_execution=[](const std::string& mode){
         return mode=="thread"||mode=="process-read"||mode=="process-code";
     };
@@ -1217,6 +1261,7 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     Store store(profile_directory, !options.require_existing_profile);
     auto lock = store.lock();
     const auto machine=observe_machine_server();
+    require(!installed||machine.has_value(),"The installed server exited during workspace discovery");
     std::optional<Json> host;
     unsigned hosted=0;
     if(machine){
@@ -1577,6 +1622,7 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     if (pid)
         exited = observe_owner_exit(pid, state.at("birth").get<std::string>(), 0).exited;
     if (exited) {
+        require(!installed,"The installed server exited while opening this workspace");
         state["phase"] = "preparing";
         store.write(state);
         child = std::make_unique<Child>(launch(store, state));

@@ -217,6 +217,44 @@ repeated failures. Never race a managed service with a portable replacement.
 Portable mode has no unattended restart guarantee while no client is present.
 No dedicated watchdog executable is required.
 
+### Windows service registration
+
+The Windows entry point is `xmind.exe service`. The service name is
+`XMindServer`. Registration is an explicit installation step. Running
+`xmind.exe` from Explorer never installs a service or changes recovery policy.
+
+* An installer must select a previously initialized, verified primary runtime
+  and stop its portable owner. Register the **quoted absolute path** to its
+  `runtime-…\xmind.exe` followed by ` service`, using the Windows own-process
+  service type. The deployment selects automatic startup. The primary
+  runtime lives inside the owner's protected store, separate from the
+  replaceable launcher. The service derives the protected record from its
+  image path. It accepts no token, folder or profile path on its command line.
+* Use the same Windows account that owns the data and can decrypt the
+  protected record. Do not run an owner-writable image as LocalSystem or
+  grant it extra privileges. Use an SDK with owner-only global IPC objects.
+  The initial Windows SDK change is
+  [36c72701](https://github.com/CantorAI/xlang3/commit/36c72701f4120bf03eea17391bac35b8eb9cc86e).
+  A different user or a second interactive session has not been qualified.
+* With permission to configure the registered service, the installer can run
+  `xmind.exe service set-recovery` from that exact image. This explicitly
+  sets restart delays of 5, 30 and 120 seconds, then stops retrying. The
+  failure count resets after an hour without failures. Verify both Windows
+  settings if configuration returns an error. See Microsoft's
+  [failure actions](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actionsw)
+  and [non-crash failure flag](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/ns-winsvc-service_failure_actions_flag).
+* Start, stop and disable the service through Windows Services. Start
+  `xmind tray` separately in the owner's interactive session when desired.
+  While registered, a stopped or inaccessible service prevents ordinary
+  clients from starting a competing portable owner. Clients require the
+  service PID and the ready xlang3 listener PID to agree. In-place portable
+  upgrades are disabled for a registered service. Changing the registered
+  runtime requires an installer-controlled change while stopped.
+
+The Windows service path still needs an installed-system acceptance run.
+Policy tests alone cannot establish Session 0 access, boot startup, crash
+recovery, or interactive reconnection.
+
 The server journals intent before effects and records outcomes durably before
 reporting success. On restart, invalidate stale worker authority and reconcile
 each interrupted operation before admitting conflicting work.

@@ -1,6 +1,7 @@
 #include "agentflow/program_entries.hpp"
 #include "agentflow/machine_server.hpp"
 #include "agentflow/windows_tray.hpp"
+#include "agentflow/windows_service.hpp"
 #include "agentflow/local_profile.hpp"
 #include "agentflow/client_auth.hpp"
 #include "agentflow/agent_worker.hpp"
@@ -35,6 +36,8 @@ void help(){
         "  xmind server-status\n"
 #if defined(_WIN32)
         "  xmind tray\n"
+        "  xmind service                        Windows Service Control Manager only\n"
+        "  xmind service set-recovery           Apply recovery to this registered service image\n"
 #endif
         "  xmind [connection options] watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics] [--tool-receipts [--search-coverage]]\n"
         "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics] [--tool-receipts [--search-coverage]]\n"
@@ -159,6 +162,14 @@ int dispatch(int argc,char** argv){
         }
 #if defined(_WIN32)
         if(mode=="tray"&&argc==2)return agentflow::run_tray_client();
+        if(mode=="service"){
+            if(argc==2)return agentflow::dispatch_windows_service();
+            if(argc==3&&std::string_view(argv[2])=="set-recovery"){
+                agentflow::set_service_recovery();
+                return 0;
+            }
+            throw std::invalid_argument("Unknown Windows service command");
+        }
         if(mode=="web"&&argc==2){
             agentflow::start_default_server();
             const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);

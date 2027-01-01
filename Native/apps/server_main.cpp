@@ -1,5 +1,6 @@
 #include "agentflow/http_server.hpp"
 #include "agentflow/machine_server.hpp"
+#include "agentflow/windows_service.hpp"
 #include "agentflow/program_entries.hpp"
 #if defined(XMIND_UNIFIED_EXECUTABLE) && (defined(__APPLE__) || defined(__linux__))
 #include "posix_web.hpp"
@@ -184,7 +185,9 @@ void installed_defaults(std::map<std::string,std::string>& options) {
 }
 }
 #endif
-static int run_workspace(int argc,char** argv,const std::string* workspace_auth,std::stop_token shutdown) {
+static int run_workspace(int argc,char** argv,const std::string* workspace_auth,std::stop_token shutdown,
+                         const std::function<void()>& service_ready={}) {
+    const bool primary=!workspace_auth||bool(service_ready);
     try {
         std::map<std::string,std::string> options;
         for(int i=1;i<argc;i+=2) {
@@ -248,7 +251,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         std::string protected_mcp_document,protected_provider_route_config;
         if(options.contains("--profile-state")&&!options.contains("--runtime-manifest-sha256"))throw std::invalid_argument("Managed profile state requires a qualified native package");
 #if defined(XMIND_UNIFIED_EXECUTABLE)
-        if(!workspace_auth&&options.contains("--profile-state")&&!options.contains("--web-assets")){
+        if(primary&&options.contains("--profile-state")&&!options.contains("--web-assets")){
             const auto assets=std::filesystem::u8path(loaded_runtime_root())/"assets";
             if(std::filesystem::is_regular_file(assets/"index.html")){
                 const auto path=assets.u8string();
@@ -663,8 +666,8 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
                     agentflow::set_machine_workspace_opener({});
                 }
             }
-        } lifetime{!workspace_auth};
-        if(!workspace_auth){
+        } lifetime{primary};
+        if(primary){
 #if defined(_WIN32)
             if(options.contains("--profile-state")){
                 agentflow::set_machine_workspace_opener([&workspaces,record=options.at("--profile-state")](const auto& key,const auto& ticket){
@@ -685,6 +688,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
             }
 #endif
             agentflow::publish_machine_ready();
+            if(service_ready)service_ready();
         }
 #endif
         std::cout<<"xMind Server listening on http://127.0.0.1:"<<bound<<std::endl;
@@ -725,9 +729,26 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         return ok?0:1;
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }
+#if defined(XMIND_UNIFIED_EXECUTABLE) && defined(_WIN32)
+int agentflow::run_service_owner(std::stop_token shutdown,const std::function<void()>& ready){
+    if(!acquire_machine_server())throw std::runtime_error("A different xMind owner is already running");
+    auto launch=prepare_service_workspace();
+    std::vector<char*> args;
+    for(auto& value:launch.arguments)args.push_back(value.data());
+    args.push_back(nullptr);
+    const auto secret=launch.auth.view();
+    std::string token(reinterpret_cast<const char*>(secret.data()),secret.size());
+    const auto code=run_workspace(static_cast<int>(args.size()-1),args.data(),&token,shutdown,ready);
+    SecureZeroMemory(token.data(),token.size());
+    return code;
+}
+#endif
 int run_server(int argc,char** argv){
 #if defined(XMIND_UNIFIED_EXECUTABLE)
     try{
+#if defined(_WIN32)
+        if(agentflow::require_installed_server())return 0;
+#endif
         if(!agentflow::acquire_machine_server()){
             std::cout<<"xMind Server is already running"<<std::endl;
             return 0;
