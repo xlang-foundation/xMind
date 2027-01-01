@@ -21,6 +21,8 @@ The [Windows rebuild and POSIX handoff](evidence/single-server-ipc-windows-20261
 record the native client generation check and the remaining platform tests.
 The [approval restart checks](evidence/single-server-approval-windows-20261231.md)
 cover offline expiry, preserved pauses, and a command interrupted before approval.
+The [local app checks](evidence/single-server-app-grants-windows-20261231.md)
+cover CLI issuance over IPC, session isolation and revocation over loopback HTTP.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
