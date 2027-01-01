@@ -5,6 +5,8 @@
 [storage relocation](evidence/single-server-storage-windows-20261231.md),
 [parallel goals](evidence/single-server-parallel-goals-windows-20261231.md) and
 [portable owner recovery](evidence/single-server-windows-service-20261231.md).
+The [shared client check](evidence/single-server-shared-clients-windows-20261231.md)
+also exercises live updates and goal review in Edge.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
@@ -237,6 +239,15 @@ results satisfy the criteria. A later revision preserves all previous
 reviews, supersedes the old graph and requests cancellation. If cancellation
 is unconfirmed, inspect the previous run and allow it to drain before
 starting another. Never resubmit a write just because its reply was lost.
+
+In the Web UI, open **Activity**. The top status describes the selected
+run. **Session goal** shows the latest objective and revision, even if an
+older run is selected. A completed graph can leave the goal at **Needs
+review**. Inspect the join outputs, choose the completed task that supports
+each criterion and select **Accept goal**. Expand an accepted goal to see
+the recorded evidence. An origin-bound browser view can read the summary
+and submit this review. Goal creation and revision use the CLI or an
+authorized API caller.
 
 These explicit operations do not infer revisions from chat text. Automatic
 model proposals and review across ordinary turns are separate acceptance work.
