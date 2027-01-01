@@ -510,8 +510,30 @@ if(WIN32)
   target_link_libraries(xmind PRIVATE agentflow_worker_runner agentflow_ipc_api)
   target_link_libraries(xmind PRIVATE agentflow_local_profile agentflow_runtime agentflow_process_configuration agentflow_language_server_configuration agentflow_mcp_configuration agentflow_mcp_client_factory agentflow_mcp_effects agentflow_mcp_resource_catalog agentflow_graph agentflow_owner_process agentflow_backend_owner_control agentflow_legacy_owner_process agentflow_xlang_python agentflow_xlang_worker bcrypt ws2_32 crypt32 shell32 ole32)
   target_link_libraries(xmind_server PRIVATE agentflow_local_profile agentflow_ipc_api)
-  add_custom_command(TARGET xmind POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:xmind>")
+  # Stage dependencies even on an incremental build that skips linking xmind.
+  # Only take redistributable binaries from the selected toolchain.
+  function(xmind_stage_windows_runtime)
+    set(runtime_files "${AGENTFLOW_XLANG3_SHARED}")
+    if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+      set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+      include(InstallRequiredSystemLibraries)
+      set(XMIND_MSVC_CRT_DIR "${MSVC_CRT_DIR}" CACHE INTERNAL "xMind app-local redistributables")
+      foreach(dll IN ITEMS msvcp140.dll msvcp140_atomic_wait.dll vcruntime140.dll vcruntime140_1.dll)
+        if(NOT EXISTS "${MSVC_CRT_DIR}/${dll}")
+          message(FATAL_ERROR "Missing Visual C++ redistributable ${dll} in ${MSVC_CRT_DIR}")
+        endif()
+        list(APPEND runtime_files "${MSVC_CRT_DIR}/${dll}")
+      endforeach()
+    endif()
+    add_custom_target(xmind_windows_runtime
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:xmind>"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${runtime_files} "$<TARGET_FILE_DIR:xmind>"
+      DEPENDS ${runtime_files}
+      COMMENT "Staging xMind runtime DLLs beside the executable"
+      VERBATIM)
+    add_dependencies(xmind xmind_windows_runtime)
+  endfunction()
+  xmind_stage_windows_runtime()
 endif()
 target_link_libraries(xmind_persistence_demo PRIVATE agentflow_core)
 if(WIN32)

@@ -248,6 +248,21 @@ $ciExpected+='native_nested_context_graph_engine_contract'
 $ciExpected+='native_cli_output_contract'
 $ciExpected+='native_agent_worker_server_contract'
 $ciExpected+='native_agent_worker_coding_server_contract'
+$ciExpected+='native_agent_worker_attached_scope_contract'
+$ciExpected+='native_agent_worker_model_deadline_contract'
+$ciExpected+='native_application_cli_contract'
+$ciExpected+='native_browser_session_contract'
+$ciExpected+='native_chat_context_contract'
+$ciExpected+='native_client_auth_contract'
+$ciExpected+='native_desktop_control_contract'
+$ciExpected+='native_msvc_helper_contract'
+$ciExpected+='native_request_session_contract'
+$ciExpected+='native_requested_source_contract'
+$ciExpected+='native_session_goal_contract'
+$ciExpected+='native_session_inbox_contract'
+$ciExpected+='native_web_request_queue_contract'
+$ciExpected+='windows_service_contract'
+$ciExpected+='windows_tray_contract'
 $ciActual=($ciTests|ConvertFrom-Json).tests.name
 $ciInventoryDifference=Compare-Object ($ciExpected|Sort-Object) ($ciActual|Sort-Object)
 if(@($ciActual).Count -ne $ciExpected.Count -or $ciInventoryDifference){
@@ -282,7 +297,7 @@ try {
 $ciBundle=Join-Path $ciRoot 'build/native-distribution'
 if(Test-Path -LiteralPath $ciBundle){throw 'Fresh native distribution directory required; do not mix old and unified binaries.'}
 New-Item -ItemType Directory -Force -Path (Join-Path $ciBundle 'modules'),(Join-Path $ciBundle 'licenses')|Out-Null
-foreach($ciBinary in @('xmind.exe','xlang3_runtime.dll')){
+foreach($ciBinary in @('xmind.exe','xlang3_runtime.dll','msvcp140.dll','msvcp140_atomic_wait.dll','vcruntime140.dll','vcruntime140_1.dll')){
     Copy-Item -LiteralPath (Join-Path $ciNative ('Release/'+$ciBinary)) -Destination $ciBundle
 }
 foreach($ciModule in @('xlang_json.x3pkg.dll','xlang_sqlite3.x3pkg.dll')){

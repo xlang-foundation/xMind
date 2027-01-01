@@ -76,7 +76,7 @@ if(-not $BundleDirectory){
         if(-not(Test-Path -LiteralPath $uiRequired -PathType Leaf)){throw ('Incomplete paired xlang3 development runtime: '+$uiRequired)}
     }
     if((Get-FileHash -LiteralPath $uiServerRuntime -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $uiSdkRuntime -Algorithm SHA256).Hash){throw 'The native server and xlang3 executable use different runtime DLLs.'}
-    foreach($uiBinary in @('xmind.exe','xlang3_runtime.dll')){
+    foreach($uiBinary in @('xmind.exe','xlang3_runtime.dll','msvcp140.dll','msvcp140_atomic_wait.dll','vcruntime140.dll','vcruntime140_1.dll')){
         Copy-Item -LiteralPath (Join-Path (Split-Path $uiServer -Parent) $uiBinary) -Destination (Join-Path $uiSnapshot $uiBinary)
     }
     Copy-Item -LiteralPath $uiRuntimeExecutable -Destination (Join-Path $uiSnapshot 'xlang3.exe')

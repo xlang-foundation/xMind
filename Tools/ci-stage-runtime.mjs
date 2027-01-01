@@ -44,7 +44,7 @@ async function inventory(prefix=''){
  }
 }
 await inventory();
-need(runtime.REQUIRED_NATIVE.every(name=>Object.hasOwn(files,name)),'A required native executable or module is absent.');
+need([...runtime.REQUIRED_NATIVE,...runtime.MSVC_RUNTIME].every(name=>Object.hasOwn(files,name)),'A required executable, DLL or module is absent.');
 const manifest={schemaVersion:1,platform:'win32',arch:'x64',bridgeEnabled:false,nativeRevision:sourceRevision,sdkRevision,files};
 const manifestRaw=Buffer.from(JSON.stringify(manifest,null,2)+'\n'),bundleManifest=join(evidence,'accepted-source-manifest.json');
 await writeFile(bundleManifest,manifestRaw,{flag:'wx'});

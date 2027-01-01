@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const MANIFEST_NAME = 'native-runtime-manifest.json';
+const MSVC_RUNTIME = Object.freeze(['msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']);
 const REQUIRED_NATIVE = Object.freeze([
   'xmind.exe', 'xlang3_runtime.dll', 'xlang3.exe',
   'modules/xlang_json.x3pkg.dll', 'modules/xlang_sqlite3.x3pkg.dll'
@@ -37,7 +38,7 @@ async function regular(file, directory = false, io = fs) {
 }
 function runtimeFileKind(name) {
   if (name === 'modules/xmind_web_routes.json') return 'module';
-  if (REQUIRED_NATIVE.includes(name)) return 'native';
+  if (REQUIRED_NATIVE.includes(name) || MSVC_RUNTIME.includes(name)) return 'native';
   // Admit only xlang3 package plugins and their pure Python facades.
   if (name.startsWith('modules/') && (name.endsWith('.x3pkg.dll') || name.endsWith('.py'))) return 'module';
   if (name.startsWith('modules/') && /^modules\/[^/]+\.dist-info\/METADATA$/.test(name)) return 'metadata';
@@ -55,6 +56,8 @@ function runtimeFileKind(name) {
   return undefined;
 }
 function validateModuleInventory(files) {
+  const crt = MSVC_RUNTIME.filter(name => Object.hasOwn(files, name));
+  check(!crt.length || crt.length === MSVC_RUNTIME.length, 'The app-local Microsoft C++ runtime is incomplete.');
   if (['modules/pydantic_core._pydantic_core.x3pkg.dll', 'modules/pydantic_core/_pydantic_core.x3pkg.dll'].some(name => Object.hasOwn(files, name))) {
     const facades = ['__init__.py', 'core_schema.py', '_schema_gather.py'];
     const metadata = Object.keys(files).filter(name => /^modules\/pydantic_core-[^/]+\.dist-info\/METADATA$/.test(name));
@@ -193,4 +196,4 @@ function nativeProgramEntry(runtime, role) {
   check(['serve', 'admin', 'console', 'schema-worker'].includes(role), 'Unsupported native entry role.');
   return {program:path.join(runtime.runtimeRoot,'xmind.exe'),arguments:role==='console'?[]:[role]};
 }
-module.exports = { resolveNativeRuntime, retainNativeRuntime, verifyNativeRuntime, verifyNativeWebRuntime, validateManifest, validateModuleInventory, relativeFile, runtimeFileKind, nativeProgramEntry, isLocalHostConnection, REQUIRED_NATIVE, REQUIRED_STDLIB, REQUIRED_BOOTSTRAP, MANIFEST_NAME };
+module.exports = { resolveNativeRuntime, retainNativeRuntime, verifyNativeRuntime, verifyNativeWebRuntime, validateManifest, validateModuleInventory, relativeFile, runtimeFileKind, nativeProgramEntry, isLocalHostConnection, REQUIRED_NATIVE, MSVC_RUNTIME, REQUIRED_STDLIB, REQUIRED_BOOTSTRAP, MANIFEST_NAME };

@@ -65,6 +65,7 @@ struct Handle {
 };
 
 const std::array<std::string,5> native_files{"xmind.exe","xlang3_runtime.dll","xlang3.exe","modules/xlang_json.x3pkg.dll","modules/xlang_sqlite3.x3pkg.dll"};
+constexpr std::array<const char*,4> msvc_files{"msvcp140.dll","msvcp140_atomic_wait.dll","vcruntime140.dll","vcruntime140_1.dll"};
 bool relative(const std::string& value){if(value.empty()||value.size()>1024||value.front()=='/'||value.back()=='/'||value.find_first_of("\\:")!=std::string::npos)return false;wide(value);std::size_t from=0;while(from<value.size()){const auto to=value.find('/',from);auto part=value.substr(from,to==std::string::npos?value.size()-from:to-from);if(part.empty()||part=="."||part==".."||part.back()=='.'||part.back()==' ')return false;std::transform(part.begin(),part.end(),part.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});if(part==".git"||part==".config"||part==".agentflow"||part=="__pycache__"||part=="site-packages")return false;if(to==std::string::npos)break;from=to+1;}return true;}
 struct OrdinalNameLess {bool operator()(const std::wstring& a,const std::wstring& b)const{const auto result=CompareStringOrdinal(a.data(),static_cast<int>(a.size()),b.data(),static_cast<int>(b.size()),TRUE);require(result!=0);return result==CSTR_LESS_THAN;}};
 std::string folded(std::string value){std::transform(value.begin(),value.end(),value.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});return value;}
@@ -73,6 +74,7 @@ bool allowed(const std::string& name){
     static const std::regex assets(R"(^assets/(?:index\.html|[A-Za-z0-9_-]+\.(?:css|js)|licenses/[A-Za-z0-9_-]+\.txt)$)");
     if(name.starts_with("assets/"))return std::regex_match(name,assets);
     if(std::find(native_files.begin(),native_files.end(),name)!=native_files.end())return true;
+    if(std::find(msvc_files.begin(),msvc_files.end(),name)!=msvc_files.end())return true;
     if(name.starts_with("wheels/")){
         const auto wheel=name.substr(7);constexpr std::string_view suffix="-py3-none-win_amd64.whl";
         return wheel.size()>suffix.size()&&wheel.ends_with(suffix)&&wheel.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_.+-")==std::string::npos;
@@ -96,6 +98,10 @@ bool allowed(const std::string& name){
     return name=="README.txt"||name=="provenance.json";
 }
 void complete_module_inventory(const Json& entries){
+    // Older inventories used the system CRT. Never accept a partial app-local set.
+    std::size_t crt_count=0;
+    for(const auto* name:msvc_files)if(entries.contains(name))++crt_count;
+    require(crt_count==0||crt_count==msvc_files.size());
     if(!entries.contains("modules/pydantic_core._pydantic_core.x3pkg.dll")&&!entries.contains("modules/pydantic_core/_pydantic_core.x3pkg.dll"))return;
     for(const auto* name:{"__init__.py","core_schema.py","_schema_gather.py"})require(entries.contains(std::string("modules/pydantic_core/")+name));
     std::size_t metadata=0;

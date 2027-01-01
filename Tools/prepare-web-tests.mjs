@@ -14,6 +14,7 @@ const output=path.join(root,'build/web-test-runtime'),bundle=path.join(root,'bui
 const sha=value=>createHash('sha256').update(value).digest('hex'),files={};
 await fs.mkdir(bundle,{recursive:false});
 async function copy(source,name){const value=await fs.readFile(source);const target=path.join(bundle,...name.split('/'));await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,value,{flag:'wx'});files[name]=sha(value);}
+for(const name of runtimeApi.MSVC_RUNTIME)await copy(path.join(path.dirname(executable),name),name);
 for(const [source,name]of [[executable,'xmind.exe'],[path.join(path.dirname(executable),'xlang3_runtime.dll'),'xlang3_runtime.dll'],[path.join(path.dirname(modules),'xlang3.exe'),'xlang3.exe']])await copy(source,name);
 async function nativeModules(prefix=''){
  for(const entry of await fs.readdir(path.join(modules,prefix),{withFileTypes:true})){

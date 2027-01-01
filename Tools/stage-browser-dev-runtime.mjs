@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {dirname,join,relative,resolve,isAbsolute,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {verifyNativeRuntime} from '../extensions/vscode/native-runtime.js';
+import {verifyNativeRuntime,MSVC_RUNTIME} from '../extensions/vscode/native-runtime.js';
 import {nativeDependencyWheels,webLibraryInputs} from '../extensions/vscode/scripts/package-native-runtime.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -32,6 +32,7 @@ const manifestBytes=await readFile(join(source,'native-runtime-manifest.json'));
 const manifest=JSON.parse(manifestBytes.toString('utf8'));
 const pairedDll=join(dirname(server),'xlang3_runtime.dll');
 await regular(pairedDll);
+for(const name of MSVC_RUNTIME)await regular(join(dirname(server),name));
 let sdkRevision=manifest.sdkRevision;
 if(sdkRuntime){
   const resolvedSdk=resolve(await realpath(sdkRuntime));
@@ -63,6 +64,10 @@ const pruneBytecodeCaches=async directory=>{
 };
 await pruneBytecodeCaches(output);
 await copyFile(server,join(output,'xmind.exe'));
+for(const name of MSVC_RUNTIME){
+  await copyFile(join(dirname(server),name),join(output,name));
+  manifest.files[name]=sha(await readFile(join(output,name)));
+}
 if(sdkRuntime){
   await copyFile(join(sdkRuntime,'xlang3_runtime.dll'),join(output,'xlang3_runtime.dll'));
   await copyFile(join(sdkRuntime,'xlang3.exe'),join(output,'xlang3.exe'));
