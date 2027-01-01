@@ -9,6 +9,8 @@ The [shared client check](evidence/single-server-shared-clients-windows-20261231
 also exercises live updates and goal review in Edge. The
 [startup checks](evidence/single-server-faulted-startup-windows-20261231.md)
 cover silent, conflicting, incompatible and disappearing endpoints.
+The [interrupted command checks](evidence/single-server-interrupted-command-windows-20261231.md)
+cover owner death after a file change and cross-client review.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
@@ -333,6 +335,33 @@ Clients reconnect automatically, authenticate again and resume from their last
 confirmed event cursor. If the cursor has expired, fetch a fresh snapshot.
 Reconcile unacknowledged submissions by stable request ID. Losing a reply must
 never create another run. A reconnect must not reset execution budgets.
+
+### Reviewing a command interrupted by a restart
+
+For a nonpersistent process lost during a server restart, inspect Activity
+or use `xmind --workspace DIR operations RUN_ID`. For a graph, first use
+`children ROOT_ID` to find the child run that owns the command. Inspect the
+original executable, arguments, working directory and recorded effects.
+Independently verify that the process and all descendants have stopped.
+Check the workspace and any other targets the command could have changed.
+If the outcome is still unsafe to release, leave the operation blocked.
+
+When the local owner accepts the missing output and possible side effects,
+use the restart review in Activity or record the same review from the CLI.
+
+```text
+xmind --workspace DIR review-lost-process OPERATION_ID RUN_ID --confirm-stopped-and-accept-lost-output --acknowledge-possible-side-effects "Describe the checks and remaining changes"
+```
+
+In interactive chat use `/review-lost-process` with the same fields and
+an unquoted note. The note must be one line of 16 to 1,024 UTF-8 bytes.
+The server requires the exact failed run and uncertain operation, a restart
+record and an incomplete output capture. The command remains failed. A
+review releases that operation's block without executing it again or
+inventing an exit status. A lost review reply can be checked with
+`operation OPERATION_ID`. The authorized local request is described in
+[OpenAPI](xmind-local.openapi.json). A review in another client appears in
+Activity on the next successful refresh of that operation.
 
 ## Delivery and acceptance
 

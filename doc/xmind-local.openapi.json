@@ -658,6 +658,76 @@
         }
       }
     },
+    "/v1/runs/{id}/operations": {
+      "get": {
+        "operationId": "listRunOperations",
+        "summary": "List operations directly owned by a run",
+        "description": "Use the child run ID for a graph step. This route returns the full list for that run.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Recorded operation proposals and results",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Operation"}}}}
+          },
+          "default": {"$ref": "#/components/responses/Failure"}
+        }
+      }
+    },
+    "/v1/operations/{id}": {
+      "get": {
+        "operationId": "getOperation",
+        "summary": "Inspect the recorded operation after a lost reply",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation including its current state and any recorded review",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Operation"}}}
+          },
+          "default": {"$ref": "#/components/responses/Failure"}
+        }
+      }
+    },
+    "/v1/operations/{id}/reconcile": {
+      "post": {
+        "operationId": "reviewLostProcess",
+        "summary": "Record a local owner review of a command lost on restart",
+        "description": "This subset covers nonpersistent commands with incomplete output. Verify the process tree stopped and inspect effects beforehand. Bind the review to the command's own failed run. No query parameters. Limit the JSON request to 4096 bytes. After a lost reply read the operation to check its receipt.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["expected_run_id", "expected_tool", "acknowledge_possible_side_effects", "owner_checked_stop_and_accepts_lost_output", "note"],
+                "properties": {
+                  "expected_run_id": {"$ref": "#/components/schemas/Id"},
+                  "expected_tool": {"const": "run_process"},
+                  "acknowledge_possible_side_effects": {"const": true},
+                  "owner_checked_stop_and_accepts_lost_output": {"const": true},
+                  "note": {"type": "string", "description": "Single line of 16 to 1024 UTF-8 bytes documenting the review.", "maxLength": 1024}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Failed operation with an owner_reviewed_lost_output audit entry in result_json. Output remains incomplete.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Operation"}}}
+          },
+          "409": {"$ref": "#/components/responses/Failure"},
+          "default": {"$ref": "#/components/responses/Failure"}
+        }
+      }
+    },
     "/v1/runs/{id}/cancel": {
       "post": {
         "operationId": "cancelRun",
@@ -828,6 +898,19 @@
       "Id": {
         "type": "string",
         "pattern": "^[A-Za-z0-9_-]{1,128}$"
+      },
+      "Operation": {
+        "type": "object",
+        "required": ["id", "run_id", "workspace_id", "tool", "state", "arguments_json", "result_json"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Id"},
+          "run_id": {"$ref": "#/components/schemas/Id"},
+          "workspace_id": {"type": "string"},
+          "tool": {"type": "string"},
+          "state": {"type": "string"},
+          "arguments_json": {"type": "string", "description": "The captured operation proposal encoded as JSON text."},
+          "result_json": {"type": "string", "description": "Empty or JSON text. Preserve uncertainty until an authorized review is recorded."}
+        }
       },
       "Session": {
         "type": "object",
