@@ -15,6 +15,31 @@ struct Directory {
     ~Directory(){if(path.parent_path()==parent && path.filename().string().starts_with("xmind-process-config-")){std::error_code ignored;std::filesystem::remove_all(path,ignored);}}
 };
 void module_paths_contract(const std::filesystem::path& folder,const std::vector<std::string>& imports,Json profile){
+    const auto limits=(folder/"coding-timeout.sqlite").string();
+    {
+        PersistenceService store(limits,imports);ProcessConfigurationStore registry(store);
+        auto duration=std::chrono::milliseconds(600000);
+        registry.apply(Json{{"profiles",Json::array({profile})},{"coding_turn_timeout_ms",2700000}}.dump(),false,&duration);
+        store.close();
+    }
+    {
+        PersistenceService store(limits,imports);ProcessConfigurationStore registry(store);
+        auto duration=std::chrono::milliseconds(600000);
+        const auto values=registry.load_or_initialize([]()->std::string{throw std::runtime_error("Unexpected bootstrap");},&duration);
+        require(duration.count()==2700000 && values.size()==1 && values.front().max_timeout.count()==120000 &&
+                values.front().revision==1,"Restart must restore coding time separately from command limits");
+        const auto original=store.information("native-process","profiles").get();
+        auto malformed=Json::parse(original);malformed["coding_turn_timeout_ms"]=3600001;
+        store.put_information("native-process","profiles",malformed.dump()).get();
+        duration=std::chrono::milliseconds(600000);
+        rejects<std::invalid_argument>([&]{registry.load(&duration);});
+        require(duration.count()==600000,"Malformed data must not override caller limits");
+        store.put_information("native-process","profiles",original).get();
+        registry.apply(Json{{"profiles",Json::array({profile})}}.dump(),false,&duration);
+        require(registry.load(&duration).front().revision==1 && duration.count()==600000,
+                "Removing an override restores the default without rotating executable identity");
+        store.close();
+    }
     const auto one=folder/"module one",two=folder/"module-two";std::filesystem::create_directory(one);std::filesystem::create_directory(two);
     profile["id"]="module-policy";profile["powershell_module_paths"]=Json::array({one.string(),two.string()});const auto paths=profile["powershell_module_paths"];const auto database=(folder/"module-policy.sqlite").string();
     const auto desired=[&]{return Json{{"profiles",Json::array({profile})}}.dump();};

@@ -50,8 +50,15 @@ std::vector<ProcessProfile> list(const Json& value,bool stored) {
     std::set<std::string> seen;std::vector<ProcessProfile> result;for(const auto& item:value["profiles"]){auto p=profile(item,stored);if(!seen.insert(p.id).second)throw std::invalid_argument("Duplicate process profile identity");result.push_back(std::move(p));}return result;
 }
 Json encode(const ProcessProfile& p,bool revision=true){Json value{{"id",p.id},{"executable",p.executable},{"prefix_arguments",p.prefix_arguments},{"max_timeout_ms",p.max_timeout.count()},{"auto_approve",p.auto_approve},{"executable_id",p.executable_id}};if(revision)value["revision"]=p.revision;if(!p.powershell_module_paths.empty())value["powershell_module_paths"]=p.powershell_module_paths;return value;}
+std::chrono::milliseconds checked_timeout(const Json& duration){
+    if(!duration.is_number_integer() || duration<1 || duration>3600000)
+        throw std::invalid_argument("Invalid managed coding turn timeout");
+    return std::chrono::milliseconds(duration.get<std::int64_t>());
+}
 Json stored(PersistenceService& store) {
-    try {auto value=parse(store.information("native-process","profiles").get());fields(value,{"version","profiles","retired_ids"});if(!value.contains("version") || value["version"]!=1 || !value.contains("retired_ids") || !value["retired_ids"].is_array() || value["retired_ids"].size()>4096)throw std::invalid_argument("Invalid stored process configuration version");return value;}
+    try {auto value=parse(store.information("native-process","profiles").get());fields(value,{"version","profiles","retired_ids","coding_turn_timeout_ms"});if(!value.contains("version") || value["version"]!=1 || !value.contains("retired_ids") || !value["retired_ids"].is_array() || value["retired_ids"].size()>4096)throw std::invalid_argument("Invalid stored process configuration version");
+        if(value.contains("coding_turn_timeout_ms"))(void)checked_timeout(value.at("coding_turn_timeout_ms"));
+        return value;}
     catch(const NotFound&){return {{"version",1},{"profiles",Json::array()},{"retired_ids",Json::array()}};}
 }
 std::set<std::string> retired(const Json& saved,const std::vector<ProcessProfile>& values) {
@@ -59,22 +66,35 @@ std::set<std::string> retired(const Json& saved,const std::vector<ProcessProfile
     for(const auto& value:saved["retired_ids"]){if(!value.is_string())throw std::invalid_argument("Invalid retired process profile");const auto s=value.get<std::string>();id(s);if(!ids.insert(s).second || active.contains(s))throw std::invalid_argument("Invalid retired process profile");}return ids;
 }
 }
-std::vector<ProcessProfile> ProcessConfigurationStore::load(){const auto saved=stored(store_);const auto values=list(saved,true);(void)retired(saved,values);return values;}
-std::vector<ProcessProfile> ProcessConfigurationStore::load_or_initialize(const std::function<std::string()>& defaults){try{(void)store_.information("native-process","profiles").get();}catch(const NotFound&){return apply(defaults());}return load();}
+std::vector<ProcessProfile> ProcessConfigurationStore::load(std::chrono::milliseconds* coding_turn_timeout){
+    const auto saved=stored(store_);auto values=list(saved,true);(void)retired(saved,values);
+    if(coding_turn_timeout && saved.contains("coding_turn_timeout_ms"))
+        *coding_turn_timeout=checked_timeout(saved.at("coding_turn_timeout_ms"));
+    return values;
+}
+std::vector<ProcessProfile> ProcessConfigurationStore::load_or_initialize(const std::function<std::string()>& defaults,std::chrono::milliseconds* coding_turn_timeout){
+    try{(void)store_.information("native-process","profiles").get();}
+    catch(const NotFound&){return apply(defaults(),false,coding_turn_timeout);}
+    return load(coding_turn_timeout);
+}
 std::vector<ProcessProfile> ProcessConfigurationStore::apply(const std::string& source,bool replacement_bootstrap,std::chrono::milliseconds* coding_turn_timeout) {
     const auto desired=parse(source);fields(desired,{"profiles","coding_turn_timeout_ms"});
     if(desired.contains("coding_turn_timeout_ms")){
-        const auto& duration=desired.at("coding_turn_timeout_ms");
-        if(!coding_turn_timeout||!duration.is_number_integer()||duration<1||duration>3600000)
-            throw std::invalid_argument("Invalid managed coding turn timeout");
+        if(!coding_turn_timeout)throw std::invalid_argument("Invalid managed coding turn timeout");
+        (void)checked_timeout(desired.at("coding_turn_timeout_ms"));
     }
     auto values=list(desired,false);const auto saved=stored(store_);const auto previous=list(saved,true);auto retired_ids=retired(saved,previous);
     std::map<std::string,ProcessProfile> old;for(const auto& p:previous)old.emplace(p.id,p);std::set<std::string> active;Json profiles=Json::array();
     for(auto& p:values){if(retired_ids.contains(p.id))throw Conflict("Process profile identity is retired");active.insert(p.id);p.executable_id=ForegroundProcess::executable_identity(p.executable);p.revision=1;const auto found=old.find(p.id);
         if(found!=old.end()){p.revision=found->second.revision;if(encode(p,false)!=encode(found->second,false)){if(p.revision>=revision_limit)throw Conflict("Process profile revision exhausted");++p.revision;}}profiles.push_back(encode(p));}
     for(const auto& [name,p]:old){(void)p;if(!active.contains(name))retired_ids.insert(name);}if(retired_ids.size()>4096)throw Conflict("Retired process profile limit reached");
-    const auto result=Json{{"version",1},{"profiles",profiles},{"retired_ids",retired_ids}}.dump();if(result.size()>256*1024)throw Conflict("Stored process configuration exceeds limits");if(replacement_bootstrap)store_.put_process_profiles_for_replacement(result).get();else store_.put_information("native-process","profiles",result).get();
-    // Applies only to this managed launch, never to stored program limits.
+    // An ordinary restart loads this record without reimporting the trusted
+    // document. Keep its turn limit atomic with the profiles, independent of
+    // per-command limits and bindings. A replacement can omit it to reset.
+    Json record={{"version",1},{"profiles",profiles},{"retired_ids",retired_ids}};
+    if(desired.contains("coding_turn_timeout_ms"))
+        record["coding_turn_timeout_ms"]=desired.at("coding_turn_timeout_ms");
+    const auto result=record.dump();if(result.size()>256*1024)throw Conflict("Stored process configuration exceeds limits");if(replacement_bootstrap)store_.put_process_profiles_for_replacement(result).get();else store_.put_information("native-process","profiles",result).get();
     if(desired.contains("coding_turn_timeout_ms"))
         *coding_turn_timeout=std::chrono::milliseconds(desired.at("coding_turn_timeout_ms").get<std::int64_t>());
     return values;

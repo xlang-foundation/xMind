@@ -406,7 +406,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
             std::ifstream file(std::filesystem::u8path(options.at("--process-config")),std::ios::binary);if(!file)throw std::invalid_argument("Cannot read trusted process configuration file");
             std::string source;char byte;while(file.get(byte)){if(source.size()>=256*1024)throw std::invalid_argument("Process configuration file exceeds limits");source.push_back(byte);}if(!file.eof())throw std::invalid_argument("Cannot read trusted process configuration file");process_profiles=process_configurations.apply(source,options.contains("--owner-receipt"),process_code?&coding_turn_timeout:nullptr);
         }else {
-            process_profiles=process_configurations.load_or_initialize(default_windows_process_profiles);
+            process_profiles=process_configurations.load_or_initialize(default_windows_process_profiles,process_code?&coding_turn_timeout:nullptr);
         }
         // Keep the runtime-owned executable binding process-local so an
         // xlang3 runtime update cannot leave a stale persisted hash. Pair it
