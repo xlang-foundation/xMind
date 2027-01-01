@@ -1632,11 +1632,29 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     const bool attach=host&&!options.upgrade_backend&&
         (!previous_pid||observe_owner_exit(previous_pid,state.at("birth").get<std::string>(),0).exited);
     if(attach){
-        require(!state.contains("owner_receipt")&&!state.contains("upgrade_intent")&&
-                host->at("manifest")==state.at("manifest"),
-                "Workspace needs a compatible runtime before it can join the machine server");
+        require(!state.contains("owner_receipt")&&!state.contains("upgrade_intent"),
+                "Finish the workspace upgrade before joining the machine server");
         const auto shared=absolute(host->at("runtime").get<std::string>());
-        state["runtime_owner"]=utf8(shared.parent_path().filename().native());
+        const auto owner=utf8(shared.parent_path().filename().native());
+        if(host->at("manifest")!=state.at("manifest")){
+            // Upgrading a stopped owner replaces its private runtime. A
+            // previously mounted workspace still names the old generation.
+            // Follow only that same owner, with a matching verified launcher.
+            const auto prior=absolute(state.at("runtime").get<std::string>());
+            require(previous_pid&&state.at("phase")=="ready"&&!state.contains("mount_ticket")&&
+                    state.value("runtime_owner",std::string{})==owner&&
+                    prior.parent_path()==shared.parent_path()&&shared.parent_path()!=store.directory&&
+                    shared.parent_path()==root.directory/wide(owner)&&
+                    !host->contains("owner_receipt")&&!host->contains("upgrade_intent"),
+                    "Workspace needs a compatible runtime before it can join the machine server");
+            const auto digest=host->at("manifest").get<std::string>();
+            source_generation=std::make_unique<VerifiedRuntimeGeneration>(loaded_root(),digest);
+            source_generation->require_loaded_server_image();
+            runtime=std::make_unique<VerifiedRuntimeGeneration>(
+                VerifiedRuntimeGeneration::managed_profile_copy(text(shared),digest,workspace.root_path()));
+            state["manifest"]=digest;
+        }
+        state["runtime_owner"]=owner;
         state["runtime"]=text(shared);
         state["pid"]=machine->pid;
         state["birth"]=host->at("birth");
