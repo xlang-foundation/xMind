@@ -739,12 +739,22 @@ Preserve existing installations and histories. Automatic consolidation of old
 databases is outside this change. Detect existing owners and report conflicts
 before switching ownership.
 
-For a Windows x64 package, verify the complete file manifest and compare
-the bundled xlang3 helper, runtime library and modules with the SDK used
-by CMake. A package can match its own manifest while carrying a helper
-from an older SDK. The [PowerShell 7 check](../Tools/verify-windows-sdk.ps1)
-reads the configured runtime directory and compares files without starting
-any product process. For example, from the repository root run
+In the Windows x64 release, keep `xmind.exe`, `xlang3.exe`,
+`xlang3_runtime.dll`, `msvcp140.dll`, `msvcp140_atomic_wait.dll`,
+`vcruntime140.dll` and `vcruntime140_1.dll` together. Keep xlang3 packages
+in `modules/` so the module loader can resolve them. Distribute the complete
+release directory, including its manifest, assets and libraries. Windows
+supplies its own system DLLs and API sets.
+
+Building the xMind target stages DLLs from the selected SDK and Visual C++
+redistributable directory on every build. New packages include the full set.
+Older manifests that used the machine's CRT remain readable. Reject a partial
+CRT set or an unlisted DLL.
+
+Verify the complete manifest and compare the package with the build inputs.
+The [PowerShell 7 check](../Tools/verify-windows-sdk.ps1) compares the SDK
+and redistributable hashes and checks x64 imports, including delay loads,
+without loading the binaries. From the repository root run
 
 ```powershell
 ./Tools/verify-windows-sdk.ps1 -BuildDirectory build/skill-state-native -PackageDirectory build/Release
