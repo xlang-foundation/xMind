@@ -6,7 +6,28 @@ const [program,modules,stdlib]=process.argv.slice(2);assert.ok(stdlib);
 const parent=await fs.realpath(os.tmpdir()),base=await fs.mkdtemp(path.join(parent,'xmind-console-workspace-')),workspace=path.join(base,'workspace 雪'),other=path.join(base,'other'),catalog=path.join(base,'graphs.json'),token=randomBytes(32).toString('hex'),env={...process.env,XMIND_AUTH_TOKEN:token};delete env.XMIND_API_KEY;
 await fs.mkdir(workspace);await fs.mkdir(other);await fs.writeFile(path.join(workspace,'note.txt'),'Native pinned workspace\n');await fs.mkdir(path.join(workspace,'.agents','commands'),{recursive:true});await fs.writeFile(path.join(workspace,'.agents','commands','review.md'),'Review the requested source: $ARGUMENTS\n');await fs.writeFile(catalog,JSON.stringify({graphs:[{id:'pinned.read',spec:{nodes:[{id:'read',type:'tool',tool:'read_file',arguments:{path:'note.txt'}}]}}]}));
 const child=cp.spawn(program,['serve','--db',path.join(base,'state.sqlite'),'--modules',modules,'--stdlib',stdlib,'--workspace',workspace,'--graphs-config',catalog,'--port','0'],{env,windowsHide:true});let origin,errors='',passed=false;const proxies=new Set();const closed=new Promise((yes,no)=>{child.once('error',no);child.once('close',(code,signal)=>yes({code,signal}));});child.stderr.on('data',b=>errors+=b);
-async function invoke(port,args,options={}){return new Promise((yes,no)=>{const client=cp.spawn(program,['--port',String(port),...args],{env,windowsHide:true});let stdout='',stderr='';client.stdout.on('data',b=>stdout+=b);client.stderr.on('data',b=>stderr+=b);client.once('error',no);const timer=setTimeout(()=>client.kill(),20000);client.once('close',(code,signal)=>{clearTimeout(timer);yes({code,signal,stdout,stderr});});client.stdin.end(options.input??'');});}
+async function invoke(port,args,options={}){
+ return new Promise((yes,no)=>{
+  // A rejected invocation can exit before the parent has a chance to
+  // write. Only create an input pipe for cases that actually send data.
+  const stdin=options.input===undefined?'ignore':'pipe';
+  const client=cp.spawn(program,['--port',String(port),...args],{env,windowsHide:true,stdio:[stdin,'pipe','pipe']});
+  let stdout='',stderr='',inputFailure;
+  client.stdout.on('data',b=>stdout+=b);
+  client.stderr.on('data',b=>stderr+=b);
+  client.once('error',no);
+  const timer=setTimeout(()=>client.kill(),20000);
+  client.once('close',(code,signal)=>{
+   clearTimeout(timer);
+   if(inputFailure)return no(new Error('Console input failed (exit '+code+'): '+stderr,{cause:inputFailure}));
+   yes({code,signal,stdout,stderr});
+  });
+  if(client.stdin){
+   client.stdin.once('error',error=>{inputFailure=error;});
+   client.stdin.end(options.input);
+  }
+ });
+}
 async function command(...args){const value=await invoke(new URL(origin).port,args);assert.equal(value.code,0,value.stderr);assert.equal(value.signal,null);return JSON.parse(value.stdout);}
 async function proxy(mode){let observations=0,workspaceMetadata;const posts=[];const server=http.createServer(async(req,res)=>{try{const parts=[];for await(const chunk of req)parts.push(chunk);const body=Buffer.concat(parts);if(req.method==='POST')posts.push({route:req.url,body:JSON.parse(body.toString('utf8'))});const up=await fetch(origin+req.url,{method:req.method,headers:{Authorization:'Bearer '+token,...(req.method==='POST'?{'Content-Type':'application/json'}:{})},body:req.method==='POST'?body:undefined});if(req.method==='POST')posts.at(-1).status=up.status;let value=await up.text();if(req.url==='/v1/workspace'){observations++;const meta=JSON.parse(value);workspaceMetadata=meta;if(mode==='changed'&&observations>=2||mode==='race')value=JSON.stringify({...meta,authority_id:'f'.repeat(32)});if(mode==='duplicate')value=value.slice(0,-1)+',"authority_id":"'+meta.authority_id+'"}';}if(req.url==='/v1/health'&&mode==='command'){const health=JSON.parse(value);health.agent_execution=true;value=JSON.stringify(health);}res.writeHead(up.status,{'Content-Type':'application/json'});res.end(value);}catch{res.writeHead(502);res.end('{}');}});await new Promise(yes=>server.listen(0,'127.0.0.1',yes));proxies.add(server);return {port:server.address().port,posts,get observations(){return observations;},get workspaceMetadata(){return workspaceMetadata;}};}
 try{

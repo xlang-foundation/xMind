@@ -101,4 +101,9 @@ try{
   }
   assert.equal(requests,6);if(peerError)throw peerError;
   console.log(sdkEra?'Official MCP SDK tool contract passed: encrypted configured environment, selected protocol, exact arguments, actual approved file effect, denial/cancellation, result continuation and persisted uncertainty without replay. Inference is synthetic.':'Native MCP agent/server/admin/CLI contract passed: encrypted configured environment, exact arguments, actual approved file effect, denial/cancellation, result continuation, persisted uncertainty without replay, and authenticated paginated resource discovery with credential-reflection suppression. Inference is synthetic.');
-}finally{await stop();peer.closeAllConnections();await new Promise(resolve=>peer.close(resolve));assert.equal(dirname(resolve(folder)),resolve(tmpdir()));assert.ok(folder.includes('xmind-agent-mcp-'));await rm(folder,{recursive:true,force:true});}
+}finally{
+  await stop();peer.closeAllConnections();await new Promise(resolve=>peer.close(resolve));
+  assert.equal(dirname(resolve(folder)),resolve(tmpdir()));assert.ok(folder.includes('xmind-agent-mcp-'));
+  // Windows can briefly retain a lock on the SQLite shared-memory file.
+  await rm(folder,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

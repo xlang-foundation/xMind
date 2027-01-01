@@ -1,5 +1,6 @@
 // Actual process-code server, authenticated client and scoped native effects.
 import assert from 'node:assert/strict';
+import {loopbackFetch} from './loopback_fetch.mjs';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdtemp,mkdir,writeFile,readFile,readdir,stat} from 'node:fs/promises';
@@ -2928,7 +2929,7 @@ try{
       assert.deepEqual(JSON.parse(Buffer.concat(chunks)),{decision});
       if(mode==='pending'){res.destroy();return;}
      }
-     const upstream=await fetch(managedClient.baseUrl+req.url,{method:req.method,
+     const upstream=await loopbackFetch(managedClient.baseUrl+req.url,{method:req.method,
       headers:{Authorization:req.headers.authorization,'Content-Type':'application/json'},
       body:req.method==='POST'?Buffer.concat(chunks):undefined});
      let body=await upstream.text();

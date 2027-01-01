@@ -1,6 +1,7 @@
 // Synthetic inference tests the real compiled native model/tool execution.
 // Real files, approvals and embedded xlang3 persistence; no live-model claim.
 import assert from 'node:assert/strict';
+import {loopbackFetch} from './loopback_fetch.mjs';
 import {createServer} from 'node:http';
 import {spawn,spawnSync} from 'node:child_process';
 import {mkdtemp,mkdir,writeFile,readFile,rm,stat} from 'node:fs/promises';
@@ -93,7 +94,7 @@ const peer=createServer((request,response)=>{
   });
 });
 async function api(path,body) {
-  const response=await fetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+  const response=await loopbackFetch(`http://127.0.0.1:${port}${path}`,{method:body===undefined?'GET':'POST',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
   assert.ok(response.ok,await response.clone().text());return response.json();
 }
 function cli(...args) {const result=spawnSync(cliExe,['--port',String(port),...args],{env,encoding:'utf8',windowsHide:true,timeout:5000});assert.equal(result.status,0,result.stderr);return JSON.parse(result.stdout);}
