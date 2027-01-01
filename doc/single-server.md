@@ -144,6 +144,42 @@ Both adapters enforce the same workspace boundaries, admission rules and
 approval checks. A CLI submission must appear in an already open Web UI without
 refreshing. A user can inspect or cancel it from any authorized client.
 
+### Local application access
+
+On Windows the owner can pipe a credential for an existing session directly
+to a trusted local application. Use a private pipe to the recipient's stdin.
+Keep its contents out of transcripts, files and shell history.
+
+```text
+xmind --workspace DIR app-grant SESSION observe 300 | TRUSTED_APP
+xmind --workspace DIR app-revoke GRANT_ID
+```
+
+The managed CLI verifies the workspace over xlang3 IPC. The recipient gets
+one JSON object with the loopback origin, token, public grant ID, scope,
+session ID, workspace ID, membership revision and expiration time. It sends
+`Authorization: Bearer <token>` only to that origin. The CLI rejects direct
+terminal and regular-file output for issuance. Keep the public ID for early
+revocation. Only the owner can issue or revoke grants.
+
+| Scope | Allowed operations in the bound session |
+| --- | --- |
+| `observe` | Read session metadata, the current goal and summary, inbox, run status, events and live event streams |
+| `submit` | Observe and enqueue text using a caller-supplied stable `id` and `content` |
+| `cancel` | Observe, withdraw a queued input and request cancellation of a run |
+| `submit-cancel` | Observe, submit and cancel |
+
+Only delegate submission to apps trusted to direct this session's agent.
+Submitted work uses the session's existing tool permissions, which can
+include Full access. Grants cannot approve tools, change permissions, read
+settings, attach files or enumerate sessions. A grant lasts 1 to 3,600
+seconds. Each dedicated listener holds up to 128 grants in memory and
+keeps a digest of each token. Restart, workspace authority or membership
+change, session deletion, expiry or revocation ends access. Open streams
+check authorization before sending more events. Revoking access leaves
+previously admitted work intact. Embedded workspaces without their own API
+listener reject grant creation.
+
 ## Workspaces and security
 
 The user selects a workspace. There is no separate local xMind profile selector.

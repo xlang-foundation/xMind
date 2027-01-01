@@ -12,16 +12,29 @@ class NativeRequestRouter : public httplib::Server {
     HandlerWithResponse admission_;
     HandlerWithResponse error_;
     ExceptionHandler exception_;
+    std::function<void(const httplib::Request&,httplib::Response&,const Handler&)> dispatch_guard_;
+    Handler protect(Handler handler){
+        return [this,handler=std::move(handler)](const auto& request,auto& response){
+            if(dispatch_guard_)dispatch_guard_(request,response,handler);
+            else handler(request,response);
+        };
+    }
 public:
+    // The socket reads the body between admission and route dispatch. A
+    // short-lived credential may have expired or been revoked in that gap.
+    void set_dispatch_guard(decltype(dispatch_guard_) guard){dispatch_guard_=std::move(guard);}
     NativeRequestRouter& Get(const std::string& path, Handler handler) {
+        handler=protect(std::move(handler));
         routes_.push_back({"GET",std::regex(path),handler});
         httplib::Server::Get(path,std::move(handler));return *this;
     }
     NativeRequestRouter& Post(const std::string& path, Handler handler) {
+        handler=protect(std::move(handler));
         routes_.push_back({"POST",std::regex(path),handler});
         httplib::Server::Post(path,std::move(handler));return *this;
     }
     NativeRequestRouter& Delete(const std::string& path, Handler handler) {
+        handler=protect(std::move(handler));
         routes_.push_back({"DELETE",std::regex(path),handler});
         httplib::Server::Delete(path,std::move(handler));return *this;
     }

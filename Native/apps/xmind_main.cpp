@@ -38,6 +38,8 @@ void help(){
         "  xmind [connection options] -p PROMPT  Run once and emit JSONL. Use - for stdin.\n"
         "  xmind server-status\n"
         "  xmind [connection options] goal SESSION [REVISION]\n"
+        "  xmind --workspace DIR app-grant SESSION observe|submit|cancel|submit-cancel SECONDS | TRUSTED_APP\n"
+        "  xmind --workspace DIR app-revoke GRANT_ID\n"
         "  xmind [connection options] goal-set | goal-run | goal-accept SESSION --stdin\n"
 #if defined(_WIN32)
         "  xmind tray\n"

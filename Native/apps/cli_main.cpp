@@ -2905,6 +2905,22 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         else if(command=="--continue"&&argc==3){chat=true;}
         else if(command=="health" && argc==3) path="/v1/health";
         else if(command=="info" && argc==3) path="/v1/info";
+        else if(command=="app-grant"&&argc==6){
+#if defined(_WIN32)
+            const bool piped=GetFileType(GetStdHandle(STD_OUTPUT_HANDLE))==FILE_TYPE_PIPE;
+#else
+            struct stat output{};
+            const bool piped=fstat(STDOUT_FILENO,&output)==0&&S_ISFIFO(output.st_mode);
+#endif
+            if(!piped)throw std::invalid_argument("Pipe app-grant output directly to a trusted local application");
+            const std::string_view text=argv[5];int lifetime=0;
+            const auto parsed=std::from_chars(text.data(),text.data()+text.size(),lifetime);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=text.data()+text.size()||lifetime<1||lifetime>3600)
+                throw std::invalid_argument("Expected lifetime in seconds from 1 to 3600");
+            path="/v1/application-grants";
+            body={{"session_id",id(argv[3])},{"scope",argv[4]},{"ttl_seconds",lifetime}};
+        }
+        else if(command=="app-revoke"&&argc==4)path="/v1/application-grants/"+id(argv[3]);
         else if(command=="connections"&&argc==3){path="/v1/connections";connection_operation=true;}
         else if(command=="connection-select"&&argc==5){connection_id=connection_profile_identity(argv[3]);connection_expected_revision=provider_revision(argv[4]);path="/v1/connections/select";body={{"id",connection_id},{"expected_revision",connection_expected_revision}};post=true;connection_operation=true;}
         else if(command=="connection-save"&&argc==7){connection_id=connection_profile_identity(argv[3]);connection_name=argv[4];connection_origin=argv[5];connection_expected_revision=provider_revision(argv[6]);if(connection_id=="local"||connection_name.empty()||connection_name.size()>128||connection_name.find_first_of("\r\n")!=std::string::npos||connection_name.find('\0')!=std::string::npos||connection_origin.empty()||connection_origin.size()>8192)throw std::invalid_argument("Invalid Nexus connection profile fields");connection_save=true;connection_operation=true;}
@@ -3128,6 +3144,28 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         agentflow::ConsoleTransport client(port,selected,managed);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
+        if(command=="app-grant"||command=="app-revoke"){
+            if(!managed||client.workspace_id().empty())throw std::invalid_argument("Select a managed workspace for application access");
+            const bool issue=command=="app-grant";
+            const auto response=issue?client.Post(path,headers,body.dump(),"application/json"):client.Delete(path,headers);
+            if(!response||response->status!=(issue?201:200))throw std::runtime_error("Application access request failed");
+            const auto value=Json::parse(response->body,nullptr,false);
+            if(!value.is_object())throw std::runtime_error("Invalid application access response");
+            if(!issue){
+                if(value.value("id","")!=argv[3]||value.value("revoked",false)!=true)throw std::runtime_error("Grant revocation unconfirmed");
+                std::cout<<Json{{"id",argv[3]},{"revoked",true}}.dump()<<'\n';return 0;
+            }
+            const auto token=value.value("token",std::string{}),grant=value.value("id",std::string{});
+            if(token.size()!=68||!token.starts_with("xma_")||token.find_first_not_of("0123456789abcdef",4)!=std::string::npos||
+               grant.size()!=32||grant.find_first_not_of("0123456789abcdef")!=std::string::npos||
+               value.value("workspace_id","")!=client.workspace_id()||value.value("session_id","")!=argv[3]||
+               value.value("scope","")!=argv[4]||!value.at("workspace_revision").is_number_integer()||
+               !value.at("expires_unix_ms").is_number_integer())throw std::runtime_error("Invalid application grant");
+            std::cout<<Json{{"origin","http://127.0.0.1:"+std::to_string(port)},{"id",grant},{"token",token},
+                {"session_id",argv[3]},{"scope",argv[4]},{"workspace_id",client.workspace_id()},
+                {"workspace_revision",value.at("workspace_revision")},{"expires_unix_ms",value.at("expires_unix_ms")}}.dump()<<'\n';
+            return std::cout?0:1;
+        }
         if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3],false,usage_limits,usage_timing,usage_diagnostics);
         if(command=="outcomes")return agentflow::application_outcomes::read(client,headers,argv[3]);
         if(queue)return application_inbox(client,headers,command,queue_session,queue_id,body);

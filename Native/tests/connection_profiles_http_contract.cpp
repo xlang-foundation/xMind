@@ -5,6 +5,7 @@
 #include "agentflow/xlang_sqlite.hpp"
 #include "httplib.h"
 #include "nlohmann/json.hpp"
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -39,6 +40,87 @@ Json read_catalog(httplib::Client& client,const httplib::Headers& auth){
     require(response&&response->status==200,"Authenticated clients must read the Local profile catalog");
     return Json::parse(response->body);
 }
+struct GrantExecutor final:test::RecordingExecutor {
+    using RecordingExecutor::RecordingExecutor;
+    std::atomic<std::int64_t> revision=1;
+    WorkspaceMembershipSnapshot workspace_membership_snapshot()const override{return {"fixture-workspace",revision.load(),{}};}
+};
+void check_application_access(PersistenceService& store,const std::string& token,const httplib::Headers& owner){
+    GrantExecutor executor(store);
+    Access access(store,token,&executor);
+    httplib::Client client("127.0.0.1",access.port);
+    client.set_read_timeout(4,0);
+    store.create_session("app","App").get();
+    store.create_session("app2","Other session").get();
+    store.create_run("owned","app").get();
+    store.create_run("other","app2").get();
+    const std::string grants="/v1/application-grants",session="/v1/sessions/app";
+    const auto status=[](const auto& result){return result?result->status:0;};
+    const auto post=[&](const auto& headers,const std::string& path,const Json& body){
+        return client.Post(path,headers,body.dump(),"application/json");
+    };
+    const auto issue=[&](std::string scope,int ttl=30){
+        const auto result=post(owner,grants,{{"session_id","app"},{"scope",scope},{"ttl_seconds",ttl}});
+        require(status(result)==201&&result->get_header_value("Cache-Control")=="no-store","Application grant issuance failed");
+        const auto grant=Json::parse(result->body);
+        require(grant.at("workspace_revision")==executor.revision.load()&&grant.at("session_id")=="app"&&
+            grant.at("scope")==scope&&grant.at("token").get<std::string>().starts_with("xma_")&&
+            result->body.find(token)==std::string::npos,"Application grant identity or credential isolation failed");
+        return std::make_pair(grant.at("id").get<std::string>(),httplib::Headers{{"Authorization","Bearer "+grant.at("token").get<std::string>()}});
+    };
+    require(status(post(owner,grants,{{"session_id","app"},{"scope","admin"},{"ttl_seconds",20}}))==400&&
+        status(post(owner,grants,{{"session_id","app"},{"scope","observe"},{"ttl_seconds",3601}}))==400,
+        "Invalid scope or lifetime accepted");
+    const auto [short_id,brief]=issue("observe",1);
+    const auto [read_id,read]=issue("observe");
+    require(status(client.Get(session,read))==200&&status(client.Get("/v1/runs/owned",read))==200&&
+        status(client.Get("/v1/runs/owned/events",read))==200,"Session read access missing");
+    for(const std::string path:{"/v1/sessions/app2","/v1/sessions/active","/v1/sessions","/v1/sessions/app/permissions",
+        "/v1/connections","/v1/runs/other","/v1/runs/other/events/stream","/v1/runs/missing","/v1/sessions/%61pp"})
+        require(status(client.Get(path,read))==403,"Application read escaped scope");
+    require(status(post(read,grants,Json::object()))==403&&status(client.Delete(grants+"/"+read_id,read))==403&&
+        status(client.Delete(session,read))==403&&status(post(read,session+"/inbox",Json::object()))==403&&
+        status(post(read,"/v1/runs/owned/cancel",Json::object()))==403,"Read grant allowed a mutation");
+    {
+        Access other(store,token,&executor);
+        httplib::Client isolated("127.0.0.1",other.port);
+        require(status(isolated.Get(session,read))==401,"Credential transferred to a separate listener");
+    }
+    const auto [send_id,send]=issue("submit");
+    const auto [stop_id,stop]=issue("cancel");
+    const Json input{{"id","stable"},{"content","Queued message"}};
+    require(status(post(send,session+"/inbox",{{"content","missing ID"}}))==400&&
+        status(post(send,session+"/inbox",{{"id","bad"},{"content","no attachments"},{"files",Json::array()}}))==400&&
+        status(post(stop,session+"/inbox",input))==403,"Invalid application submission accepted");
+    require(status(post(send,session+"/inbox",input))==202,"Scoped submission failed");
+    require(status(client.Get(session+"/inbox/stable",read))==200&&
+        status(client.Delete(session+"/inbox/stable",send))==403&&
+        status(client.Delete(session+"/inbox/stable",stop))==204,"Scoped inbox cancellation failed");
+    std::string received;bool revoked=false;
+    httplib::Client stream("127.0.0.1",access.port);
+    stream.set_read_timeout(4,0);
+    const auto observed=stream.Get("/v1/runs/owned/events/stream",read,[&](const char* data,std::size_t size){
+        received.append(data,size);
+        if(!revoked&&received.find("event: observation")!=std::string::npos)
+            revoked=status(client.Delete(grants+"/"+read_id,owner))==200;
+        return revoked||received.size()<1024;
+    });
+    require(status(observed)==200&&revoked&&received.find("reauthenticate")!=std::string::npos&&
+        status(client.Get(session,read))==401,"Revocation did not end a live event stream");
+    require(status(post(stop,"/v1/runs/other/cancel",Json::object()))==403&&
+        status(post(stop,"/v1/runs/owned/cancel",Json::object()))==202,"Run cancellation escaped scope or failed");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+    require(status(client.Get(session,brief))==401,"Expired grant accepted");
+    ++executor.revision;
+    require(status(client.Get(session,send))==403,"Stale workspace revision accepted");
+    const auto [both_id,both]=issue("submit-cancel");
+    require(status(client.Delete(session,owner))==204,"Failed to delete granted session");
+    require(status(client.Get(session,both))==401,"Deletion did not revoke the credential");
+    require(status(post(owner,"/v1/sessions",{{"id","app"},{"title","Recreated"}}))==409,
+        "Deleted session ID should remain reserved");
+    require(status(post(owner,grants,{{"session_id","app"},{"scope","observe"},{"ttl_seconds",5}}))==404,
+        "Granted access to a deleted session");
+}
 }
 
 int main(int argc,char** argv){
@@ -48,6 +130,12 @@ int main(int argc,char** argv){
         const std::string token="native-connection-profile-http-token-32-bytes";
         const httplib::Headers auth{{"Authorization","Bearer "+token}};
         Json saved;
+        {
+            TemporaryDatabase grant_database;
+            PersistenceService store(grant_database.path.string(),{argv[1],argv[2]});
+            check_application_access(store,token,auth);
+            store.close();
+        }
         {
             PersistenceService store(database.path.string(),{argv[1],argv[2]});
             {

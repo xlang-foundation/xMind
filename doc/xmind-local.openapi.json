@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "xMind Server local API",
-    "version": "1.0.0",
-    "description": "Supported subset for an authenticated loopback workspace endpoint. Use the port reported by the server. Operations apply to that workspace. The native CLI uses xlang3 IPC. This contract does not grant credentials or enable remote access."
+    "version": "1.1.0",
+    "description": "Supported subset for one authenticated loopback workspace. The native CLI uses xlang3 IPC. Local applications use the origin and short-lived token returned by app-grant. Only the owner can issue and revoke grants. All four scopes allow GET on the bound session, its current goal, goal summary, inbox and inbox receipts, and its runs, events and event streams. submit and submit-cancel add inbox POST with exactly id and content. cancel and submit-cancel add inbox item DELETE and run cancel POST. All other operations are closed to application credentials. Invalid or expired tokens return 401. Out-of-scope requests return 403."
   },
   "servers": [
     {
@@ -22,6 +22,92 @@
     }
   ],
   "paths": {
+    "/v1/application-grants": {
+      "post": {
+        "operationId": "issueApplicationGrant",
+        "summary": "Issue a session credential on a dedicated workspace listener (owner only)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["session_id", "scope", "ttl_seconds"],
+                "properties": {
+                  "session_id": { "$ref": "#/components/schemas/Id" },
+                  "scope": { "$ref": "#/components/schemas/ApplicationScope" },
+                  "ttl_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The token is returned once. Keep it in memory. The CLI adds the loopback origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id", "token", "scope", "session_id", "workspace_id", "workspace_revision", "expires_unix_ms"],
+                  "properties": {
+                    "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+                    "token": { "type": "string", "pattern": "^xma_[0-9a-f]{64}$" },
+                    "scope": { "$ref": "#/components/schemas/ApplicationScope" },
+                    "session_id": { "$ref": "#/components/schemas/Id" },
+                    "workspace_id": { "type": "string" },
+                    "workspace_revision": { "type": "integer", "minimum": 1 },
+                    "expires_unix_ms": { "type": "integer", "format": "int64" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Failure" }
+        }
+      }
+    },
+    "/v1/application-grants/{grant}": {
+      "delete": {
+        "operationId": "revokeApplicationGrant",
+        "summary": "Revoke a grant and end open streams at the next authorization check (owner only)",
+        "parameters": [
+          { "name": "grant", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{32}$" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grant revoked. Work already admitted is unaffected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id", "revoked"],
+                  "properties": { "id": { "type": "string" }, "revoked": { "const": true } }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Failure" }
+        }
+      }
+    },
+    "/v1/sessions/{session}": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "Read one session",
+        "parameters": [
+          { "name": "session", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Id" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session metadata",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } }
+          },
+          "default": { "$ref": "#/components/responses/Failure" }
+        }
+      }
+    },
     "/v1/health": {
       "get": {
         "operationId": "health",
@@ -991,6 +1077,10 @@
       }
     },
     "schemas": {
+      "ApplicationScope": {
+        "type": "string",
+        "enum": ["observe", "submit", "cancel", "submit-cancel"]
+      },
       "InboxReceipt": {
         "type": "object",
         "required": [

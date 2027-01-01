@@ -3,6 +3,7 @@
 #include "view_delete_routes.hpp"
 #include "connection_binding_values.hpp"
 #include "connection_run_input.hpp"
+#include "application_grants.hpp"
 #include "agentflow/http_server.hpp"
 #include "agentflow/watch_protocol.hpp"
 #include "agentflow/context_records.hpp"
@@ -354,6 +355,9 @@ struct HttpServer::Impl {
     std::vector<ProcessProfileMetadata> process_profiles;
     AgentInstructionMetadata instructions;
     std::string authorization;
+    ApplicationGrants application_grants;
+    std::mutex grant_dispatch;
+    bool embedded=false;
     std::atomic<bool> stopping=false;
     ProviderSetup* provider_setup=nullptr;
     ProviderProfileSetup* provider_profiles=nullptr;
@@ -373,6 +377,19 @@ struct HttpServer::Impl {
     std::map<std::string,std::function<void(const Request&,Response&)>> console_workspaces;
 #endif
     int port=-1;
+    bool application_token(const std::string& supplied)const{
+        return supplied.starts_with("Bearer xma_")&&!equal_token(supplied,authorization);
+    }
+    bool application_allowed(const Request& request,const ApplicationGrant& grant){
+        if(request.has_header("X-XMind-View-Origin")||request.get_header_value_count("Authorization")!=1||
+           request.target.substr(0,request.target.find('?'))!=request.path)return false;
+        try{
+            return grant.matches(ApplicationGrants::binding(executor))&&
+                grant.permits(request.method,request.path,[&](const auto& id){
+                    return persistence.run(id).get().session_id==grant.session;
+                });
+        }catch(...){return false;}
+    }
     bool owner_admission_open()const{
 #if defined(_WIN32)
         if(owner_control)return !owner_control->status().quiesced;
@@ -420,6 +437,11 @@ struct HttpServer::Impl {
         response.set_chunked_content_provider("text/event-stream",[this,id,graph,tree,after,lease,supplied,view_origin,deadline,observe_run,observe_events,bound_live,bound_identity,first=true,written=std::size_t{0}](std::size_t,httplib::DataSink& sink)mutable{
             const auto finish=[&](const char* reason){const auto frame="event: end\ndata: "+Json{{"reason",reason},{"after",after}}.dump()+"\n\n";if(!sink.write(frame.data(),frame.size()))return false;sink.done();return true;};
             const auto heartbeat=std::chrono::steady_clock::now()+std::chrono::seconds(1);
+            const auto app_live=[&]{
+                if(!application_token(supplied))return true;
+                const auto grant=application_grants.lookup(supplied);
+                return grant&&grant->matches(ApplicationGrants::binding(executor));
+            };
             while(!stopping&&sink.is_writable()){
                 try{
 #if defined(_WIN32)
@@ -429,6 +451,7 @@ struct HttpServer::Impl {
                     // are committed together. Drain that batch before ending.
                     if(bound_live&&!bound_live())return finish("interrupted");
                     const auto run=observe_run?observe_run():persistence.run(id).get();
+                    if(!app_live())return finish("reauthenticate");
                     if(first){auto observation=Json{{"run",encode(run)},{"after",after},{"scope",graph?"graph":tree?"tree":"run"}};if(!bound_identity.is_null())observation["binding"]=bound_identity;const auto frame="event: observation\ndata: "+observation.dump()+"\n\n";if(!sink.write(frame.data(),frame.size()))return false;first=false;}
                     const auto events=observe_events?observe_events(after):(graph||tree)?persistence.tree_events(id,after,16).get():persistence.event_batch(id,after,16).get();
                     for(const auto& event:events){
@@ -436,6 +459,7 @@ struct HttpServer::Impl {
                         const auto frame="id: "+std::to_string(event.sequence)+"\nevent: committed\ndata: "+encode(event).dump()+"\n\n";
                         if(frame.size()>16*1024*1024)throw std::runtime_error("Persisted event exceeds stream limit");
                         if(written+frame.size()>32*1024*1024)return finish("reconnect");
+                        if(!app_live())return finish("reauthenticate");
                         if(!sink.write(frame.data(),frame.size()))return false;
                         written+=frame.size();after=event.sequence;
                     }
@@ -513,16 +537,68 @@ struct HttpServer::Impl {
                 catch(...){reply(response,{{"detail","View authentication unavailable"}},503);return httplib::Server::HandlerResponse::Handled;}
             }
 #endif
+            if(!authenticated&&request.get_header_value_count("Authorization")==1){
+                const auto grant=application_grants.lookup(request.get_header_value("Authorization"));
+                if(grant){
+                    if(!application_allowed(request,*grant)){
+                        reply(response,{{"detail","Application access denied"}},403);
+                        return httplib::Server::HandlerResponse::Handled;
+                    }
+                    authenticated=true;
+                }
+            }
             if(!authenticated) {
                 response.set_header("WWW-Authenticate","Bearer realm=\"xMind\"");
                 reply(response,{{"detail","Authentication required"}},401);return httplib::Server::HandlerResponse::Handled;
             }
             return httplib::Server::HandlerResponse::Unhandled;
         });
+        server.set_dispatch_guard([this](const Request& request,Response& response,const auto& handler){
+            const auto supplied=request.get_header_value("Authorization");
+            if(!application_token(supplied)){handler(request,response);return;}
+            std::lock_guard lock(grant_dispatch);
+            const auto grant=application_grants.lookup(supplied);
+            if(!grant||!application_allowed(request,*grant)){
+                reply(response,{{"detail","Application access denied"}},grant?403:401);return;
+            }
+            handler(request,response);
+        });
         server.set_error_handler([](const Request&,Response& response) {
             if(response.body.empty()) reply(response,{{"detail","HTTP request rejected"}},response.status);
         });
         server.set_exception_handler([](const Request&,Response& response,std::exception_ptr) {reply(response,{{"detail","Backend operation failed"}},500);});
+        const auto grant_owner=[this](const Request& request,Response& response){
+            if(!equal_token(request.get_header_value("Authorization"),authorization)||request.has_header("X-XMind-View-Origin")){
+                reply(response,{{"detail","Local owner required"}},403);return false;
+            }
+            if(embedded)throw RunUnavailable("Application access requires a dedicated workspace listener");
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())
+                throw std::invalid_argument("Application grants do not accept query parameters");
+            return true;
+        };
+        server.Post("/v1/application-grants",guarded([this,grant_owner](const Request& request,Response& response){
+            if(!grant_owner(request,response))return;
+            const auto input=body(request,{"session_id","scope","ttl_seconds"});
+            const auto session=identifier(string_field(input,"session_id",128));
+            if(!input.contains("ttl_seconds")||!input.at("ttl_seconds").is_number_integer()||
+               input.at("ttl_seconds")<1||input.at("ttl_seconds")>3600)
+                throw std::invalid_argument("Invalid application grant lifetime");
+            std::lock_guard lock(grant_dispatch);
+            (void)persistence.session(session).get();
+            const auto [grant,bearer]=application_grants.issue(ApplicationGrants::binding(executor),
+                session,string_field(input,"scope",16),input.at("ttl_seconds").get<std::int64_t>());
+            reply(response,{{"id",grant.id},{"token",bearer},{"session_id",session},{"scope",grant.scope},
+                {"workspace_id",grant.workspace.workspace_id},{"workspace_revision",grant.workspace.revision},
+                {"expires_unix_ms",grant.expires_unix_ms}},201);
+        }));
+        server.Delete(R"(/v1/application-grants/([a-f0-9]{32}))",guarded([this,grant_owner](const Request& request,Response& response){
+            if(!grant_owner(request,response))return;
+            if(!request.body.empty())throw std::invalid_argument("Grant revocation does not accept a body");
+            std::lock_guard lock(grant_dispatch);
+            const auto id=identifier(request.matches[1]);
+            if(!application_grants.revoke(id))throw NotFound("Application grant not found");
+            reply(response,{{"id",id},{"revoked",true}});
+        }));
 #if defined(_WIN32)
         if(owner_control){
             const auto encode_owner=[this](const BackendOwnerState& state){FILETIME birth{},exit{},kernel{},user{};if(!GetProcessTimes(GetCurrentProcess(),&birth,&exit,&kernel,&user))throw std::runtime_error("Cannot observe native owner process");const auto created=(static_cast<std::uint64_t>(birth.dwHighDateTime)<<32)|birth.dwLowDateTime;Json value{{"legacy_ticket_id",state.legacy_ticket_id},{"generation",state.generation},{"revision",state.revision},{"quiesced",state.quiesced},{"receipt_id",state.receipt_id},{"retirement_requested",state.retirement_requested},{"replacement_prepared",state.replacement_prepared},{"retirement_supported",owner_control->replacement_supported()},{"process_id",GetCurrentProcessId()},{"process_birth",std::to_string(created)},{"bootstrap_receipt",nullptr}};if(state.replacement_source)value["bootstrap_receipt"]={{"generation",state.replacement_source->generation},{"revision",state.replacement_source->revision},{"receipt_id",state.replacement_source->receipt_id}};return value;};
@@ -1550,7 +1626,21 @@ struct HttpServer::Impl {
             else items.push_back(encode(persistence.claimed_input(session,id).get()));
             reply(response,{{"items",std::move(items)}});
         }));
-        server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session inbox does not accept query parameters");const auto value=body(request,{"id","content","files","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});reply(response,encode(inbox_service->enqueue(identifier(request.matches[1]),connection_input::inbox_request(value,new_id()))),202);}));
+        server.Post(R"(/v1/sessions/([A-Za-z0-9_-]+)/inbox)",guard_errors([this](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session inbox does not accept query parameters");
+            const auto supplied=request.get_header_value("Authorization");
+            SessionInboxRequest input;
+            if(application_token(supplied)){
+                const auto grant=application_grants.lookup(supplied);
+                if(!grant){reply(response,{{"detail","Application access expired"}},401);return;}
+                input=connection_input::inbox_request(body(request,{"id","content"}));
+                input.workspace=grant->workspace;
+            }else{
+                const auto value=body(request,{"id","content","files","expected_workspace_id","expected_workspace_authority_id","expected_workspace_revision"});
+                input=connection_input::inbox_request(value,new_id());
+            }
+            reply(response,encode(inbox_service->enqueue(identifier(request.matches[1]),std::move(input))),202);
+        }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/permissions)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session permission requests do not accept query parameters");const auto session=identifier(request.matches[1]);reply(response,connection_values::permission_requests(session,AgentPermissionGrantStore(persistence).pending(session)));}));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/permission-grants)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Session permission grants do not accept query parameters");const auto session=identifier(request.matches[1]);const auto snapshot=AgentPermissionGrantStore(persistence).list(session);auto result=encode(snapshot);result["session_id"]=session;reply(response,std::move(result));}));
         server.Delete(R"(/v1/sessions/([A-Za-z0-9_-]+)/permission-grants/([A-Za-z0-9_-]+))",guarded([this](const Request& request,Response& response){if(!request.params.empty()||request.body.size()>4096)throw std::invalid_argument("Permission grant revocation exceeds limits");const auto value=body(request,{"expected_revision"});if(!value.contains("expected_revision")||!value["expected_revision"].is_number_integer()||value["expected_revision"]<0||value["expected_revision"]>=9007199254740991LL)throw std::invalid_argument("Invalid expected permission grant revision");const auto session=identifier(request.matches[1]),grant_id=identifier(request.matches[2]);auto result=encode(AgentPermissionGrantStore(persistence).revoke(session,grant_id,value["expected_revision"].get<std::int64_t>()));result["session_id"]=session;reply(response,std::move(result));}));
@@ -1591,7 +1681,9 @@ struct HttpServer::Impl {
             }
             {
                 std::lock_guard lock(browser_settings_mutex);
+                std::lock_guard grants_lock(grant_dispatch);
                 persistence.delete_session(session).get();
+                for(const auto& target:affected)application_grants.forget_session(target);
                 for(const auto& target:affected)release_browser_session(target);
             }
 #if defined(_WIN32)
@@ -2248,6 +2340,7 @@ std::function<void(httplib::Request&,httplib::Response&)> HttpServer::bound_requ
 std::function<void(httplib::Request&,httplib::Response&)> HttpServer::embedded_requests(int host_port){
     if(host_port<1||host_port>65535||impl_->port!=-1)throw std::invalid_argument("Invalid embedded host");
     impl_->port=host_port;
+    impl_->embedded=true;
     return bound_requests();
 }
 std::function<bool()> HttpServer::bound_running(){return [state=impl_]{return !state->stopping.load();};}
