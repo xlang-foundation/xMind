@@ -1762,7 +1762,8 @@ void publish_local_profile_ready(const std::string &state_file, int port, const 
     // The caller waiting for startup already holds the profile lock. Publish
     // both endpoints in this single protected record before it can detach.
     if(web_port){
-        require(web_port>0&&web_port<=65535&&!state.value("web_assets",std::string{}).empty(),
+        // A packaged owner can select its bundled assets without a path override.
+        require(web_port>0&&web_port<=65535,
                 "Unexpected managed browser port");
         state["web_port"]=web_port;
     }
