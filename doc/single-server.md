@@ -227,6 +227,12 @@ admitted key and model. Reject stale admissions and pick up a changed
 default when idle. Session model choices, tool permissions, MCP credentials
 and folder access stay local to the workspace.
 
+The owner revision covers the whole registry. Show only profiles whose
+routes are configured for this workspace. An empty list can therefore have
+a positive revision. If the active route is absent, show no selection.
+Preserve hidden entries during writes and reject conflicting IDs. A known
+route whose stored binding no longer matches still fails validation.
+
 Use the persistent [workspace registry](native-multi-folder-workspaces.md).
 Resolve the current directory by registered folder identity when no workspace
 is specified. If ambiguous, require explicit selection. Never silently attach
@@ -451,7 +457,10 @@ The [turn instructions](../prompts/goals/turn_goal.md) ask the model to
 interpret the new message, propose task dependencies when useful and identify
 missing evidence. A proposal in a reply does not grant permissions, change the
 saved revision or accept a result. Those changes require explicit operations.
-Live evaluation of model proposals and evidence review remains open.
+The [Windows model check](evidence/single-server-model-review-windows-20261231.md)
+records an unintended dispatch, the corrected proposal-only run and a
+separate evidence review. The model can misdescribe the origin of a
+report. Use the recorded task outputs when deciding what to accept.
 
 ### Queued prompts and goal revisions
 
