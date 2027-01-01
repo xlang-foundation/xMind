@@ -17,6 +17,8 @@ session and review in Edge.
 The [queue checks](evidence/single-server-queue-windows-20261231.md)
 cover a change of goal, restart with multiple queued prompts and
 cross-client cancellation.
+The [dispatch checks](evidence/single-server-dispatch-windows-20261231.md)
+cover restart after a prompt has a run ID and before the worker starts.
 The [Windows rebuild and POSIX handoff](evidence/single-server-ipc-windows-20261231.md)
 record the native client generation check and the remaining platform tests.
 The [approval restart checks](evidence/single-server-approval-windows-20261231.md)
