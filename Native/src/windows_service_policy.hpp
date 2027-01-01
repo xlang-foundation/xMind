@@ -13,9 +13,28 @@ inline Decision decide(const SERVICE_STATUS_PROCESS& service,const std::optional
         return Decision::wait;
     if(service.dwCurrentState==SERVICE_START_PENDING)return Decision::wait;
     if(service.dwCurrentState!=SERVICE_RUNNING)return Decision::unavailable;
-    if(!owner||!service.dwProcessId||owner->pid!=service.dwProcessId||owner->state!="ready")
+    if(!owner||!service.dwProcessId||owner->pid!=service.dwProcessId||!owner->generation||owner->state!="ready")
         return Decision::mismatch;
     return Decision::attach;
+}
+struct Sample {
+    Decision decision;
+    std::optional<ServerObservation> owner;
+};
+// The SDK observation may take several seconds. A service stop or replacement
+// during that call invalidates the entire sample, including its web port.
+template<class Query,class Probe>
+Sample sample(Query query,Probe probe,bool recovering_observer){
+    const auto before=query();
+    if(before.dwCurrentState!=SERVICE_RUNNING)
+        return {decide(before,{},recovering_observer),{}};
+    const auto owner=probe();
+    const auto after=query();
+    if(after.dwCurrentState==SERVICE_RUNNING&&before.dwProcessId!=after.dwProcessId)
+        return {Decision::wait,{}};
+    const auto decision=decide(after,owner,recovering_observer);
+    if(decision==Decision::attach)return {decision,owner};
+    return {decision,{}};
 }
 // Windows repeats the last action when the counter exceeds the list.
 inline constexpr std::array<SC_ACTION,4> recovery{{

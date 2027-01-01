@@ -45,25 +45,33 @@ void set_service_recovery(){
        !ChangeServiceConfig2W(service.value,SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,&failures))
         throw std::runtime_error("Windows could not apply all recovery settings. Check XMindServer recovery in Services.");
 }
-bool require_installed_server(bool recovering_observer){
+namespace {
+enum class Check {startup,reconnect,verify,tray};
+std::optional<ServerObservation> installed_server(Check check){
+    const bool recovering_observer=check==Check::reconnect;
     ServiceHandle scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};
     if(!scm.value)throw std::runtime_error("Cannot check Windows service ownership");
     ServiceHandle service{OpenServiceW(scm.value,L"XMindServer",SERVICE_QUERY_STATUS)};
     if(!service.value){
-        if(GetLastError()==ERROR_SERVICE_DOES_NOT_EXIST)return false;
+        if(GetLastError()==ERROR_SERVICE_DOES_NOT_EXIST)
+            return check==Check::tray?observe_machine_server():std::nullopt;
         throw std::runtime_error("Cannot verify the installed xMind service");
     }
     const auto recovery_delay=recovering_observer?windows_service::recovery.at(windows_service::recovery.size()-2).Delay:0;
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30)+std::chrono::milliseconds(recovery_delay);
-    for(;;){
+    const auto query=[&]{
         SERVICE_STATUS_PROCESS info{};
         DWORD bytes=0;
         if(!QueryServiceStatusEx(service.value,SC_STATUS_PROCESS_INFO,
                 reinterpret_cast<BYTE*>(&info),sizeof(info),&bytes))
             throw std::runtime_error("Cannot query the installed xMind service");
-        const auto owner=info.dwCurrentState==SERVICE_RUNNING?observe_machine_server():std::nullopt;
-        switch(windows_service::decide(info,owner,recovering_observer)){
-        case windows_service::Decision::attach:return true;
+        return info;
+    };
+    for(;;){
+        const auto result=windows_service::sample(query,observe_machine_server,recovering_observer);
+        if(check==Check::tray||check==Check::verify)return result.owner;
+        switch(result.decision){
+        case windows_service::Decision::attach:return result.owner;
         case windows_service::Decision::mismatch:
             throw std::runtime_error("The installed xMind service does not match the local IPC owner");
         case windows_service::Decision::unavailable:
@@ -74,5 +82,18 @@ bool require_installed_server(bool recovering_observer){
             throw std::runtime_error("Windows is still starting xMind Server. No replacement was started.");
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
+}
+}
+bool require_installed_server(bool recovering_observer){
+    return locate_installed_server(recovering_observer).has_value();
+}
+std::optional<ServerObservation> locate_installed_server(bool recovering_observer){
+    return installed_server(recovering_observer?Check::reconnect:Check::startup);
+}
+std::optional<ServerObservation> poll_installed_server(){
+    return installed_server(Check::verify);
+}
+std::optional<ServerObservation> observe_tray_server(){
+    return installed_server(Check::tray);
 }
 }

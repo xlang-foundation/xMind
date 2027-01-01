@@ -1045,7 +1045,7 @@ std::string protect_workspace_locator(const std::string& profile){
     return encode(protect_secret(bytes,locator_context(GetCurrentProcessId())).ciphertext);
 }
 std::optional<LocalProfileConnection> connect_workspace_catalogue(const std::string& root){
-    require_installed_server();
+    if(const auto installed=locate_installed_server())return discover_workspace_owner(*installed,root);
     if(const auto owner=wait_for_machine_server())return discover_workspace_owner(*owner,root);
     // A cold catalogue has no token yet. Bootstrap from an existing protected
     // binding only. No workspace is created, selected in the UI or given work.
@@ -1187,7 +1187,7 @@ std::vector<LocalWorkspaceProfile> list_local_workspace_profiles(const std::stri
     return result;
 }
 static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &options,const LocalProfileConnection* previous) {
-    const bool installed=require_installed_server(previous!=nullptr);
+    const auto installed=locate_installed_server(previous!=nullptr);
     require(!installed||!options.upgrade_backend,
             "Use Windows Services to stop the managed installation before replacing its runtime");
     const auto valid_execution=[](const std::string& mode){
@@ -1215,7 +1215,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     }
     WorkspaceTools workspace(selection);
     auto configured=options.profile_root;
-    MachineStart startup;
+    MachineStart startup(installed?installed:wait_for_machine_server());
     if(const auto& running=startup.owner();running&&running->pid!=GetCurrentProcessId()){
         const auto primary=discover_workspace_owner(*running,configured);
         configured=text(absolute(primary.directory).parent_path());
@@ -1236,8 +1236,8 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
                 "Workspace is not present in the existing local profile catalogue");
     Store store(profile_directory, !options.require_existing_profile);
     auto lock = store.lock();
-    const auto machine=wait_for_machine_server();
-    require(!installed||machine.has_value(),"The installed server exited during workspace discovery");
+    const auto machine=installed?poll_installed_server():wait_for_machine_server();
+    require(!installed||machine.has_value(),"The installed server is no longer ready for this workspace");
     if(const auto& prior=startup.owner();prior&&
        (!machine||prior->pid!=machine->pid||prior->generation!=machine->generation))
         throw std::runtime_error("The xMind owner changed during workspace discovery. Reconnect to the workspace.");

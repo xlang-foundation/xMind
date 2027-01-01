@@ -101,6 +101,44 @@ bool startup_and_crash(){
     }
     return true;
 }
+bool discovery_races(){
+    SERVICE_STATUS_PROCESS scm{};
+    scm.dwCurrentState=SERVICE_RUNNING;
+    scm.dwProcessId=712;
+    const agentflow::ServerObservation first{712,23,"ready",4001},second{713,24,"ready",4002};
+    int queries=0,probes=0;
+    auto query=[&]{++queries;return scm;};
+    const auto moved=sample(query,[&]{
+        ++probes;
+        scm.dwProcessId=second.pid;
+        return first;
+    },true);
+    if(queries!=2||probes!=1||moved.decision!=Decision::wait||moved.owner)return false;
+    // The previous port must be discarded even if the IPC reply was ready.
+    const auto fresh=sample(query,[&]{++probes;return second;},true);
+    if(queries!=4||probes!=2||fresh.decision!=Decision::attach||!fresh.owner||
+       fresh.owner->pid!=second.pid||fresh.owner->generation!=second.generation||
+       fresh.owner->web_port!=second.web_port)return false;
+    const auto stale=sample(query,[&]{return first;},false);
+    if(stale.decision!=Decision::mismatch||stale.owner)return false;
+    const auto no_generation=sample(query,[&]{auto bad=second;bad.generation=0;return bad;},true);
+    if(no_generation.decision!=Decision::mismatch||no_generation.owner)return false;
+    for(bool failed:{false,true}){
+        scm.dwCurrentState=SERVICE_RUNNING;
+        scm.dwWin32ExitCode=NO_ERROR;
+        const auto stopped=sample(query,[&]{
+            scm.dwCurrentState=SERVICE_STOPPED;
+            if(failed)scm.dwWin32ExitCode=ERROR_PROCESS_ABORTED;
+            return second;
+        },true);
+        if(stopped.owner||stopped.decision!=(failed?Decision::wait:Decision::unavailable))return false;
+        const auto offline=sample(query,[&]{++probes;return second;},false);
+        if(offline.owner||offline.decision!=Decision::unavailable||probes!=2)return false;
+    }
+    scm.dwCurrentState=SERVICE_START_PENDING;
+    const auto starting=sample(query,[&]{++probes;return second;},false);
+    return !starting.owner&&starting.decision==Decision::wait&&probes==2;
+}
 }
 
 int main(){
@@ -127,11 +165,12 @@ int main(){
     if(decide(scm,owner)!=Decision::mismatch)return 5;
     if(!intentional_stop(SERVICE_CONTROL_STOP,0)||!intentional_stop(SERVICE_CONTROL_SHUTDOWN,1))return 6;
     if(!startup_and_crash())return 10;
+    if(!discovery_races())return 11;
     DWORD delay=0;
     for(size_t i=0;i+1<recovery.size();++i){
         if(recovery[i].Type!=SC_ACTION_RESTART||recovery[i].Delay<=delay)return 7;
         delay=recovery[i].Delay;
     }
     if(!delay||recovery.back().Type!=SC_ACTION_NONE)return 8;
-    std::cout<<"SCM ownership, progress, nonblocking stop, cleanup failure and recovery passed\n";
+    std::cout<<"SCM ownership, discovery races, progress, nonblocking stop, cleanup failure and recovery passed\n";
 }

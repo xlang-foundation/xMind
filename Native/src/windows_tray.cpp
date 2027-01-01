@@ -1,6 +1,7 @@
 #include "agentflow/windows_tray.hpp"
 #include "agentflow/machine_server.hpp"
 #if defined(_WIN32)
+#include "agentflow/windows_service.hpp"
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
@@ -146,7 +147,7 @@ int run_tray_client(){
     while(const auto window=reinterpret_cast<HWND>(tray.native_window())){
         int port=-1;
         try{
-            const auto owner=observe_machine_server();
+            const auto owner=observe_tray_server();
             if(owner&&owner->state=="ready")port=owner->web_port;
         }catch(const std::exception&){/* Service unavailable. Clear any stale link. */}
         if(port!=last&&tray.native_window()==reinterpret_cast<std::uintptr_t>(window)){
