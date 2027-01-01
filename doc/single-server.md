@@ -256,6 +256,15 @@ workspace header must still match. When switching, verify the destination's
 workspace ID before retiring the current browser session. A switch affects
 future requests. Already admitted work retains its workspace and revision.
 
+One tab lists all accessible workspaces. If another tab changes the
+browser session, select the intended workspace in the sidebar again.
+Clicking an already highlighted name checks the server's current binding.
+A matching selection keeps the active controller and drafts. A mismatch
+starts a new connection to the requested workspace and reloads its saved
+state. Ignore late checks after another selection or disconnect. Never
+resend the interrupted action. Verify the restored task before entering
+a new decision.
+
 The built-in browser tool requires an active Windows login and a visible
 window station. A service in Session 0 cannot launch a managed browser or
 attach to a user's existing browser. The Browser panel explains how to
@@ -321,6 +330,15 @@ the runtime identity and browser connection. Record each database when
 first bound, including databases created after a move. A missing or empty
 recorded database requires recovery. Never initialize it as a new store
 or omit it from the next move.
+
+When a stopped primary server is upgraded, a previously mounted workspace
+can follow the new runtime on its next connection. Verify the prior
+process has exited, the saved mount was ready and the new runtime belongs
+to the same protected primary directory. Verify both the loaded launcher
+and the managed copy against the live server's manifest before updating
+the mount. A different runtime owner, pending mount ticket or unresolved
+upgrade requires separate recovery. Keep the existing workspace identity,
+policies, encrypted credentials and database.
 
 Serialize a move against workspace startup. Pause database writes between
 operations on each persistence thread, stage consistent SQLite copies,
