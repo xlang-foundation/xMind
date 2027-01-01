@@ -1,4 +1,5 @@
 #include "native_request_channel.hpp"
+#include "agentflow/console_transport.hpp"
 #include <windows.h>
 #include <atomic>
 #include <future>
@@ -22,7 +23,8 @@ struct Fixture {
         const auto request=agentflow::sdk_values::from_value(input);const int count=++requests;
         if(request.at("target")=="/v1/fail")throw std::runtime_error("Synthetic admitted request failure");
         return agentflow::sdk_values::to_value(Host(),Json{{"status",200},{"headers",Json::object()},
-            {"body",Json{{"requests",count},{"factories",factories.load()}}.dump()},{"streaming",false}});
+            {"body",Json{{"requests",count},{"factories",factories.load()},{"method",request.at("method")},
+                {"target",request.at("target")},{"body",request.at("body")}}.dump()},{"streaming",false}});
     }
     BEGIN_PACKAGE(Fixture)
         APISET().AddFunc<1>("WebRequests",&Fixture::WebRequests);
@@ -35,6 +37,28 @@ static LocalProfileConnection connection(const std::string& endpoint,const std::
         agentflow::SecretBytes({reinterpret_cast<const std::uint8_t*>(secret.data()),secret.size()}),true,"thread",endpoint,{}};
 }
 static Json read(LocalProfileConnection& target){const auto value=NativeRequestChannel(target).Get("/v1/health",{});require(value->status==200,"SDK reply failed");return Json::parse(value->body);}
+static void managed_console(const std::string& endpoint,Fixture& fixture){
+    auto owner=std::make_shared<LocalProfileConnection>(connection(endpoint));
+    owner->workspace.clear();
+    // There is no HTTP server. All three verbs must reach the SDK peer.
+    agentflow::ConsoleTransport client(owner->port,{},owner);
+    auto sibling=client.sibling();
+    const auto before=fixture.factories.load();
+    const auto get=client.Get("/v1/health",{});
+    const auto post=sibling.Post("/v1/sessions",{},"{}","application/json");
+    const auto del=client.Delete("/v1/sessions/example",{});
+    require(get&&post&&del&&Json::parse(get->body)["method"]=="GET"&&
+        Json::parse(post->body)["method"]=="POST"&&Json::parse(post->body)["body"]=="{}"&&
+        Json::parse(del->body)["method"]=="DELETE"&&fixture.factories==before+1,"Managed console transport changed");
+    const auto admitted=fixture.requests.load();
+    bool failed=false;
+    try{client.Post("/v1/fail",{},"{}","application/json");}catch(...){failed=true;}
+    require(failed&&fixture.requests==admitted+1,"Failed managed submission was replayed or lost");
+    owner->ipc_endpoint.clear();
+    bool refused=false;
+    try{client.Get("/v1/health",{});}catch(...){refused=true;}
+    require(refused&&fixture.requests==admitted+1,"Missing IPC endpoint did not fail closed");
+}
 static void complete_ready_records(){
     namespace fs=std::filesystem;
     const auto parent=fs::canonical(fs::current_path());
@@ -93,6 +117,7 @@ int main(){
                 auto direct=connection("");direct.bound_requests=[](auto&,auto& response){response.status=200;response.body="{}";};read(direct);
                 require(!direct.request_session->session&&fixture.factories==5,"In-process request created an IPC client");
             }
+            managed_console(endpoint,fixture);
             fixture.module=X::Value{};
         }
         std::cout<<"persistent SDK session: reuse, concurrent calls, generation/credential/PID invalidation, no replay, move and direct dispatch passed\n";

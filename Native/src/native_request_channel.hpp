@@ -86,6 +86,7 @@ class NativeRequestChannel {
         }
     };
     const LocalProfileConnection& connection_;
+    std::chrono::microseconds timeout_;
     std::shared_ptr<Reply> request(const std::string& method,const std::string& target,const httplib::Headers& headers,const std::string& body){
         auto result=std::make_shared<Reply>();
         if(connection_.bound_requests){
@@ -120,7 +121,7 @@ class NativeRequestChannel {
         }
         // Preserve the existing observation budget. Other requests and stream
         // reads can use the session between observations of this admitted job.
-        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
+        const auto deadline=std::chrono::steady_clock::now()+timeout_;
         while(true){
             {std::lock_guard lock(session.mutex);if(Reply::call(result->job["Ready"]).ToInt64())break;}
             if(std::chrono::steady_clock::now()>=deadline)throw std::runtime_error("Native SDK observation deadline elapsed; admitted request was not replayed");
@@ -129,7 +130,8 @@ class NativeRequestChannel {
         {std::lock_guard lock(session.mutex);snapshot_response(Reply::call(result->job["Snapshot"]));}return result;
     }
 public:
-    explicit NativeRequestChannel(const LocalProfileConnection& connection):connection_(connection){}
+    explicit NativeRequestChannel(const LocalProfileConnection& connection,
+        std::chrono::microseconds timeout=std::chrono::seconds(60)):connection_(connection),timeout_(timeout){}
     std::shared_ptr<httplib::Response> Get(const std::string& target,const httplib::Headers& headers){return request("GET",target,headers,"")->response;}
     std::shared_ptr<httplib::Response> Post(const std::string& target,const httplib::Headers& headers,const std::string& body,const std::string& type){auto fields=headers;fields.emplace("Content-Type",type);return request("POST",target,fields,body)->response;}
     std::shared_ptr<httplib::Response> Delete(const std::string& target,const httplib::Headers& headers,const std::string& body,const std::string& type){auto fields=headers;fields.emplace("Content-Type",type);return request("DELETE",target,fields,body)->response;}

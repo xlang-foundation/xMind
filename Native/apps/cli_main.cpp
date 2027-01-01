@@ -2555,7 +2555,7 @@ private:
 #endif
 };
 
-int terminal_attach(agentflow::ConsoleTransport& client,int port,const std::string& workspace,const httplib::Headers& headers,const std::string& session,const std::string& title,bool force_console){
+int terminal_attach(agentflow::ConsoleTransport& client,const httplib::Headers& headers,const std::string& session,const std::string& title,bool force_console){
     using Json=nlohmann::json;
     TerminalConsoleMode console(force_console);
     unsigned short initial_rows=24,initial_columns=80;
@@ -2576,13 +2576,13 @@ int terminal_attach(agentflow::ConsoleTransport& client,int port,const std::stri
         pending_input_bytes+=data.size();pending_input.push_back(data);input_ready.notify_one();
     };
     const auto resize_terminal=[&]{
-        const auto size=console.dimensions();agentflow::ConsoleTransport resize_client(port,workspace);resize_client.set_connection_timeout(2,0);resize_client.set_read_timeout(5,0);resize_client.set_write_timeout(2,0);resize_client.set_follow_location(false);
+        const auto size=console.dimensions();auto resize_client=client.sibling();resize_client.set_connection_timeout(2,0);resize_client.set_read_timeout(5,0);resize_client.set_write_timeout(2,0);resize_client.set_follow_location(false);
         const auto response=resize_client.Post("/v1/terminals/"+terminal+"/resize",headers,Json{{"rows",size.first},{"columns",size.second}}.dump(),"application/json");
         if(!response||response->status!=200)throw std::runtime_error("Terminal resize was not accepted");
     };
     std::thread input_worker([&]{
         try{
-            agentflow::ConsoleTransport input_client(port,workspace);input_client.set_connection_timeout(2,0);input_client.set_read_timeout(5,0);input_client.set_write_timeout(2,0);input_client.set_follow_location(false);
+            auto input_client=client.sibling();input_client.set_connection_timeout(2,0);input_client.set_read_timeout(5,0);input_client.set_write_timeout(2,0);input_client.set_follow_location(false);
             while(true){std::string batch;
                 {std::unique_lock lock(input_mutex);input_ready.wait_for(lock,std::chrono::milliseconds(5),[&]{return stop_input||finished.load(std::memory_order_acquire);});
                     if(finished.load(std::memory_order_acquire)){pending_input.clear();pending_input_bytes=0;break;}
@@ -2598,7 +2598,7 @@ int terminal_attach(agentflow::ConsoleTransport& client,int port,const std::stri
 #endif
     std::thread output([&]{
         try{
-            agentflow::ConsoleTransport observer(port,workspace);observer.set_connection_timeout(2,0);observer.set_read_timeout(5,0);observer.set_write_timeout(2,0);observer.set_follow_location(false);
+            auto observer=client.sibling();observer.set_connection_timeout(2,0);observer.set_read_timeout(5,0);observer.set_write_timeout(2,0);observer.set_follow_location(false);
             auto cursor=terminal_sequence(metadata["output_sequence"]);
             while(!stop.load(std::memory_order_acquire)){
                 const auto response=observer.Get("/v1/terminals/"+terminal+"/output?after="+std::to_string(cursor),headers);
@@ -3001,10 +3001,10 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         }
         else if(command=="append-message" && argc==5) {path="/v1/sessions/"+id(argv[3])+"/messages";body={{"role","user"},{"data",{{"content",argv[4]}}}};post=true;}
         else throw std::invalid_argument("Unknown command or incorrect arguments");
-        std::optional<agentflow::LocalProfileConnection> managed;std::string auth,selected=application?std::string(argv[4]):workspace;
-        if(profile){managed.emplace(profile());port=managed->port;selected=managed->workspace;auth.assign(reinterpret_cast<const char*>(managed->auth.view().data()),managed->auth.view().size());}
+        std::shared_ptr<agentflow::LocalProfileConnection> managed;std::string auth,selected=application?std::string(argv[4]):workspace;
+        if(profile){managed=std::make_shared<agentflow::LocalProfileConnection>(profile());port=managed->port;selected=managed->workspace;auth.assign(reinterpret_cast<const char*>(managed->auth.view().data()),managed->auth.view().size());}
         else{const auto* token=std::getenv("XMIND_AUTH_TOKEN");if(!token)throw std::invalid_argument("Set XMIND_AUTH_TOKEN for the local client");auth=token;}
-        agentflow::ConsoleTransport client(port,selected);
+        agentflow::ConsoleTransport client(port,selected,managed);
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
         if(command=="usage")return agentflow::application_usage::read(client,headers,argv[3],false,usage_limits,usage_timing,usage_diagnostics);
@@ -3250,7 +3250,7 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             }
             path="/v1/connections";body={{"profiles",std::move(profiles)},{"expected_revision",connection_expected_revision}};post=true;
         }
-        if(terminal_attach_command)return terminal_attach(client,port,selected,headers,terminal_session,terminal_title,terminal_force_console);
+        if(terminal_attach_command)return terminal_attach(client,headers,terminal_session,terminal_title,terminal_force_console);
         if(chat)return chat_session(client,headers,path,chat_model);
         if(mcp_operation){if(command=="mcp-login-watch")return mcp_watch(client,headers,mcp_id);std::cout<<mcp_command(client,headers,command,mcp_id).dump(2)<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("MCP observation output unavailable; backend sign-in continues");return 0;}
         if(a2a_operation){std::cout<<a2a_command(client,headers,command,argc,argv).dump(2)<<'\n'<<std::flush;if(!std::cout)throw std::runtime_error("A2A registry output unavailable");return 0;}

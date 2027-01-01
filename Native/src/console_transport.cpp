@@ -1,4 +1,5 @@
 #include "agentflow/console_transport.hpp"
+#include "native_request_channel.hpp"
 #include "nlohmann/json.hpp"
 #include <stdexcept>
 #include <set>
@@ -16,7 +17,12 @@ static std::string directory_identity(const std::string& root){
     return "posix-local-file-v1:"+std::to_string(directory.st_dev)+":"+std::to_string(directory.st_ino);
 }
 #endif
-ConsoleTransport::ConsoleTransport(int port,const std::string& workspace):client_("127.0.0.1",port){
+ConsoleTransport::ConsoleTransport(int port,const std::string& workspace,
+    std::shared_ptr<const LocalProfileConnection> owner)
+    :port_(port),owner_(std::move(owner)),client_("127.0.0.1",port){
+    if(owner_&&(owner_->ipc_endpoint.empty()||owner_->workspace!=workspace||owner_->port!=port||
+                !owner_->process_id||owner_->auth.view().empty()))
+        throw ConsoleScopeDenied("Managed console requires a matching xlang3 IPC owner");
     if(!workspace.empty()){
 #if defined(_WIN32)
         workspace_=std::make_unique<WorkspaceTools>(workspace);
@@ -27,6 +33,27 @@ ConsoleTransport::ConsoleTransport(int port,const std::string& workspace):client
 #endif
     }
 }
+ConsoleTransport ConsoleTransport::sibling()const{
+    return ConsoleTransport(port_,owner_?owner_->workspace:root_,owner_);
+}
+httplib::Result ConsoleTransport::request(const std::string& method,const std::string& target,
+    const httplib::Headers& headers,const std::string& body,const std::string& type){
+    if(owner_){
+        NativeRequestChannel channel(*owner_,timeout_);
+        auto response=method=="GET"?channel.Get(target,headers):
+                      method=="POST"?channel.Post(target,headers,body,type):
+                      channel.Delete(target,headers,body,"application/json");
+        auto result=std::make_unique<httplib::Response>();
+        result->status=response->status;
+        result->headers=std::move(response->headers);
+        result->body=std::move(response->body);
+        return httplib::Result(std::move(result),httplib::Error::Success);
+    }
+    // HTTP is reserved for an explicitly selected external backend.
+    if(method=="GET")return client_.Get(target,headers);
+    if(method=="POST")return client_.Post(target,headers,body,type);
+    return client_.Delete(target,headers);
+}
 void ConsoleTransport::verify(const httplib::Headers& headers){
     if(workspace_id_.empty())return;
 #if defined(_WIN32)
@@ -36,7 +63,7 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
     if(directory_identity(root_)!=workspace_id_)
         throw std::runtime_error("Selected console workspace changed; reconnect explicitly");
 #endif
-    const auto response=client_.Get(prefix_+"/v1/workspace",headers);
+    const auto response=request("GET",prefix_+"/v1/workspace",headers);
     if(response&&!prefix_.empty()&&response->status==404)
         throw ConsoleScopeDenied("Selected console workspace is not registered; no command was sent");
     if(response&&(response->status==401||response->status==403))throw ConsoleScopeDenied("Backend access denied");
@@ -74,7 +101,7 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
         throw std::runtime_error("Backend workspace authority changed; reconnect explicitly. No command was sent");
 }
 httplib::Result ConsoleTransport::Get(const std::string& route,const httplib::Headers& headers){
-    verify(headers);return client_.Get(prefix_+route,headers);
+    verify(headers);return request("GET",prefix_+route,headers);
 }
 httplib::Result ConsoleTransport::Post(const std::string& route,const httplib::Headers& headers,const std::string& body,const std::string& content_type){
     verify(headers);
@@ -82,11 +109,11 @@ httplib::Result ConsoleTransport::Post(const std::string& route,const httplib::H
         (route.starts_with("/v1/sessions/")&&route.ends_with("/inbox")))){
         auto input=nlohmann::json::parse(body);if(!input.is_object())throw std::invalid_argument("Console run request must be an object");
         input["expected_workspace_id"]=workspace_id_;input["expected_workspace_authority_id"]=authority_;
-        return client_.Post(prefix_+route,headers,input.dump(),content_type);
+        return request("POST",prefix_+route,headers,input.dump(),content_type);
     }
-    return client_.Post(prefix_+route,headers,body,content_type);
+    return request("POST",prefix_+route,headers,body,content_type);
 }
 httplib::Result ConsoleTransport::Delete(const std::string& route,const httplib::Headers& headers){
-    verify(headers);return client_.Delete(prefix_+route,headers);
+    verify(headers);return request("DELETE",prefix_+route,headers);
 }
 }
