@@ -1,5 +1,35 @@
 # Windows run observation after owner exit
 
+## Confirmed cursor recovery
+
+At `8fba7bc8` the native request session test invokes the same
+`watch_jsonl` implementation as the CLI. A synthetic service over real
+xlang3 IPC accepted a watch at 19, emitted event 20, then reported
+`cursor_unavailable` at 20. The fresh snapshot at zero contained the
+completion at 29. The observer sent exactly three GET requests, warned
+on stderr and emitted just 20 and 29 with the original run, session and
+request IDs. This simulates loss of an event prefix. No persisted events
+were deleted and no model or user session was involved.
+
+Separate bound-response cases rejected an invalid initial cursor, an
+unrelated conflict, a second conflict on the snapshot, denied access,
+changed identities, an old sequence and missing terminal evidence. An
+empty running snapshot with an outstanding approval stopped for input.
+These checks cover the JSONL client. They do not qualify other event
+consumers or exercise a live installed-service restart.
+
+The focused request and inbox contracts passed in 13.45 s. All 96 native
+Windows tests passed in 156.17 s. The 101 Node-dependent tests remained
+excluded. All 7,732 validation paths and hashes matched before and after.
+The inventory SHA-256 was
+`fdc4406cb5e39b9f2fb1ebe2f8b33c74ee86079a60d211a8e54f842ad93a8f90`.
+The x64 Release build emitted C4819 and C4996 warnings. All 1,730 package
+entries and ten icon frames matched. Executable SHA-256 was
+`7347ae27de419feaf10c9913e3a1a4f7be0fecaf12c05be2eb99647bd01f3bd5`.
+The packaged application remained closed.
+
+## Earlier owner reconnection check
+
 The x64 Release build at `dbae58b6` adds reconnection for managed CLI
 observers. After confirming the previous PID and creation time have exited,
 the CLI uses the existing protected workspace record. It requires the same
