@@ -42,6 +42,11 @@ void verify_browser_review(PersistenceService& store){
     const auto issued=Json::parse(call("POST","/v1/view-sessions","Bearer "+token,{},
                                       Json{{"origin",origin}}.dump(),200));
     const auto auth="View "+issued.at("credential").get<std::string>();
+    const std::string selection="/v1/session-selection/continue";
+    const auto current=Json::parse(call("GET",selection,"Bearer "+token,{},{},200));
+    require(current.size()==1&&current.at("session_id")=="session","Owner continuation selected the wrong conversation");
+    call("GET",selection,auth,origin,{},401);
+    call("GET",selection,"Bearer "+token,{},"{}",400);
     const std::string path="/v1/sessions/session/goal";
     const auto summary=Json::parse(call("GET",path+"/summary",auth,origin,{},200));
     require(summary.at("status")=="review"&&summary.at("run_id")=="current"&&
@@ -219,8 +224,23 @@ int main(int argc,char** argv){
         paused["nodes"][2]={{"id","review"},{"type","human"},{"prompt","Review both branches"},{"depends_on",{"left","right"}}};
         {
             PersistenceService store(db,imports);
+            require(!store.continuation_session().get(),"Empty workspace selected a conversation");
             store.create_session("session","Goal contract").get();
             store.create_session("other","Separate session").get();
+            require(store.continuation_session().get()=="other","Missing empty conversation fallback");
+            store.create_session("first","First conversation").get();
+            store.create_session("second","Second conversation").get();
+            store.append_message("second","user",R"({"content":"Earlier"})").get();
+            store.append_message("first","user",R"({"content":"Most recent"})").get();
+            store.append_message("second","assistant",R"({"content":"Delayed reply"})").get();
+            store.create_session("draft","Empty draft").get();
+            require(store.continuation_session().get()=="first"&&store.sessions().get().back().id=="draft",
+                    "A delayed answer or empty draft redirected continuation");
+            store.delete_session("first").get();
+            require(store.continuation_session().get()=="second","Deleted session was selected");
+            store.delete_session("second").get();
+            store.delete_session("draft").get();
+            require(store.continuation_session().get()=="other","Hidden messages defeated empty fallback");
             verify_turn_context(store);
             verify_runner(store);
             const auto nested=Json::parse(R"({"nodes":[{"id":"invoke","type":"graph","graph_id":"joined","prompt":"Read both sources"}]})");
@@ -272,6 +292,7 @@ int main(int argc,char** argv){
         }
         {
             PersistenceService store(db,imports);
+            require(store.continuation_session().get()=="session","Restart changed the latest conversation");
             const auto goal=store.session_goal("session").get(),history=store.session_goal("session",1).get();
             require(goal.revision==2&&goal.evidence==std::vector<std::string>{"left","join"}&&
                     goal.attempts==std::vector<std::string>{"current"},"Goal review did not survive restart");

@@ -112,6 +112,7 @@ public:
     std::future<Session> rename_session(std::string id,std::string title,std::string expected_title);
     std::future<Session> session(std::string id);
     std::future<std::vector<Session>> sessions();
+    std::future<std::optional<std::string>> continuation_session();
     std::future<void> delete_session(std::string id);
     std::future<Run> create_run(std::string id,std::string session_id);
     std::future<std::optional<Run>> incoming_message(std::string message,std::string context,std::string identity,std::string content);

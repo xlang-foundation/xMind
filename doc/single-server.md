@@ -79,9 +79,18 @@ backend policy decision stops work.
 | `xmind -p "…"` | Submit one prompt, report the outcome and exit. Support redirected input and machine-readable output for automation. |
 | `xmind --workspace DIR` | Select a workspace explicitly. The same option applies to chat and one-shot commands. |
 | `xmind workspaces` | List accessible workspaces through the server. |
-| `xmind --continue` or `xmind --resume ID` | Continue the latest accessible session in the selected workspace or attach to the specified session after authorization. |
+| `xmind --continue` or `xmind --resume ID` | Continue the conversation with the latest saved user turn in the selected workspace or attach to the specified session after authorization. |
 | `xmind web` | Connect to the same server and open the browser UI. |
 | Private worker modes | Accept only backend-issued capabilities for assigned work. Workers never start a server. |
+
+For `--continue`, the backend reads the newest top-level user message across
+accessible conversations in the selected workspace. A delayed assistant
+reply, child task prompt, rename or empty draft cannot redirect the terminal.
+If there are no saved user turns, use the newest accessible conversation.
+If none exists, report that condition without creating one. The order of
+the session catalogue stays unchanged. Use `--resume ID` to select a
+specific conversation, including with an older server that cannot resolve
+the latest turn.
 
 These are target commands. Preserve the current interactive console and supported
 automation protocols during the transition. The REPL must expose session

@@ -209,6 +209,9 @@ std::future<Session> PersistenceService::rename_session(std::string id,std::stri
 std::future<std::vector<Session>> PersistenceService::sessions() {
     return impl_->observe([](Repository& repository){return repository.sessions();});
 }
+std::future<std::optional<std::string>> PersistenceService::continuation_session() {
+    return impl_->observe([](Repository& repository){return repository.continuation_session();});
+}
 std::future<void> PersistenceService::delete_session(std::string id) {
     return impl_->submit([id=std::move(id)](Repository& repository){repository.delete_session(id);});
 }

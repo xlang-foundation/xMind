@@ -1949,6 +1949,23 @@ std::vector<Session> Repository::sessions() {
     for(const auto& row:impl_->database.execute("SELECT s.id,s.title,COALESCE(f.parent_session_id,''),f.boundary_sequence,COALESCE(f.boundary_type,'') FROM sessions s LEFT JOIN session_forks f ON f.session_id=s.id WHERE NOT EXISTS(SELECT 1 FROM deleted_sessions d WHERE d.id=s.id) ORDER BY s.rowid").rows){Session value{text(row[0]),text(row[1]),text(row[2]),{},text(row[4])};if(!std::holds_alternative<std::nullptr_t>(row[3]))value.fork_boundary_sequence=integer(row[3]);result.push_back(std::move(value));}
     return result;
 }
+std::optional<std::string> Repository::continuation_session() {
+    // Order by user turns across this workspace. A delayed answer or a
+    // child agent's private prompt must not redirect the next terminal.
+    // Resolve the empty-history fallback in the same read snapshot.
+    const auto row=impl_->database.execute(R"sql(
+        SELECT COALESCE(
+            (SELECT m.session_id FROM messages m
+             WHERE m.execution_run_id IS NULL AND m.role='user'
+               AND NOT EXISTS (SELECT 1 FROM deleted_sessions d WHERE d.id=m.session_id)
+             ORDER BY m.seq DESC LIMIT 1),
+            (SELECT s.id FROM sessions s
+             WHERE NOT EXISTS (SELECT 1 FROM deleted_sessions d WHERE d.id=s.id)
+             ORDER BY s.rowid DESC LIMIT 1))
+    )sql").rows.at(0).at(0);
+    if(std::holds_alternative<std::nullptr_t>(row))return std::nullopt;
+    return text(row);
+}
 void Repository::delete_session(const std::string& id) {
     identifier(id);auto& db=impl_->database;Transaction transaction(db);(void)session(id);
     std::vector<std::string> removed{id};

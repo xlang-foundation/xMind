@@ -3074,11 +3074,11 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         }
         if(application||command=="-p")return application_exec(client,headers,std::move(body),diagnostics,tool_receipts,search_coverage);
         if(command=="--continue"){
-            const auto response=client.Get("/v1/sessions",headers);
-            if(!response||response->status!=200)throw std::runtime_error("Cannot load the workspace sessions");
-            const auto sessions=Json::parse(response->body);
-            if(!sessions.is_array()||sessions.empty())throw std::runtime_error("No session to continue in this workspace");
-            path=id(sessions.back().at("id").get<std::string>());
+            const auto response=client.Get("/v1/session-selection/continue",headers);
+            if(!response||response->status!=200)throw std::runtime_error("Cannot determine the latest session. Use --resume ID to select a conversation.");
+            const auto selection=Json::parse(response->body).at("session_id");
+            if(selection.is_null())throw std::runtime_error("No session to continue in this workspace");
+            path=id(selection.get<std::string>());
         }
         if(stream_json)return agentflow::watch_jsonl(client,headers,std::cout,std::cerr,path,watch_cursor,{},{},stop_on_input,diagnostics,tool_receipts,search_coverage);
         if(command=="cancel" && json_flag){

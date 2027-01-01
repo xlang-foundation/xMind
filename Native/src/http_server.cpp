@@ -1588,6 +1588,12 @@ struct HttpServer::Impl {
             reply(response,{{"data",std::move(data)}});
         }));
         server.Get("/v1/sessions",guarded([this](const Request&,Response& response) {reply(response,encode_all(persistence.sessions().get()));}));
+        server.Get("/v1/session-selection/continue",guarded([this](const Request& request,Response& response) {
+            if(request.target.find('?')!=std::string::npos||!request.params.empty()||!request.body.empty())
+                throw std::invalid_argument("Session selection does not accept parameters or a body");
+            const auto selected=persistence.continuation_session().get();
+            reply(response,{{"session_id",selected?Json(*selected):Json(nullptr)}});
+        }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+))",guarded([this](const Request& request,Response& response) {
             if(!request.params.empty())throw std::invalid_argument("Session lookup does not accept query parameters");
             reply(response,encode(persistence.session(identifier(request.matches[1])).get()));
