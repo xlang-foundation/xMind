@@ -167,7 +167,7 @@ agentflow::VerifiedRuntimeGeneration verify_client_image() {
 }
 } // namespace
 
-int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalProfileConnection> embedded={},std::function<bool()> running={},std::function<void()> stop={}) {
+int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalProfileConnection> embedded={},std::function<bool()> running={},std::function<void()> stop={},std::function<void(int)> publish_ready={}) {
     agentflow::LocalProfileOptions options;
     std::string trusted_provider_config;
     bool preserve_provider_settings=false;
@@ -289,7 +289,6 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
         server.set_write_timeout(5, 0);
         server.set_keep_alive_timeout(1);
         const int port = web?web->port():server.bind_to_any_port("127.0.0.1");
-        if(web&&embedded)agentflow::publish_managed_web_port(connection->directory,port);
         require(port > 0, "Cannot bind native view adapter");
         const auto origin = "http://127.0.0.1:" + std::to_string(port);
         const std::string master(reinterpret_cast<const char *>(connection->auth.view().data()),
@@ -1295,7 +1294,6 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
         require(metadata && metadata->status == 200, "Native view workspace unavailable");
         const auto workspace = Json::parse(metadata->body);
         std::unique_ptr<agentflow::WindowsTray> tray;
-        if(web&&embedded)agentflow::publish_machine_web_port(static_cast<std::uint16_t>(port));
         if(web&&stop&&agentflow::interactive_tray_session()){
             try{tray=std::make_unique<agentflow::WindowsTray>(origin+"/ui/",std::move(stop));}
             catch(...){std::cerr<<"Windows tray unavailable; the web UI remains available\n";}
@@ -1317,6 +1315,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                  {"windows_tray", bool(tray)&&tray->visible()}}
                 .dump(),
             connection->workspace);
+        if(web&&embedded)publish_ready(port);
         bool ok=true;
         if(web)web->serve(web_assets);
         else{
@@ -1355,7 +1354,7 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
     }
 }
 int run_local_view(int argc,char** argv){return run_local_view_impl(argc,argv);}
-int run_embedded_local_web_view(std::shared_ptr<agentflow::LocalProfileConnection> connection,const std::string& assets,const std::string& packages,const std::string& ready,int port,std::function<bool()> running,std::function<void()> stop){
+int run_embedded_local_web_view(std::shared_ptr<agentflow::LocalProfileConnection> connection,const std::string& assets,const std::string& packages,const std::string& ready,int port,std::function<bool()> running,std::function<void()> stop,std::function<void(int)> publish_ready){
     const auto root=std::filesystem::u8path(connection->directory).parent_path().u8string();
     std::vector<std::string> args{"xmind","--workspace",connection->workspace,"--profile-root",std::string(reinterpret_cast<const char*>(root.data()),root.size()),"--ready-file",ready,"--web-assets",assets};
     if(!packages.empty()){args.push_back("--web-packages");args.push_back(packages);}
@@ -1364,5 +1363,5 @@ int run_embedded_local_web_view(std::shared_ptr<agentflow::LocalProfileConnectio
     args.push_back("--preserve-provider-settings");
     for(const auto& [option,value]:std::vector<std::pair<std::string,std::string>>{{"--trusted-provider-config",shared.provider_config},{"--graphs-config",shared.graphs_config},{"--python-tools-config",shared.python_tools_config},{"--language-server-config",shared.language_server_config},{"--process-config",shared.process_config},{"--mcp-config",shared.mcp_config}}){if(!value.empty()){args.push_back(option);args.push_back(value);}}
     std::vector<char*> pointers;for(auto& item:args)pointers.push_back(item.data());
-    return run_local_view_impl(static_cast<int>(pointers.size()),pointers.data(),std::move(connection),std::move(running),std::move(stop));
+    return run_local_view_impl(static_cast<int>(pointers.size()),pointers.data(),std::move(connection),std::move(running),std::move(stop),std::move(publish_ready));
 }

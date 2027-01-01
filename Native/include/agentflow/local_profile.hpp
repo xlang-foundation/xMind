@@ -87,7 +87,7 @@ void validate_local_profile_launch(const std::string &state_file,const std::stri
 std::vector<LocalWorkspaceProfile> list_local_workspace_profiles(const std::string &profile_root = {});
 void publish_local_profile_ready(const std::string &state_file, int port, const std::string &token,
                                  const std::string &workspace, const std::string &workspace_id,
-                                 const std::string &authority,const std::string &ipc_endpoint={});
+                                 const std::string &authority,const std::string &ipc_endpoint={},int web_port=0);
 // Publish only public adapter metadata outside the selected workspace.
 // Returns the protected physical rendezvous path. A fresh native-owned leaf
 // may be redirected by MSIX; existing aliases and profile paths stay rejected.

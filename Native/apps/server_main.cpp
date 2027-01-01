@@ -649,7 +649,8 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         ipc_api.bind_web_requests(server.bound_requests(),bound,server.bound_running());
 #endif
 #if defined(_WIN32)
-        if(options.contains("--profile-state")){if(!runtime_generation||!executor)throw std::invalid_argument("Managed profile publication requires a qualified workspace backend");const auto metadata=executor->execution_workspace();agentflow::publish_local_profile_ready(options.at("--profile-state"),bound,auth,metadata.root,metadata.workspace_id,metadata.authority_id,ipc_api.endpoint());}
+        if(options.contains("--profile-state")&&(!runtime_generation||!executor))
+            throw std::invalid_argument("Managed profile publication requires a qualified workspace backend");
         if(!workspace_auth){
             std::lock_guard lock(control_mutex);active_server=&server;
             SetConsoleCtrlHandler(control,TRUE);
@@ -687,10 +688,26 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
                 },agentflow::protect_workspace_locator(options.at("--profile-state")));
             }
 #endif
-            agentflow::publish_machine_ready();
-            if(service_ready)service_ready();
         }
 #endif
+        // A managed browser is part of startup. Do not admit CLI work or
+        // report SCM readiness while its runtime and registry are loading.
+        const auto publish_ready=[&](int web_port){
+#if defined(_WIN32)
+            if(options.contains("--profile-state")){
+                const auto metadata=executor->execution_workspace();
+                agentflow::publish_local_profile_ready(options.at("--profile-state"),bound,auth,
+                    metadata.root,metadata.workspace_id,metadata.authority_id,ipc_api.endpoint(),web_port);
+            }
+#endif
+#if defined(XMIND_UNIFIED_EXECUTABLE)
+            if(primary){
+                if(web_port)agentflow::publish_machine_web_port(static_cast<std::uint16_t>(web_port));
+                agentflow::publish_machine_ready();
+                if(service_ready)service_ready();
+            }
+#endif
+        };
         std::cout<<"xMind Server listening on http://127.0.0.1:"<<bound<<std::endl;
         bool ok=false;
 #if defined(_WIN32) && defined(XMIND_UNIFIED_EXECUTABLE)
@@ -710,16 +727,19 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
             std::thread api_listener([&]{server.listen();server.stop();});
             try{
                 const int web_port=options.contains("--web-port")?std::stoi(options.at("--web-port")):0;
-                ok=run_embedded_local_web_view(std::move(local),options.at("--web-assets"),options.contains("--web-packages")?options.at("--web-packages"):std::string{},std::string(reinterpret_cast<const char*>(ready_bytes.data()),ready_bytes.size()),web_port,api_running,[&server]{server.stop();})==0;
+                ok=run_embedded_local_web_view(std::move(local),options.at("--web-assets"),options.contains("--web-packages")?options.at("--web-packages"):std::string{},std::string(reinterpret_cast<const char*>(ready_bytes.data()),ready_bytes.size()),web_port,api_running,[&server]{server.stop();},publish_ready)==0;
             }catch(...){server.stop();api_listener.join();throw;}
             server.stop();api_listener.join();
         }else
 #endif
+        {
+        publish_ready(0);
 #if defined(XMIND_POSIX_WEB)
         if(options.contains("--web-assets"))ok=agentflow::run_posix_web(server,persistence,*executor,posix_provider_setup.get(),bound,auth,options);
         else
 #endif
         ok=server.listen();
+        }
 #if defined(_WIN32)
         if(!workspace_auth){
             std::lock_guard lock(control_mutex);active_server=nullptr;

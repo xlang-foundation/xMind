@@ -1740,7 +1740,7 @@ void validate_local_profile_launch(const std::string &state_file,const std::stri
 }
 void publish_local_profile_ready(const std::string &state_file, int port, const std::string &token,
                                  const std::string &workspace_root, const std::string &workspace_id,
-                                 const std::string &authority,const std::string &ipc_endpoint) {
+                                 const std::string &authority,const std::string &ipc_endpoint,int web_port) {
     const auto path = absolute(state_file);
     require(path.filename() == L"profile.state" && port > 0 && port <= 65535);
     Store store(path.parent_path());
@@ -1759,13 +1759,20 @@ void publish_local_profile_ready(const std::string &state_file, int port, const 
         require(ipc_endpoint.starts_with("lrpc:")&&ipc_endpoint.size()<=16,"Invalid profile IPC endpoint");
         state["ipc_endpoint"]=ipc_endpoint;
     }
+    // The caller waiting for startup already holds the profile lock. Publish
+    // both endpoints in this single protected record before it can detach.
+    if(web_port){
+        require(web_port>0&&web_port<=65535&&!state.value("web_assets",std::string{}).empty(),
+                "Unexpected managed browser port");
+        state["web_port"]=web_port;
+    }
     state["phase"] = "ready";
     store.write(state);
 }
 LocalProfileOptions managed_web_view_options(const std::string& directory){
     Store store(absolute(directory));const auto state=store.state();
     WorkspaceTools workspace(state.at("workspace").get<std::string>());shape(state,store,workspace);
-    require(state.at("phase")=="ready"&&state.at("pid")==GetCurrentProcessId()&&state.at("birth")==inspect_owner_process_birth(GetCurrentProcessId())&&state.at("runtime")==loaded_root(),"Browser configuration requires its exact managed owner");
+    require(state.at("phase")=="starting"&&state.at("pid")==GetCurrentProcessId()&&state.at("birth")==inspect_owner_process_birth(GetCurrentProcessId())&&state.at("runtime")==loaded_root(),"Browser configuration requires its exact starting owner");
     LocalProfileOptions options;
     options.provider_config=state.value("provider_config",std::string{});options.graphs_config=state.value("graphs_config",std::string{});
     options.python_tools_config=state.value("python_tools_config",std::string{});options.language_server_config=state.value("language_server_config",std::string{});
@@ -1789,11 +1796,6 @@ std::string finish_retired_managed_web_owner(const std::string& directory){
     require(same(fs::path(image).lexically_normal().native(),(absolute(state.at("runtime").get<std::string>())/L"xmind.exe").native()),"Retired process image differs");
     require(TerminateProcess(process.value,ERROR_PROCESS_ABORTED)!=0&&WaitForSingleObject(process.value,10000)==WAIT_OBJECT_0,"Acknowledged retired process exit remains unresolved");
     return Json{{"process_id",pid},{"process_birth",birth},{"native_retirement_acknowledged",true},{"physical_exit_confirmed",true},{"forced_after_retirement",true},{"profile_preserved",true}}.dump();
-}
-void publish_managed_web_port(const std::string& directory,int port){
-    require(port>0&&port<=65535,"Invalid managed browser port");Store store(absolute(directory));auto startup=store.lock();auto state=store.state();
-    require(state.at("phase")=="ready"&&state.at("pid")==GetCurrentProcessId()&&state.at("birth")==inspect_owner_process_birth(GetCurrentProcessId())&&state.at("runtime")==loaded_root(),"Browser port requires its exact managed owner");
-    state["web_port"]=port;store.write(state);
 }
 std::string validate_local_view_ready(const std::string &file, const std::string &workspace_root) {
     const auto target = absolute(file);
