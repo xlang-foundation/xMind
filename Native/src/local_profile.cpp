@@ -1304,7 +1304,15 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     auto selection=options.workspace;
     if(selection.empty()){
         selection=text(fs::current_path());
-        if(auto catalogue=connect_workspace_catalogue(options.profile_root)){
+        // Bootstrapping a cold catalogue can start the old executable before
+        // an explicit upgrade gets a chance to repair its bindings. A single
+        // protected primary at the current directory is already unambiguous.
+        bool cold_primary=false;
+        if(options.upgrade_backend&&!wait_for_machine_server()){
+            const auto profiles=list_local_workspace_profiles(options.profile_root);
+            cold_primary=profiles.size()==1&&profiles.front().workspace_id==WorkspaceTools(selection).identity();
+        }
+        if(auto catalogue=cold_primary?std::nullopt:connect_workspace_catalogue(options.profile_root)){
             const auto result=Json::parse(workspace_command(*catalogue,"Resolve",selection));
             const auto& matches=result.at("workspaces");
             require(matches.is_array()&&matches.size()<=1,
@@ -1361,15 +1369,18 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
             }catch(const std::exception&){continue;}
         }
         require(host.has_value(),"The running xMind server belongs to another protected data directory");
-        require(!options.upgrade_backend||hosted==1,"Multiple workspaces are active. Stop the server before upgrading.");
     }
     Json state;
     bool started = false;
     bool recovered_stopped_owner = false;
     std::unique_ptr<VerifiedRuntimeGeneration> source_generation, runtime;
-    if (fs::exists(store.directory / L"profile.state")) {
+    const bool new_workspace=!fs::exists(store.directory / L"profile.state");
+    if (!new_workspace) {
+        require(!machine||!options.upgrade_backend||hosted==1,"Multiple workspaces are active. Stop the server before upgrading.");
         state = store.state();
         shape(state, store, workspace);
+        require(!machine||!options.upgrade_backend||state.at("pid")==machine->pid,
+                "Stop the active server before upgrading a different workspace.");
         if(previous){
             const auto auth=previous->auth.view();
             const auto& saved=state.at("auth").get_ref<const std::string&>();
@@ -1629,7 +1640,10 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
         store.write(state);
     }
     const auto previous_pid=state.at("pid").get<std::uint32_t>();
-    const bool attach=host&&!options.upgrade_backend&&
+    // A new workspace has no backend to replace. Even an upgrade-capable
+    // launcher must mount it on the verified owner rather than launching a
+    // second server. A real handoff still owns the replacement startup.
+    const bool attach=host&&(!options.upgrade_backend||new_workspace)&&
         (!previous_pid||observe_owner_exit(previous_pid,state.at("birth").get<std::string>(),0).exited);
     if(attach){
         require(!state.contains("owner_receipt")&&!state.contains("upgrade_intent"),
