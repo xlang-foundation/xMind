@@ -2371,10 +2371,25 @@ function browserCheckOutcome(item){
     return 'passed';
   }catch{return unknown;}
 }
+function restartBeforeDispatch(item){
+  if(item.state!=='cancelled'&&item.state!=='expired')return '';
+  try{
+    const receipt=JSON.parse(item.result_json);
+    if(receipt?.reason!=='server_restart_before_dispatch'||receipt.dispatched!==false||
+       receipt.previous_state!==(item.decision_actor?'ready':'awaiting_approval')||
+       !Number.isSafeInteger(receipt.recovered_unix_ms)||receipt.recovered_unix_ms<1||
+       !Number.isSafeInteger(item.expires_unix_ms)||
+       (item.expires_unix_ms<=receipt.recovered_unix_ms)!==(item.state==='expired'))return '';
+    return item.state==='expired'?'expired before execution':
+      item.decision_actor?'approved but never started':'interrupted before approval';
+  }catch{return '';}
+}
 function recordedAction(item,outcome,verifiedFile,check){
   const file=['create_file','replace_file','patch_file'].includes(item.tool);
   const command=item.tool==='run_process';
   const label=file?'File change':command?'Command':item.tool==='xlang3_tool'?'xlang3 tool':item.tool==='mcp_tool'?'MCP tool':'Operation';
+  const restart=restartBeforeDispatch(item);
+  if(restart)return label+' · '+restart;
   if(item.state==='expired')return label+' · expired before execution';
   if(item.state==='ready')return label+' · ready';
   if(item.state==='uncertain')return label+' · outcome uncertain';
@@ -2630,7 +2645,7 @@ function followUpText(){
     // Recovery cancels proposals without dispatch. Never treat an approved,
     // executing, uncertain or otherwise unverified command as unstarted.
     if(pending?.tool!=='run_process'||pending.state!=='cancelled'||pending.decision_actor||
-       pending.result_json!=='{}'||actions.at(-1)?.[0]!==pending.id)return;
+       (pending.result_json!=='{}'&&!restartBeforeDispatch(pending))||actions.at(-1)?.[0]!==pending.id)return;
     actions=actions.slice(0,-1);
     const {steps,current}=workPosition;
     const remaining=steps.slice(current-1).map(step=>workPhases.get(step)).join(' → ');
@@ -3411,16 +3426,8 @@ function operations(items){
       try{blockedReceipt=JSON.parse(item.result_json);blockedBeforeApproval=blockedReceipt?.reason==='workspace_effect_uncertain';}catch{}
     }
     if(blockedBeforeApproval)displayState='blocked before approval';
-    let stoppedBeforeDispatch=false;
-    if(item.state==='cancelled'||item.state==='expired'){
-      try{
-        const receipt=JSON.parse(item.result_json);
-        stoppedBeforeDispatch=receipt?.reason==='server_restart_before_dispatch'&&receipt.dispatched===false&&
-          receipt.previous_state===(item.decision_actor?'ready':'awaiting_approval');
-      }catch{}
-      if(stoppedBeforeDispatch)displayState=item.state==='expired'?'expired before execution':
-        item.decision_actor?'approved but never started':'interrupted before approval';
-    }
+    const stoppedBeforeDispatch=restartBeforeDispatch(item);
+    if(stoppedBeforeDispatch)displayState=stoppedBeforeDispatch;
     const check=browserCheckOutcome(item);
     const title=check?'Browser check':item.tool==='xlang3_tool'?'xlang3 tool':item.tool==='run_process'?'Command':item.tool;
     const section=node('section',undefined,'operation');section.dataset.operationId=item.id;section.append(node('h4',(item.node_id?'Node '+item.node_id+' · ':'')+title+' · '+(check||displayState)+(item.run_id?' · run '+item.run_id:'')));
