@@ -65,7 +65,7 @@ model run was replayed.
 
 | Gate | Available Windows evidence | Remaining live checks |
 | --- | --- | --- |
-| Packaging and ABI | [Packaged client](single-server-workspaces-windows-20261231.md), [SDK generation checks](single-server-ipc-windows-20261231.md) and [version rejection](single-server-faulted-startup-windows-20261231.md) | Installed service image and desktop client in separate sessions |
+| Packaging and ABI | [Packaged client](single-server-workspaces-windows-20261231.md), [SDK generation checks](single-server-ipc-windows-20261231.md), [SDK file pairing](single-server-sdk-pairing-windows-20261231.md) and [version rejection](single-server-faulted-startup-windows-20261231.md) | Installed service image and desktop client in separate sessions |
 | Startup race | [Two cold clients and two duplicate serve calls](single-server-workspaces-windows-20261231.md) retained one owner. The [four-process fixture](single-server-startup-race-windows-20261231.md) forced simultaneous offline observations in five rounds. | Simultaneous cold start of both packaged serve calls alongside both packaged clients |
 | Faulted startup | [Packaged discovery with controlled peers](single-server-faulted-startup-windows-20261231.md) covered slow, silent, occupied, mismatched and crashed hosts | Actual service initialization failure under SCM |
 | Storage | [Earlier live move](single-server-storage-windows-20261231.md), [review and missing databases](single-server-storage-review-windows-20261231.md), [interrupted publication and NTFS to ReFS round trip](single-server-storage-recovery-windows-20261231.md) | Rendered review in the updated app |
