@@ -47,7 +47,7 @@ std::string graph_diagnostic(PersistenceService& persistence,const std::string& 
 }
 struct Task{std::stop_source stop;std::future<Run> result;Task(GraphRunner& runner,std::string id):result(std::async(std::launch::async,[this,&runner,id=std::move(id)]{return runner.execute(id,stop.get_token());})){}~Task(){stop.request_stop();if(result.valid())result.wait();}};
 Operation approval(PersistenceService& store,const std::string& root){const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);while(std::chrono::steady_clock::now()<deadline){for(const auto& child:store.children(root).get())for(const auto& op:store.operations(child.id).get())if(op.state==OperationState::awaiting_approval)return op;std::this_thread::sleep_for(std::chrono::milliseconds(5));}throw std::runtime_error("Graph approval did not arrive");}
-int main(int argc,char** argv){if(argc!=5)return 2;try{
+int run_graph_contract(int argc,char** argv){if(argc!=5)return 2;try{
  const auto database=(std::filesystem::u8path(argv[1])/"runner.sqlite").string();const std::vector<std::string> imports{argv[2],argv[3]};
  PersistenceService store(database,imports);AgentSettings settings;settings.provider.model="fixture-model";settings.provider.endpoint=argv[4];settings.provider.tools=Capability::supported;settings.workspace=argv[1];settings.run_timeout=std::chrono::seconds(15);
  AgentDefinitionStore(store).apply(R"({"agents":[
@@ -69,6 +69,15 @@ int main(int argc,char** argv){if(argc!=5)return 2;try{
  require(runner.execute("root").state==RunState::paused,"Human step must pause after observed agent joins");auto root=store.graph_run("root").get();require(!root.input_json.empty(),"Immutable graph input must be retained");auto checkpoint=Json::parse(root.checkpoint_json);require(checkpoint["nodes"][0]["output"]["content"]=="Actual left file\n","Direct graph tool must use actual workspace content");require(store.children("root").get().size()==3,"Human node must not masquerade as executable child");
  store.input_graph_human("root","review",R"({"path":"right.txt"})","local-owner",root.checkpoint_revision).get();require(runner.execute("root").state==RunState::completed,"Resumed graph must run the typed-reference tool and finish");root=store.graph_run("root").get();checkpoint=Json::parse(root.checkpoint_json);require(checkpoint["nodes"][4]["output"]["content"]=="Actual right file\n" && checkpoint["nodes"][5]["state"]=="skipped","Actual human data must resolve tool argument and condition");require(store.children("root").get().size()==4,"Skipped tool must never be admitted");const auto history=store.history("main").get();require(history.size()==2 && Json::parse(history.back().json)["source"]=="graph_join","Root history must retain its own observed join only");require(!Json::parse(history.back().json).contains("usage"),"Graph must not fabricate aggregate token metrics");
 
+ const auto observed=Json::parse(history.back().json).at("nodes");
+ require(observed.at(0).at("origin")==Json{{"type","tool"},{"tool","read_file"}}&&
+         observed.at(1).at("origin")==Json{{"type","agent"}}&&
+         observed.at(3).at("origin")==Json{{"type","human"}}&&
+         observed.at(4).at("origin")==observed.at(0).at("origin")&&
+         !observed.at(5).contains("origin"),"Only completed tasks should have their admitted operation recorded");
+ auto raw=observed;
+ for(auto& record:raw)record.erase("origin");
+ require(raw==checkpoint.at("nodes"),"Join provenance changed output bytes or node state");
  const auto invocation=[](const std::string& id,const Json& child){return Json{{"id",id},{"type","graph"},{"prompt","Actual nested execution"},{"graph_id",id},{"graph_revision",1},{"graph_spec",child}};};
  const Json reads={{"nodes",Json::array({{{"id","left"},{"type","tool"},{"tool","read_file"},{"arguments",{{"path","left.txt"}}}},{{"id","right"},{"type","tool"},{"tool","read_file"},{"arguments",{{"path","right.txt"}}}}})}};
  const Json middle={{"nodes",Json::array({invocation("leaf-graph",reads)})}};const GraphPlan nested_reads(Json{{"nodes",Json::array({invocation("left-graph",middle),invocation("right-graph",reads)})}}.dump());runner.validate(nested_reads);
@@ -76,6 +85,13 @@ int main(int argc,char** argv){if(argc!=5)return 2;try{
  const auto nested_checkpoint=Json::parse(store.graph_run("nested-read-root").get().checkpoint_json);require(nested_checkpoint["nodes"][0]["output"]["nodes"][0]["output"]["nodes"][0]["output"]["content"]=="Actual left file\n"&&nested_checkpoint["nodes"][1]["output"]["nodes"][1]["output"]["content"]=="Actual right file\n","Nested graph joins must retain actual descendant file bytes");require(store.history("nested-reads").get().size()==2&&store.runs("nested-reads").get().size()==1,"Nested execution must publish only one root conversation and final join");
 
 
+ const auto nested=Json::parse(store.history("nested-reads").get().back().json).at("nodes");
+ const auto& origin=nested.at(0).at("origin");
+ require(origin.at("type")=="graph"&&origin.at("graph_id")=="left-graph"&&origin.at("graph_revision")==1&&
+         origin.at("nodes").at("leaf-graph").at("nodes").at("left").at("tool")=="read_file"&&
+         nested.at(0).at("output")==nested_checkpoint.at("nodes").at(0).at("output")&&
+         !nested.at(0).at("output").at("nodes").at(0).contains("origin"),
+         "Nested result origins should follow graph bindings without rewriting child dependency inputs");
  // Seed a synthetic already-committed prefix, then execute only the real pending read.
  const Json resumed_child={{"nodes",Json::array({{{"id","settled"},{"type","tool"},{"tool","read_file"},{"arguments",{{"path","must-not-replay-settled.txt"}}}},{{"id","remaining"},{"type","tool"},{"tool","read_file"},{"depends_on",Json::array({"settled"})},{"arguments",{{"path","right.txt"}}}}})}};
  const GraphPlan resumed_plan(Json{{"nodes",Json::array({invocation("existing",resumed_child)})}}.dump());store.create_session("resumed-invocation","Synthetic settled prefix and actual pending native read").get();store.start_graph_run("resumed-root","resumed-invocation","resumed",1,resumed_plan,R"({"content":"Continue existing admitted invocation"})").get();store.transition("resumed-root",RunState::queued,RunState::running).get();store.start_graph_invocation("resumed-child","resumed-root","existing",store.graph_run("resumed-root").get().checkpoint_revision).get();store.transition("resumed-child",RunState::queued,RunState::running).get();

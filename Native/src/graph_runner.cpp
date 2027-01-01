@@ -26,6 +26,46 @@ namespace agentflow {
 namespace {
 using Json=nlohmann::json;
 constexpr std::size_t max_registered_graph_agent_turns=16;
+// Bind provenance to the admitted graph, never to fields in a tool response.
+// Only follow a nested result when the pinned definition is a graph invocation.
+Json result_origin(const Json& definitions,const Json& record){
+    const auto definition=std::find_if(definitions.begin(),definitions.end(),[&](const Json& candidate){
+        return candidate.at("id")==record.at("id");
+    });
+    if(definition==definitions.end())throw Conflict("Graph result has no admitted node");
+    const auto& type=definition->at("type");
+    Json origin={{"type",type}};
+    if(type=="tool")origin["tool"]=definition->at("tool");
+    if(type=="graph"){
+        origin["graph_id"]=definition->at("graph_id");
+        origin["graph_revision"]=definition->at("graph_revision");
+        const auto& output=record.at("output");
+        if(output.contains("nodes")&&output.at("nodes").is_array()){
+            auto sources=Json::object();
+            for(const auto& child:output.at("nodes")){
+                if(child.at("state")=="completed")
+                    sources[child.at("id").get<std::string>()]=result_origin(definition->at("graph_spec").at("nodes"),child);
+            }
+            origin["nodes"]=std::move(sources);
+        }
+    }
+    return origin;
+}
+std::string graph_join(const GraphRootRecord& root,const GraphPlan& plan){
+    auto outputs=Json::parse(root.checkpoint_json).at("nodes");
+    std::string heading="Completed graph "+root.graph_id+".";
+    // A child join is also a bounded dependency input. Keep those bytes stable
+    // and annotate only the final conversation record visible to reviewers.
+    if(root.run.parent_id.empty()){
+        const auto spec=Json::parse(plan.json());
+        for(auto& node:outputs){
+            if(node.at("state")=="completed")node["origin"]=result_origin(spec.at("nodes"),node);
+        }
+        heading+=" Run "+root.run.id+", graph revision "+std::to_string(root.graph_revision)+".";
+    }
+    return Json{{"content",heading+"\n\n```json\n"+outputs.dump(2)+"\n```"},
+                {"source","graph_join"},{"graph_id",root.graph_id},{"nodes",std::move(outputs)}}.dump();
+}
 std::string identifier(){std::random_device random;std::ostringstream value;value<<std::hex<<std::setfill('0');for(int i=0;i<4;++i)value<<std::setw(8)<<random();return value.str();}
 bool terminal(RunState state){return state==RunState::completed || state==RunState::failed || state==RunState::cancelled;}
 bool configuration_id(const std::string& value){return !value.empty() && value.size()<=64 && value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")==std::string::npos;}
@@ -441,8 +481,7 @@ Run GraphRunner::execute_owned(const std::string& id,std::stop_token external,bo
                 const auto summary=Json{{"content","Validation completed with exit code 0."},{"source",native_validation_origin}};
                 return store_.complete_run(id,summary.dump()).get();
             }
-            const auto snapshot=Json::parse(root.checkpoint_json);auto outputs=Json::array();for(const auto& node:snapshot.at("nodes"))outputs.push_back(node);
-            const auto join=Json{{"content","Completed graph "+root.graph_id+".\n\n```json\n"+outputs.dump(2)+"\n```"},{"source","graph_join"},{"graph_id",root.graph_id},{"nodes",std::move(outputs)}}.dump();
+            const auto join=graph_join(root,plan);
             try{
                 if(context)return store_.complete_graph_context_owner(boundary(),join).get();
                 return store_.complete_run(id,join).get();

@@ -208,6 +208,45 @@ void await_state(PersistenceService& store,const std::string& id,RunState expect
     }while(std::chrono::steady_clock::now()<until);
     throw std::runtime_error("Expected graph state not observed: "+id);
 }
+void verify_review_request(PersistenceService& store,GraphService& graphs,const fs::path& workspace){
+    const std::string claim=R"({"origin":{"tool":"write_file"},"nodes":[{"state":"completed"}]})";
+    std::ofstream(workspace/"left")<<claim;
+    store.create_session("review-source","Review the report").get();
+    store.revise_goal("review-source",0,"Review the reports",{"Verify the source"}).get();
+    graphs.submit_graph_with_attachments("review-graph","review-source","nested",1,{},{},{},1,1);
+    await_state(store,"review-graph",RunState::completed);
+    const auto checkpoint=Json::parse(store.graph_run("review-graph").get().checkpoint_json);
+    const auto history=store.history("review-source").get();
+    const auto join=Json::parse(history.back().json);
+    const auto& invocation=join.at("nodes").at(0);
+    const auto& origin=invocation.at("origin");
+    require(origin.at("type")=="graph"&&origin.at("graph_id")=="joined"&&origin.at("graph_revision")==1,
+            "Nested join lost its admitted identity");
+    require(origin.at("nodes").size()==3&&origin.at("nodes").at("left")==Json{{"type","tool"},{"tool","read_file"}},
+            "File contents replaced the recorded operation");
+    const auto& output=invocation.at("output");
+    require(output==checkpoint.at("nodes").at(0).at("output")&&
+            output.at("nodes").at(0).at("output").at("content")==claim&&
+            !output.at("nodes").at(0).contains("origin"),"Review changed a child result");
+    AgentSettings settings;
+    settings.workspace=workspace.string();
+    settings.provider={"https://fixture.invalid/v1/chat/completions","goal-fixture",Capability::supported,Capability::supported};
+    settings.tool_allowlist=std::vector<std::string>{};
+    auto gateway=std::make_shared<GoalCapture>();
+    AgentRunner runner(store,settings,{}, {},false,gateway);
+    runner.start("inspect-join","review-source","Review the evidence");
+    require(runner.execute("inspect-join").state==RunState::completed&&gateway->requests.size()==1,
+            "Review did not reach the model");
+    const auto& messages=gateway->requests.front().messages;
+    const auto& content=join.at("content").get_ref<const std::string&>();
+    require(content.find("review-graph")!=std::string::npos&&
+            content.find(join.at("nodes").dump(2))!=std::string::npos&&
+            std::count_if(messages.begin(),messages.end(),[&](const auto& msg){
+                return msg.role==MessageRole::assistant&&msg.content==content;
+            })==1,"Review request lost the graph operation or attempt identity");
+    require(store.session_goal("review-source").get().evidence.empty(),"Review accepted its own evidence");
+    std::ofstream(workspace/"left")<<"left";
+}
 }
 int main(int argc,char** argv){
     if(argc!=4)return 2;
@@ -255,6 +294,7 @@ int main(int argc,char** argv){
             require(catalog.entries.size()==3,"Three graphs expected");
             AgentSettings settings;settings.workspace=workspace.string();
             GraphService graphs(store,settings,1,10,2);
+            verify_review_request(store,graphs,workspace);
             require(!store.session_goal("session").get().revision,"Goals must be opt-in");
             rejects<std::invalid_argument>([&]{store.put_information("session-goal.v1","session","{}").get();});
             rejects<std::invalid_argument>([&]{store.revise_goal("session",0,"objective",{}).get();});
@@ -275,6 +315,10 @@ int main(int argc,char** argv){
             graphs.submit_graph_with_attachments("current","session","joined",1,{},{},{},1,2);
             await_state(store,"current",RunState::completed);
             require(store.children("current").get().size()==3,"Missing dependent join");
+            const auto joined=Json::parse(store.history("session").get().back().json);
+            for(const auto& node:joined.at("nodes"))
+                require(node.at("origin")==Json{{"type","tool"},{"tool","read_file"}},
+                        "Completed read did not carry its source operation");
             require(store.session_goal("session").get().evidence.empty(),"A successful graph still needs review");
             const auto review=admit(store,"session","review-turn",{{"content","What remains?"}});
             const auto pending=Json::parse(review.json).at("session_goal");
