@@ -10,13 +10,13 @@ namespace agentflow {
 // suppress a dispatched tool. A new execution or effect invalidates the trail.
 class DiscoveryHistory {
     std::deque<std::string> recent_;
-    // Track requested ranges only. A request does not prove the file was
-    // read successfully or that the result contained the entire page.
-    struct Page {std::string source;unsigned start,end;};
+    // A projected page may contain fewer lines than the requested range.
+    struct Page {std::string source,id;unsigned start,end;};
     std::deque<Page> pages_;
     unsigned overlaps_=0;
     bool pivot_=false;
-    void observe_page(const std::string& arguments,std::size_t earlier,bool& overlap){
+    void observe_page(const ModelToolCall& call,std::size_t earlier,bool& overlap){
+        const auto& arguments=call.arguments_json;
         if(arguments.size()>2048)return;
         auto args=nlohmann::json::parse(arguments,nullptr,false);
         if(!args.is_object()||!args.contains("path")||!args["path"].is_string())return;
@@ -25,7 +25,7 @@ class DiscoveryHistory {
         const auto start=args.value("offset",1u),size=args.value("limit",200u);
         if(size>2000)return;
         args.erase("offset");args.erase("limit");
-        Page next{args.dump(),start,start+size};
+        Page next{args.dump(),call.id,start,start+size};
         for(std::size_t i=0;i<earlier;++i){
             const auto& old=pages_[i];
             if(old.source!=next.source)continue;
@@ -36,6 +36,19 @@ class DiscoveryHistory {
     }
     unsigned repeated_=0, pause_=0;
 public:
+    void delivered_page(const std::string& id,const std::string& content){
+        if(id.empty())return;
+        const auto page=std::find_if(pages_.rbegin(),pages_.rend(),[&](const auto& p){return p.id==id;});
+        if(page==pages_.rend())return;
+        const auto value=nlohmann::json::parse(content,nullptr,false);
+        if(!value.is_object()||!value.contains("model_read_page")||value["model_read_page"]!=true||
+           !value.contains("path")||value["path"]!=nlohmann::json::parse(page->source).at("path")||
+           !value.contains("offset")||value["offset"]!=page->start||
+           !value.contains("next_offset")||!value["next_offset"].is_number_unsigned())return;
+        const auto next=value["next_offset"].get<std::uint64_t>();
+        if(next>page->start&&next<page->end&&value.contains("lines_read")&&value["lines_read"]==next-page->start)
+            page->end=static_cast<unsigned>(next);
+    }
     static bool broad(const std::string& name){
         return name=="read_repository_instructions"||name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";
     }
@@ -49,7 +62,7 @@ public:
         const auto earlier=pages_.size();
         const auto before=recent_;
         for(const auto& call:response.tool_calls){
-            if(call.name=="read_file"){observe_page(call.arguments_json,earlier,overlap);continue;}
+            if(call.name=="read_file"){observe_page(call,earlier,overlap);continue;}
             if(!broad(call.name)){*this=DiscoveryHistory{};return;}
             if(call.arguments_json.size()>2048)continue;
             auto key=call.name+" "+call.arguments_json;

@@ -367,6 +367,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
+        for(auto it=offered.messages.rbegin();it!=offered.messages.rend()&&it->role==MessageRole::tool;++it)
+            discovery_.delivered_page(it->tool_call_id,it->content);
         discovery_.observe(response);
         inspection_rounds_=inspection_only_round(response)?inspection_rounds_+1:0;
     }

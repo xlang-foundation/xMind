@@ -234,7 +234,11 @@ std::optional<std::string> scoped_directory_listing_key(const std::string& argum
         return {};
 
     const auto result=Json::parse(result_json,nullptr,false);
-    if(!result.is_object()||result.size()!=5||!result.contains("entries")||!result["entries"].is_array()||
+    // Current list_files receipts echo the selector. Older journal entries
+    // omit it. Never merge a mismatched path or an unknown receipt shape.
+    if(!result.is_object()||result.size()!=(result.contains("path")?6:5)||
+       (result.contains("path")&&result["path"]!=arguments["path"])||
+       !result.contains("entries")||!result["entries"].is_array()||
        !result.contains("truncated")||result["truncated"]!=false||!result.contains("workspace_revision"))
         return {};
     for(const auto* field:{"workspace_id","folder_id"})

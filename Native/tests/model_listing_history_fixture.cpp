@@ -609,6 +609,15 @@ void contract(){
         page(301);blank.tool_calls.front().name="run_process";pages.observe(blank);
         blank.tool_calls.front().name="read_file";page(301);page(301);
         require(!pages.pivot(),"Do not count reads across execution");
+        pages=DiscoveryHistory{};
+        for(unsigned start:{1u,11u,21u}){
+            auto& call=blank.tool_calls.front();
+            call.id="page-"+std::to_string(start);
+            page(start);
+            pages.delivered_page(call.id,Json{{"model_read_page",true},{"path","src/file"},
+                {"offset",start},{"lines_read",10},{"next_offset",start+10}}.dump());
+        }
+        require(!pages.pivot(),"Following delivered offsets must retain read_file even for short pages");
         ModelCompletion truncated;
         truncated.finish_reason="length";
         require(retry_truncated_turn(truncated,false)&&!retry_truncated_turn(truncated,true),

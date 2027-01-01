@@ -6,6 +6,8 @@ import {mkdtemp,mkdir,writeFile,readFile,readdir,stat} from 'node:fs/promises';
 import {join} from 'node:path';import {tmpdir} from 'node:os';import {createHash,randomBytes} from 'node:crypto';
 import {createServer} from 'node:http';import {setTimeout as delay} from 'node:timers/promises';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{BackendClient}=require('../../extensions/vscode/client.js');
+const historyPrompt=prompt=>'[history.user.1]\n'+prompt;
+const revisionDescription=(await readFile(new URL('../../prompts/tools/revise_plan.md',import.meta.url),'utf8')).replace(/\r\n/g,'\n').trim();
 const [executable,modules,stdlib]=process.argv.slice(2),root=await mkdtemp(join(tmpdir(),'xmind-coding-server-')),workspace=join(root,'workspace');
 const auth=randomBytes(32).toString('hex'),key='synthetic-coding-server-not-live',marker='server-code-'+randomBytes(16).toString('hex')+'\n';
 async function runConsoleInput(args,input){
@@ -765,7 +767,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   if(compactUserPrompts.at(-1)===followupLimitPrompt){
    const phase=followupLimit.wire.push(createHash('sha256').update(wire).digest('hex'));
    assert(phase<=4,'Only one model retry may follow the exact input-limit rejection');
-   assert.deepEqual(compactUserPrompts,[followupLimitSeed,followupLimitPrompt]);
+   assert.deepEqual(compactUserPrompts,[historyPrompt(followupLimitSeed),followupLimitPrompt]);
    assert(body.messages.some(({role,content})=>role==='assistant'&&content===followupLimitSeedFinal));
    const results=body.messages.filter(message=>message.role==='tool');
    const expectedCalls=phase===1?[]:followupLimitReads.map(([id,args])=>[id,'read_file',args]);
@@ -855,7 +857,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    const {accepted,repeat,background,typed,untyped,firstInput,secondInput,requestDigit}=paletteCase;
    const phase=paletteCase.wire.push(createHash('sha256').update(wire).digest('hex'));
    assert(phase<=(accepted?4:typed?2:1),'A typed first-call rejection permits at most one compact retry');
-   assert.deepEqual(compactUserPrompts,accepted?[paletteRecoverySeed,paletteRecoveryPrompt]:[compactUserPrompts.at(-1)]);
+   assert.deepEqual(compactUserPrompts,accepted?[historyPrompt(paletteRecoverySeed),paletteRecoveryPrompt]:[compactUserPrompts.at(-1)]);
    if(accepted)assert(body.messages.some(({role,content})=>role==='assistant'&&content===paletteRecoverySeedFinal));
    const results=body.messages.filter(({role})=>role==='tool');
    const deliveredCalls=paletteRecoveryCalls.slice(0,Math.max(0,phase-2));
@@ -1007,7 +1009,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
     expectedCalls.map(({id,name,args})=>[id,name,JSON.stringify(args)]));
    if(!barrier){
     assert.equal(compactUserPrompts.length,2);
-    assert.equal(compactUserPrompts[0],pagingStarterPrompt);
+    assert.equal(compactUserPrompts[0],historyPrompt(pagingStarterPrompt));
     assert.deepEqual(resultByCall.get(pagingStarterCall.id),pagingStarterCase.result);
    }
    const {path,lines}=pagingProgressSource;
@@ -1163,7 +1165,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    assert(received<=(switchFollowup?1:3));
    const phase=switchFollowup?4:received;
    if(switchFollowup){
-    assert.deepEqual(compactUserPrompts,[supersededSwitchMixedPrompt,supersededSwitchFollowup]);
+    assert.deepEqual(compactUserPrompts,[historyPrompt(supersededSwitchMixedPrompt),supersededSwitchFollowup]);
     assert(body.messages.some(({role,content})=>role==='assistant'&&content===powerShellFinal));
    }
    const calls=body.messages.flatMap(message=>message.tool_calls??[]);
@@ -1232,7 +1234,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    const args=terminalCase.bounded?terminalLongArgs:terminalArgs;
    if(terminalFollowup){
     assert.equal(terminalCase.followupWire.push(createHash('sha256').update(wire).digest('hex')),1);
-    assert.deepEqual(compactUserPrompts,[terminalLongPrompt,terminalLongFollowup]);
+    assert.deepEqual(compactUserPrompts,[historyPrompt(terminalLongPrompt),terminalLongFollowup]);
     assert(body.messages.some(({role,content})=>role==='assistant'&&content===terminalFinal));
     assert.deepEqual(results.map(message=>message.tool_call_id),[terminalCallId]);
     const calls=body.messages.flatMap(message=>message.tool_calls??[]);
@@ -1514,7 +1516,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   const phase=compactWireDigests.push(createHash('sha256').update(wire).digest('hex'));
   if(phase===1)console.log('Scoped coding wire sizes: '+wire.length+' request bytes, '+Buffer.byteLength(JSON.stringify(body.tools))+' tool catalogue bytes.');
   assert(phase<=5,'Compact coding must dispatch exactly one call per expected model window');
-  assert.deepEqual(compactUserPrompts,phase<=3?[compactEditPrompt]:[compactEditPrompt,compactCheckPrompt]);
+  assert.deepEqual(compactUserPrompts,phase<=3?[compactEditPrompt]:[historyPrompt(compactEditPrompt),compactCheckPrompt]);
   assert.match(body.messages[0].content,/Trusted native coding workflow: For validation and test-and-repair requests, run the requested existing checks first\./);
   assert.match(body.messages[0].content,/For implementation, read the target and a representative test, then edit and run checks\./);
   assert.match(body.messages[0].content,/Keep output focused, respect approval denials, and repeat diagnostics only after inputs change\. Report observed results and remaining failures\./);
@@ -1856,7 +1858,9 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    .flatMap(message=>message.content.match(/\{[^{}\n]*"policy"\s*:\s*"native\.recovered-literal-edits\.v1"[^{}\n]*\}/g)??[]);
   const respondWithTool=(id,name,args)=>send(response,id,body.model,{role:'assistant',tool_calls:[call(0,id,name,args)]},'tool_calls');
   if(readRecovery.priorPrompt){
-   assert.deepEqual(userMessages,[readRecovery.priorPrompt,readRecovery.prompt]);
+   // The required read uses the canonical window. Normal requests number history.
+   const prior=phase===3?readRecovery.priorPrompt:historyPrompt(readRecovery.priorPrompt);
+   assert.deepEqual(userMessages,[prior,readRecovery.prompt],`Unexpected recovery history at phase ${phase}`);
    const unrelated=modelCalls.find(tool=>tool.id===readRecovery.priorOther);
    assert.equal(unrelated.function.name,'edit_file');
    assert.deepEqual(JSON.parse(unrelated.function.arguments),readRecovery.unrelatedEdit);
@@ -1964,6 +1968,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   }
   if(phase===2){
    const earlier=JSON.parse(directoryListingResults.get('directory-list-earlier'));
+   assert.equal(earlier.path,directoryListingRoot);
    assert.equal(earlier.truncated,false);
    assert.deepEqual(earlier.entries.map(entry=>entry.name).sort(),['nested','readme.txt']);
   }
@@ -2067,7 +2072,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
   if(followup||phase<=3)assert.equal(revision,undefined,'Revision cannot be offered before the current run owns a plan');
   const results=body.messages.filter(message=>message.role==='tool');
   if(followup){
-   assert.deepEqual(userMessages,[planCataloguePrompt,planCatalogueFollowup]);
+   assert.deepEqual(userMessages,[historyPrompt(planCataloguePrompt),planCatalogueFollowup]);
    const previousCalls=body.messages.flatMap(message=>message.tool_calls??[]);
    const historicalRevision=previousCalls.find(tool=>tool.id===planCatalogueReviseId);
    assert.deepEqual(historicalRevision?.function,{name:'revise_plan',arguments:JSON.stringify(planCatalogueReviseArgs)});
@@ -2103,7 +2108,7 @@ const provider=createServer((request,response)=>{const chunks=[];request.on('dat
    type:'function',
    function:{
     name:'revise_plan',
-    description:'Revise the same native plan using its observed revision and state sequence. Only never-claimed pending or blocked tasks can change; completed, failed, published and effect-linked work remains immutable. MCP, A2A and process tool tasks keep their frozen bindings and require the usual controller approval. This must be the sole tool call in the assistant turn.',
+    description:revisionDescription,
     parameters:{
      ...initialParameters,
      properties:{expected_revision:versionField,expected_state_sequence:versionField,add:taskDefinitions,replace:taskDefinitions,skip:{type:'array',maxItems:32,items:taskId}},
@@ -2229,7 +2234,8 @@ try{
   }]:[],'Only recognized provider diagnostics should be recorded');
   if(classified)assert(uncertain[0].seq<diagnostics[0].seq&&diagnostics[0].seq<terminal[0].seq);
   const responses=events.filter(event=>event.kind==='model.http_response');
-  assert.deepEqual(responses.map(event=>[event.data.status,event.data.request_id]),requestId?[[status,requestId]]:[]);
+  assert.deepEqual(responses.map(event=>[event.data.status,event.data.request_id]),[[status,requestId]]);
+  assert.equal(Object.hasOwn(responses[0].data,'request_id'),requestId!==undefined);
   assert(!events.some(event=>event.kind.startsWith('tool.')||['model.text','model.tool_delta','model.usage','model.done'].includes(event.kind)));
   assert(!JSON.stringify(events).includes(privateMarker));
   assert.deepEqual(await client.operations(run.id,session.id),[]);
@@ -2912,7 +2918,7 @@ try{
    }
    assert.equal(remaining?.length,1);
    const route='/v1/operations/'+proposal.id,decision=mode==='allow'?'allow':'deny';
-   let decisionPosts=0,readbacks=0,upstreamDecision;
+   let preflights=0,decisionPosts=0,readbacks=0,upstreamDecision;
    const proxy=createServer(async(req,res)=>{
     try{
      const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -2928,8 +2934,11 @@ try{
      let body=await upstream.text();
      if(isDecision){upstreamDecision=upstream.status;res.destroy();return;}
      if(req.method==='GET'&&req.url===route){
-      ++readbacks;
-      if(mode==='wrong-binding')body=JSON.stringify({...JSON.parse(body),arguments_json:'{}'});
+      if(!decisionPosts)++preflights;
+      else {
+       ++readbacks;
+       if(mode==='wrong-binding')body=JSON.stringify({...JSON.parse(body),arguments_json:'{}'});
+      }
      }
      res.writeHead(upstream.status,{'Content-Type':'application/json'});res.end(body);
     }catch(error){failure=error;res.destroy();}
@@ -2941,6 +2950,7 @@ try{
     const consoleResult=await runConsoleInput(args,input);
     if(failure)throw failure;
     const rows=consoleResult.stdout.trim().split(/\r?\n/).filter(Boolean).map(row=>JSON.parse(row));
+    assert.equal(preflights,1,'CLI must recheck the reviewed proposal before a decision');
     assert.equal(decisionPosts,1);
     assert.equal(upstreamDecision,mode==='pending'?undefined:200);
     assert.equal(readbacks,1,'Lost CLI decision reply must trigger exactly one read-only operation lookup: '+consoleResult.stderr);
