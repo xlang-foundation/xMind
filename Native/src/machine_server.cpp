@@ -159,7 +159,7 @@ std::optional<ServerObservation> observe_until(Clock::time_point deadline){
         const auto call=[&](const char* name){
             X::Value value;
             if(!host[name].Call(std::vector<X::Value>{},value))
-                throw std::runtime_error("No compatible xMind service at the machine IPC endpoint");
+                throw std::runtime_error("The machine IPC endpoint did not answer the xMind discovery request");
             return value;
         };
         const auto version=call("ApiVersion");
@@ -179,6 +179,13 @@ std::optional<ServerObservation> observe_until(Clock::time_point deadline){
         // A peer that exited during the read no longer owns its generation.
         // A live, incompatible or silent peer must never trigger a fallback.
         if(changed())return {};
+        // A transport can report disconnect just before the OS marks the
+        // process dead. Recheck identity once, without repeating the call.
+        // This also accounts for early wakeups of millisecond transport waits.
+        if(Clock::now()<limit){
+            std::this_thread::sleep_until(std::min(limit,Clock::now()+50ms));
+            if(changed())return {};
+        }
         if(Clock::now()>=limit)
             throw std::runtime_error("xMind discovery timed out waiting for the existing owner");
         throw;

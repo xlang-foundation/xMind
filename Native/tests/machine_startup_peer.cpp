@@ -1,7 +1,6 @@
 #include "agentflow/machine_server.hpp"
 #include "xlang3/xlang3.h"
 #include <chrono>
-#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -60,7 +59,10 @@ int main(int argc,char** argv){
         std::cout<<"Listening "<<scenario<<std::endl;
         if(scenario=="crash"){
             std::this_thread::sleep_for(2000ms);
-            std::_Exit(73);
+            // Simulate sudden death without running CRT or DLL teardown on
+            // live runtime threads. Only the fixture process is affected.
+            if(!TerminateProcess(GetCurrentProcess(),73))return 1;
+            return 73;
         }
         std::this_thread::sleep_for(scenario=="silent"?11s:scenario=="slow"?5s:3s);
         return 0;
