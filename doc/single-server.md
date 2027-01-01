@@ -90,7 +90,8 @@ If there are no saved user turns, use the newest accessible conversation.
 If none exists, report that condition without creating one. The order of
 the session catalogue stays unchanged. Use `--resume ID` to select a
 specific conversation, including with an older server that cannot resolve
-the latest turn.
+the latest turn. The [Windows continuation check](evidence/single-server-continue-windows-20270101.md)
+compares the two selection modes.
 
 These are target commands. Preserve the current interactive console and supported
 automation protocols during the transition. The REPL must expose session
