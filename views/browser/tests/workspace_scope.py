@@ -1,6 +1,9 @@
 """Run with xlang3 and a staged xMind package. No browser or listener starts."""
 import sys
 
+# The package manifest covers the entire runtime directory, including any
+# newly created files. Import the deployed modules without writing caches.
+sys.dont_write_bytecode = True
 package = sys.argv[1].replace('\\', '/')
 sys.path.insert(0, package + '/stdlib')
 sys.path.insert(0, package + '/modules')
