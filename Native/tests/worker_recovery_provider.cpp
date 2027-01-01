@@ -3,11 +3,21 @@
 #include "httplib.h"
 #include "nlohmann/json.hpp"
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <iostream>
+#include <string_view>
 #include <thread>
 
-int main(){
+int main(int argc,char** argv){
+    // Reopening a test store must use its original, pinned loopback endpoint.
+    int port=0;
+    if(argc>2)return 2;
+    if(argc==2){
+        const std::string_view value=argv[1];
+        const auto [next,error]=std::from_chars(value.data(),value.data()+value.size(),port);
+        if(error!=std::errc{}||next!=value.data()+value.size()||port<1||port>65535)return 2;
+    }
     using namespace std::chrono_literals;
     using Json=nlohmann::json;
     httplib::Server server;
@@ -44,7 +54,9 @@ int main(){
             {"choices",Json::array({choice})},{"usage",{{"prompt_tokens",7},{"completion_tokens",3},{"total_tokens",10}}}};
         response.set_content("data: "+packet.dump()+"\n\ndata: [DONE]\n\n","text/event-stream");
     });
-    const auto port=server.bind_to_any_port("127.0.0.1");
+    if(port){
+        if(!server.bind_to_port("127.0.0.1",port))return 2;
+    }else port=server.bind_to_any_port("127.0.0.1");
     if(port<=0)return 2;
     std::cout<<"listening "<<port<<std::endl;
     std::jthread timer([&](std::stop_token stop){
