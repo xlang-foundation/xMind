@@ -38,8 +38,9 @@ backend policy decision stops work.
 
 | Invocation | Required behavior |
 | --- | --- |
-| `xmind serve` | Own the server or verify the existing owner and exit successfully. |
-| `xmind` or `xmind chat` | Attach an interactive terminal to the selected workspace. |
+| `xmind` or `xmind serve` | Start the server or verify the existing owner and exit silently. Double-clicking the executable has the same behavior. |
+| `xmind cli` or `xmind chat` | Attach an interactive terminal to the selected workspace. |
+| `xmind tray` | Show one companion icon on an interactive desktop when the server cannot own it there. Exit if the icon already exists. |
 | `xmind -p "…"` | Submit one prompt, report the outcome and exit. Support redirected input and machine-readable output for automation. |
 | `xmind --workspace DIR` | Select a workspace explicitly. The same option applies to chat and one-shot commands. |
 | `xmind workspaces` | List accessible workspaces through the server. |
@@ -52,6 +53,13 @@ automation protocols during the transition. The REPL must expose session
 selection, activity, goals, tasks, model selection, approvals, cancellation and
 detach. Test executables and runtime dependencies such as xlang3 libraries are
 outside the one-product-executable rule.
+
+The interactive server owns its tray icon. A service can use the same
+executable as a companion in the user's desktop session. The menu shows
+server status and **Open Web UI**. The Web UI lists all authorized
+workspaces and updates when other clients create workspaces or sessions.
+Keep workspace selection in the Web UI. Exiting a companion leaves the
+server running. Stopping a portable server requires explicit confirmation.
 
 ## Discovery and singleton ownership
 
@@ -128,6 +136,36 @@ tools with the user's granted rights. Never lend service-account privileges to
 commands. Browser and desktop actions require the correct interactive user
 session. If unavailable, pause the action and explain how to reconnect.
 Clients and workers never open the server's SQLite database directly.
+
+## Storage and upgrades
+
+Keep durable data outside the executable directory. Resolve the OS application
+data folder for the authorized user at first startup. Use the platform API
+or convention so redirected folders and sandbox containers work correctly.
+
+| Platform | Default for a new installation |
+| --- | --- |
+| Windows | [LocalAppData](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid) under `XLangFoundation\xMind` |
+| macOS | [Application Support](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html) in the user domain under `XLangFoundation/xMind` |
+| Linux | [XDG data home](https://specifications.freedesktop.org/basedir/latest/) under `xlang-foundation/xmind`, normally `~/.local/share/xlang-foundation/xmind` |
+
+The server resolves a single effective location for the owner's workspaces,
+sessions, goals, settings and encrypted secrets. Keep project files at their
+registered paths. Store replaceable runtime copies, logs and caches separately.
+An upgrade replaces binaries and retains the chosen data location. A service
+must use its configured owner and preserve that owner's access boundaries.
+
+Allow an owner to select another local folder. Keep a small location record
+in the OS configuration directory so future launches can discover the choice.
+An explicit server startup override takes precedence over the saved location
+for that launch. Clients discover the running owner and cannot change its
+storage by specifying another path. The machine lock stays independent of
+any data directory.
+
+Preserve the existing store on upgrade. Moving it requires an explicit
+operation with the server quiescent, verified data and permissions, and a
+recoverable cutover. Report an unavailable configured folder clearly. Never
+silently start an empty store when the selected drive is missing.
 
 ## One goal, parallel tasks
 
