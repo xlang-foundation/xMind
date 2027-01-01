@@ -8,6 +8,11 @@ import {tmpdir} from 'node:os';
 import {join,resolve,dirname,basename,relative} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+const toolGuidance=await Promise.all(['interpreter','xlang_execution','xlang_tests','xlang_packages'].map(async name=>{
+  const text=(await readFile(new URL('../../prompts/tools/'+name+'.md',import.meta.url),'utf8')).trim();
+  assert.ok(text.length>0,'Empty process guidance '+name);
+  return text;
+}));
 
 const [serverExe,modules,stdlib]=process.argv.slice(2);assert.ok(serverExe&&modules&&stdlib);
 const xlang3=resolve(dirname(modules),'xlang3.exe');await stat(xlang3);
@@ -32,12 +37,12 @@ const provider=createServer((request,response)=>{let raw='';request.on('data',ch
   const tools=body.tools.map(tool=>tool.function.name);assert.ok(tools.includes('run_process'));
   const processTool=body.tools.find(tool=>tool.function.name==='run_process').function;
   assert.ok(processTool.description.includes('Use the xlang3 profile'));
-  assert.ok(processTool.description.includes('never invoke python or python.exe'));
+  for(const text of toolGuidance)assert.ok(processTool.description.includes(text),'Missing registered process guidance');
   assert.ok(processTool.description.includes('--target')&&processTool.description.includes('.xlang3-site'),
     'Model guidance must explain workspace-local dependency installation');
   assert.ok(processTool.description.includes('PIP_FIND_LINKS')&&processTool.description.includes('--only-binary=:all:'),
     'Model guidance must use the paired native wheels instead of CPython extensions');
-  assert.ok(processTool.description.includes("['-m','pytest','-q']"));
+  assert.ok(processTool.description.includes("['-m','unittest','discover'"));
   assert.ok(processTool.parameters.properties.profile.enum.includes('xlang3'));
   const result=body.messages.findLast(message=>message.role==='tool');
   let delta,finish;

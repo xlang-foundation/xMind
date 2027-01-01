@@ -32,7 +32,7 @@ const peer=createServer((request,response)=>{
         const step=(recoverySteps.get(prompt)??0)+1;recoverySteps.set(prompt,step);
         const call=(name,args)=>({index:0,id:`stale-recover-${step}`,type:'function',function:{name,arguments:JSON.stringify(args)}});
         if(step===1){assert.equal(tool,undefined);delta={tool_calls:[call('edit_file',{path:'stale-recovery.txt',old_text:'stale text from earlier context',new_text:'recovered edit'})]};finish='tool_calls';}
-        else if(step===2){const outcome=JSON.parse(tool.content);assert.equal(outcome.error.code,'content_conflict');assert.match(outcome.error.message,/No file effect was applied/);assert.match(outcome.error.message,/read_file/);assert.equal(await readFile(join(workspace,'stale-recovery.txt'),'utf8'),'original\n');delta={tool_calls:[call('read_file',{path:'stale-recovery.txt'})]};finish='tool_calls';}
+        else if(step===2){const outcome=JSON.parse(tool.content);assert.equal(outcome.error.code,'edit_literal_mismatch');assert.match(outcome.error.message,/No edit was proposed or applied/);assert.match(outcome.error.message,/copied verbatim from the current file/);assert.equal(await readFile(join(workspace,'stale-recovery.txt'),'utf8'),'original\n');delta={tool_calls:[call('read_file',{path:'stale-recovery.txt'})]};finish='tool_calls';}
         else if(step===3){const current=JSON.parse(tool.content);assert.equal(current.content,'original\n','Recovery must use the exact bytes returned by the fresh read');delta={tool_calls:[call('edit_file',{path:current.path,old_text:current.content,new_text:'recovered edit'})]};finish='tool_calls';}
         else {const outcome=JSON.parse(tool.content);assert.ok(outcome.operation_id&&outcome.content_sha256,'The fresh retry must reach normal exact approval');continuations.set(prompt,outcome);delta={content:'Synthetic continuation after reread, fresh proposal, approval and actual edit'};finish='stop';}
       }else if(prompt==='large-reformulation'){
@@ -164,7 +164,7 @@ try {
   assert.equal(recoverySteps.get('stale-recover'),3,'The agent must report the conflict, reread actual bytes and submit one fresh edit');
   assert.equal(recoveryProposal.tool,'replace_file');assert.equal(JSON.parse(recoveryProposal.arguments_json).before_content,'original\n');
   assert.equal(await readFile(join(workspace,'stale-recovery.txt'),'utf8'),'original\n','No write may occur before the fresh proposal is approved');
-  const recoveryEvents=await api(`/v1/runs/${recoveryRun.id}/events`);assert.equal(recoveryEvents.filter(event=>event.kind==='tool.failed'&&event.data.data.error?.code==='content_conflict').length,1);assert.ok(recoveryEvents.some(event=>event.kind==='tool.completed'&&event.data.name==='read_file'));
+  const recoveryEvents=await api(`/v1/runs/${recoveryRun.id}/events`);assert.equal(recoveryEvents.filter(event=>event.kind==='tool.failed'&&event.data.data.error?.code==='edit_literal_mismatch').length,1);assert.ok(recoveryEvents.some(event=>event.kind==='tool.completed'&&event.data.name==='read_file'));
   cli('decide',recoveryProposal.id,'allow');await until(()=>api(`/v1/runs/${recoveryRun.id}`),value=>value.state==='completed');
   assert.equal(recoverySteps.get('stale-recover'),4);assert.equal((await api(`/v1/operations/${recoveryProposal.id}`)).state,'succeeded');assert.equal(await readFile(join(workspace,'stale-recovery.txt'),'utf8'),'recovered edit');
   await api('/v1/sessions',{id:'large-reformulation',title:'Use a focused patch for a large file'});
@@ -299,5 +299,5 @@ try {
 } finally {
   await stop();
   peer.closeAllConnections();await new Promise(resolve=>peer.close(resolve));
-  assert.equal(dirname(resolve(folder)),resolve(tmpdir()));assert.ok(folder.includes('xmind-agent-edit-'));await rm(folder,{recursive:true,force:true});
+  assert.equal(dirname(resolve(folder)),resolve(tmpdir()));assert.ok(folder.includes('xmind-agent-edit-'));await rm(folder,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

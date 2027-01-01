@@ -96,8 +96,10 @@ try {
   await start();
   await idleConnectionFairness();
   assert.equal((await request('/v1/health')).data.agent_execution, false);
-  assert.equal((await request('/v1/health')).data.graph_catalogue, false);
-  assert.equal((await request('/v1/graphs')).status,404);
+  assert.equal((await request('/v1/health')).data.graph_catalogue, true);
+  const catalogue=await request('/v1/graphs');
+  assert.equal(catalogue.status,200);
+  assert.deepEqual(catalogue.data,{graphs:[]});
   const serverInfo=await request('/v1/info');
   assert.equal(serverInfo.status,200);
   assert.deepEqual(Object.keys(serverInfo.data).sort(),['capabilities','paths','pid','urls','version']);
@@ -265,5 +267,5 @@ try {
   assert.equal(wrong.status, 1);
   console.log('Native HTTP/CLI contracts passed: authentication, shared clients, concurrent messages, restart persistence; unconfigured execution rejects admission without creating a run');
 } finally {
-  await stop();assert.equal(dirname(resolve(folder)),resolve(tmpdir()));assert.ok(basename(folder).startsWith('xmind-http-'));await rm(folder, {recursive: true, force: true});
+  await stop();assert.equal(dirname(resolve(folder)),resolve(tmpdir()));assert.ok(basename(folder).startsWith('xmind-http-'));await rm(folder, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
 }

@@ -1195,7 +1195,14 @@ if(BUILD_TESTING)
     add_executable(agentflow_process_executor_contract tests/process_executor_contract.cpp)
     target_include_directories(agentflow_process_executor_contract PRIVATE third_party)
     target_link_libraries(agentflow_process_executor_contract PRIVATE agentflow_process_effects)
-    find_program(AGENTFLOW_POWERSHELL_EXECUTABLE NAMES pwsh.exe powershell.exe REQUIRED)
+    # A versioned PowerShell installation can disappear between incremental builds.
+    if(AGENTFLOW_POWERSHELL_EXECUTABLE AND NOT EXISTS "${AGENTFLOW_POWERSHELL_EXECUTABLE}")
+      unset(AGENTFLOW_POWERSHELL_EXECUTABLE CACHE)
+    endif()
+    # The process fixture locks the executable's parent directories. Prefer
+    # the OS installation to packaged app paths that deny these handle opens.
+    find_program(AGENTFLOW_POWERSHELL_EXECUTABLE NAMES pwsh.exe powershell.exe
+      NAMES_PER_DIR HINTS "$ENV{SystemRoot}/System32/WindowsPowerShell/v1.0" REQUIRED)
     add_custom_command(TARGET agentflow_process_executor_contract POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
       "${AGENTFLOW_XLANG3_SHARED}" "$<TARGET_FILE_DIR:agentflow_process_executor_contract>")
     add_test(NAME native_process_executor_contract COMMAND "${AGENTFLOW_NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/process_executor_peer.mjs"

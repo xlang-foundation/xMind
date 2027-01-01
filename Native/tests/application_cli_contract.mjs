@@ -134,7 +134,7 @@ try{
   assert.equal(caps.features.usage_diagnostics,undefined);
   invoke(['--workspace',workspace||process.cwd(),'usage','selected','--diagnostics','--diagnostics','--json'],2);
   invoke(['--workspace',workspace||process.cwd(),'usage','../bad','--json'],2);
-  invoke(['review','missing','op','--json'],web.length?1:5);
+  invoke(['review','missing','op','--json'],1);
   invoke(['review','missing','op','--json'],3,randomBytes(32).toString('hex'));
   invoke(['decide','missing','op','--stdin','--json'],2);
   assert.deepEqual(invoke(['sessions','--json']),[]);

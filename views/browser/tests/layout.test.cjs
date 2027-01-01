@@ -34,9 +34,9 @@ test('Settings category tabs navigate without submitting or clearing the model d
   const list=dialog.querySelector('[role="tablist"][aria-orientation="vertical"]');
   assert.ok(list,'Settings has a vertical category list');
   const tabs=[...list.querySelectorAll('[role="tab"]')];
-  assert.deepEqual(tabs.map(tab=>tab.textContent.trim()),['Models','Connections','MCP','About']);
+  assert.deepEqual(tabs.map(tab=>tab.textContent.trim()),['Models','Connections','MCP','Storage','About']);
   const panels=tabs.map(tab=>doc.getElementById(tab.getAttribute('aria-controls')));
-  ['provider-form','connection-settings','mcp-settings','settings-info'].forEach((id,index)=>{
+  ['provider-form','connection-settings','mcp-settings','storage-settings','settings-info'].forEach((id,index)=>{
    const panel=panels[index];
    assert.ok(dialog.contains(panel)&&panel.matches('[role="tabpanel"]')&&panel.contains(doc.getElementById(id)),id);
   });
@@ -51,7 +51,7 @@ test('Settings category tabs navigate without submitting or clearing the model d
   doc.getElementById('provider-key').value='unsaved-example';
   tabs[1].click();selected(1);
   tabs[1].focus();
-  for(const [key,index] of [['ArrowDown',2],['ArrowUp',1],['End',3],['Home',0]]){
+  for(const [key,index] of [['ArrowDown',2],['ArrowUp',1],['End',4],['ArrowUp',3],['Home',0]]){
    doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
    assert.equal(doc.activeElement,tabs[index],key);selected(index);
   }

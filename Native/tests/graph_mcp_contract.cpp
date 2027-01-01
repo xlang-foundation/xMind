@@ -265,10 +265,23 @@ void post_effect(char** argv,const std::string& mode){
             read(fixture.root/"effect.txt")==body,"Actual restart must not replay failed graphs with observed/uncertain MCP effects");
         require(store.operation(operation).get().state==(mode=="lost-reply"?OperationState::uncertain:OperationState::succeeded),"Restart must retain uncertain versus succeeded acknowledgement");
         if(mode=="lost-reply"){
-            submit(store,service,"quarantined-new-root");const auto next=approval(store,"quarantined-new-root");
-            store.decide_operation(next.id,OperationDecision::allow,"fixture-controller").get();
-            require(retired(store,service,"quarantined-new-root").state==RunState::failed && store.operation(next.id).get().state==OperationState::cancelled &&
-                calls(fixture.root)==1 && read(fixture.root/"effect.txt")==body,"Persisted uncertainty must block even a separately approved new root from replaying the configured peer effect");
+            submit(store,service,"quarantined-new-root");
+            require(retired(store,service,"quarantined-new-root").state==RunState::failed,
+                "Persisted uncertainty must block a new root before requesting approval");
+            const auto children=store.children("quarantined-new-root").get();
+            require(children.size()==1,"Blocked MCP effect must not start dependent tasks");
+            const auto blocked=store.operations(children.front().id).get();
+            require(blocked.size()==1&&blocked.front().state==OperationState::cancelled,
+                "Quarantine must retain exactly one cancelled operation");
+            bool quarantined=false;
+            for(const auto& event:store.events(children.front().id).get()){
+                require(event.kind!="operation.awaiting_approval"&&event.kind!="operation.executing",
+                    "Quarantined effect reached approval or execution");
+                if(event.kind=="run.failed"&&Json::parse(event.json).value("reason","")=="graph_workspace_effect_quarantined")
+                    quarantined=true;
+            }
+            require(quarantined&&calls(fixture.root)==1&&read(fixture.root/"effect.txt")==body,
+                "Restart must retain quarantine and the single original effect");
         }
         service.close();store.close();
     }

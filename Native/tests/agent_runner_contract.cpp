@@ -488,7 +488,7 @@ int main(int argc,char** argv) {
         const auto guidance_history=store.history("attached-guidance").get();require(guidance_history.size()==5,"Both guidance results must be committed with their model tool turn");
         const auto guidance_result=Json::parse(Json::parse(guidance_history[2].json).at("content").get<std::string>());
         require(guidance_result.at("folder_id")==attached_id&&guidance_result.at("workspace_id")==primary_id&&guidance_result.at("workspace_revision")==2&&guidance_result.at("sources").size()==2,"Guidance result must bind the admitted attached folder and membership revision");
-        require(Json::parse(Json::parse(guidance_history[3].json).at("content").get<std::string>()).at("error").at("code")=="access_denied","Guidance must reject a folder outside the admitted snapshot");
+        require(Json::parse(Json::parse(guidance_history[3].json).at("content").get<std::string>()).at("error").at("code")=="invalid_workspace_folder","Guidance must reject a folder outside the admitted snapshot");
         require(store.operations("attached-guidance").get().empty(),"Guidance discovery and rejected membership must not propose effects");
         const auto code_root_path=std::filesystem::absolute(std::filesystem::u8path(argv[4])).u8string();
         const std::string code_root(reinterpret_cast<const char*>(code_root_path.data()),code_root_path.size());

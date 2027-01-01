@@ -17,7 +17,7 @@ if (process.argv[2] === '--peer') {
   const record = event => fs.appendFileSync(audit, JSON.stringify({event, at_unix_ms: Date.now(), pid: process.pid}) + '\n');
   const send = value => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...value}) + '\n');
   const input = createInterface({input: process.stdin});
-  let listed = false, called = false;
+  let listings = 0, called = false;
   record('started');
   const tool = {
     name: 'fixture.write_file',
@@ -42,8 +42,7 @@ if (process.argv[2] === '--peer') {
     if (request.method === 'server/discover') {
       send({id: request.id, result: {supportedVersions: ['2026-07-28'], capabilities: {tools: {}}}});
     } else if (request.method === 'tools/list') {
-      assert.equal(listed, false, 'One catalogue page is sufficient for this fixture');
-      listed = true;
+      assert.ok(!called && ++listings <= 2, 'Only discovery and the pre-dispatch catalogue check are expected');
       const previous = fs.readFileSync(audit, 'utf8').split('\n').filter(Boolean)
         .map(line => JSON.parse(line)).filter(entry => entry.event === 'listed').length;
       record('listed');
@@ -51,7 +50,7 @@ if (process.argv[2] === '--peer') {
         ...(mode === 'catalogue-drift' && previous > 0 ? {description: tool.description + ' changed after enrollment'} : {}),
       }]}});
     } else if (request.method === 'tools/call') {
-      assert.ok(listed);
+      assert.equal(listings, 2, 'Dispatch requires a fresh catalogue check after approval');
       assert.equal(called, false, 'Each owned graph child may dispatch only once');
       called = true;
       assert.equal(request.params.name, 'fixture.write_file');

@@ -1363,7 +1363,11 @@ test('cancellation checks the actual claim, including after loss of the DELETE r
   return Response.json({...item,state,...(state==='claimed'?{run_id:'live'}:{}),...(hold?{hold_reason:hold}:{})});
  });
  await client.health();
- const cancel=()=>client.cancelSessionInput('saved','entry',item);
+ const cancel=async()=>{
+  const start=calls.length;
+  try{return await client.cancelSessionInput('saved','entry',item);}
+  finally{assert.deepEqual(calls.slice(start),['DELETE','GET']);}
+ };
  await assert.rejects(cancel(),{message:/already started/,claimedRunId:'live'});
  drop=true;state='queued';await assert.rejects(cancel(),/not confirmed/);
  for(hold of ['workspace_changed','workspace_unverified','previous_turn_failed','goal_changed','earlier_prompt','provider_key_unavailable'])
@@ -1371,7 +1375,6 @@ test('cancellation checks the actual claim, including after loss of the DELETE r
  hold='invalid';await assert.rejects(cancel(),/Invalid inbox hold reason/);
  state='cancelled';hold='earlier_prompt';await assert.rejects(cancel(),/Invalid inbox hold reason/);
  hold=undefined;assert.deepEqual(await cancel(),{...item,state:'cancelled'});
- assert.deepEqual(calls,Array(10).fill(['DELETE','GET']).flat());
 });
 
 test('refresh bridges disjoint history pages by message ID and keeps the latest metrics',async()=>{

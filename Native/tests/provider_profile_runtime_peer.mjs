@@ -143,4 +143,8 @@ try{
   const processWorkspace=join(root,'managed-process-workspace');await mkdir(processWorkspace);
   for(const mode of ['process-read','process-code'])await startup('managed-'+mode+'.sqlite',async api=>{const enrolled=await api('/v1/provider/profiles',{id:'openai',route_id:'openai.chat',model:'gpt-4.1',api_key:'runtime-openai-fixture-key',expected_revision:0,activate:true});assert.equal(enrolled.active,'openai');assert.equal((await api('/v1/health')).agent_planning,true);assert.deepEqual(await api('/v1/agent/planning'),{enabled:true,tools:['inspect_plan','plan_tasks','revise_plan']});},['--agent-execution',mode,'--workspace',processWorkspace,...(mode==='process-code'?['--workspace-edits','approved']:[])]);
   process.stdout.write(result.stdout);
-}finally{await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});}
+}finally{
+  await new Promise(resolve=>server.close(resolve));
+  // Windows can retain the fixture's SQLite shared-memory handle briefly after process exit.
+  await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

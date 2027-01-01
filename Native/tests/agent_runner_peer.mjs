@@ -40,7 +40,10 @@ const server=createServer((request,response)=>{
           assert.deepEqual(result.sources.map(source=>source.path),['AGENTS.md','guide/AGENTS.md']);
           assert.ok(result.sources.every(source=>source.workspace_id===folderId));
           assert.equal(result.sources[0].content,'Attached root guidance marker.\n');assert.equal(result.sources[1].content,'Attached nested guidance marker.\n');
-          assert.equal(JSON.parse(outputs[1].content).error.code,'access_denied');
+          const rejected=JSON.parse(outputs[1].content);
+          assert.equal(rejected.error.code,'invalid_workspace_folder');
+          assert.equal(rejected.sources,undefined);
+          assert.ok(!outputs[1].content.includes('guidance marker.'));
           assert.ok(systemMessage.content.includes('Attached root guidance marker.'));assert.ok(systemMessage.content.includes('Attached nested guidance marker.'));
           delta={content:'Synthetic model received actual attached guidance and retained the foreign-folder rejection.'};finish='stop';
         }

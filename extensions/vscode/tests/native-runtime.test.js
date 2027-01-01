@@ -9,6 +9,26 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { resolveNativeRuntime, retainNativeRuntime, verifyNativeRuntime, validateManifest, REQUIRED_NATIVE, nativeProgramEntry, REQUIRED_STDLIB, REQUIRED_BOOTSTRAP, MANIFEST_NAME } = require('../native-runtime');
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+test('app-local CRT files are pinned as one complete set, while earlier inventories still load', async t => {
+  const f = await fixture(t);
+  await verifyNativeRuntime(f.runtime);
+  const crt = ['msvcp140.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+  for (const name of crt) {
+    const bytes = Buffer.from('Synthetic redistributable ' + name);
+    await fs.writeFile(path.join(f.runtime, name), bytes);
+    f.manifest.files[name] = digest(bytes);
+  }
+  await f.save();
+  await verifyNativeRuntime(f.runtime);
+  for (const missing of crt) {
+    const partial = structuredClone(f.manifest);
+    delete partial.files[missing];
+    assert.throws(() => validateManifest(partial), /C\+\+ runtime is incomplete/);
+  }
+  assert.throws(() => validateManifest({ ...f.manifest, files: { ...f.manifest.files, 'unlisted.dll': digest('x') } }), /inventory/);
+  await fs.appendFile(path.join(f.runtime, crt[0]), 'changed');
+  await assert.rejects(verifyNativeRuntime(f.runtime), /verification failed/);
+});
 async function fixture(t) {
   // Positive inputs must be canonical even when a Windows runner's TEMP uses
   // a short-name alias. Production canonical-path rejection is preserved.

@@ -154,7 +154,14 @@ void main_process_planning(PersistenceService& store,const std::string& path){
     }();
     const auto native_read=std::find_if(native_tools.begin(),native_tools.end(),[](const auto& tool){return tool.name=="read_file";});
     require(native_read!=native_tools.end(),"Main fixture must have an exact native read_file definition");
-    for(const std::int64_t invalid:{-1,0,33}){auto settings=dynamic_fixture_child(std::filesystem::path(path).parent_path().string());settings.planning=DynamicPlanningPolicy{};settings.planning->max_parent_turns=invalid;rejects<std::invalid_argument>([&]{make_agent_worker_read_executor(store,settings,ForegroundProcess::bind_executable(image.string()));});}
+    for(const std::int64_t turns:{-1,0,33,96,97}){
+        auto settings=dynamic_fixture_child(workspace);
+        settings.planning=DynamicPlanningPolicy{};
+        settings.planning->max_parent_turns=turns;
+        const auto create=[&]{return make_agent_worker_read_executor(store,settings,ForegroundProcess::bind_executable(image.string()));};
+        if(turns==33||turns==96)require(bool(create()),"Supported planning allowance rejected");
+        else rejects<std::invalid_argument>(create);
+    }
     for(const bool coding:{false,true})for(const bool counted:{false,true})for(const bool human:{false,true}){
         const std::string id=std::string("main-process-")+(coding?"coding-":"read-")+(counted?"counted-":"plain-")+(human?"human":"inspection");auto settings=dynamic_fixture_child(std::filesystem::path(path).parent_path().string());settings.planning=DynamicPlanningPolicy{};settings.approved_edits=coding;if(counted){settings.context=ContextRuntimePolicy{};settings.context->compaction.automatic=false;}settings.tool_allowlist.reset();settings.permission_rules={{"read_file","blocked.txt","deny"}};auto gateway=std::make_shared<PlanningLoopModel>();
         gateway->nested_child=human;

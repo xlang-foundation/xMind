@@ -99,7 +99,7 @@ try{
   assert.equal(JSON.stringify(finalEvents).includes('http-subscription-credential'),false);
   const history=cli('history','http-subscription');assert.equal(history.length,6);assert.deepEqual(history[5].data.usage,{prompt_tokens:17,completion_tokens:9,total_tokens:26});
   assert.ok(finalEvents.some(event=>event.kind==='mcp.catalogue.invalidated'&&event.data.phase==='before_proposal'));
-  assert.deepEqual(mcpMethods,['server/discover','tools/list','server/discover','subscriptions/listen','server/discover','tools/list','server/discover','subscriptions/listen','tools/call']);
+  assert.deepEqual(mcpMethods,['server/discover','tools/list','server/discover','subscriptions/listen','server/discover','tools/list','server/discover','subscriptions/listen','tools/list','tools/call']);
   console.log('Native HTTP MCP AgentRunner subscription lifecycle passed: list-change invalidation blocks stale aliases, refreshes the catalogue within the same run, and permits only the reconsidered approved effect. Notifications are bounded and sanitized; listener closure precedes terminal state.');
 }finally{
   await stop();provider.closeAllConnections();mcp.closeAllConnections();await Promise.all([new Promise(resolve=>provider.close(resolve)),new Promise(resolve=>mcp.close(resolve))]);
