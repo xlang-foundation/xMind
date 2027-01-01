@@ -356,10 +356,17 @@ public:
         catch(...){failure=std::current_exception();}
         try{
             if(!supervisor->admitted()){physical();if(failure)std::rethrow_exception(failure);throw Conflict("Worker lease was not admitted");}
-            // Observe the retained OS process handle before any drain closes
-            // the channel. A later exit during shutdown is expected and must
-            // not turn a provider error or a rejected dispatch into a crash.
-            const bool exited_before_reply=failure&&!supervisor->alive();
+            // Windows can break the IPC connection before the process handle
+            // is signalled. Only on a missing reply, allow that signal to
+            // arrive before initiating shutdown. Never infer exit from IPC
+            // failure alone or from an exit after we close the channel.
+            bool exited_before_reply=false;
+            if(failure&&!cancel.stop_requested()){
+                const auto until=std::min(deadline,Clock::now()+250ms);
+                while(supervisor->alive()&&Clock::now()<until&&!cancel.stop_requested())
+                    std::this_thread::sleep_until(std::min(until,Clock::now()+5ms));
+                exited_before_reply=!supervisor->alive();
+            }
             // A worker may consume its last funded call on a tool batch, or
             // exhaust the budget before its local loop limit. Keep the owner
             // alive for this run's already-dispatched nonpersistent jobs.
