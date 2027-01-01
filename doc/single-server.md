@@ -598,6 +598,19 @@ Choosing **Open Web UI** requires a fresh check that starts after the
 click. Never use an address cached by a previous poll or replay a failed
 click on a later reconnect.
 
+If Windows reports the service stopped, the companion distinguishes a
+clean stop from a reported failure. A failed service may still have a
+restart pending. Keep polling without claiming a restart is scheduled.
+Disable **Open Web UI** until discovery verifies a ready owner with a
+published Web UI port.
+
+For a registered service without a usable endpoint, `xmind server-status`
+keeps the offline state and exit code 1. The additional `service_state`
+field reports `starting`, `stopping`, `stopped`, `failed`, `changing` or
+`unavailable`. A failed stop includes `win32_exit_code` from Windows.
+Portable offline replies stay unchanged. An ownership mismatch remains an
+error. A reported failure does not authorize starting a portable server.
+
 During startup the service reports progress after acquiring machine
 ownership, preparing the workspace, opening persistence and binding the
 API. A pending checkpoint advances only when work finishes. The service

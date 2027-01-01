@@ -211,6 +211,42 @@ bool desktop_reconnect(){
     }
     return true;
 }
+bool service_diagnostics(){
+    using agentflow::ServicePhase;
+    using agentflow::TrayLink;
+    SERVICE_STATUS_PROCESS scm{};
+    scm.dwProcessId=712;
+    const auto query=[&]{return scm;};
+    const agentflow::ServerObservation live{712,23,"ready",4001};
+    unsigned probes=0;
+    const auto probe=[&]{++probes;return live;};
+    const auto expect=[&](DWORD state,DWORD code,ServicePhase phase,const char* name,const wchar_t* title){
+        scm.dwCurrentState=state;
+        scm.dwWin32ExitCode=code;
+        const auto result=sample(query,probe,false);
+        return !result.owner&&result.service.phase==phase&&result.service.name()==std::string_view(name)&&
+               result.service.win32_exit_code==(state==SERVICE_STOPPED?code:NO_ERROR)&&
+               TrayLink::title(phase,false)==std::wstring_view(title);
+    };
+    if(!expect(SERVICE_START_PENDING,ERROR_PROCESS_ABORTED,ServicePhase::starting,"starting",L"xMind Server - Starting")||
+       !expect(SERVICE_STOP_PENDING,NO_ERROR,ServicePhase::stopping,"stopping",L"xMind Server - Stopping")||
+       !expect(SERVICE_STOPPED,NO_ERROR,ServicePhase::stopped,"stopped",L"xMind Server - Stopped")||
+       !expect(SERVICE_STOPPED,ERROR_PROCESS_ABORTED,ServicePhase::failed,"failed",L"xMind Server - Service failed. Check Windows Services")||
+       probes!=0)return false;
+    // A failed owner may be awaiting SCM recovery. The failure must still
+    // be visible, without claiming that Windows scheduled another attempt.
+    const auto waiting=sample(query,probe,true);
+    if(waiting.decision!=Decision::wait||waiting.owner||waiting.service.phase!=ServicePhase::failed||probes)return false;
+    scm.dwCurrentState=SERVICE_RUNNING;
+    const auto stopped=sample(query,[&]{scm.dwCurrentState=SERVICE_STOPPED;return live;},false);
+    if(stopped.owner||stopped.service.phase!=ServicePhase::failed||stopped.service.win32_exit_code!=ERROR_PROCESS_ABORTED)return false;
+    scm.dwCurrentState=SERVICE_RUNNING;
+    const auto changing=sample(query,[&]{++scm.dwProcessId;return live;},false);
+    if(changing.owner||changing.service.phase!=ServicePhase::changing)return false;
+    const auto ready=sample(query,[&]{return agentflow::ServerObservation{713,24,"ready",4002};},false);
+    return ready.owner&&ready.owner->web_port==4002&&ready.service.phase==ServicePhase::running&&
+           ready.service.win32_exit_code==0&&std::wstring_view(TrayLink::title(ready.service.phase,true))==L"xMind Server - Connected";
+}
 bool discovery_races(){
     SERVICE_STATUS_PROCESS scm{};
     scm.dwCurrentState=SERVICE_RUNNING;
@@ -277,6 +313,7 @@ int main(){
     if(!startup_and_crash())return 10;
     if(!discovery_races())return 11;
     if(!desktop_reconnect())return 12;
+    if(!service_diagnostics())return 14;
     if(!service_account()||!service_privileges())return 13;
     DWORD delay=0;
     for(size_t i=0;i+1<recovery.size();++i){

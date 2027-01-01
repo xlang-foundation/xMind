@@ -165,7 +165,13 @@ int dispatch(int argc,char** argv){
 #endif
         if(mode=="server-status"&&argc==2){
 #if defined(_WIN32)
-            const auto owner=agentflow::observe_desktop_server();
+            agentflow::ServiceObservation service;
+            const auto owner=agentflow::observe_desktop_status(service);
+            if(!owner&&service.phase!=agentflow::ServicePhase::absent){
+                nlohmann::json status={{"state","offline"},{"service_state",service.name()}};
+                if(service.phase==agentflow::ServicePhase::failed)status["win32_exit_code"]=service.win32_exit_code;
+                std::cout<<status.dump()<<'\n';return 1;
+            }
 #else
             const auto owner=agentflow::observe_machine_server();
 #endif

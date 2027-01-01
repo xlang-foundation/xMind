@@ -47,7 +47,7 @@ void set_service_recovery(){
 }
 namespace {
 enum class Check {startup,reconnect,verify,desktop};
-std::optional<ServerObservation> installed_server(Check check){
+std::optional<ServerObservation> installed_server(Check check,ServiceObservation* diagnostic=nullptr){
     const bool recovering_observer=check==Check::reconnect;
     ServiceHandle scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};
     if(!scm.value)throw std::runtime_error("Cannot check Windows service ownership");
@@ -69,6 +69,7 @@ std::optional<ServerObservation> installed_server(Check check){
     };
     for(;;){
         const auto result=windows_service::sample(query,observe_machine_server,recovering_observer);
+        if(diagnostic&&result.decision!=windows_service::Decision::mismatch)*diagnostic=result.service;
         if(check==Check::verify||(check==Check::desktop&&result.decision!=windows_service::Decision::mismatch))
             return result.owner;
         switch(result.decision){
@@ -76,11 +77,18 @@ std::optional<ServerObservation> installed_server(Check check){
         case windows_service::Decision::mismatch:
             throw std::runtime_error("The installed xMind service does not match the local IPC owner");
         case windows_service::Decision::unavailable:
+            if(result.service.phase==ServicePhase::failed)
+                throw std::runtime_error("XMindServer failed with Windows error "+
+                    std::to_string(result.service.win32_exit_code)+". Check Windows Services and the Application log.");
             throw std::runtime_error("The installed xMind service is stopped or unavailable. Check XMindServer in Windows Services.");
         case windows_service::Decision::wait:break;
         }
-        if(std::chrono::steady_clock::now()>=deadline)
+        if(std::chrono::steady_clock::now()>=deadline){
+            if(result.service.phase==ServicePhase::failed)
+                throw std::runtime_error("XMindServer did not recover within the wait limit. Last Windows error "+
+                    std::to_string(result.service.win32_exit_code)+". Check Windows Services and the Application log.");
             throw std::runtime_error("Windows is still starting xMind Server. No replacement was started.");
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
 }
@@ -96,5 +104,9 @@ std::optional<ServerObservation> poll_installed_server(){
 }
 std::optional<ServerObservation> observe_desktop_server(){
     return installed_server(Check::desktop);
+}
+std::optional<ServerObservation> observe_desktop_status(ServiceObservation& service){
+    service={};
+    return installed_server(Check::desktop,&service);
 }
 }

@@ -128,8 +128,8 @@ struct WindowsTray::Impl {
         if(message==WM_NCCREATE){self=static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);SetWindowLongPtrW(handle,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         if(!self)return DefWindowProcW(handle,message,wparam,lparam);
         if(message==status_message&&self->companion){
-            self->title=wparam?L"xMind Server - Connected":L"xMind Server - Reconnecting";
-            self->web_available=wparam&&lparam;
+            self->title=TrayLink::title(static_cast<ServicePhase>(wparam),lparam>=0);
+            self->web_available=lparam>0;
             self->add_icon();return 0;
         }
         if(message==self->taskbar_created&&self->taskbar_created){self->add_icon();return 0;}
@@ -156,11 +156,16 @@ int run_tray_client(){
     Apartment apartment;
     WindowsTray tray;
     int last=-2;
+    auto phase=ServicePhase::absent;
     while(const auto window=reinterpret_cast<HWND>(tray.native_window())){
-        const auto status=tray.impl_->link.poll(observe_desktop_server);
+        ServiceObservation service;
+        const auto status=tray.impl_->link.poll([&]{return observe_desktop_status(service);});
         if(tray.native_window()!=reinterpret_cast<std::uintptr_t>(window))break;
-        if(status.port!=last&&PostMessageW(window,status_message,status.port>=0,status.port>0))
+        if((status.port!=last||service.phase!=phase)&&
+           PostMessageW(window,status_message,static_cast<WPARAM>(service.phase),status.port)){
             last=status.port;
+            phase=service.phase;
+        }
         if(status.open)tray.impl_->launch(L"http://127.0.0.1:"+std::to_wstring(status.port)+L"/ui/");
         for(int i=0;i<20&&tray.native_window()&&!tray.impl_->link.pending();++i)Sleep(100);
     }
