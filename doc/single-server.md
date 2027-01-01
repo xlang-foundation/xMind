@@ -17,6 +17,8 @@ session and review in Edge.
 The [queue checks](evidence/single-server-queue-windows-20261231.md)
 cover a change of goal, restart with multiple queued prompts and
 cross-client cancellation.
+The [Windows rebuild and POSIX handoff](evidence/single-server-ipc-windows-20261231.md)
+record the native client generation check and the remaining platform tests.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
