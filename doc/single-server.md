@@ -767,6 +767,12 @@ schema validation, tray and service modes in tests and deployment. Store
 the workspace index and a separate SQLite database per workspace under
 the data root. Sessions share the workspace database.
 
+On a new Windows installation, the default registry is
+`%LOCALAPPDATA%\XLangFoundation\xMind\p\workspaces.sqlite`. Each workspace
+has a `state.sqlite` file under its own directory in `p`. Creating a session
+adds records to that workspace database. CLI and Web UI clients use the
+running server to read them. A custom data location can change these paths.
+
 In the Windows x64 release, keep `xmind.exe`, `xlang3.exe`,
 `xlang3_runtime.dll`, `msvcp140.dll`, `msvcp140_atomic_wait.dll`,
 `vcruntime140.dll` and `vcruntime140_1.dll` together. Keep xlang3 packages
@@ -785,7 +791,7 @@ and redistributable hashes and checks x64 imports, including delay loads,
 without loading the binaries. From the repository root run
 
 ```powershell
-./Tools/verify-windows-sdk.ps1 -BuildDirectory build/skill-state-native -PackageDirectory build/Release
+./Tools/verify-windows-sdk.ps1 -BuildDirectory build/skill-state-native -PackageDirectory out/build/x64-Release/bin
 ```
 
 Validate these gates on Windows, Linux and macOS before claiming support.
