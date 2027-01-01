@@ -325,6 +325,7 @@ class Store {
         SecureZeroMemory(source.data(), source.size());
         const auto raw =
             Json{{"protection", encrypted.protection}, {"ciphertext", encode(encrypted.ciphertext)}}.dump();
+        require(raw.size()<=1048576,"The protected xMind record exceeds its read limit");
         const auto name = wide("state-" + random_id() + ".tmp");
         auto file = open(name.c_str(), GENERIC_WRITE, CREATE_NEW);
         DWORD written = 0;
@@ -578,26 +579,34 @@ bool denied_web_port(int port) {
 constexpr auto storage_record=L"storage.state";
 std::mutex storage_mutex;
 std::map<fs::path,PersistenceService*> online_stores;
+std::string owner_models_key(){return context_digest("xmind.owner-models.v1");}
 Json storage_route(Store& anchor){
     if(!fs::exists(anchor.directory/storage_record))
-        return Json{{"path",text(anchor.directory)},{"history",Json::array()},{"keys",Json::array()}};
+        return Json{{"path",text(anchor.directory)},{"identity",anchor.context()},{"history",Json::array()},{"keys",Json::array()}};
     const auto route=anchor.state(storage_record);
     Store target(absolute(route.at("path").get<std::string>()));
     require(target.context()==route.at("identity").get<std::string>()&&route.at("keys").is_array()&&route.at("history").is_array(),
             "Saved xMind storage is unavailable or has changed");
     return route;
 }
-fs::path database_file(const Store& workspace){
-    Store anchor(workspace.directory.parent_path());
-    const auto route=storage_route(anchor);
+void require_database(const fs::path& file){
+    if(!fs::is_regular_file(file)||fs::file_size(file)==0)
+        throw StorageMoveError("An xMind database is missing or empty. Restore the saved data before continuing.");
+}
+fs::path database_file(const Store& workspace,const Json& route){
     const auto key=workspace.directory.filename();
     const auto location=absolute(route.at("path").get<std::string>())/key;
     const auto& keys=route.at("keys");
     const bool existing=std::find(keys.begin(),keys.end(),Json(text(key)))!=keys.end()||
                         (location!=workspace.directory&&fs::exists(location));
+    if(existing)require(fs::is_directory(location),"The saved xMind database folder is unavailable");
     Store data(location,!existing);
-    if(existing)require(fs::is_regular_file(location/L"state.sqlite"),"The selected xMind database is unavailable");
+    if(existing)require_database(location/L"state.sqlite");
     return data.directory/L"state.sqlite";
+}
+fs::path database_file(const Store& workspace){
+    Store anchor(workspace.directory.parent_path());
+    return database_file(workspace,storage_route(anchor));
 }
 std::vector<std::wstring> server_arguments(const Store &store,const Json &state) {
     const auto runtime = absolute(state.at("runtime").get<std::string>()), program = runtime / L"xmind.exe";
@@ -905,7 +914,20 @@ std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std:
         if(it!=online_stores.end()&&it->second==expected)online_stores.erase(it);
     });
     std::lock_guard lock(storage_mutex);
-    require(same(database_file(workspace).native(),absolute(database).native()),"Storage changed during startup");
+    Store anchor(key.parent_path());
+    auto route=storage_route(anchor);
+    const auto file=database_file(workspace,route);
+    require(same(file.native(),absolute(database).native()),"Storage changed during startup");
+    require_database(file);
+    // Remember every published database, including stores created between
+    // moves. A missing directory must never look like first use on restart.
+    const auto id=text(key.filename());
+    require(hex(id,64),"Invalid protected database identifier");
+    auto& keys=route.at("keys");
+    if(std::find(keys.begin(),keys.end(),Json(id))==keys.end()){
+        keys.push_back(id);
+        anchor.write(route,storage_record);
+    }
     require(online_stores.emplace(key,&service).second,"This workspace is already online");
     return binding;
 }
@@ -916,7 +938,7 @@ std::shared_ptr<PersistenceService> open_owner_models(const std::string& primary
     Store anchor(parent);
     // Use a separate digest domain from folder identities. The regular
     // storage move protocol includes this database, even when offline.
-    Store models(anchor.directory/wide(context_digest("xmind.owner-models.v1")),true);
+    Store models(anchor.directory/wide(owner_models_key()),true);
     const auto database=text(database_file(models));
     struct BoundStore {
         PersistenceService service;
@@ -945,13 +967,16 @@ void check_workspace_storage(const std::string& root,const std::string& folder){
     check(route.at("path").get<std::string>());
     for(const auto& prior:route.at("history"))check(prior.get<std::string>());
 }
-void move_workspace_storage(const std::string& root,const std::string& expected,
-                            const std::string& destination,WorkspaceRegistry& registry){
+StorageMoveReview move_workspace_storage(const std::string& root,const std::string& expected,
+    const std::string& destination,WorkspaceRegistry& registry,const std::string& confirmation){
     Store anchor(absolute(root));
+    require(same(anchor.directory.native(),absolute(registry.private_storage_root_).native()),
+            "The workspace registry belongs to another storage root");
     auto startup=anchor.lock();
     std::lock_guard guard(storage_mutex);
     const auto route=storage_route(anchor);
-    require(route.at("path").get<std::string>()==expected,"Storage changed. Check the current folder and try again.");
+    if(route.at("path").get<std::string>()!=expected)
+        throw StorageMoveError("The current folder changed. Review the move again.");
     const auto source=absolute(expected),target=absolute(destination);
     require(target.native().size()<=155&&GetDriveTypeW(target.root_path().c_str())==DRIVE_FIXED,
             "Choose a shorter path on a fixed local drive.");
@@ -963,27 +988,56 @@ void move_workspace_storage(const std::string& root,const std::string& expected,
         const auto path=absolute(folder);
         require(!contains(path,target)&&!contains(target,path),"Choose a folder outside your projects.");
     };
-    for(const auto& group:registry.list())for(const auto& folder:group.folders)outside(folder.root);
+    std::map<std::string,StorageMoveReview::Workspace> names;
+    for(const auto& group:registry.list()){
+        for(const auto& folder:group.folders)outside(folder.root);
+        names.emplace(context_digest(group.workspace_id),StorageMoveReview::Workspace{group.name,group.folders.at(0).root});
+    }
     std::vector<fs::path> profiles;
     for(const auto& entry:fs::directory_iterator(anchor.directory)){
         if(!hex(text(entry.path().filename()),64))continue;
         Store workspace(entry.path());
         if(fs::exists(entry.path()/L"profile.state")){
             const auto state=workspace.state();
-            outside(state.at("workspace").get<std::string>());
+            const auto folder=state.at("workspace").get<std::string>();
+            outside(folder);
+            const auto key=text(entry.path().filename());
+            auto& label=names[key];
+            if(label.root!=folder)label={text(absolute(folder).filename()),folder};
             require(!state.contains("owner_receipt")&&!state.contains("replacement_runtime"),
                     "Finish the pending xMind upgrade before moving data.");
         }
         const auto file=source/entry.path().filename()/L"state.sqlite";
-        if(fs::exists(file))profiles.push_back(entry.path());
-        else require(!online_stores.contains(entry.path()),"A workspace database is missing.");
+        if(fs::exists(file)){
+            require_database(file);
+            profiles.push_back(entry.path());
+        }
+        else if(online_stores.contains(entry.path()))
+            throw StorageMoveError("A database is missing. Restore it in the current data folder before moving.");
     }
     require(!profiles.empty()&&std::any_of(profiles.begin(),profiles.end(),[](const auto& p){return online_stores.contains(p);}),
             "Storage changes require the local server.");
     for(const auto& key:route.at("keys")){
         const auto profile=anchor.directory/wide(key.get<std::string>());
-        require(std::find(profiles.begin(),profiles.end(),profile)!=profiles.end(),"A previous workspace is unavailable.");
+        if(std::find(profiles.begin(),profiles.end(),profile)==profiles.end())
+            throw StorageMoveError("A saved database is unavailable. Restore it in the current data folder before moving.");
     }
+    std::sort(profiles.begin(),profiles.end());
+    StorageMoveReview review;
+    Json inventory=Json::array();
+    const auto shared=owner_models_key();
+    for(const auto& profile:profiles){
+        const auto id=text(profile.filename());
+        if(id==shared)review.shared_models=true;
+        else if(const auto it=names.find(id);it!=names.end())review.workspaces.push_back(it->second);
+        else throw StorageMoveError("A saved database has no workspace record. Restore the workspace record before moving.");
+        inventory.push_back(id);
+    }
+    for(const auto& item:review.workspaces)inventory.push_back(Json::array({item.name,item.root}));
+    review.confirmation=context_digest(Json::array({anchor.context(),route.at("identity"),expected,destination,inventory}).dump());
+    if(confirmation.empty())return review;
+    if(confirmation!=review.confirmation)
+        throw StorageMoveError("The workspaces or destination changed. Review the move again.");
     require(CreateDirectoryW(extended(target).c_str(),&anchor.security.attributes)!=0,"Cannot create a private destination.");
     Store output(target);
     auto history=route.at("history");
@@ -994,8 +1048,8 @@ void move_workspace_storage(const std::string& root,const std::string& expected,
     std::vector<std::future<void>> workers;
     workers.reserve(profiles.size());
     std::vector<std::unique_ptr<BackendLease>> offline;
-    const auto runtime=absolute(loaded_root());
-    const std::vector<std::string> roots{text(runtime/L"modules"),text(runtime/L"stdlib")};
+    // Use the same trusted package imports as the owner's workspace index.
+    const auto& roots=registry.xlang_import_roots_;
     try{
         for(const auto& profile:profiles){
             Store old(source/profile.filename());
@@ -1027,6 +1081,7 @@ void move_workspace_storage(const std::string& root,const std::string& expected,
     }
     decision.set_value(true);
     for(auto& worker:workers)worker.get();
+    return review;
 }
 namespace {
 std::string locator_context(std::uint32_t pid){

@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 namespace httplib { struct Request; struct Response; }
 namespace agentflow {
 struct NativeRequestSession;
@@ -68,8 +69,17 @@ std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std:
 std::string workspace_storage(const std::string& root);
 std::mutex& workspace_storage_gate();
 void check_workspace_storage(const std::string& root,const std::string& folder);
-void move_workspace_storage(const std::string& root,const std::string& expected,
-                            const std::string& destination,WorkspaceRegistry& registry);
+struct StorageMoveError : std::runtime_error {using std::runtime_error::runtime_error;};
+struct StorageMoveReview {
+    struct Workspace {std::string name,root;};
+    std::string confirmation;
+    std::vector<Workspace> workspaces;
+    bool shared_models=false;
+};
+// Empty confirmation only inspects the current stores. Apply requires the
+// exact inventory reviewed by the owner, rechecked under the startup lock.
+StorageMoveReview move_workspace_storage(const std::string& root,const std::string& expected,
+    const std::string& destination,WorkspaceRegistry& registry,const std::string& confirmation);
 struct WorkspaceLaunch {
     std::vector<std::string> arguments;
     SecretBytes auth;

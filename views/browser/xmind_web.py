@@ -338,13 +338,17 @@ class BrowserApp:
                     value = json.loads(body)
                     keys = set(value) if type(value) is dict else None
                     expected = {'/pick': [set()], '/select': [{'workspace_id'}],
-                                '/storage': [{'from', 'to'}],
+                                '/storage': [{'from', 'to', 'confirmation'}],
                                 '/create': [{'root'}, {'root', 'name'}],
                                 '/add': [{'workspace_id', 'root'}],
                                 '/rename': [{'workspace_id', 'name', 'expected_name'}]}
                     if keys not in expected[suffix]:
                         raise ValueError('Invalid workspace request fields')
                     for key, field in value.items():
+                        if key == 'confirmation':
+                            if type(field) is not str or (field and not re.fullmatch(r'[0-9a-f]{64}', field)):
+                                raise ValueError('Invalid storage confirmation')
+                            continue
                         if type(field) is not str or not field or len(field) > 32760:
                             raise ValueError('Invalid workspace request field')
                         if key == 'workspace_id' and not re.fullmatch(r'(?:windows|posix)-local-file-v1:[A-Za-z0-9:._-]{1,200}', field):

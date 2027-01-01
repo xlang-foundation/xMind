@@ -2,9 +2,11 @@
 #include "agentflow/workspace_tools.hpp"
 #include "agentflow/local_profile.hpp"
 #include "agentflow/persistence_service.hpp"
+#include "agentflow/context_records.hpp"
 #define NOMINMAX
 #include <windows.h>
 #include <sddl.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -61,8 +63,76 @@ int main(int argc,char** argv){
             models->put_information("fixture","owner",R"({"revision":1})").get();
             require(list_local_workspace_profiles(utf8(owner)).empty(),"Model storage appeared as a workspace");
             models.reset();
+            fs::path model_dir;
+            for(const auto& entry:fs::directory_iterator(owner))
+                if(fs::is_regular_file(entry.path()/L"state.sqlite"))model_dir=entry.path();
+            require(!model_dir.empty(),"Model database is missing");
+            const auto unavailable=[&](const fs::path& expected){
+                fs::rename(expected,fixture.root/L"unavailable");
+                bool rejected=false;
+                try{(void)open_owner_models(locator,roots);}catch(const std::runtime_error&){rejected=true;}
+                require(rejected&&!fs::exists(expected),"Startup silently recreated missing owner data");
+                fs::rename(fixture.root/L"unavailable",expected);
+            };
+            unavailable(model_dir/L"state.sqlite");
             models=open_owner_models(utf8(owner/L"second"/L"profile.state"),roots);
             require(models->information("fixture","owner").get()==R"({"revision":1})","The primary folder changed model storage");
+            const std::uint8_t secret[]{11,32,54,76,98};
+            models->put_credential("owner-models","model","fixture","Example",SecretBytes(secret),0).get();
+            WorkspaceRegistry managed(utf8(owner/L"workspaces.sqlite"),roots,utf8(owner));
+            const auto first_group=managed.create(primary_path);
+            const auto moved=fixture.root/L"moved",again=fixture.root/L"again";
+            const auto initial=move_workspace_storage(utf8(owner),utf8(owner),utf8(moved),managed,{});
+            require(initial.shared_models&&initial.workspaces.empty()&&!fs::exists(moved),"Preview created a folder or included an unused registry entry");
+            move_workspace_storage(utf8(owner),utf8(owner),utf8(moved),managed,initial.confirmation);
+            require(workspace_storage(utf8(owner))==utf8(moved),"The first move was not published");
+            models->put_information("fixture","owner",R"({"revision":2})").get();
+            models.reset();
+            unavailable(moved/model_dir.filename());
+            models=open_owner_models(locator,roots);
+            require(models->information("fixture","owner").get()==R"({"revision":2})","Post-move writes went to the old store");
+
+            // Add an independent database after the first move and take it
+            // offline. Missing data must prevent publishing a partial move.
+            const auto outdated=move_workspace_storage(utf8(owner),utf8(moved),utf8(again),managed,{});
+            const fs::path key=context_digest(first_group.workspace_id);
+            create_owner_root(owner/key);
+            create_owner_root(moved/key);
+            {
+                const auto file=utf8(moved/key/L"state.sqlite");
+                PersistenceService added(file,roots);
+                auto bound=bind_workspace_store(utf8(owner/key/L"profile.state"),file,added);
+                added.put_information("fixture","added",R"({"revision":3})").get();
+            }
+            bool stale=false;
+            try{move_workspace_storage(utf8(owner),utf8(moved),utf8(again),managed,outdated.confirmation);}
+            catch(const StorageMoveError&){stale=true;}
+            require(stale&&!fs::exists(again),"A confirmed move added a workspace the owner did not review");
+            const auto review=move_workspace_storage(utf8(owner),utf8(moved),utf8(again),managed,{});
+            require(review.workspaces.size()==1&&review.workspaces.front().root==primary_path&&
+                    review.workspaces.front().name==first_group.name&&review.shared_models,"Review omitted a workspace or shared models");
+            fs::rename(moved/key,fixture.root/L"offline");
+            bool refused=false;
+            try{move_workspace_storage(utf8(owner),utf8(moved),utf8(again),managed,review.confirmation);}
+            catch(const StorageMoveError&){refused=true;}
+            require(refused&&!fs::exists(again)&&workspace_storage(utf8(owner))==utf8(moved),
+                    "A move omitted a newer offline database");
+            fs::rename(fixture.root/L"offline",moved/key);
+            models->put_information("fixture","owner",R"({"revision":4})").get();
+            move_workspace_storage(utf8(owner),utf8(moved),utf8(again),managed,review.confirmation);
+            models.reset();
+            models=open_owner_models(locator,roots);
+            require(models->information("fixture","owner").get()==R"({"revision":4})","Second move lost owner data");
+            const auto resolved=models->resolve_credential("owner-models","model","fixture").get();
+            require(std::ranges::equal(resolved.view(),secret),"Second move lost the encrypted credential");
+            PersistenceService copied(utf8(again/key/L"state.sqlite"),roots);
+            require(copied.information("fixture","added").get()==R"({"revision":3})","Second move lost offline data");
+            for(const auto& path:{moved,again}){
+                bool denied=false;
+                try{managed.add_folder(WorkspaceTools(primary_path).identity(),utf8(path));}
+                catch(const std::runtime_error&){denied=true;}
+                require(denied,"Workspace could include current or recovery data");
+            }
         }
         const auto created=registry.create(primary_path);
         require(created.workspace_id==WorkspaceTools(primary_path).identity(),"Workspace id must be anchored to its primary native folder identity");

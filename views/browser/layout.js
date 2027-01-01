@@ -34,25 +34,28 @@
     for(const action of [move,browse,cancel])action.type='button';
     const field=make('div',undefined,'storage-field');field.append(dest,browse);
     const actions=make('div',undefined,'storage-actions');actions.append(move,cancel);
+    const inventory=make('ul');inventory.id='storage-inventory';inventory.hidden=true;
     status.setAttribute('role','status');
     storage.append(make('h3','Storage'),make('p','Current data folder'),location,
       make('p','Sessions, history, settings and encrypted credentials move together for all workspaces. Project files stay where they are. The runtime and workspace index stay in the original location.'),
-      label,field,actions,status);
+      label,field,status,inventory,actions);
     dialog.append(storage);
-    let review,busy=false;
+    let review,busy=false,previewId=0;
     function updateStorage(){
       const current=dialog.dataset.storage;
       location.textContent=current||'Storage controls are unavailable for this server.';
       if(review&&review.from!==current&&!busy){review=null;status.textContent='The folder changed. Review the new location.';}
       dest.disabled=browse.disabled=!current||busy||!!review;
       move.disabled=busy||!current||!dest.value.trim()||dest.value.trim()===current;
-      move.textContent=busy?'Moving…':review?'Move data':'Review move';
+      move.textContent=busy?(review?'Moving…':'Checking…'):review?'Move data':'Review move';
+      inventory.hidden=!review;
+      if(!review)inventory.replaceChildren();
       cancel.hidden=!review||busy;
     }
     new MutationObserver(updateStorage).observe(dialog,{attributes:true,attributeFilter:['data-storage']});
     dest.oninput=()=>{status.textContent='';updateStorage();};
     cancel.onclick=()=>{review=null;status.textContent='';updateStorage();};
-    dialog.addEventListener('close',()=>{if(!busy)cancel.onclick();});
+    dialog.addEventListener('close',()=>{++previewId;if(!busy||!review)cancel.onclick();});
     async function postStorage(operation,payload){
       const response=await fetch('/ui/workspaces/'+operation,{method:'POST',headers:{'Content-Type':'application/json'},
         credentials:'same-origin',redirect:'error',body:JSON.stringify(payload)});
@@ -71,9 +74,25 @@
     move.onclick=async()=>{
       if(busy)return;
       if(!review){
-        review={from:dialog.dataset.storage,to:dest.value.trim()};
-        status.textContent='Move all workspace data to '+review.to+'? xMind will verify the copy, switch automatically and keep the original for recovery.';
-        updateStorage();return;
+        const from=dialog.dataset.storage,to=dest.value.trim(),request=++previewId;
+        busy=true;updateStorage();status.textContent='Checking which databases will move…';
+        try{
+          const result=await postStorage('storage',{from,to,confirmation:''});
+          if(request!==previewId)return;
+          if(from!==dialog.dataset.storage)throw new Error('The current folder changed. Review the move again.');
+          if(typeof result.confirmation!=='string'||!result.confirmation||!Array.isArray(result.workspaces)||
+             result.workspaces.some(item=>typeof item?.name!=='string'||typeof item.root!=='string')||
+             typeof result.shared_models!=='boolean'||(!result.shared_models&&!result.workspaces.length))
+            throw new Error('The server could not confirm which databases will move.');
+          for(const item of result.workspaces){
+            const row=make('li');row.append(make('strong',item.name),make('code',item.root));inventory.append(row);
+          }
+          if(result.shared_models)inventory.append(make('li','Shared models and encrypted provider keys'));
+          status.textContent='Move these items to '+to+'? xMind will verify the copy and keep the original for recovery.';
+          review={from,to,confirmation:result.confirmation};
+        }catch(error){if(request===previewId)status.textContent=error.message;}
+        finally{busy=false;updateStorage();}
+        return;
       }
       busy=true;updateStorage();status.textContent='Copying and checking workspace databases…';
       try{

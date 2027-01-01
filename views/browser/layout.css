@@ -73,6 +73,10 @@
 #provider-settings .settings-pane .mcp-heading{margin-bottom:16px}
 .settings-pane p{font-size:13px;line-height:1.55;color:#aebacc}
 #storage-current{display:block;overflow-wrap:anywhere;padding:10px 12px;border-radius:6px;background:#ffffff0a}
+#storage-settings p{overflow-wrap:anywhere}
+#storage-inventory{max-height:12rem;overflow:auto;padding:0 0 0 1.4rem;overflow-wrap:anywhere}
+#storage-inventory li{margin:.5rem 0}
+#storage-inventory code{display:block;font-size:.9em;opacity:.8}
 #storage-settings label{display:block;margin-top:20px;font-weight:500}
 .storage-field,.storage-actions{display:flex;align-items:center;gap:8px;margin-top:8px}
 .storage-field input{flex:1;min-width:0}

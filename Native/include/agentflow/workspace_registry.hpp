@@ -5,6 +5,7 @@
 #include <vector>
 
 namespace agentflow {
+struct StorageMoveReview;
 struct WorkspaceNameConflict : std::runtime_error {using std::runtime_error::runtime_error;};
 struct WorkspaceFolderRecord {
     std::string folder_id, identity, root, name;
@@ -35,6 +36,8 @@ public:
     std::vector<WorkspaceGroupRecord> matching(const std::string& directory) const;
     WorkspaceGroupRecord get(const std::string& workspace_id) const;
 private:
+    friend StorageMoveReview move_workspace_storage(const std::string&,const std::string&,const std::string&,
+                                                     WorkspaceRegistry&,const std::string&);
     std::string database_,private_storage_root_;
     std::vector<std::string> xlang_import_roots_;
 };

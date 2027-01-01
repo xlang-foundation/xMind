@@ -740,13 +740,26 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
                         response(output,401,"Browser view session expired or was revoked");return;
                     }
                     const auto input=Json::parse(body,nullptr,false);
-                    if(!input.is_object()||input.size()!=2||!input.contains("from")||!input.contains("to")||
-                       !input.at("from").is_string()||!input.at("to").is_string()){
+                    if(!input.is_object()||input.size()!=3||!input.contains("from")||!input.contains("to")||
+                       !input.at("from").is_string()||!input.at("to").is_string()||
+                       !input.contains("confirmation")||!input.at("confirmation").is_string()){
                         response(output,400,"Choose a new local data folder");return;
                     }
                     try{
-                        agentflow::move_workspace_storage(profile_root_utf8,input.at("from").get<std::string>(),
-                                                         input.at("to").get<std::string>(),*workspace_registry);
+                        const auto confirmation=input.at("confirmation").get<std::string>();
+                        const auto review=agentflow::move_workspace_storage(profile_root_utf8,input.at("from").get<std::string>(),
+                                                         input.at("to").get<std::string>(),*workspace_registry,confirmation);
+                        if(confirmation.empty()){
+                            Json entries=Json::array();
+                            for(const auto& item:review.workspaces)entries.push_back({{"name",item.name},{"root",item.root}});
+                            output.status=200;
+                            output.set_content(Json{{"confirmation",review.confirmation},{"workspaces",std::move(entries)},
+                                                    {"shared_models",review.shared_models}}.dump(),"application/json");
+                            return;
+                        }
+                    }catch(const agentflow::StorageMoveError& e){
+                        response(output,409,e.what());
+                        return;
                     }catch(const std::exception& e){
                         std::cerr<<"Storage move failed: "<<e.what()<<'\n';
                         response(output,409,"Could not move data. Choose a new folder on a local drive outside all projects and check available space.");

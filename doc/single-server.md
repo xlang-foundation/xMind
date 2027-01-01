@@ -303,11 +303,24 @@ destination and affected workspaces before applying it. xMind handles the
 move and reconnection automatically. Users should never have to copy SQLite
 files or restart the app to apply this setting.
 
+On Windows, **Review move** asks the server for the databases at the
+current location. List each affected workspace by name and primary folder,
+and show shared models separately. The preview creates no destination.
+The browser sends the reviewed source, destination and confirmation back
+on **Move data**. The server checks the signed-in owner's access on each
+request and recomputes the confirmation under the startup lock. If the
+inventory or location changed, require a fresh review before copying.
+The confirmation identifies a selection and grants no authority.
+
 For managed Windows workspaces the protected startup folder remains the
 stable location for the runtime, OS access records, workspace index and
 encrypted location record. A location change moves the per-workspace
 databases, including sessions, history, model profiles and encrypted
-provider credentials. Preserve the runtime identity and browser connection.
+provider credentials, and the owner's shared model database. Preserve
+the runtime identity and browser connection. Record each database when
+first bound, including databases created after a move. A missing or empty
+recorded database requires recovery. Never initialize it as a new store
+or omit it from the next move.
 
 Serialize a move against workspace startup. Pause database writes between
 operations on each persistence thread, stage consistent SQLite copies,
