@@ -81,7 +81,9 @@ struct WebRequestsApi {
         if(query!=std::string::npos)httplib::detail::parse_query_text(request.target.substr(query+1),request.params);
         request.headers.emplace("Host","127.0.0.1:"+std::to_string(context->web_port));
         for(const auto& [name,field]:value.at("headers").items()){
-            if(name!="Authorization"&&name!="X-XMind-View-Origin"&&name!="Content-Type"&&name!="Last-Event-ID")throw std::invalid_argument("Invalid web request header");
+            if(name!="Authorization"&&name!="X-XMind-View-Origin"&&name!="Content-Type"&&name!="Last-Event-ID"&&
+               !(field.is_string()&&watch_protocol::permitted_projection(request.method,request.path,name,
+                   field.get_ref<const std::string&>())))throw std::invalid_argument("Invalid web request header");
             const auto data=field.get<std::string>();if(data.size()>8192||data.find_first_of("\r\n\0",0,3)!=std::string::npos)throw std::invalid_argument("Invalid web request header");request.headers.emplace(name,data);
         }
         context->web_requests(request,*output);return output;

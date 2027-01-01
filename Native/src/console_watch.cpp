@@ -1,5 +1,6 @@
 #include "agentflow/console_transport.hpp"
 #include "agentflow/watch_protocol.hpp"
+#include "watch_headers.hpp"
 #include <chrono>
 #include <ostream>
 #include <thread>
@@ -14,18 +15,9 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
     using Json=nlohmann::json;
     const bool submission=!request_id.empty();
     auto page_headers=headers;
-    if(diagnostics){
-        page_headers.emplace("X-XMind-Watch-Diagnostics","1");
-        page_headers.emplace("X-XMind-Watch-Edit-Skips","1");
-        page_headers.emplace("X-XMind-Watch-Provider-Traffic","1");
-        page_headers.emplace("X-XMind-Watch-Work-Plans","1");
-        page_headers.emplace("X-XMind-Watch-Response-Times","1");
-        page_headers.emplace("X-XMind-Watch-Rejected-Times","1");
-        page_headers.emplace("X-XMind-Watch-Action-Failures","1");
-        page_headers.emplace("X-XMind-Watch-Legacy-Receipts","1");
-    }
-    if(search_coverage)page_headers.emplace("X-XMind-Watch-Search-Coverage","1");
-    if(tool_receipts)page_headers.emplace("X-XMind-Watch-Tool-Receipts","1");
+    if(diagnostics)for(const auto key:protocol::diagnostic_headers)page_headers.emplace(std::string(key),"1");
+    if(search_coverage)page_headers.emplace(std::string(protocol::search_header),"1");
+    if(tool_receipts)page_headers.emplace(std::string(protocol::receipt_header),"1");
     bool check_saved=stop_on_input&&cursor>0;
     // A CLI argument alone does not prove that the cursor belongs to this
     // run. A valid page establishes that binding for the lifetime of a watch.

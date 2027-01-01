@@ -1,5 +1,6 @@
 #include "agentflow/console_transport.hpp"
 #include "native_request_channel.hpp"
+#include "watch_headers.hpp"
 #include "nlohmann/json.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -64,7 +65,10 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
     if(directory_identity(root_)!=workspace_id_)
         throw std::runtime_error("Selected console workspace changed; reconnect explicitly");
 #endif
-    const auto response=request("GET",prefix_+"/v1/workspace",headers);
+    httplib::Headers scope_headers;
+    for(const auto& [key,value]:headers)
+        if(!watch_protocol::projection_header(key))scope_headers.emplace(key,value);
+    const auto response=request("GET",prefix_+"/v1/workspace",scope_headers);
     if(response&&!prefix_.empty()&&response->status==404)
         throw ConsoleScopeDenied("Selected console workspace is not registered; no command was sent");
     if(response&&(response->status==401||response->status==403))throw ConsoleScopeDenied("Backend access denied");

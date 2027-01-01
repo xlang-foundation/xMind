@@ -96,19 +96,18 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     if(!policy_.request_context){if(request.tools.size()!=tools_.size())throw Conflict("Worker changed its admitted model tool catalogue");for(std::size_t i=0;i<tools_.size();++i)if(request.tools[i].name!=tools_[i].name||request.tools[i].description!=tools_[i].description||request.tools[i].input_schema_json!=tools_[i].input_schema_json)throw Conflict("Worker changed its admitted model tool catalogue");}
     if(policy_.request_context&&encode_agent_model_request(policy_.request_context(linked.get_token()))!=encode_agent_model_request(request))throw Conflict("Worker request differs from backend guidance or history");
     auto selected=provider_;
-    selected.document_after_empty_stream=document_pending_;
-    document_pending_=false;
+    const auto correction=pending_correction_;
+    pending_correction_=Correction::none;
+    selected.document_after_empty_stream=correction!=Correction::none;
     selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
     auto projected=after_empty_plan_inspection(selected,request);
     if(selected.document_after_empty_stream){
         if(!projected)projected=request;
-        const auto hint=invalid_action_pending_
-            ?session_prompts::invalid_action
-            :session_prompts::empty;
-        invalid_action_pending_=false;
+        std::string hint=correction==Correction::empty?session_prompts::empty:session_prompts::invalid_action;
+        if(correction==Correction::trailing_action)hint+="\n"+std::string(session_prompts::trailing_action);
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
-            projected->messages.front().content+="\n"+std::string(hint);
+            projected->messages.front().content+="\n"+hint;
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
     const bool prior_projection=static_cast<bool>(projected);
@@ -187,6 +186,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     std::optional<bool> independent_request_deadline;
     bool visible_output=false;
     bool rejected_proposal=false,explicit_empty=false,provider_rejected_request=false,model_output_seen=false;
+    bool trailing_proposal=false;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
@@ -231,6 +231,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 const auto info=Json::parse(event.json,nullptr,false);
                 rejected_proposal=info.is_object()&&info.size()==2&&info.contains("shape")&&
                     info["shape"].is_string()&&info.contains("transport")&&info["transport"]=="stream";
+                trailing_proposal=rejected_proposal&&info["shape"]=="trailing_content";
             }
             if(event.kind=="agent.empty_stream"){
                 explicit_empty=Json::parse(event.json,nullptr,false)==Json{{"content_field",true},{"content_state","empty"},
@@ -342,8 +343,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         if(rejected&&code==AgentWorkerModelFailure::recoverable_header_timeout)throw AgentWorkerTimeoutRetry();
         if(rejected&&(code==AgentWorkerModelFailure::recoverable_empty_stream||
                      code==AgentWorkerModelFailure::recoverable_invalid_action)){
-            invalid_action_pending_=code==AgentWorkerModelFailure::recoverable_invalid_action;
-            document_pending_=true;
+            pending_correction_=code==AgentWorkerModelFailure::recoverable_empty_stream?Correction::empty:
+                trailing_proposal?Correction::trailing_action:Correction::invalid_action;
             throw AgentWorkerEmptyRetry();
         }
         if(code==AgentWorkerModelFailure::recoverable_chat_input_limit&&rejected)throw AgentWorkerChatInputRetry();

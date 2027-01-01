@@ -1,5 +1,6 @@
 #if defined(_WIN32)
 #include "connection_run_input.hpp"
+#include "watch_headers.hpp"
 #include "agentflow/agent_worker_native_execution.hpp"
 #include "agentflow/agent_worker_native_links.hpp"
 #include "agentflow/agent_worker_native_planning.hpp"

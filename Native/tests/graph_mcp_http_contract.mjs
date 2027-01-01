@@ -86,4 +86,10 @@ try {
  await cli('cancel',stale.run.id);await state(stale.run.id,'cancelled');
  assert.equal((await client.graph(allowed.run.id)).run.state,'completed');assert.equal((await client.operation(proposal.id)).state,'succeeded');assert.equal(await readFile(effect,'utf8'),body);
  console.log('Native graph MCP HTTP/CLI passed offline alias discovery, no-model graph admission, paused SQLite reopen, exact decimal proposal/wire, controller-approved actual external write/dependent read, view history/events/cursor replay, denial/cancellation without tool dispatch, and stale connector inspection/input rejection/cancellation. MCP protocol replies are synthetic; no live model or rendered IDE acceptance.');
-} finally {await stop();assert.equal(dirname(resolve(root)),resolve(tmpdir()));assert.ok(basename(root).startsWith('xmind-graph-mcp-http-'));await rm(root,{recursive:true,force:true});}
+} finally {
+ await stop();
+ assert.equal(dirname(resolve(root)),resolve(tmpdir()));
+ assert.ok(basename(root).startsWith('xmind-graph-mcp-http-'));
+ // Windows may retain the SQLite handle briefly after the server exits.
+ await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

@@ -1,4 +1,5 @@
 #include "native_request_channel.hpp"
+#include "watch_headers.hpp"
 #include "agentflow/console_transport.hpp"
 #include <windows.h>
 #include <atomic>
@@ -11,6 +12,19 @@
 using agentflow::LocalProfileConnection;
 using agentflow::NativeRequestChannel;
 using Json=nlohmann::json;
+namespace {
+using agentflow::watch_protocol::permitted_projection;
+constexpr auto page="/v1/runs/sample/event-page";
+constexpr auto diagnostics="X-XMind-Watch-Diagnostics";
+static_assert(permitted_projection("GET",page,diagnostics,"1"));
+static_assert(permitted_projection("GET","/v1/console-workspaces/w/v1/runs/sample/event-page","X-XMind-Watch-Tool-Receipts","1"));
+static_assert(!permitted_projection("GET","/v1/console-workspaces//v1/runs/sample/event-page",diagnostics,"1"));
+static_assert(!permitted_projection("POST",page,diagnostics,"1"));
+static_assert(!permitted_projection("GET","/v1/workspace",diagnostics,"1"));
+static_assert(!permitted_projection("GET","/v1/runs/sample/extra/event-page",diagnostics,"1"));
+static_assert(!permitted_projection("GET",page,"X-XMind-Watch-Unknown","1"));
+static_assert(!permitted_projection("GET",page,diagnostics,"true"));
+}
 static void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 static Json watch_page(int after,int sequence,bool done=false){
     auto events=Json::array();

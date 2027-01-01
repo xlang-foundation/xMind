@@ -66,6 +66,7 @@ set(xmind_prompt_files
     recovery/announcement
     recovery/discovery
     recovery/invalid_action
+    recovery/trailing_action
     recovery/no_progress
     recovery/overlap
     recovery/short_reply
