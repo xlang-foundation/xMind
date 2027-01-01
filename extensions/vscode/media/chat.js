@@ -506,7 +506,7 @@ function syncOperationActivity(){
   let nonzero=0,review=false,reviewed=0;
   for(const item of currentOperations){
     const facts=operationRows.get(item.id)?.facts;
-    if(facts?.reviewedRestart){reviewed++;continue;}
+    if(facts?.reviewedCommand){reviewed++;continue;}
     if(facts?.exit>0)nonzero++;
     if(['awaiting_approval','uncertain','failed'].includes(item.state)||
        (item.tool==='run_process'&&item.state==='succeeded'&&(facts?.interrupted||facts?.unresolved)))review=true;
@@ -2460,8 +2460,17 @@ function reviewedRestart(item){
       typeof audit.note==='string'&&!!audit.note.trim()&&Number.isSafeInteger(audit.reconciled_unix_ms)&&audit.reconciled_unix_ms>0;
   }catch{return false;}
 }
+// The renderer binds the validated outcome to the operation and profile.
+// A released hold changes the review badge, never the recorded termination.
+function reviewedInterruption(item,outcome){
+  const review=outcome?.reconciliation;
+  return item.tool==='run_process'&&item.state==='failed'&&outcome?.output_artifact?.state==='complete'&&
+    ['cancelled','timed_out'].includes(outcome.termination)&&review?.acknowledges_possible_side_effects===true&&
+    typeof review.actor==='string'&&!!review.actor.trim()&&typeof review.note==='string'&&review.note.trim().length>=16&&
+    Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0;
+}
 function recoveryFacts(item,outcome,verifiedFile,plan){
-  if(reviewedRestart(item))return {reviewedRestart:true,unresolved:false,interrupted:true};
+  if(reviewedRestart(item))return {reviewedCommand:true,unresolved:false,interrupted:true};
   const unresolved=['uncertain','executing','ready','awaiting_approval'].includes(item.state);
   if(item.tool==='mcp_tool'&&item.state==='failed'){
     try{
@@ -2513,6 +2522,7 @@ function recoveryFacts(item,outcome,verifiedFile,plan){
     }
   }
   facts.interrupted=outcome.termination!=='exited';
+  if(reviewedInterruption(item,outcome))facts.reviewedCommand=true;
   // A negative test may intentionally exit nonzero. Preserve the exit
   // without guessing the expected result from the prompt or model reply.
   facts.commandFailed=!facts.interrupted&&(item.state==='failed'||(outcome.exit_code!==0&&!!facts.testFailure));
@@ -3410,14 +3420,10 @@ function operations(items){
     const meta=node('details');meta.append(node('summary','Operation '+item.id),node('pre','Run: '+item.run_id+'\nWorkspace: '+item.workspace_id+'\nExpires: '+new Date(item.expires_unix_ms).toISOString()+'\nController: '+controller),node('pre',item.arguments_json));section.append(meta);
     if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':item.tool==='mcp_tool'?'MCP tool was not called.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
     if(blockedBeforeApproval)offerBlockerReview(section,item,blockedReceipt);
-    const review=outcome?.reconciliation;
     if(reviewedRestart(item)){
       section.append(node('p','Owner review recorded. This command remains failed. Its output is incomplete and xMind did not repeat it.','inspection-note command-reviewed'));
     }
-    if(item.tool==='run_process'&&item.state==='failed'&&outcome?.output_artifact?.state==='complete'&&
-       ['cancelled','timed_out'].includes(outcome.termination)&&review?.acknowledges_possible_side_effects===true&&
-       typeof review.actor==='string'&&review.actor.trim()&&typeof review.note==='string'&&review.note.trim().length>=16&&
-       Number.isSafeInteger(review.reconciled_unix_ms)&&review.reconciled_unix_ms>0){
+    if(reviewedInterruption(item,outcome)){
       section.append(node('p','Review recorded. The hold for this command was released. Any changes it made may remain.','inspection-note command-reviewed'));
     }
     let reviewable=true,diagnostic;

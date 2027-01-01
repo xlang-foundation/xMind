@@ -2092,13 +2092,19 @@ test('reviewed commands keep the actual termination and a receipt-bound review n
   for(const termination of ['cancelled','timed_out']){
    const notice=show({termination});
    assert.match(notice.textContent,/hold for this command was released/);
+   const summary=doc.querySelector('#operation-activity-summary');
+   assert.equal(summary.textContent,'Tools and changes · 1 · reviewed');
+   assert.equal(summary.getAttribute('aria-label'),summary.textContent);
    assert.doesNotMatch(notice.textContent,/PRIVATE/);
    assert.ok(doc.querySelector('#operations h4').textContent.includes(termination.replace('_',' ')));
   }
   assert.equal(show({},'uncertain'),null);
+  assert.match(doc.querySelector('#operation-activity-summary').textContent,/review needed/);
   for(const patch of [{operation_id:'wrong'},{profile_id:'other'},{termination:'exited'},{output_artifact:undefined},
-    {reconciliation:{...reconciliation,acknowledges_possible_side_effects:false}},{reconciliation:undefined}])
+    {reconciliation:{...reconciliation,acknowledges_possible_side_effects:false}},{reconciliation:undefined}]){
    assert.equal(show(patch),null);
+   assert.match(doc.querySelector('#operation-activity-summary').textContent,/review needed/);
+  }
  }finally{r.dom.window.close();}
 });
 test('uncertain command stages use bound fixed labels without enabling reconciliation',()=>{
