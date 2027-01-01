@@ -1182,8 +1182,8 @@ std::vector<LocalWorkspaceProfile> list_local_workspace_profiles(const std::stri
     });
     return result;
 }
-LocalProfileConnection connect_local_profile(const LocalProfileOptions &options) {
-    const bool installed=require_installed_server();
+static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &options,const LocalProfileConnection* previous) {
+    const bool installed=require_installed_server(previous!=nullptr);
     require(!installed||!options.upgrade_backend,
             "Use Windows Services to stop the managed installation before replacing its runtime");
     const auto valid_execution=[](const std::string& mode){
@@ -1225,6 +1225,8 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     auto machine_startup=root.lock();
     check_workspace_storage(text(root.directory),workspace.root_path());
     const auto profile_directory = root.directory / wide(context_digest(workspace.identity()));
+    if(previous)require(text(profile_directory)==previous->directory&&workspace.root_path()==previous->workspace,
+        "Observed workspace or protected store changed");
     if (options.require_existing_profile)
         require(fs::exists(profile_directory / L"profile.state"),
                 "Workspace is not present in the existing local profile catalogue");
@@ -1262,6 +1264,13 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     if (fs::exists(store.directory / L"profile.state")) {
         state = store.state();
         shape(state, store, workspace);
+        if(previous){
+            const auto auth=previous->auth.view();
+            const auto& saved=state.at("auth").get_ref<const std::string&>();
+            require(saved.size()==auth.size()&&std::equal(auth.begin(),auth.end(),reinterpret_cast<const std::uint8_t*>(saved.data()))&&
+                !state.contains("owner_receipt")&&!state.contains("upgrade_intent"),
+                "Observer cannot follow an unverified profile change");
+        }
         std::string loaded_manifest;
         if(options.upgrade_backend&&!state.contains("owner_receipt"))
             loaded_manifest=context_digest(file_bytes(absolute(loaded_root())/L"native-runtime-manifest.json",4*1024*1024));
@@ -1469,6 +1478,7 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
             }
         }
     } else {
+        require(!previous,"Observer cannot initialize a new profile");
         for (const auto &item : fs::directory_iterator(store.directory))
             require(item.path().filename() == L"startup.lock",
                     "Profile record is missing but storage is not empty; operator recovery is required");
@@ -1634,6 +1644,19 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     return profile_connection(state,started);
+}
+LocalProfileConnection connect_local_profile(const LocalProfileOptions &options){
+    return connect_profile_impl(options,nullptr);
+}
+std::shared_ptr<const LocalProfileConnection> reconnect_local_observer(const LocalProfileConnection& previous){
+    if(previous.bound_requests||!previous.process_id||previous.process_birth.empty()||
+       previous.workspace.empty()||previous.directory.empty()||
+       !observe_owner_exit(previous.process_id,previous.process_birth,500).exited)return {};
+    LocalProfileOptions options;
+    options.workspace=previous.workspace;
+    options.profile_root=text(absolute(previous.directory).parent_path());
+    options.require_existing_profile=true;
+    return std::make_shared<LocalProfileConnection>(connect_profile_impl(options,&previous));
 }
 std::optional<LocalProfileConnection> observe_local_profile_replacement(const LocalProfileConnection &previous) {
     try {

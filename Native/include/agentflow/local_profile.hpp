@@ -76,6 +76,9 @@ WorkspaceLaunch consume_workspace_ticket(const std::string& primary_record,
 // Read the same protected profile and authenticate an already active replacement
 // after the exact captured owner has exited. Never launch or activate an owner.
 std::optional<LocalProfileConnection> observe_local_profile_replacement(const LocalProfileConnection &previous);
+#if defined(_WIN32)
+std::shared_ptr<const LocalProfileConnection> reconnect_local_observer(const LocalProfileConnection& previous);
+#endif
 // Authenticate a freshly spawned profile server against its owner-controlled
 // DPAPI profile record before allowing the managed-copy runtime fast path.
 void validate_local_profile_launch(const std::string &state_file,const std::string &workspace,

@@ -925,7 +925,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
     };
     try{
         for(;;){
-            const auto response=client.Get("/v1/runs/"+run+"/event-page?after="+std::to_string(cursor),page_headers);
+            const auto response=client.Observe("/v1/runs/"+run+"/event-page?after="+std::to_string(cursor),page_headers);
             if(!response)return fail(5,"watch_transport_unavailable");
             if(response->status==401||response->status==403)return fail(3,"watch_access_denied");
             if(response->status==409)return fail(2,"cursor_unavailable");
@@ -973,7 +973,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
                 if(terminal)return state=="completed"?0:state=="cancelled"?130:1;
                 if((submission||stop_on_input)&&!finished&&kind=="operation.awaiting_approval"){
                     const auto operation=record.at("payload").at("operation_id").get<std::string>();
-                    const auto current=client.Get("/v1/operations/"+operation,headers);
+                    const auto current=client.Observe("/v1/operations/"+operation,headers);
                     if(current&&(current->status==401||current->status==403))return fail(3,"watch_access_denied");
                     if(!current||current->status!=200)return fail(5,"approval_check_unavailable");
                     const auto status=Json::parse(current->body);
@@ -992,7 +992,7 @@ int watch_jsonl(agentflow::ConsoleTransport& client,const httplib::Headers& head
             // private operation arguments. New proposals arrive via events.
             if(check_saved){
                 check_saved=false;
-                const auto response_ops=client.Get("/v1/runs/"+run+"/operations",headers);
+                const auto response_ops=client.Observe("/v1/runs/"+run+"/operations",headers);
                 if(!response_ops)return fail(5,"approval_check_unavailable");
                 if(response_ops->status==401||response_ops->status==403)return fail(3,"watch_access_denied");
                 if(response_ops->status!=200)return fail(5,"approval_check_unavailable");
@@ -1420,7 +1420,7 @@ constexpr int run_detached=3;
 int watch_run(agentflow::ConsoleTransport& client,const httplib::Headers& headers,const std::string& run,std::int64_t cursor,bool graph=false,bool interactive=false,ChatInput* input=nullptr) {
     using Json=nlohmann::json;const bool human=human_console_output();const auto path="/v1/runs/"+run;
     auto read=[&](const std::string& route) {
-        auto response=client.Get(route,headers);if(!response)throw std::runtime_error("Cannot reach xMind Server during observation");
+        auto response=client.Observe(route,headers);if(!response)throw std::runtime_error("Cannot reach xMind Server during observation");
         if(response->status<200 || response->status>=300)throw std::runtime_error("Server rejected run observation (HTTP "+std::to_string(response->status)+")");
         return Json::parse(response->body);
     };
@@ -3142,6 +3142,9 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
         if(profile){managed=std::make_shared<agentflow::LocalProfileConnection>(profile());port=managed->port;selected=managed->workspace;auth.assign(reinterpret_cast<const char*>(managed->auth.view().data()),managed->auth.view().size());}
         else{const auto* token=std::getenv("XMIND_AUTH_TOKEN");if(!token)throw std::invalid_argument("Set XMIND_AUTH_TOKEN for the local client");auth=token;}
         agentflow::ConsoleTransport client(port,selected,managed);
+#if defined(_WIN32) && defined(XMIND_UNIFIED_EXECUTABLE)
+        if(managed)client.set_observer_reconnect(agentflow::reconnect_local_observer);
+#endif
         client.set_connection_timeout(5,0);client.set_read_timeout(15,0);client.set_write_timeout(5,0);client.set_follow_location(false);
         const httplib::Headers headers{{"Authorization",std::string("Bearer ")+auth}};
         if(command=="app-grant"||command=="app-revoke"){

@@ -1,5 +1,6 @@
 #pragma once
 #include "httplib.h"
+#include <functional>
 #include <memory>
 #include <string>
 #include <stdexcept>
@@ -21,6 +22,10 @@ public:
     const std::string& workspace_root()const{return root_;}
     bool matches_authority(const std::string& value)const{return !authority_.empty()&&authority_==value;}
     httplib::Result Get(const std::string& route,const httplib::Headers& headers);
+    // Only a watch may repeat its current read after a proven owner exit.
+    using Reconnect=std::function<std::shared_ptr<const LocalProfileConnection>(const LocalProfileConnection&)>;
+    void set_observer_reconnect(Reconnect reconnect){reconnect_=std::move(reconnect);}
+    httplib::Result Observe(const std::string& route,const httplib::Headers& headers);
     httplib::Result Post(const std::string& route,const httplib::Headers& headers,
         const std::string& body,const std::string& content_type);
     httplib::Result Delete(const std::string& route,const httplib::Headers& headers);
@@ -36,6 +41,7 @@ private:
         const httplib::Headers& headers,const std::string& body={},const std::string& type={});
     int port_;
     std::shared_ptr<const LocalProfileConnection> owner_;
+    Reconnect reconnect_;
     std::chrono::microseconds timeout_=std::chrono::seconds(60);
     void verify(const httplib::Headers& headers);
     httplib::Client client_;

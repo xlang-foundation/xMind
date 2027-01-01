@@ -9,14 +9,18 @@ int main(){
     agentflow::ServerObservation owner{712,23,"ready",0};
     for(auto state:{SERVICE_STOPPED,SERVICE_STOP_PENDING,SERVICE_PAUSED,SERVICE_PAUSE_PENDING,SERVICE_CONTINUE_PENDING}){
         scm.dwCurrentState=state;
-        if(decide(scm,owner)!=Decision::unavailable)return 1;
+        if(decide(scm,owner)!=Decision::unavailable||decide(scm,owner,true)!=Decision::unavailable)return 1;
     }
+    scm.dwCurrentState=SERVICE_STOPPED;
+    scm.dwWin32ExitCode=ERROR_PROCESS_ABORTED;
+    if(decide(scm,{})!=Decision::unavailable||decide(scm,{},true)!=Decision::wait)return 9;
+    scm.dwWin32ExitCode=NO_ERROR;
     scm.dwCurrentState=SERVICE_START_PENDING;
     if(decide(scm,{})!=Decision::wait||decide(scm,owner)!=Decision::wait)return 2;
     scm.dwCurrentState=SERVICE_RUNNING;
     if(decide(scm,owner)!=Decision::attach||decide(scm,{})!=Decision::mismatch)return 3;
     owner.pid++;
-    if(decide(scm,owner)!=Decision::mismatch)return 4;
+    if(decide(scm,owner)!=Decision::mismatch||decide(scm,owner,true)!=Decision::mismatch)return 4;
     owner.pid=scm.dwProcessId;
     owner.state="stopping";
     if(decide(scm,owner)!=Decision::mismatch)return 5;

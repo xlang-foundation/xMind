@@ -17,11 +17,18 @@ static void require(bool value,const char* message){if(!value)throw std::runtime
 struct Fixture {
     X::Value module;
     std::atomic<int> factories=0,requests=0,capabilities=0;
+    std::atomic<int> observations=0;
+    std::string workspace;
     X::Value WebRequests(std::string){++factories;return module;}
     std::int64_t ReplyProtocol(){++capabilities;return 2;}
     X::Value RequestSnapshot(X::Value input){
         const auto request=agentflow::sdk_values::from_value(input);const int count=++requests;
         if(request.at("target")=="/v1/fail")throw std::runtime_error("Synthetic admitted request failure");
+        if(request.at("target")=="/v1/workspace")
+            return agentflow::sdk_values::to_value(Host(),Json{{"status",200},{"headers",Json::object()},
+                {"body",workspace},{"streaming",false}});
+        if(request.at("target")=="/v1/runs/observed/event-page?after=19"&&++observations==1)
+            throw std::runtime_error("Interrupted read");
         return agentflow::sdk_values::to_value(Host(),Json{{"status",200},{"headers",Json::object()},
             {"body",Json{{"requests",count},{"factories",factories.load()},{"method",request.at("method")},
                 {"target",request.at("target")},{"body",request.at("body")}}.dump()},{"streaming",false}});
@@ -82,6 +89,48 @@ static void complete_ready_records(){
     require(refused,"Publishing readiness replaced an existing file");
     const auto actual=fs::canonical(root);require(actual.parent_path()==parent&&actual.filename()==name,"Fixture cleanup escaped its own directory");fs::remove_all(actual);
 }
+static void observer_reconnect(const std::string& endpoint,Fixture& fixture){
+    const auto path=std::filesystem::current_path().u8string();
+    agentflow::WorkspaceTools workspace(std::string(reinterpret_cast<const char*>(path.data()),path.size()));
+    const auto metadata=[&](char authority){
+        fixture.workspace=Json{{"configured",true},{"workspace_id",workspace.identity()},
+            {"root",workspace.root_path()},{"authority_id",std::string(32,authority)}}.dump();
+    };
+    const auto make_owner=[&](std::string birth,const std::string& token="fixture-owner"){
+        auto state=std::make_shared<LocalProfileConnection>(connection(endpoint,token));
+        state->workspace=workspace.root_path();state->directory="fixture-store";state->process_birth=birth;
+        return state;
+    };
+    auto owner=make_owner("1");
+    metadata('a');
+    agentflow::ConsoleTransport client(owner->port,owner->workspace,owner);
+    int recoveries=0;
+    client.set_observer_reconnect([&](const auto&){
+        ++recoveries;metadata('b');return make_owner("2");
+    });
+    for(const std::string method:{"GET","POST","DELETE"}){
+        bool failed=false;
+        try{
+            if(method=="GET")client.Get("/v1/fail",{});
+            else if(method=="POST")client.Post("/v1/fail",{},"{}","application/json");
+            else client.Delete("/v1/fail",{});
+        }catch(...){failed=true;}
+        require(failed&&recoveries==0,"Ordinary requests used observation recovery");
+    }
+    const std::string route="/v1/runs/observed/event-page?after=19";
+    const auto read=client.Observe(route,{});
+    require(read&&Json::parse(read->body).at("target")==route&&recoveries==1&&fixture.observations==2&&
+        client.matches_authority(std::string(32,'b')),"Observer did not resume the exact cursor with fresh authority");
+    const auto before=fixture.requests.load();
+    bool failed=false;
+    client.set_observer_reconnect([&](const auto&){++recoveries;return make_owner("3","wrong");});
+    try{client.Observe("/v1/fail",{});}catch(const agentflow::ConsoleScopeDenied&){failed=true;}
+    require(failed&&recoveries==2&&fixture.requests==before+2,"A changed credential reached the replacement");
+    client.set_observer_reconnect([&](const auto&){++recoveries;return make_owner("3");});
+    failed=false;
+    try{client.Observe("/v1/fail",{});}catch(const std::runtime_error&){failed=true;}
+    require(failed&&recoveries==3,"A failed recovery attempted more than one replacement");
+}
 int main(){
     try{
         complete_ready_records();
@@ -125,6 +174,7 @@ int main(){
                 require(!direct.request_session->session&&fixture.factories==5,"In-process request created an IPC client");
             }
             managed_console(endpoint,fixture);
+            observer_reconnect(endpoint,fixture);
             fixture.module=X::Value{};
         }
         std::cout<<"persistent SDK session: reuse, concurrent calls, generation/credential/PID invalidation, no replay, move and direct dispatch passed\n";

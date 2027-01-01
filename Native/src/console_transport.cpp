@@ -1,6 +1,7 @@
 #include "agentflow/console_transport.hpp"
 #include "native_request_channel.hpp"
 #include "nlohmann/json.hpp"
+#include <algorithm>
 #include <stdexcept>
 #include <set>
 #include <vector>
@@ -102,6 +103,33 @@ void ConsoleTransport::verify(const httplib::Headers& headers){
 }
 httplib::Result ConsoleTransport::Get(const std::string& route,const httplib::Headers& headers){
     verify(headers);return request("GET",prefix_+route,headers);
+}
+httplib::Result ConsoleTransport::Observe(const std::string& route,const httplib::Headers& headers){
+    try{return Get(route,headers);}
+    catch(const ConsoleScopeDenied&){throw;}
+    catch(const std::runtime_error&){
+        if(!owner_||!reconnect_||owner_->bound_requests||owner_->process_birth.empty()||
+           owner_->directory.empty()||workspace_id_.empty())throw;
+        const auto next=reconnect_(*owner_);
+        if(!next)throw;
+        const auto auth=owner_->auth.view(),fresh=next->auth.view();
+        if(next->bound_requests||next->workspace!=owner_->workspace||next->directory!=owner_->directory||
+           next->process_birth.empty()||(next->process_id==owner_->process_id&&next->process_birth==owner_->process_birth)||
+           !std::equal(auth.begin(),auth.end(),fresh.begin(),fresh.end()))
+            throw ConsoleScopeDenied("Cannot authenticate the replacement xMind owner");
+        // Recheck the actual folder and IPC endpoint before adopting a new
+        // authority. A failed rebind leaves this transport pinned as before.
+        ConsoleTransport replacement(next->port,next->workspace,next);
+        replacement.timeout_=timeout_;
+        if(replacement.workspace_id_!=workspace_id_||replacement.root_!=root_)
+            throw ConsoleScopeDenied("Observed workspace identity changed");
+        replacement.verify(headers);
+        owner_=next;
+        port_=next->port;
+        authority_=std::move(replacement.authority_);
+        prefix_=std::move(replacement.prefix_);
+    }
+    return Get(route,headers);
 }
 httplib::Result ConsoleTransport::Post(const std::string& route,const httplib::Headers& headers,const std::string& body,const std::string& content_type){
     verify(headers);
