@@ -76,6 +76,7 @@ const inputs = [
   'views/browser/tests/server.test.cjs',
   'views/browser/tests/stream-deadline.test.cjs',
   'views/browser/tests/terminal.test.cjs',
+  'views/browser/xmind.png',
   'views/browser/xmind_web.py',
   'views/browser/xmind_web_routes.json',
 ];

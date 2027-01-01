@@ -1,0 +1,2 @@
+#include "xmind_icon.h"
+IDI_XMIND ICON "xmind.ico"

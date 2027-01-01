@@ -6,10 +6,9 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <algorithm>
-#include <array>
+#include "xmind_icon.h"
 #include <atomic>
 #include <charconv>
-#include <cmath>
 #include <future>
 #include <stdexcept>
 #include <string_view>
@@ -35,34 +34,9 @@ std::wstring local_url(const std::string& url){
     return wide(url);
 }
 HICON make_icon(){
-    // Small native vector mark, supersampled for a crisp light/dark taskbar.
-    constexpr int size=32,samples=4;BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth=size;info.bmiHeader.biHeight=-size;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
-    void* memory=nullptr;const auto color=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&memory,nullptr,0);if(!color)return nullptr;
-    auto* pixels=static_cast<std::uint32_t*>(memory);
-    for(int y=0;y<size;++y)for(int x=0;x<size;++x){
-        double r=0,g=0,b=0,a=0;
-        for(int sy=0;sy<samples;++sy)for(int sx=0;sx<samples;++sx){
-            const double px=x+(sx+0.5)/samples,py=y+(sy+0.5)/samples;
-            const double dx=std::max(std::abs(px-16)-8.0,0.0),dy=std::max(std::abs(py-16)-8.0,0.0);
-            if(dx*dx+dy*dy>36)continue;
-            const auto circle=[&](double cx,double cy,double radius){return (px-cx)*(px-cx)+(py-cy)*(py-cy)<=radius*radius;};
-            const auto stroke=[&](double ax,double ay,double bx,double by){
-                const double vx=bx-ax,vy=by-ay,t=std::clamp(((px-ax)*vx+(py-ay)*vy)/(vx*vx+vy*vy),0.0,1.0);
-                return circle(ax+t*vx,ay+t*vy,1.2);
-            };
-            // A branching thought: three generous nodes and an open stem.
-            // The cyan node gives the mark direction without lettering.
-            const bool accent=circle(23,10,3.3);
-            const bool mark=accent||circle(9,10,3.3)||circle(16,18,3.6)||stroke(9,10,16,18)||stroke(23,10,16,18)||stroke(16,18,16,25);
-            const double t=py/32;
-            r+=accent?82:mark?245:35+22*t;g+=accent?230:mark?248:47+6*t;b+=accent?207:mark?255:89+33*t;a+=255;
-        }
-        constexpr double count=samples*samples;pixels[y*size+x]=(std::uint32_t(a/count)<<24)|(std::uint32_t(r/count)<<16)|(std::uint32_t(g/count)<<8)|std::uint32_t(b/count);
-    }
-    const std::array<unsigned char,size*size/8> mask_bits{};
-    const auto mask=CreateBitmap(size,size,1,1,mask_bits.data());ICONINFO icon{TRUE,0,0,mask,color};const auto result=mask?CreateIconIndirect(&icon):nullptr;
-    if(mask)DeleteObject(mask);DeleteObject(color);return result;
+    // The notification area and Explorer share the executable's icon group.
+    return static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDI_XMIND),
+        IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_DEFAULTCOLOR));
 }
 }
 bool interactive_tray_session() noexcept{

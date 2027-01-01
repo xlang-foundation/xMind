@@ -48,7 +48,7 @@
 .browser-bar #browser-sharing{flex:none;font-size:12px;padding:4px 9px;white-space:nowrap}
 .browser-bar #browser-sharing[data-shared=true]{color:#9dd5bd;border-color:#387260;background:#19382f}
 .conversation-layout .browser-bar #workspace-control{display:none!important}
-.conversation-layout .browser-bar>strong{margin-right:auto}
+.conversation-layout .browser-bar>strong{display:inline-flex;align-items:center;gap:7px;margin-right:auto}
 .conversation-layout .workspace-navigation[hidden]{display:none!important}
 .sidebar-toggle{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:6px}
 .sidebar-toggle[aria-expanded=true]{color:#bdd0ff;background:#28364d}

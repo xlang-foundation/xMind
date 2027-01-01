@@ -1,13 +1,37 @@
 #include "agentflow/windows_tray.hpp"
+#include "xmind_icon.h"
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void check_application_icon(){
+    wchar_t path[MAX_PATH]{};
+    const auto length=GetModuleFileNameW(nullptr,path,MAX_PATH);
+    require(length && length<MAX_PATH,"Cannot locate the tray contract executable");
+    const auto app=std::filesystem::path(path).parent_path()/L"xmind.exe";
+    const auto module=LoadLibraryExW(app.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    require(module!=nullptr,"Cannot inspect the xMind executable");
+    for(int size:{16,20,24,32,40,48,64,96,128,256}){
+        const auto icon=static_cast<HICON>(LoadImageW(module,MAKEINTRESOURCEW(IDI_XMIND),IMAGE_ICON,size,size,0));
+        require(icon!=nullptr,"Missing application icon");
+        ICONINFO info{};
+        BITMAP bitmap{};
+        const bool ok=GetIconInfo(icon,&info)&&GetObjectW(info.hbmColor,sizeof(bitmap),&bitmap)
+            &&bitmap.bmWidth==size&&bitmap.bmHeight==size&&bitmap.bmBitsPixel==32;
+        if(info.hbmColor)DeleteObject(info.hbmColor);
+        if(info.hbmMask)DeleteObject(info.hbmMask);
+        DestroyIcon(icon);
+        require(ok,"Unexpected application icon dimensions or depth");
+    }
+    FreeLibrary(module);
+}
 int main(){
     try{
+        check_application_icon();
         for(const auto* bad:{"https://example.com/ui/","http://127.0.0.1:0/ui/","http://127.0.0.1:65536/ui/","http://127.0.0.1:80/ui/?token=private","http://127.0.0.1:80/extra/ui/"}){
             bool rejected=false;try{agentflow::WindowsTray tray(bad,[]{});}catch(const std::invalid_argument&){rejected=true;}require(rejected,"Tray must accept only its canonical local UI URL");
         }

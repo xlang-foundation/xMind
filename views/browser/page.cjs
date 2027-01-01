@@ -1,5 +1,6 @@
 'use strict';
 const {html}=require('../../extensions/vscode/webview.js');
+const appIcon='data:image/png;base64,'+require('node:fs').readFileSync(require.resolve('./xmind.png')).toString('base64');
 // Pure production page assembly, shared by packaging and classic-script tests.
 // It does not build assets, connect to a backend or acquire a credential.
 function browserHtml(){
@@ -21,6 +22,8 @@ page=page.replace('</head>','<title>xMind · Browser</title><link rel="styleshee
   page=page.replace('<section class="workspace-diff-controls"','<details class="workspace-git-details"><summary>Git comparison</summary><section class="workspace-diff-controls"').replace('<div id="workspace-canvas"','</details><div id="workspace-canvas"');
   page=page.replace('<section class="workspace-config-folders">','<form id="workspace-name-form" class="workspace-name-editor" hidden><label for="workspace-name">Name</label><div><input id="workspace-name" maxlength="256" autocomplete="off" required><button id="workspace-name-save" type="submit" disabled>Save</button></div><p id="workspace-name-status" role="status" hidden></p></form><section class="workspace-config-folders">');
   page=page.replace('<label for="workspace-root-input">','<div id="workspace-create-name-group" hidden><label for="workspace-create-name">Name</label><input id="workspace-create-name" maxlength="256" autocomplete="off" placeholder="Folder name"></div><label for="workspace-root-input">');
+  page=page.replace('</head>',`<link rel="icon" type="image/png" href="${appIcon}"></head>`)
+    .replace('<strong>xMind</strong>',`<strong><img src="${appIcon}" alt="" width="24" height="24">xMind</strong>`);
   page=page.replace('</head>','<link rel="stylesheet" href="/ui/layout.css"></head>').replace('</body>','<script src="/ui/layout.js"></script></body>');
   return page.replace('<aside id="agent-sidebar"','<div id="sidebar-divider" role="separator" aria-label="Resize agent sidebar" aria-orientation="vertical" tabindex="0"></div><aside id="agent-sidebar"');
 }

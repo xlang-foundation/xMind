@@ -9,6 +9,9 @@ test('prebuilt native browser assets contain current shared renderer bytes and r
  assert.deepEqual(review,require('../../../extensions/vscode/scripts/review-asset.cjs')());
  assert(review.length<2*1024*1024);
  const html=await fs.readFile(path.join(assets,'index.html'),'utf8');assert.match(html,/<title>xMind/);for(const script of ['/ui/chat.js','/ui/client.js','/ui/layout.js'])assert(html.includes(script),script);
+ const icon='data:image/png;base64,'+await fs.readFile(path.join(root,'views/browser/xmind.png'),'base64');
+ assert(html.includes(`<link rel="icon" type="image/png" href="${icon}">`));
+ assert(html.includes(`<img src="${icon}" alt="" width="24" height="24">xMind`));
  await assert.rejects(fs.stat(path.join(assets,'server.mjs')),{code:'ENOENT'});
  await fs.writeFile(path.join(assets,'client.js'),'stale fixture');await buildBrowserAssets(assets);
  assert.deepEqual(await fs.readFile(path.join(assets,'client.js')),await fs.readFile(path.join(root,'extensions/vscode/client.js')));
