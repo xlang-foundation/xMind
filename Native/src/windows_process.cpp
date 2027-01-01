@@ -129,6 +129,16 @@ std::vector<wchar_t> environment(const ProcessConfiguration& config) {
         if(length>=buffer.size())throw ProcessBeforeDispatchError("Inherited process environment value exceeds limits");
         entries[name]=std::wstring(buffer.data(),length);
     }
+    for(const auto& extension:config.path_extensions){
+        const auto path=wide(extension);
+        if(path.find_first_of(L";\"")!=std::wstring::npos || !std::filesystem::path(path).is_absolute() ||
+           !std::filesystem::is_directory(path))
+            throw ProcessBeforeDispatchError("Invalid trusted tool directory");
+        auto& search=entries[L"PATH"];
+        if(!search.empty() && search.back()!=L';')search.push_back(L';');
+        search+=path;
+        if(search.size()>=buffer.size())throw ProcessBeforeDispatchError("Process search path exceeds limits");
+    }
     // A GUI launcher can inherit a partial PATHEXT (e.g. just .CPL).
     // Preserve search order and restore native extensions used by cmd and PowerShell.
     auto& extensions=entries[L"PATHEXT"];

@@ -41,6 +41,30 @@ void module_paths_contract(const std::filesystem::path& folder,const std::vector
         store.close();
     }
     const auto one=folder/"module one",two=folder/"module-two";std::filesystem::create_directory(one);std::filesystem::create_directory(two);
+    const auto tools=(folder/"tool-search.sqlite").string();
+    {
+        PersistenceService store(tools,imports);ProcessConfigurationStore registry(store);
+        auto config=Json{{"profiles",Json::array({profile})}};
+        require(registry.apply(config.dump()).front().revision==1,"Base tool profile");
+        auto& paths=config["profiles"][0]["path_extensions"];
+        for(auto invalid:std::vector<Json>{nullptr,Json::object(),Json::array({1}),Json::array({"relative"}),
+                Json::array({one.string(),one.string()}),Json::array({one.string()+";"+two.string()}),
+                Json::array({(folder/"not-installed").string()})}){
+            paths=invalid;
+            rejects<std::invalid_argument>([&]{registry.apply(config.dump());});
+        }
+        paths=Json::array({one.string(),two.string()});
+        require(registry.apply(config.dump()).front().revision==2,"New search path must rotate revision");
+        paths=Json::array({two.string(),one.string()});
+        require(registry.apply(config.dump()).front().revision==3,"Reordered search path must rotate revision");
+        store.close();
+    }
+    {
+        PersistenceService store(tools,imports);ProcessConfigurationStore registry(store);
+        require(registry.load().front().path_extensions==std::vector<std::string>{two.string(),one.string()},
+                "Trusted search order must survive SQLite reopen");
+        store.close();
+    }
     profile["id"]="module-policy";profile["powershell_module_paths"]=Json::array({one.string(),two.string()});const auto paths=profile["powershell_module_paths"];const auto database=(folder/"module-policy.sqlite").string();
     const auto desired=[&]{return Json{{"profiles",Json::array({profile})}}.dump();};
     {

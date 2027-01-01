@@ -29,7 +29,7 @@ Json parse(const std::string& source){
     catch(const std::invalid_argument&){throw std::invalid_argument("Invalid process configuration JSON or YAML");}
 }
 ProcessProfile profile(const Json& value,bool stored) {
-    fields(value,{"id","executable","prefix_arguments","max_timeout_ms","auto_approve","revision","executable_id","powershell_module_paths"});
+    fields(value,{"id","executable","prefix_arguments","max_timeout_ms","auto_approve","revision","executable_id","powershell_module_paths","path_extensions"});
     if(!stored && (value.contains("revision") || value.contains("executable_id")))throw std::invalid_argument("Process revision/executable binding are backend-owned");
     ProcessProfile result;result.id=text(value,"id",64);id(result.id);result.executable=text(value,"executable",32768);
     if(!std::filesystem::u8path(result.executable).is_absolute())throw std::invalid_argument("Process executable must be absolute");
@@ -38,18 +38,31 @@ ProcessProfile profile(const Json& value,bool stored) {
     if(!value.contains("max_timeout_ms") || !value["max_timeout_ms"].is_number_integer() || value["max_timeout_ms"]<1 || value["max_timeout_ms"]>600000)throw std::invalid_argument("Invalid process timeout budget");result.max_timeout=std::chrono::milliseconds(value["max_timeout_ms"].get<std::int64_t>());
     if(value.contains("auto_approve")&&!value["auto_approve"].is_boolean())throw std::invalid_argument("Invalid process approval mode");result.auto_approve=value.value("auto_approve",false);
     result.revision=0;if(stored){if(!value.contains("revision") || !value["revision"].is_number_integer() || value["revision"]<1 || value["revision"]>revision_limit)throw std::invalid_argument("Invalid stored process revision");result.revision=value["revision"].get<std::int64_t>();result.executable_id=text(value,"executable_id",512);if(!result.executable_id.starts_with("windows-local-executable-v1:"))throw std::invalid_argument("Invalid stored executable binding");}
-    if(value.contains("powershell_module_paths")){
-        const auto& paths=value["powershell_module_paths"];if(!paths.is_array()||paths.size()>16)throw std::invalid_argument("Invalid PowerShell module path list");
-        for(const auto& path:paths){if(!path.is_string())throw std::invalid_argument("PowerShell module paths must be strings");result.powershell_module_paths.push_back(path.get<std::string>());}
-        validate_process_module_paths(result.powershell_module_paths,!stored);
-    }
+    const auto directories=[&](const char* key,std::vector<std::string>& into){
+        if(!value.contains(key))return;
+        const auto& paths=value.at(key);
+        if(!paths.is_array()||paths.size()>16)throw std::invalid_argument("Invalid trusted search path list");
+        for(const auto& path:paths){
+            if(!path.is_string())throw std::invalid_argument("Trusted search paths must be strings");
+            into.push_back(path.get<std::string>());
+        }
+        validate_process_search_paths(into,!stored);
+    };
+    directories("powershell_module_paths",result.powershell_module_paths);
+    directories("path_extensions",result.path_extensions);
     return result;
 }
 std::vector<ProcessProfile> list(const Json& value,bool stored) {
     if(!value.contains("profiles") || !value["profiles"].is_array() || value["profiles"].size()>16)throw std::invalid_argument("Invalid process profile count");
     std::set<std::string> seen;std::vector<ProcessProfile> result;for(const auto& item:value["profiles"]){auto p=profile(item,stored);if(!seen.insert(p.id).second)throw std::invalid_argument("Duplicate process profile identity");result.push_back(std::move(p));}return result;
 }
-Json encode(const ProcessProfile& p,bool revision=true){Json value{{"id",p.id},{"executable",p.executable},{"prefix_arguments",p.prefix_arguments},{"max_timeout_ms",p.max_timeout.count()},{"auto_approve",p.auto_approve},{"executable_id",p.executable_id}};if(revision)value["revision"]=p.revision;if(!p.powershell_module_paths.empty())value["powershell_module_paths"]=p.powershell_module_paths;return value;}
+Json encode(const ProcessProfile& p,bool revision=true){
+    Json value{{"id",p.id},{"executable",p.executable},{"prefix_arguments",p.prefix_arguments},{"max_timeout_ms",p.max_timeout.count()},{"auto_approve",p.auto_approve},{"executable_id",p.executable_id}};
+    if(revision)value["revision"]=p.revision;
+    if(!p.powershell_module_paths.empty())value["powershell_module_paths"]=p.powershell_module_paths;
+    if(!p.path_extensions.empty())value["path_extensions"]=p.path_extensions;
+    return value;
+}
 std::chrono::milliseconds checked_timeout(const Json& duration){
     if(!duration.is_number_integer() || duration<1 || duration>3600000)
         throw std::invalid_argument("Invalid managed coding turn timeout");

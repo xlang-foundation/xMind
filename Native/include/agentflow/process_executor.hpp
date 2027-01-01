@@ -30,8 +30,9 @@ struct ProcessProfile {
     // Optional trusted search order. Empty retains the shell's normal module
     // discovery; models and views cannot supply or override these directories.
     std::vector<std::string> powershell_module_paths;
+    std::vector<std::string> path_extensions;
 };
-void validate_process_module_paths(const std::vector<std::string>& paths,bool require_directories=false);
+void validate_process_search_paths(const std::vector<std::string>& paths,bool require_directories=false);
 // Owned process dispatch value. Workspace paths and handles are resolved by
 // the backend from the durable run membership, never supplied by the caller.
 struct AgentProcessInvocation {

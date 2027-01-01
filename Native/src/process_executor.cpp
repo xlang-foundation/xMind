@@ -179,15 +179,15 @@ bool detail::repeats_powershell_command_option(const ProcessProfile& profile,std
     const auto executable_name=utf8(std::filesystem::u8path(profile.executable).filename());
     return powershell_command_profile(executable_name,profile.prefix_arguments);
 }
-void validate_process_module_paths(const std::vector<std::string>& paths,bool require_directories){
-    if(paths.size()>16)throw std::invalid_argument("PowerShell module path count exceeds limits");
+void validate_process_search_paths(const std::vector<std::string>& paths,bool require_directories){
+    if(paths.size()>16)throw std::invalid_argument("process search path count exceeds limits");
     std::vector<std::wstring> seen;std::size_t bytes=0;
     for(const auto& value:paths){
-        if(value.empty()||!text(value,4096)||(bytes+=value.size()+1)>8192||value.find(';')!=std::string::npos||std::any_of(value.begin(),value.end(),[](unsigned char c){return c<32;}))throw std::invalid_argument("Invalid trusted PowerShell module path");
-        auto path=std::filesystem::u8path(value);if(!path.is_absolute())throw std::invalid_argument("PowerShell module paths must be absolute");
+        if(value.empty()||!text(value,4096)||(bytes+=value.size()+1)>8192||value.find(';')!=std::string::npos||std::any_of(value.begin(),value.end(),[](unsigned char c){return c<32;}))throw std::invalid_argument("Invalid trusted process search path");
+        auto path=std::filesystem::u8path(value);if(!path.is_absolute())throw std::invalid_argument("process search paths must be absolute");
         const auto normalized=path.lexically_normal().make_preferred().native();
-        for(const auto& previous:seen)if(CompareStringOrdinal(previous.data(),static_cast<int>(previous.size()),normalized.data(),static_cast<int>(normalized.size()),TRUE)==CSTR_EQUAL)throw std::invalid_argument("Duplicate PowerShell module path");
-        seen.push_back(normalized);std::error_code error;if(require_directories&&!std::filesystem::is_directory(path,error))throw std::invalid_argument("PowerShell module directory is unavailable");
+        for(const auto& previous:seen)if(CompareStringOrdinal(previous.data(),static_cast<int>(previous.size()),normalized.data(),static_cast<int>(normalized.size()),TRUE)==CSTR_EQUAL)throw std::invalid_argument("Duplicate process search path");
+        seen.push_back(normalized);std::error_code error;if(require_directories&&!std::filesystem::is_directory(path,error))throw std::invalid_argument("process search directory is unavailable");
     }
 }
 ProcessExecutor::ProcessExecutor(PersistenceService& store,WorkspaceTools& workspace,std::string root,std::vector<ProcessProfile> profiles)
@@ -202,7 +202,8 @@ ProcessExecutor::ProcessExecutor(PersistenceService& store,WorkspaceTools& works
     for(auto& profile:profiles_) {
         if(profile.id.empty() || profile.id.size()>64 || !ids.insert(profile.id).second || profile.id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")!=std::string::npos || profile.revision<=0 || !text(profile.executable,32768) || !std::filesystem::u8path(profile.executable).is_absolute() || !std::filesystem::is_regular_file(std::filesystem::u8path(profile.executable)) || profile.prefix_arguments.size()>32 || profile.max_timeout<std::chrono::milliseconds(1) || profile.max_timeout>std::chrono::minutes(10))throw std::invalid_argument("Invalid trusted process profile");
         for(const auto& arg:profile.prefix_arguments)if(!text(arg))throw std::invalid_argument("Invalid trusted process prefix argument");
-        validate_process_module_paths(profile.powershell_module_paths,true);
+        validate_process_search_paths(profile.powershell_module_paths,true);
+        validate_process_search_paths(profile.path_extensions,true);
         if(profile.id=="xlang3"&&profile.xlang3_library.empty()){
             const auto adjacent=std::filesystem::u8path(profile.executable).parent_path()/L"stdlib";
             if(std::filesystem::is_directory(adjacent))profile.xlang3_library=utf8(adjacent);
@@ -405,7 +406,9 @@ std::string ProcessExecutor::invoke_scoped(const std::string& id,const std::stri
     // the profile name. Bind this to CMake approvals, including aliases.
     if(equals_ascii_option(utf8(std::filesystem::u8path(found->executable).filename()),"cmake.exe"))
         launch.environment.emplace_back("MSBUILDDISABLENODEREUSE","1");
-    validate_process_module_paths(found->powershell_module_paths,true);
+    validate_process_search_paths(found->powershell_module_paths,true);
+    validate_process_search_paths(found->path_extensions,true);
+    launch.path_extensions=found->path_extensions;
     if(!found->powershell_module_paths.empty()){
         std::string paths;for(const auto& path:found->powershell_module_paths){if(!paths.empty())paths.push_back(';');paths+=path;}
         launch.environment.emplace_back("PSModulePath",std::move(paths));
@@ -452,7 +455,13 @@ std::string ProcessExecutor::invoke_scoped(const std::string& id,const std::stri
     Json environment=Json::array();for(const auto& [name,value]:launch.environment)environment.push_back({{"name",name},{"value",value}});
     const auto process_resource=persistent?"process-service:"+id:"process-profile:"+found->id;
     OperationSpec spec{run,workspace_id,"run_process",Json{{"workspace_id",workspace_id},{"workspace_revision",workspace_revision},{"folder_id",folder_id},{"target_workspace_id",launch.workspace_root_id},{"profile_id",found->id},{"profile_revision",found->revision},{"executable",launch.executable},{"executable_id",launch.executable_id},{"arguments",launch.arguments},{"environment",std::move(environment)},{"workdir",utf8(path.lexically_normal())},{"directory_id",launch.working_directory_id},{"timeout_ms",launch.timeout.count()},{"output_limit",launch.output_limit},{"background",background},{"persistent",persistent}}.dump(),{process_resource}};
-    guidance.validate();if(guidance.verify){auto payload=Json::parse(spec.arguments_json);payload["repository_guidance"]=Json::parse(guidance.metadata_json);spec.arguments_json=payload.dump();}
+    guidance.validate();
+    if(guidance.verify || !launch.path_extensions.empty()){
+        auto payload=Json::parse(spec.arguments_json);
+        if(guidance.verify)payload["repository_guidance"]=Json::parse(guidance.metadata_json);
+        if(!launch.path_extensions.empty())payload["path_extensions"]=launch.path_extensions;
+        spec.arguments_json=payload.dump();
+    }
     const auto trusted_actor=found->auto_approve?"trusted-process-profile:"+found->id:std::string{};
     PermissionWaiter(store_).acquire(id,spec,expiry,cancel,trusted_actor);
     auto finish_before_dispatch=[&](const std::string& reason){try{store_.finish_operation(id,OperationState::failed,Json{{"reason",reason}}.dump()).get();}catch(...){throw ProcessOutcomeUnrecorded("Process outcome could not be recorded; claimed-effect recovery is required");}};

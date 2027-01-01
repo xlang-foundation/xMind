@@ -3,7 +3,9 @@ import {writeFileSync,existsSync,mkdirSync,renameSync,readFileSync} from 'node:f
 import {spawn} from 'node:child_process';
 const [mode,marker,...args]=process.argv.slice(2);
 if(mode==='module-path') {
-  const modulePath=process.env.PSModulePath??null;writeFileSync(marker,JSON.stringify(modulePath));process.stdout.write(JSON.stringify({modulePath}));
+  const modulePath=process.env.PSModulePath??null;writeFileSync(marker,JSON.stringify(modulePath));
+  const appended=modulePath!==null && process.env.PATH?.endsWith(';'+modulePath);
+  process.stdout.write(JSON.stringify({modulePath,appended}));
 } else if(mode==='normal') {
   const staging=marker+'-staging',published=marker+'-published';
   mkdirSync(staging);writeFileSync(staging+'/cache.txt','published child directory');

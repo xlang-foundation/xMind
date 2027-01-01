@@ -90,6 +90,10 @@ int main(){try{
     different=base;different.process_profiles.front().powershell_module_paths={"C:/synthetic/modules-one","C:/synthetic/modules-two"};const auto module_bound=identity(different,metadata);require(module_bound!=bound,"Trusted process module paths must affect authority");
     std::reverse(different.process_profiles.front().powershell_module_paths.begin(),different.process_profiles.front().powershell_module_paths.end());require(identity(different,metadata)!=module_bound,"Module search order must affect authority even with an unchanged explicit revision");
     different=base;different.process_profiles.front().powershell_module_paths={"relative"};rejected([&]{identity(different,metadata);});
+    different=base;different.process_profiles.front().path_extensions={"C:/synthetic/bin","C:/synthetic/tools"};
+    const auto paths_bound=identity(different,metadata);require(paths_bound!=bound,"Search directories must affect authority");
+    std::reverse(different.process_profiles.front().path_extensions.begin(),different.process_profiles.front().path_extensions.end());
+    require(identity(different,metadata)!=paths_bound,"Search order must affect authority");
     different=base;different.process_profiles.front().executable_id="other-executable-object";require(identity(different,metadata)!=bound,"Executable identity was not bound");
     different=base;different.mcp_servers.front().arguments.push_back("changed");require(identity(different,versions(different))!=bound,"MCP command/purpose was not bound");
     different=base;different.mcp_servers.front().revision=2;require(identity(different,versions(different))!=bound,"MCP generation was not bound");

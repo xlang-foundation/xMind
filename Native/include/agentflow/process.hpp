@@ -27,6 +27,8 @@ struct ProcessConfiguration {
     // Held throughout launch/execution in addition to the selected directory.
     std::string workspace_root,workspace_root_id;
     std::string executable_id;
+    // Trusted child-only additions. The existing PATH keeps precedence.
+    std::vector<std::string> path_extensions;
 };
 struct ProcessResult {
     std::uint32_t pid,exit_code;
