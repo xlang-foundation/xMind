@@ -1,4 +1,8 @@
 #include "agentflow/graph_service.hpp"
+#ifdef _WIN32
+#include "agentflow/http_server.hpp"
+#include "httplib.h"
+#endif
 #include "nlohmann/json.hpp"
 #include <chrono>
 #include <filesystem>
@@ -12,6 +16,41 @@ using Json=nlohmann::json;
 using namespace std::chrono_literals;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
+#ifdef _WIN32
+void verify_browser_review(PersistenceService& store){
+    const std::string token="native-goal-contract-test-only-32-bytes";
+    HttpServer server(store,token);
+    const auto dispatch=server.embedded_requests(51631);
+    const std::string origin="http://127.0.0.1:51632";
+    const auto call=[&](std::string method,std::string path,std::string auth,std::string view,
+                        std::string body,int status){
+        httplib::Request req;
+        req.method=method;req.target=req.path=path;
+        req.set_header("Host","127.0.0.1:51631");
+        req.set_header("Authorization",auth);
+        if(!view.empty())req.set_header("X-XMind-View-Origin",view);
+        if(!body.empty()){req.set_header("Content-Type","application/json");req.body=body;}
+        httplib::Response res;
+        dispatch(req,res);
+        if(res.status!=status)throw std::runtime_error(method+" "+path+" returned "+std::to_string(res.status));
+        return res.body;
+    };
+    const auto issued=Json::parse(call("POST","/v1/view-sessions","Bearer "+token,{},
+                                      Json{{"origin",origin}}.dump(),200));
+    const auto auth="View "+issued.at("credential").get<std::string>();
+    const std::string path="/v1/sessions/session/goal";
+    const auto summary=Json::parse(call("GET",path+"/summary",auth,origin,{},200));
+    require(summary.at("status")=="review"&&summary.at("run_id")=="current"&&
+            !summary.contains("graph")&&summary.at("tasks").size()==3,"Missing review summary");
+    for(const auto& node:summary.at("tasks"))
+        require(node.size()==2&&node.contains("id")&&node.at("state")=="completed","Unexpected task data");
+    call("GET",path+"/summary",auth,"http://127.0.0.1:51633",{},401);
+    call("POST",path+"/summary",auth,origin,"{}",401);
+    call("GET",path+"/accept",auth,origin,{},401);
+    call("POST",path,auth,origin,"{}",401);
+    call("GET",path,auth,origin,{},401);
+}
+#endif
 template<class E,class F>void rejects(F action){
     try{action();}catch(const E&){return;}
     throw std::runtime_error("Expected rejection was missing");
@@ -77,6 +116,9 @@ int main(int argc,char** argv){
             await_state(store,"current",RunState::completed);
             require(store.children("current").get().size()==3,"Missing dependent join");
             require(store.session_goal("session").get().evidence.empty(),"A successful graph still needs review");
+#ifdef _WIN32
+            verify_browser_review(store);
+#endif
             rejects<Conflict>([&]{store.accept_goal("session",2,"prior",{"left","join"}).get();});
             rejects<Conflict>([&]{store.accept_goal("other",2,"current",{"left","join"}).get();});
             rejects<Conflict>([&]{store.accept_goal("session",2,"current",{"left","unrelated"}).get();});
