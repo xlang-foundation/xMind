@@ -62,6 +62,28 @@ matched their manifests. After an isolated portable owner restart,
 the current and historical goal responses were byte-identical to the
 saved responses before shutdown.
 
-This covers a live human wait and a short completed graph. It does not
-establish recovery after lost effect acknowledgements, installed service
-restart, other OS accounts, automatic model planning or non-Windows behavior.
+## Portable crash while waiting for input
+
+With the final package, a new session
+`a4d2ab2c5f5941ccdb22cc5894e14961` ran graph `reconnect26`. Edge displayed
+the pending human step after both sample reads completed. The isolated
+owner was terminated after checking its exact image, process ID and birth
+time. Discovery reported offline. The next CLI read caused portable startup.
+Generation `1798770404935247900` gave way to `1798770441744208200`, with
+the same machine endpoint and browser port.
+
+The paused goal response, 21 events and two child records were each
+byte-identical before and after restart. The original Edge tab submitted
+one answer without a reload. The completed join showed both file contents
+and the new decision. The reviewer accepted the goal in Edge and the CLI
+confirmed its evidence. All 21 prior events remained identical and four
+events were appended in order, `graph.human.input`, `run.running`,
+`conversation.assistant` and `run.completed`. There was one human answer,
+one root completion and exactly two tool starts in total. The child list
+remained byte-identical. Both package manifests still matched. The test
+owner was retired and the original desktop process was left alone.
+
+This covers a human wait with settled reads and a short completed graph.
+It does not establish recovery after lost effect acknowledgements, installed
+service restart, other OS accounts, automatic model planning or non-Windows
+behavior.
