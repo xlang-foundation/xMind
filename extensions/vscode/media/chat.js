@@ -1303,6 +1303,16 @@ function modelReceipt(text){
       ['exit_code','stdout','stderr'].some(key=>Object.hasOwn(value,key));
   }catch{return false;}
 }
+function goalMessage(data){
+  // Only graph admissions carry this server-owned revision. Ordinary user
+  // input, including JSON pasted into chat, is always rendered verbatim.
+  if(!Number.isSafeInteger(data?.goal_revision)||data.goal_revision<1||typeof data.content!=='string')return;
+  let goal;
+  try{goal=JSON.parse(data.content);}catch{return;}
+  if(typeof goal?.objective!=='string'||!Array.isArray(goal.criteria)||!goal.criteria.length||
+     !goal.criteria.every(criterion=>typeof criterion==='string'))return;
+  return goal;
+}
 function entry(role,data,parent=byId('history'),messageId){
   byId('empty').hidden=true;
   const card=node('article',undefined,'message '+role),meta=node('div',undefined,'message-footer');if(role!=='user'&&role!=='assistant')card.append(node('h4',role));
@@ -1312,7 +1322,15 @@ function entry(role,data,parent=byId('history'),messageId){
     if(process){renderProcessOutcome(detail,process);const raw=node('details');raw.append(node('summary','Raw result'),node('pre',data.content));detail.append(raw);}else detail.append(node('pre',data.content||JSON.stringify(data,null,2)));card.append(detail);
   }
   // A prompt can contain paths, shell syntax and indentation that Markdown consumes.
-  else if(role==='user')card.append(node('div',data.content||'','message-body'));
+  else if(role==='user'){
+    const goal=goalMessage(data);
+    if(goal){
+      const list=node('ol');
+      for(const criterion of goal.criteria)list.append(node('li',criterion,'message-body'));
+      card.append(node('strong','Goal · revision '+data.goal_revision),node('div',goal.objective,'message-body'),
+        node('div','Acceptance criteria','inspection-note'),list);
+    }else card.append(node('div',data.content||'','message-body'));
+  }
   else if(role==='assistant'&&data.source==='graph_join'&&Array.isArray(data.nodes)&&typeof data.graph_id==='string'){
     card.append(node('p','Completed graph '+data.graph_id+'.'),node('p','Observed node outputs are below. Provider metrics remain on the agent responses.','inspection-note'));
     const detail=node('details',undefined,'tool');detail.append(node('summary','Observed join outputs · '+data.nodes.length+' nodes'),node('pre',JSON.stringify(data.nodes,null,2)));card.append(detail);
@@ -2132,6 +2150,9 @@ function indexFailedPrompts(history,turns){
       (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,deadline:turnDeadline(turn)});continue;
     }
     if(message?.role!=='user'||message.id!=='msg_'+turn.first)continue;
+    // Graph attempts require a fresh, revision-bound admission. Never offer
+    // to resubmit their internal payload as a free-form chat prompt.
+    if(goalMessage(message.data)){cancelledPrompts.delete(id);failedPrompts.delete(id);continue;}
     const text=originalPromptText(message.data?.content,message.data?.files);
     if(typeof text==='string'&&text.trim()&&text.length<=262144)
       (turn.state==='cancelled'?cancelledPrompts:failedPrompts).set(id,{key:draftKey,first:turn.first,text,deadline:turnDeadline(turn),

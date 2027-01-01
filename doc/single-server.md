@@ -2,7 +2,8 @@
 
 **Status** — Implementation is underway. Windows validation covers the
 [workspace catalogue](evidence/single-server-workspaces-windows-20261231.md),
-[storage relocation](evidence/single-server-storage-windows-20261231.md) and
+[storage relocation](evidence/single-server-storage-windows-20261231.md),
+[parallel goals](evidence/single-server-parallel-goals-windows-20261231.md) and
 [portable owner recovery](evidence/single-server-windows-service-20261231.md).
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
