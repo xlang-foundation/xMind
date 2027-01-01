@@ -503,9 +503,10 @@ function syncOperationActivity(){
   const empty=currentOperations.length===0&&processStreams.size===0;
   activity.hidden=empty;
   // Count historical exits from validated receipts, including successful dispatches.
-  let nonzero=0,review=false;
+  let nonzero=0,review=false,reviewed=0;
   for(const item of currentOperations){
     const facts=operationRows.get(item.id)?.facts;
+    if(facts?.reviewedRestart){reviewed++;continue;}
     if(facts?.exit>0)nonzero++;
     if(['awaiting_approval','uncertain','failed'].includes(item.state)||
        (item.tool==='run_process'&&item.state==='succeeded'&&(facts?.interrupted||facts?.unresolved)))review=true;
@@ -514,6 +515,7 @@ function syncOperationActivity(){
   let label=currentOperations.length?'Tools and changes · '+currentOperations.length:'Command output · '+processStreams.size;
   if(nonzero)label+=' · '+nonzero+' nonzero exit'+(nonzero===1?'':'s');
   if(review)label+=' · review needed';
+  else if(reviewed)label+=' · reviewed';
   if(summary.textContent!==label)summary.textContent=label;
   // Edge can retain the previous disclosure name after the text changes.
   if(summary.getAttribute('aria-label')!==label)summary.setAttribute('aria-label',label);
@@ -2448,7 +2450,18 @@ function testOrderNotice(facts){
   return earlier===total?'All test reports predate the latest edit':'Test reports before the latest edit · '+earlier+' of '+total;
 }
 // Only project recorded results. Exclude raw argv, process output and provider text.
+function reviewedRestart(item){
+  if(item.tool!=='run_process'||item.state!=='failed'||!item.run_id||!item.id)return false;
+  try{
+    const args=JSON.parse(item.arguments_json),receipt=JSON.parse(item.result_json),audit=receipt?.reconciliation;
+    return typeof args?.background==='boolean'&&args.persistent===false&&receipt?.reason==='server_restart'&&
+      audit?.kind==='owner_reviewed_lost_output'&&audit.actor==='local-owner'&&audit.output_incomplete===true&&
+      audit.owner_checked_process_stop===true&&audit.acknowledges_possible_side_effects===true&&
+      typeof audit.note==='string'&&!!audit.note.trim()&&Number.isSafeInteger(audit.reconciled_unix_ms)&&audit.reconciled_unix_ms>0;
+  }catch{return false;}
+}
 function recoveryFacts(item,outcome,verifiedFile,plan){
+  if(reviewedRestart(item))return {reviewedRestart:true,unresolved:false,interrupted:true};
   const unresolved=['uncertain','executing','ready','awaiting_approval'].includes(item.state);
   if(item.tool==='mcp_tool'&&item.state==='failed'){
     try{
@@ -3396,6 +3409,9 @@ function operations(items){
     if(blockedBeforeApproval)section.append(node('p','An earlier operation has an uncertain outcome. This '+(item.tool==='run_process'?'command did not run.':item.tool==='mcp_tool'?'MCP tool was not called.':'file change was not applied.')+' Inspect the earlier operation in Activity before retrying.','inspection-note blocked-effect'));
     if(blockedBeforeApproval)offerBlockerReview(section,item,blockedReceipt);
     const review=outcome?.reconciliation;
+    if(reviewedRestart(item)){
+      section.append(node('p','Owner review recorded. This command remains failed. Its output is incomplete and xMind did not repeat it.','inspection-note command-reviewed'));
+    }
     if(item.tool==='run_process'&&item.state==='failed'&&outcome?.output_artifact?.state==='complete'&&
        ['cancelled','timed_out'].includes(outcome.termination)&&review?.acknowledges_possible_side_effects===true&&
        typeof review.actor==='string'&&review.actor.trim()&&typeof review.note==='string'&&review.note.trim().length>=16&&

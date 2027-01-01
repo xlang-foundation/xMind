@@ -396,6 +396,21 @@ class BrowserController {
         // conversation was empty so transcript/status polling has an owner.
         if(!this.runId&&runs.length){this.runId=runs.at(-1).id;this.cursor=0;this.remember();}
         this.present();if(this.runId)await this.poll();if(this.current(version))this.watch();
+      }else if(followExternal&&this.runId){
+        // A review can be committed after the final run event. Probe one
+        // unresolved operation per tick, even when inspecting an older run.
+        const pending=[...this.runOperations.values()].filter(item=>item.state==='uncertain');
+        if(!pending.length||typeof target.operation!=='function')return;
+        const root=this.runId,observed=pending[(this.reviewIndex??0)%pending.length];
+        this.reviewIndex=((this.reviewIndex??0)+1)%pending.length;
+        if(observed.run_id!==root&&!this.children.has(observed.run_id))return;
+        const current=await target.operation(observed.id,{session_id:session,run_id:observed.run_id});
+        if(!this.observing(root,version)||target!==this.client||session!==this.session||
+           this.runOperations.get(observed.id)!==observed||this.busy())return;
+        // Use the normal snapshot for event cursors and ownership validation.
+        // Never reconstruct activity or submit a review from a timer.
+        if(current?.id===observed.id&&current.run_id===observed.run_id&&current.tool===observed.tool&&
+           current.workspace_id===observed.workspace_id&&current.state!==observed.state)await this.poll();
       }
     }
   }

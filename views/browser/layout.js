@@ -755,6 +755,7 @@
   }
   function processReceipt(item){
     if(item.tool!=='run_process'||!['succeeded','failed'].includes(item.state))return;
+    if(typeof reviewedRestart==='function'&&reviewedRestart(item))return {reconciled:true,outputLost:true};
     const result=parseArguments(item.result_json);
     if(!item.id||result?.operation_id!==item.id||result.process_tree_retired!==true||
        !['cancelled','timed_out','exited'].includes(result.termination))return;
@@ -901,6 +902,7 @@
     }
     if(outcome||phase==='finishing')row.stateLabel.textContent=phase[0].toUpperCase()+phase.slice(1);
     if(phase==='timed_out')row.stateLabel.textContent='Timed out';
+    if(phase==='failed'&&receipt?.outputLost)row.stateLabel.textContent='Failed · reviewed';
     // Tool wall time includes review and dispatch. The process timer starts
     // later, so its value must come from the exact process receipt.
     const processMs=command?receipt?.elapsed:undefined;
