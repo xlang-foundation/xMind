@@ -21,6 +21,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include "profile_record_publication.hpp"
+#include "windows_machine_start.hpp"
 
 #include <aclapi.h>
 #include <shlobj.h>
@@ -1060,7 +1061,10 @@ void start_default_server(){
     if(require_installed_server())return;
     // A desktop launch has no trustworthy project selection. Never grant the
     // agent access to an arbitrary shortcut directory or the install tree.
-    if(wait_for_machine_server())return;
+    // Check again under the launch lock before creating a landing folder.
+    // The nested workspace connection can reenter the mutex on this thread.
+    MachineStart startup;
+    if(startup.owner())return;
     const auto package=absolute(loaded_root());
     require(fs::is_regular_file(package/L"native-runtime-manifest.json"),"Server startup requires a packaged xMind runtime");
     Store landing(absolute(default_root()).parent_path()/L"xMind-Start",true);
@@ -1211,7 +1215,8 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     }
     WorkspaceTools workspace(selection);
     auto configured=options.profile_root;
-    if(const auto running=wait_for_machine_server();running&&running->pid!=GetCurrentProcessId()){
+    MachineStart startup;
+    if(const auto& running=startup.owner();running&&running->pid!=GetCurrentProcessId()){
         const auto primary=discover_workspace_owner(*running,configured);
         configured=text(absolute(primary.directory).parent_path());
     }
@@ -1220,8 +1225,7 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     if (contains(selected, base) || contains(base, selected))
         throw std::invalid_argument("Profile storage overlaps the selected workspace");
     Store root(base, !options.require_existing_profile);
-    // Serialize first startup across workspace directories, including clients
-    // racing before the first IPC listener has been published.
+    // The store lock also protects warm workspace changes and relocation.
     auto machine_startup=root.lock();
     check_workspace_storage(text(root.directory),workspace.root_path());
     const auto profile_directory = root.directory / wide(context_digest(workspace.identity()));
@@ -1234,6 +1238,9 @@ static LocalProfileConnection connect_profile_impl(const LocalProfileOptions &op
     auto lock = store.lock();
     const auto machine=wait_for_machine_server();
     require(!installed||machine.has_value(),"The installed server exited during workspace discovery");
+    if(const auto& prior=startup.owner();prior&&
+       (!machine||prior->pid!=machine->pid||prior->generation!=machine->generation))
+        throw std::runtime_error("The xMind owner changed during workspace discovery. Reconnect to the workspace.");
     std::optional<Json> host;
     unsigned hosted=0;
     if(machine){

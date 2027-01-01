@@ -127,6 +127,21 @@ Host discovery must report lifecycle state, service contract version, supported
 capabilities and server generation. Provide process identity for authorized
 diagnostics. Keep credentials and workspace data out of public health replies.
 
+On Windows, concurrent portable launchers can observe an offline machine
+before a server child exists. A lock inside a data folder cannot coordinate
+launchers using different folders. After an offline probe, each launcher
+waits up to 30 seconds for `Global\xMind.Server.Startup` and repeats discovery
+while holding it. This includes recovery after an abandoned startup.
+Only a launcher that still sees no owner may proceed with cold preparation.
+It holds the mutex through readiness. A waiting desktop launcher exits when
+it finds the owner, before creating a landing folder. A workspace client
+uses the discovered store and verifies the same PID and generation after
+acquiring its store locks. A change requires a new connection.
+
+The startup mutex grants no ownership and is never inherited by a child.
+The server acquires its own `Global\xMind.Server` mutex for its lifetime.
+Clients that initially see a ready server skip the startup mutex.
+
 The native client gives each discovery exchange up to five seconds, including
 import and metadata reads. It checks the endpoint PID and generation around
 the exchange and verifies the owner lock before accepting a remote response.
