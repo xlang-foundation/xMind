@@ -7,6 +7,7 @@ WebRTC and Electron IDE.
 
 | Topic | Maintained guide |
 | --- | --- |
+| Target runtime architecture | [One server per machine, xlang3 IPC, workspaces and recovery](single-server.md) |
 | Coding agent release | [Product requirements, Activity tab, slash commands and release gates](coding-agent-product-readiness.md) |
 | Build and development | [Development](DEVELOPMENT.md), [isolated CI](native-ci.md) |
 | Server and console | [Native server](native-server.md), [interactive CLI](native-interactive-cli.md) |

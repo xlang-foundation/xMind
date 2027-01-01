@@ -1,0 +1,206 @@
+# xMind single-server specification
+
+**Status** — Agreed target architecture for local xMind OSS. Implementation and
+platform acceptance are pending. This specification supersedes earlier designs
+that start a backend per workspace or require a local xMind profile.
+
+## Operating model
+
+Ship one xMind product executable, `xmind.exe` on Windows and `xmind` on Linux
+and macOS. At most one process on a machine may own xMind Server. Workspaces,
+OS login sessions, installation paths, versions and command-line options must
+all observe the same ownership rule. Clients and task workers may run concurrently
+as other processes of the same executable.
+
+```text
+Interactive CLI, one-shot CLI, VS Code via xmind
+                    │
+              xlang3 IPC                 Browser, local applications
+                    │                              │
+                    │                       HTTP REST + SSE
+                    └──────────────┬───────────────┘
+                             xmind serve
+                      shared C++ application services
+                 ┌─────────────────┼──────────────────┐
+          workspace registry   sessions and goals   scheduler
+                 │                 │                  │
+                 └── SQLite via embedded xlang3       ├── in-process tasks
+                                                      └── xlang3 IPC
+                                                           └── xmind workers
+```
+
+The server owns execution, scheduling, permissions, model access, credentials,
+the operation journal and all database writes. Clients display state and submit
+commands. Closing a client detaches it. Only an explicit cancellation or a
+backend policy decision stops work.
+
+### Command surface
+
+| Invocation | Required behavior |
+| --- | --- |
+| `xmind serve` | Own the server or verify the existing owner and exit successfully. |
+| `xmind` or `xmind chat` | Attach an interactive terminal to the selected workspace. |
+| `xmind -p "…"` | Submit one prompt, report the outcome and exit. Support redirected input and machine-readable output for automation. |
+| `xmind --workspace DIR` | Select a workspace explicitly. The same option applies to chat and one-shot commands. |
+| `xmind workspaces` | List accessible workspaces through the server. |
+| `xmind --continue` or `xmind --resume ID` | Continue the latest accessible session in the selected workspace or attach to the specified session after authorization. |
+| `xmind web` | Connect to the same server and open the browser UI. |
+| Private worker modes | Accept only backend-issued capabilities for assigned work. Workers never start a server. |
+
+These are target commands. Preserve the current interactive console and supported
+automation protocols during the transition. The REPL must expose session
+selection, activity, goals, tasks, model selection, approvals, cancellation and
+detach. Test executables and runtime dependencies such as xlang3 libraries are
+outside the one-product-executable rule.
+
+## Discovery and singleton ownership
+
+Use one well-known local xlang3 IPC endpoint per machine. `lrpc:1024` is an
+example only. The release must define one discovery convention shared by every
+client. The endpoint, workspace directory and HTTP port confer no authority.
+
+All launch paths share the same discovery and readiness checks. `xmind serve`
+must enforce ownership itself, even when invoked directly.
+
+1. The server candidate acquires a machine-wide OS lock before opening state
+   for writing, starting workers or binding listeners. Use a protected global
+   named mutex on Windows and an OS-held lock on a protected local file on
+   Linux and macOS. Hold the lock through shutdown. Children must not inherit it.
+2. When the lock is held, probe the existing owner's xlang3 host service.
+   Verify identity and protocol compatibility. A second `serve` exits zero
+   for a compatible ready owner. A client attaches to that owner.
+3. During startup or recovery, wait with a bounded deadline and backoff.
+   If ownership disappears, retry discovery and acquisition. A silent,
+   incompatible or unauthorized owner returns a diagnostic and a nonzero
+   result. Never kill it, choose a second port or create another database.
+4. The lock holder establishes a new server generation, binds the endpoint,
+   opens storage and reconciles prior work. Publish readiness only when
+   the server can safely admit requests. A conflicting endpoint or failed
+   initialization must fail closed and release owned resources.
+5. On orderly shutdown, stop admissions, persist outstanding state, retire
+   listeners and release the lock last. An abandoned lock requires recovery.
+   A stale PID or a leftover lock file alone cannot establish ownership.
+
+Host discovery must report lifecycle state, service contract version, supported
+capabilities and server generation. Provide process identity for authorized
+diagnostics. Keep credentials and workspace data out of public health replies.
+
+## Interfaces and ABI
+
+Native clients and workers use the supported **xlang3 native SDK and ABI**.
+Register the `xmind` root and service objects through the SDK's APISET mechanism.
+Use SDK values, remote references and method calls. Preserve private,
+capability-bound worker channels where required. Do not introduce a custom
+wire protocol or silently switch the managed CLI to HTTP.
+
+Version the xMind service contract independently of the xlang3 binary ABI.
+Check SDK/runtime compatibility at load time and service compatibility at
+connection time. An incompatible client must report the mismatch before
+submitting work. Release tests must exercise the packaged SDK and runtime.
+
+Expose host, workspace, session, goal, task, run, model, tool, settings and
+event operations through shared C++ services. The browser and external local
+applications use an authenticated, loopback-only versioned REST API. Document
+the supported subset in OpenAPI, including errors, authorization, request IDs,
+pagination and event cursors. Stream activity through server-sent events (SSE).
+Local applications receive scoped access, never the server's owner credentials.
+
+Both adapters enforce the same workspace boundaries, admission rules and
+approval checks. A CLI submission must appear in an already open Web UI without
+refreshing. A user can inspect or cancel it from any authorized client.
+
+## Workspaces and security
+
+The user selects a workspace. There is no separate local xMind profile selector.
+Model profiles and connection configurations remain available. Each OS user has
+private settings, credentials and defaults shared across their own workspaces.
+Workspace overrides cannot broaden permissions without authorization.
+
+Use the persistent [workspace registry](native-multi-folder-workspaces.md).
+Resolve the current directory by registered folder identity when no workspace
+is specified. If ambiguous, require explicit selection. Never silently attach
+to another workspace. Record the workspace ID and folder membership revision
+when admitting a run. A client's later selection cannot redirect that run.
+
+One machine service does not grant cross-user access. Authenticate the caller,
+bind every session and request to its authorized owner and workspace, and run
+tools with the user's granted rights. Never lend service-account privileges to
+commands. Browser and desktop actions require the correct interactive user
+session. If unavailable, pause the action and explain how to reconnect.
+Clients and workers never open the server's SQLite database directly.
+
+## One goal, parallel tasks
+
+A session can retain a goal across turns. Store the user instructions, goal
+revision, acceptance criteria, task dependencies, results and evidence.
+The model interprets changes in intent and proposes task decomposition.
+Never select context or infer changes to goals using keyword matching.
+
+Use the existing [graph runner](native-graph-runner.md) for independent
+branches. Each task carries its own ID, goal revision, execution context,
+permissions, budget and result. The server bounds concurrency, serializes
+conflicting effects and propagates cancellation. Lightweight tasks may use
+threads. Isolated agent tasks may run as separate `xmind` processes.
+
+When the goal changes, reevaluate affected pending work. Keep prior results
+and mark obsolete work explicitly. A worker from an older revision cannot
+declare the current goal complete. The parent checks the combined evidence
+against the current criteria and reports unresolved items.
+
+## Crash recovery
+
+**The OS restarts the process. xMind restores the work.**
+
+| Environment | Lifecycle owner |
+| --- | --- |
+| Windows installation | Windows Service Control Manager with recovery actions |
+| Linux installation | System-wide systemd unit with restart on failure |
+| macOS installation | System-wide launchd daemon with failure-based restart |
+| Portable or development | Direct `xmind serve` or on-demand startup through shared discovery |
+
+Installed clients use the service manager for startup and recovery. Respect
+intentional stops and disabled services. Use bounded restart rates and report
+repeated failures. Never race a managed service with a portable replacement.
+Portable mode has no unattended restart guarantee while no client is present.
+No dedicated watchdog executable is required.
+
+The server journals intent before effects and records outcomes durably before
+reporting success. On restart, invalidate stale worker authority and reconcile
+each interrupted operation before admitting conflicting work.
+
+| Durable state or operation | Recovery rule |
+| --- | --- |
+| Completed, cancelled or denied | Retain history. Never replay. |
+| Queued task | Resume when dependencies, goal revision, permissions and remaining budget permit. |
+| Read or model request | Retry only within policy and budget. Preserve prior usage and possible billing uncertainty. |
+| Write, build or deployment | Verify the target, original process identity and recorded outcome. Reattach only when ownership is proven. |
+| Missing outcome or ambiguous effect | Block dependent effects and request review. Never assume failure or repeat the action automatically. |
+| Pending approval | Restore the exact proposal and revalidate its preconditions before execution. |
+
+Clients reconnect automatically, authenticate again and resume from their last
+confirmed event cursor. If the cursor has expired, fetch a fresh snapshot.
+Reconcile unacknowledged submissions by stable request ID. Losing a reply must
+never create another run. A reconnect must not reset execution budgets.
+
+## Delivery and acceptance
+
+The current [local profile controller](local-profiles.md) keys backend ownership
+by workspace. [ConsoleTransport](../Native/src/console_transport.cpp) still sends
+ordinary CLI requests over HTTP. The existing [IPC services](../Native/src/xmind_ipc_api.cpp),
+[interactive CLI](native-interactive-cli.md) and graph runner are starting points.
+Preserve existing installations and histories. Automatic consolidation of old
+databases is outside this change. Detect existing owners and report conflicts
+before switching ownership.
+
+Validate these gates on Windows, Linux and macOS before claiming support.
+
+| Gate | Observable result |
+| --- | --- |
+| Packaging and ABI | All product roles run from one executable. A packaged native client reaches the matching SDK service and rejects an incompatible version without submitting a run. |
+| Startup race | Launch concurrent clients and two direct `serve` calls from different workspaces. Exactly one owner, generation and primary endpoint become ready. |
+| Faulted startup | Exercise a slow owner, an occupied endpoint, an unresponsive owner and a crash during initialization. No split ownership or hidden fallback occurs. |
+| Shared activity | Start a CLI task, observe it live in the Web UI, detach the CLI and resume from another client. REST and IPC return matching run IDs and outcomes. |
+| Isolation | Switch workspaces during execution and connect as a second OS user. Verify correct folder bindings, credential isolation and denied unauthorized operations. |
+| Parallel goal | Run two independent branches and a dependent join. Revise the goal, cancel a branch and verify that stale results cannot satisfy the revision. |
+| Recovery | Crash a worker and then the server during separate controlled tests, including after an effect but before acknowledgement. Verify one recovered owner, no duplicate effects and visible review for uncertainty. |
+| Service lifecycle | Verify boot startup, failure restart, restart throttling, intentional stop and automatic client reconnection. Test portable startup separately. |

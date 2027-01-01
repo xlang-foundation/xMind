@@ -1,5 +1,9 @@
 # xMind / AgentFlow architecture proposal
 
+The [single-server specification](single-server.md) defines the target process
+model, client interfaces, workspace ownership and crash recovery. Existing
+workspace-specific backend behavior remains documented for current builds.
+
 ## Native process IPC contract
 
 xMind follows Cantor's root/service registration in CantorAPISet.h and direct

@@ -1,5 +1,8 @@
 # Local xMind Server deployment
 
+See the [single-server specification](single-server.md) for the planned
+machine-wide service, OS-managed restart and portable startup rules.
+
 xMind OSS runs the native C++ backend on the developer’s machine. CLI, browser UI and VS Code access the same authenticated local API and durable session/run events. The backend owns the workspace, permissions, model credentials and embedded-xlang3 SQLite persistence. Clients do not mount or write the database.
 
 Team-server deployment, company session sharing, organizations, tenants, distributed workers and PostgreSQL are excluded from OSS and reserved for CantorAI’s closed-source Nexus project. Historical proposals were moved to that separate local workspace. Local-owner authentication is not team authentication.

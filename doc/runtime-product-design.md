@@ -1,5 +1,8 @@
 # xMind Runtime, Coding Harness and AI Model Gateway
 
+The [single-server specification](single-server.md) supersedes earlier runtime
+ownership and client transport decisions below. Its acceptance gates are pending.
+
 Agreed product architecture, October 9, 2026. This specifies the final product;
 the implementation status below distinguishes working components from pending
 integration. The diagram is [architecture.svg](architecture.svg).
