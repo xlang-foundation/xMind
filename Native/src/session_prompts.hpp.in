@@ -2,6 +2,9 @@
 #include <string>
 #include <string_view>
 namespace agentflow::session_prompts {
+inline constexpr char plan_tasks[] = R"XMIND(@xm_plan_tasks@)XMIND";
+inline constexpr char revise_plan[] = R"XMIND(@xm_revise_plan@)XMIND";
+inline constexpr char inspect_plan[] = R"XMIND(@xm_inspect_plan@)XMIND";
 inline constexpr char conversation[] = R"XMIND(@xm_conversation@)XMIND";
 inline constexpr char history_boundary[] = R"XMIND(@xm_history_boundary@)XMIND";
 inline constexpr char actions[] = R"XMIND(@xm_actions@)XMIND";

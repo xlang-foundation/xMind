@@ -1,4 +1,5 @@
 #include "agentflow/dynamic_plan.hpp"
+#include "session_prompts.hpp"
 #include "agentflow/mcp_wire.hpp"
 #include "agentflow/json_schema.hpp"
 #include "nlohmann/json.hpp"
@@ -426,8 +427,8 @@ std::vector<ModelToolDefinition> context_dynamic_plan_tool_definitions(const Dyn
     for(const auto* field:{"expected_revision","expected_state_sequence"})revised["properties"][field]={{"type","integer"},{"minimum",1},{"maximum",safe_integer}};
     revised["properties"]["add"]=definitions;revised["properties"]["replace"]=definitions;
     revised["properties"]["skip"]={{"type","array"},{"maxItems",32},{"items",{{"type","string"},{"minLength",1},{"maxLength",32},{"pattern","^[A-Za-z0-9_.-]+$"}}}};
-    return {{"plan_tasks","Select a native dependency plan for this ordinary Agent. Use agent tasks for model reasoning, read-only tool tasks for deterministic workspace reads and registered MCP resource/prompt reads, MCP and registered A2A tool tasks for external actions, run_process tool tasks for synchronous commands through registered profiles, and human tasks for authenticated input. MCP resource and prompt reads still require their registered controller approval and journal; effects keep their usual exact approval. Human answers are data. This must be the sole tool call in the assistant turn.",initial.dump()},
-        {"revise_plan","Revise the same native plan using its observed revision and state sequence. Only never-claimed pending or blocked tasks can change; completed, failed, published and effect-linked work remains immutable. MCP, A2A and process tool tasks keep their frozen bindings and require the usual controller approval. This must be the sole tool call in the assistant turn.",revised.dump()},
-        {"inspect_plan","Read this Agent's actual owned dependency plan, revisions and bounded outcomes. This does not dispatch work or grant effect authority.",R"({"type":"object","properties":{},"additionalProperties":false})"}};
+    return {{"plan_tasks",session_prompts::plan_tasks,initial.dump()},
+        {"revise_plan",session_prompts::revise_plan,revised.dump()},
+        {"inspect_plan",session_prompts::inspect_plan,R"({"type":"object","properties":{},"additionalProperties":false})"}};
 }
 }

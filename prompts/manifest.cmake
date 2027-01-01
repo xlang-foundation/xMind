@@ -79,10 +79,13 @@ set(xmind_prompt_files
     tools/ctest_short
     tools/form_fields
     tools/fresh_snapshot
+    tools/inspect_plan
     tools/interpreter
+    tools/plan_tasks
     tools/powershell
     tools/process_limits
     tools/result_citation
+    tools/revise_plan
     tools/run_process
     tools/shared_browser
     tools/test_execution

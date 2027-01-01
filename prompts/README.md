@@ -6,7 +6,7 @@ These Markdown files ship inside the native executable. Changing a listed file t
 - **goals** tells the model how to interpret follow-ups using the admitted conversation.
 - **coding** covers workspace tools and coding workflows.
 - **context** explains retained history, incomplete observations and evidence.
-- **tools** describes process and browser interfaces.
+- **tools** describes process, browser and task scheduling interfaces.
 - **protocols** defines provider wire formats.
 - **recovery** explains what the model may correct after a rejected reply.
 
