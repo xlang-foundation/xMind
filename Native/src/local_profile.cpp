@@ -1045,7 +1045,7 @@ std::string protect_workspace_locator(const std::string& profile){
 }
 std::optional<LocalProfileConnection> connect_workspace_catalogue(const std::string& root){
     require_installed_server();
-    if(const auto owner=observe_machine_server())return discover_workspace_owner(*owner,root);
+    if(const auto owner=wait_for_machine_server())return discover_workspace_owner(*owner,root);
     // A cold catalogue has no token yet. Bootstrap from an existing protected
     // binding only. No workspace is created, selected in the UI or given work.
     const auto profiles=list_local_workspace_profiles(root);
@@ -1085,12 +1085,7 @@ void start_default_server(){
     if(require_installed_server())return;
     // A desktop launch has no trustworthy project selection. Never grant the
     // agent access to an arbitrary shortcut directory or the install tree.
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
-    while(const auto server=observe_machine_server()){
-        if(server->state=="ready")return;
-        require(std::chrono::steady_clock::now()<deadline,"The existing server is not ready");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
+    if(wait_for_machine_server())return;
     const auto package=absolute(loaded_root());
     require(fs::is_regular_file(package/L"native-runtime-manifest.json"),"Server startup requires a packaged xMind runtime");
     Store landing(absolute(default_root()).parent_path()/L"xMind-Start",true);
@@ -1241,7 +1236,7 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     }
     WorkspaceTools workspace(selection);
     auto configured=options.profile_root;
-    if(const auto running=observe_machine_server();running&&running->pid!=GetCurrentProcessId()){
+    if(const auto running=wait_for_machine_server();running&&running->pid!=GetCurrentProcessId()){
         const auto primary=discover_workspace_owner(*running,configured);
         configured=text(absolute(primary.directory).parent_path());
     }
@@ -1260,7 +1255,7 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
                 "Workspace is not present in the existing local profile catalogue");
     Store store(profile_directory, !options.require_existing_profile);
     auto lock = store.lock();
-    const auto machine=observe_machine_server();
+    const auto machine=wait_for_machine_server();
     require(!installed||machine.has_value(),"The installed server exited during workspace discovery");
     std::optional<Json> host;
     unsigned hosted=0;

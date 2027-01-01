@@ -15,6 +15,9 @@ struct ServerObservation {
     std::uint16_t web_port;
 };
 std::optional<ServerObservation> observe_machine_server();
+// Wait through an in-progress startup or shutdown. Only a free machine lock
+// and an absent endpoint permit the caller to consider cold startup.
+std::optional<ServerObservation> wait_for_machine_server();
 // Only the process entry point may acquire ownership. False means a compatible
 // server is already ready. The lock outlives the SDK listener at process exit.
 bool acquire_machine_server();
