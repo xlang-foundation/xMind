@@ -635,6 +635,12 @@ Json browser_action(const std::string &binding, const Json &args,
   if (!binding.empty() && valid_browser_action(args))
     for (auto &[owner, c] : connections) {
       if (c.id == binding && !c.target.empty()) {
+#ifdef _WIN32
+        if (!windows_browser::desktop().usable()) {
+          revoke_target(c);
+          throw BrowserNotDispatched(windows_browser::paused);
+        }
+#endif
         bool observing=args.at("action")=="read_result" || args.at("action")=="snapshot";
         try {
           check_navigation(c);
@@ -691,6 +697,12 @@ std::string take_browser_image(const std::string &binding,
   std::lock_guard lock(gate);
   for (auto &[owner, c] : connections)
     if (c.id == binding && !ticket.empty() && c.ticket == ticket) {
+#ifdef _WIN32
+      if (!windows_browser::desktop().usable()) {
+        revoke_target(c);
+        return {};
+      }
+#endif
       c.ticket.clear();
       return std::exchange(c.image, {});
     }

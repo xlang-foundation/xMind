@@ -210,6 +210,24 @@ commands. Browser and desktop actions require the correct interactive user
 session. If unavailable, pause the action and explain how to reconnect.
 Clients and workers never open the server's SQLite database directly.
 
+### Windows browser access
+
+The built-in browser tool requires an active Windows login and a visible
+window station. A service in Session 0 cannot launch a managed browser or
+attach to a user's existing browser. The Browser panel explains how to
+reconnect. Running the tray companion alone does not transfer browser
+access to the service.
+
+Run the portable server and browser in the same interactive Windows login
+to share a tab. Open the Browser panel, find the tabs and select the tab
+to share. If the browser restarts, disconnect the old selection and repeat
+discovery. xMind checks the listener's login and process identity before
+opening a WebSocket and verifies the connected peer before issuing browser
+commands. When it detects an inactive desktop, xMind withdraws the tab
+selection and clears staged uploads and captured images. Reconnect to the
+desktop and select a tab again. Check Activity for any unconfirmed action
+before requesting more work.
+
 ## Storage and upgrades
 
 Keep durable data outside the executable directory. Resolve the OS application

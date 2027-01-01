@@ -13,6 +13,7 @@
 #include <sstream>
 #include <thread>
 #ifdef _WIN32
+#include "windows_browser_scope.hpp"
 #include <windows.h>
 #include <shlobj.h>
 #else
@@ -30,8 +31,16 @@ using Socket = httplib::ws::WebSocketClient;
 std::mutex gate;
 struct Cdp;
 bool web(const std::string &);
+struct BrowserEndpoint {
+  std::string url;
+#ifdef _WIN32
+  windows_browser::Peer peer{};
+  int port = 0;
+#endif
+};
 struct Connection {
-  std::string owner, id, endpoint, target;
+  std::string owner, id, target;
+  BrowserEndpoint endpoint;
   std::string navigation_origin, citation_candidate;
   std::string engine = "google";
   int next = 0;
@@ -56,15 +65,21 @@ void require(bool ok, const char *msg) {
   if (!ok)
     throw std::runtime_error(msg);
 }
-std::string endpoint(int port, bool *permission_mode = nullptr) {
+BrowserEndpoint endpoint(int port, bool *permission_mode = nullptr) {
   require(port >= 1024 && port <= 65535,
           "Enter a local debugging port between 1024 and 65535.");
+  BrowserEndpoint result;
+#ifdef _WIN32
+  result.peer = windows_browser::listener(port);
+  result.port = port;
+#endif
   httplib::Client client("127.0.0.1", port);
   client.set_connection_timeout(1);
   client.set_read_timeout(3);
   client.set_payload_max_length(65536);
   auto res = client.Get("/json/version");
 #ifdef _WIN32
+  windows_browser::verify_listener(port, result.peer);
   // The inspect page can publish only a browser WebSocket. Consult the
   // browser's rendezvous file solely on explicit Existing browser discovery.
   if (permission_mode && (!res || res->status == 404 || res->status == 403)) {
@@ -81,7 +96,8 @@ std::string endpoint(int port, bool *permission_mode = nullptr) {
             (input >> extra) ||
             !std::regex_match(route, std::regex("/devtools/browser/[a-zA-Z0-9-]{1,80}"))) continue;
         *permission_mode = true;
-        return "ws://127.0.0.1:" + number + route;
+        result.url = "ws://127.0.0.1:" + number + route;
+        return result;
       }
     }
   }
@@ -96,7 +112,8 @@ std::string endpoint(int port, bool *permission_mode = nullptr) {
               std::regex_match(url.substr(base.size()),
                                std::regex("[a-zA-Z0-9-]{1,80}")),
           "Invalid local browser endpoint.");
-  return url;
+  result.url = std::move(url);
+  return result;
 }
 #include "browser_cdp.inc"
 void launch(Connection &c, bool edge, bool headless, bool remember) {
@@ -151,6 +168,10 @@ void launch(Connection &c, bool edge, bool headless, bool remember) {
     try {
       endpoint(port);
       live = true;
+#ifdef _WIN32
+    } catch (const windows_browser::ScopeError &) {
+      throw; // Never remove the rendezvous file of another login.
+#endif
     } catch (...) {
     }
     if (live)
@@ -237,7 +258,7 @@ void launch(Connection &c, bool edge, bool headless, bool remember) {
     std::string path;
     if (stream >> c.port >> path) {
       c.endpoint = endpoint(c.port);
-      require(c.endpoint.ends_with(path), "Browser identity changed.");
+      require(c.endpoint.url.ends_with(path), "Browser identity changed.");
       return;
     }
   }
@@ -323,6 +344,9 @@ void release_browser_session(const std::string &session) {
     return;
   auto connection = std::move(found->second);
   connections.erase(found);
+#ifdef _WIN32
+  if (!windows_browser::desktop().usable()) return;
+#endif
   if (connection.managed) {
     try {
       Cdp browser(connection.endpoint);
@@ -338,6 +362,14 @@ Json browser_settings(const Json &args) {
   auto owner = args.at("session").get<std::string>();
   require(!owner.empty(), "Select an xMind session first.");
   auto found = connections.find(owner);
+#ifdef _WIN32
+  if (!windows_browser::desktop().usable()) {
+    // Revoke the target and staged data without contacting a desktop from
+    // Session 0 or a disconnected login. A fresh selection is required.
+    if (found != connections.end()) revoke_target(found->second);
+    throw windows_browser::ScopeError{};
+  }
+#endif
   if (op == "status") {
     if (found == connections.end())
       return {{"connected", false}};
@@ -383,7 +415,7 @@ Json browser_settings(const Json &args) {
       c.endpoint = endpoint(c.port, &permission_mode);
     }
     for (auto &[session, other] : connections)
-      require(c.endpoint != other.endpoint,
+      require(c.endpoint.url != other.endpoint.url,
               "This browser is already shared with another session.");
     auto link = std::make_shared<Cdp>(c.endpoint, permission_mode);
     if (permission_mode) c.approved = link;
@@ -489,6 +521,9 @@ Json browser_settings(const Json &args) {
 std::string browser_binding(const std::string &session) {
   std::lock_guard lock(gate);
   auto it = connections.find(session);
+#ifdef _WIN32
+  if (it != connections.end() && !windows_browser::desktop().usable()) revoke_target(it->second);
+#endif
   return it != connections.end() && !it->second.target.empty() ? it->second.id
                                                                : "";
 }
@@ -497,8 +532,14 @@ std::string live_browser_binding(const std::string &session) {
   auto it = connections.find(session);
   if (it == connections.end() || it->second.target.empty())
     return {};
-  const auto id = it->second.id, target = it->second.target,
-             address = it->second.endpoint;
+#ifdef _WIN32
+  if (!windows_browser::desktop().usable()) {
+    revoke_target(it->second);
+    return {};
+  }
+#endif
+  const auto id = it->second.id, target = it->second.target;
+  const auto address = it->second.endpoint;
   if (it->second.approved) {
     // Serialize access to this existing socket just like a tool operation.
     try {

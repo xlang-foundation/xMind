@@ -1,6 +1,9 @@
 #include "browser_session.hpp"
 #include "view_delete_routes.hpp"
 #include "httplib.h"
+#ifdef _WIN32
+#include "windows_browser_scope.hpp"
+#endif
 #include <atomic>
 #include <future>
 #include <iostream>
@@ -11,6 +14,39 @@ static void check(bool ok) {
   if (!ok)
     throw std::runtime_error("Browser contract failed");
 }
+#ifdef _WIN32
+static void check_desktop_scope(int port) {
+  using namespace agentflow::windows_browser;
+  const auto denied = [](auto action) {
+    try { action(); } catch (const ScopeError &error) {
+      check(std::string_view(error.what()) == paused);
+      return;
+    }
+    throw std::runtime_error("Browser scope violation accepted");
+  };
+  for (auto current : {Desktop{0,true,true},Desktop{9,false,true},Desktop{9,true,false}}) {
+    denied([&]{require_desktop(current);});
+    check(!same_login(current,current.session,42,42));
+  }
+  const Desktop active{9,true,true};
+  check(same_login(active,9,42,42));
+  check(!same_login(active,8,42,42) && !same_login(active,9,43,42));
+  check(!same_login(active,9,0,0));
+  const auto identity = listener(port);
+  check(identity.pid == GetCurrentProcessId() && identity.birth != 0);
+  verify_listener(port,identity);
+  denied([&]{verify_listener(port,{identity.pid + 1,identity.birth});});
+  denied([&]{verify_listener(port,{identity.pid,identity.birth + 1});});
+  SOCKET handle = INVALID_SOCKET;
+  httplib::ws::WebSocketClient socket("ws://127.0.0.1:" + std::to_string(port) + "/devtools/browser/test");
+  socket.set_socket_options([&](SOCKET connected) { handle = connected; });
+  check(bool(socket.connect()));
+  verify_connection(handle,identity);
+  denied([&]{verify_connection(handle,{identity.pid,identity.birth + 1});});
+  denied([&]{verify_connection(handle,{identity.pid + 1,identity.birth});});
+  denied([&]{verify_connection(INVALID_SOCKET,identity);});
+}
+#endif
 int main() {
   const std::string binding="/v1/connection-bindings/"+std::string(32,'c');
   check(allowed_view_delete_route(binding));
@@ -174,6 +210,9 @@ int main() {
   std::jthread listener([&] { server.listen_after_bind(); });
   server.wait_until_ready();
   try {
+#ifdef _WIN32
+    check_desktop_scope(port);
+#endif
     auto discover =
         Json{{"action", "discover"}, {"session", "one"}, {"port", port}};
     bool refused = false;

@@ -15,13 +15,24 @@ struct Cdp {
   Json console = Json::array(), network = Json::array(),
        downloads = Json::array(), dialog = nullptr;
   bool enabled = false;
-  explicit Cdp(const std::string &url, bool approval = false) : socket(url) {
+  explicit Cdp(const BrowserEndpoint &address, bool approval = false) : socket(address.url) {
+#ifdef _WIN32
+    // Check before disclosing the browser path, then check the connected peer
+    // before any protocol command, including a managed Browser.close.
+    windows_browser::verify_listener(address.port, address.peer);
+    SOCKET connected = INVALID_SOCKET;
+    socket.set_socket_options([&connected](SOCKET value) { connected = value; });
+#endif
     socket.set_connection_timeout(approval ? 18 : 2);
     socket.set_read_timeout(approval ? 18 : 5);
     socket.set_write_timeout(3);
     require(bool(socket.connect()),
             approval ? "Approve the connection in the browser, then try again." :
                        "Browser disconnected. Reconnect in Settings.");
+#ifdef _WIN32
+    socket.set_socket_options({});
+    windows_browser::verify_connection(connected, address.peer);
+#endif
     if (approval) socket.set_read_timeout(5);
   }
   static void push(Json &list, Json value) {
@@ -66,6 +77,9 @@ struct Cdp {
                      {"arguments", p.at("args").size()}});
   }
   Json call(std::string method, Json params = Json::object()) {
+#ifdef _WIN32
+    windows_browser::require_desktop(windows_browser::desktop());
+#endif
     Json request = {{"id", ++seq}, {"method", method}, {"params", params}};
     if (!session.empty() && !method.starts_with("Target.") &&
         !method.starts_with("Browser."))
