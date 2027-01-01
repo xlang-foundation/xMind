@@ -1601,7 +1601,22 @@ else {
   }
   picker.onchange=async()=>{
     const requested=picker.value;
-    if(!controller||workspaceBusy||requested===selectedWorkspaceId)return;
+    if(!controller||workspaceBusy)return;
+    if(requested===selectedWorkspaceId){
+      // A highlighted row describes this tab, not the cookie shared by
+      // all tabs. Rebind only on an explicit click after a scope change.
+      // A healthy selection must keep its live controller and drafts.
+      const current=controller,version=connectionGeneration;
+      const stillSelected=()=>version===connectionGeneration&&controller===current&&
+        !workspaceBusy&&picker.value===requested&&selectedWorkspaceId===requested;
+      try{
+        const catalogue=await workspaceCatalogue(browserTimeoutSignal(10000));
+        if(!stillSelected()||catalogue.selected_workspace_id===requested)return;
+      }catch(error){
+        if(stillSelected())post({type:'error',text:'Could not verify the current workspace · '+error.message});
+        return;
+      }
+    }
     const previousWorkspaceId=selectedWorkspaceId;
     const previousWorkspaceName=workspaceLabel.textContent;
     workspaceBusy=true;workspaceControl.dataset.switching='true';
