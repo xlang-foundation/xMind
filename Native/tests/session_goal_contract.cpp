@@ -13,6 +13,11 @@
 #include <fstream>
 #include <iostream>
 #include <thread>
+#include <vector>
+
+#ifdef _WIN32
+void verify_managed_continuation(const std::filesystem::path&,const std::vector<std::string>&);
+#endif
 
 using namespace agentflow;
 namespace fs=std::filesystem;
@@ -397,6 +402,9 @@ int main(int argc,char** argv){
             require(store.run("inner").get().state==RunState::cancelled,"Nested goal did not drain");
             store.close();
         }
+#ifdef _WIN32
+        verify_managed_continuation(dir,imports);
+#endif
         for(const auto* file:{"left","right","join"})fs::remove(workspace/file);
         fs::remove(workspace);
         for(const auto* file:{"goals.sqlite","goals.sqlite.backend-lock","goals.sqlite-shm","goals.sqlite-wal"})fs::remove(dir/file);
