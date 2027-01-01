@@ -577,17 +577,40 @@ bool denied_web_port(int port) {
 // The protected anchor holds discovery, runtime and registry metadata.
 // Workspace databases can move without invalidating these identities.
 constexpr auto storage_record=L"storage.state";
+constexpr auto storage_guard=L"storage-guard.state";
 std::mutex storage_mutex;
 std::map<fs::path,PersistenceService*> online_stores;
 std::string owner_models_key(){return context_digest("xmind.owner-models.v1");}
 Json storage_route(Store& anchor){
-    if(!fs::exists(anchor.directory/storage_record))
+    if(!fs::exists(anchor.directory/storage_record)){
+        if(fs::exists(anchor.directory/storage_guard))
+            throw StorageMoveError("The xMind location record is missing. Restore it before opening saved data.");
         return Json{{"path",text(anchor.directory)},{"identity",anchor.context()},{"history",Json::array()},{"keys",Json::array()}};
+    }
     const auto route=anchor.state(storage_record);
     Store target(absolute(route.at("path").get<std::string>()));
     require(target.context()==route.at("identity").get<std::string>()&&route.at("keys").is_array()&&route.at("history").is_array(),
             "Saved xMind storage is unavailable or has changed");
     return route;
+}
+// A crash or an aborted copy can leave private data outside both the active
+// location and its history. This deny-list never selects a database to open.
+Json staged_locations(Store& anchor){
+    if(!fs::exists(anchor.directory/storage_guard))return Json::array();
+    auto paths=anchor.state(storage_guard).at("staged");
+    require(paths.is_array(),"Cannot validate the xMind storage protection record");
+    return paths;
+}
+void protect_staging(Store& anchor,const Json& route,const std::string& destination){
+    Json pending=Json::array();
+    const auto& history=route.at("history");
+    for(const auto& path:staged_locations(anchor)){
+        // Published destinations are already covered by the durable route.
+        if(path!=route.at("path")&&std::find(history.begin(),history.end(),path)==history.end())
+            pending.push_back(path);
+    }
+    pending.push_back(destination);
+    anchor.write(Json{{"staged",std::move(pending)}},storage_guard);
 }
 void require_database(const fs::path& file){
     if(!fs::is_regular_file(file)||fs::file_size(file)==0)
@@ -955,7 +978,7 @@ std::string workspace_storage(const std::string& root){
 }
 void check_workspace_storage(const std::string& root,const std::string& folder){
     const auto path=absolute(root);
-    if(!fs::exists(path/storage_record))return;
+    if(!fs::exists(path/storage_record)&&!fs::exists(path/storage_guard))return;
     Store anchor(path);
     const auto route=storage_route(anchor);
     const auto candidate=absolute(folder);
@@ -966,6 +989,7 @@ void check_workspace_storage(const std::string& root,const std::string& folder){
     };
     check(route.at("path").get<std::string>());
     for(const auto& prior:route.at("history"))check(prior.get<std::string>());
+    for(const auto& staged:staged_locations(anchor))check(staged.get<std::string>());
 }
 StorageMoveReview move_workspace_storage(const std::string& root,const std::string& expected,
     const std::string& destination,WorkspaceRegistry& registry,const std::string& confirmation){
@@ -1040,6 +1064,9 @@ StorageMoveReview move_workspace_storage(const std::string& root,const std::stri
         throw StorageMoveError("The workspaces or destination changed. Review the move again.");
     require(CreateDirectoryW(extended(target).c_str(),&anchor.security.attributes)!=0,"Cannot create a private destination.");
     Store output(target);
+    // The destination is still empty. A failed reservation cannot leave a
+    // database exposed, and a successful one survives an unexpected exit.
+    protect_staging(anchor,route,text(output.directory));
     auto history=route.at("history");
     history.push_back(expected);
     Json keys=Json::array();

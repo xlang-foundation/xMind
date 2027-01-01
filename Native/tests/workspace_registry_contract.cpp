@@ -7,6 +7,8 @@
 #include <windows.h>
 #include <sddl.h>
 #include <algorithm>
+#include <chrono>
+#include <memory>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -47,11 +49,188 @@ struct Fixture {
     Fixture(){fs::create_directories(storage);fs::create_directories(first);fs::create_directories(second);fs::create_directories(third);fs::create_directories(fourth);fs::create_directories(nested);fs::create_directories(private_root);database=utf8(storage/L"workspaces.sqlite");}
     ~Fixture(){std::error_code ignored;fs::remove_all(root,ignored);}
 };
+using Handle=std::unique_ptr<void,decltype(&CloseHandle)>;
+constexpr DWORD before_publication=71,after_publication=72;
+// End only this isolated test process. No exception unwinding, SQLite close,
+// application shutdown or acknowledgement to a client runs on this path.
+[[noreturn]] void crash_here(DWORD stage){
+    TerminateProcess(GetCurrentProcess(),stage);
+    ExitProcess(3);
+}
+int move_child(const std::vector<std::string>& roots,bool before){
+    STARTUPINFOW startup{};startup.cb=sizeof(startup);GetStartupInfoW(&startup);
+    require(!GetConsoleWindow()&&(startup.dwFlags&STARTF_USESHOWWINDOW)&&startup.wShowWindow==SW_HIDE,
+            "Move fixture was not hidden at launch");
+    const auto root=fs::current_path(),owner=root/L"owner",dest=root/(before?L"staged":L"published");
+    require(root.filename().native().starts_with(L"xmind-workspace-registry-")&&
+            fs::is_regular_file(owner/L"storage.state"),"Missing isolated move fixture");
+    const auto source=utf8(owner),target=utf8(dest);
+    WorkspaceRegistry registry(utf8(owner/L"workspaces.sqlite"),roots,source);
+    auto models=open_owner_models(utf8(owner/L"primary"/L"profile.state"),roots);
+    const auto review=move_workspace_storage(source,source,target,registry,{});
+    require(review.shared_models&&review.workspaces.size()==1,"Crash fixture needs two stores");
+    if(!before){
+        move_workspace_storage(source,source,target,registry,review.confirmation);
+        crash_here(after_publication);
+    }
+    // A real deny-delete reader holds the atomic replacement in its retry
+    // loop. Wait for both database copies and a closed, flushed new record.
+    const auto file=CreateFileW((owner/L"storage.state").c_str(),GENERIC_READ,
+        FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    require(file!=INVALID_HANDLE_VALUE,"Cannot hold the old storage record");
+    Handle hold(file,CloseHandle);
+    std::jthread watch([&](std::stop_token stop){
+        while(!stop.stop_requested()){
+            std::error_code ec;
+            if(fs::is_directory(dest,ec)){
+                unsigned copies=0;
+                for(const auto& item:fs::directory_iterator(dest))
+                    if(fs::is_regular_file(item.path()/L"state.sqlite",ec))++copies;
+                if(copies==2)for(const auto& item:fs::directory_iterator(owner)){
+                    const auto name=item.path().filename().native();
+                    if(!name.starts_with(L"state-")||!name.ends_with(L".tmp"))continue;
+                    const auto staged=CreateFileW(item.path().c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                                                  nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+                    if(staged==INVALID_HANDLE_VALUE)continue;
+                    LARGE_INTEGER size{};
+                    const bool ready=GetFileSizeEx(staged,&size)&&size.QuadPart>0;
+                    CloseHandle(staged);
+                    if(ready)crash_here(before_publication);
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    });
+    move_workspace_storage(source,source,target,registry,review.confirmation);
+    return 4;
+}
+std::wstring test_image(){
+    std::wstring image(32768,0);
+    const auto count=GetModuleFileNameW(nullptr,image.data(),static_cast<DWORD>(image.size()));
+    require(count&&count<image.size(),"Cannot find test executable");
+    image.resize(count);
+    return image;
+}
+void interrupt_move(const fs::path& root,const std::vector<std::string>& roots,bool before){
+    const auto image=test_image();
+    auto args=L"\""+image+L"\" \""+fs::u8path(roots.at(0)).native()+L"\" \""+
+              fs::u8path(roots.at(1)).native()+L"\" "+(before?L"--before":L"--after");
+    STARTUPINFOW startup{};startup.cb=sizeof(startup);startup.dwFlags=STARTF_USESHOWWINDOW;startup.wShowWindow=SW_HIDE;
+    PROCESS_INFORMATION child{};
+    require(CreateProcessW(image.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,root.c_str(),
+                           &startup,&child)!=FALSE,"Cannot start interrupted move");
+    Handle process(child.hProcess,CloseHandle);CloseHandle(child.hThread);
+    require(WaitForSingleObject(process.get(),INFINITE)==WAIT_OBJECT_0,"Lost move fixture");
+    DWORD result=0;
+    require(GetExitCodeProcess(process.get(),&result)&&result==(before?before_publication:after_publication),
+            "Fixture did not exit at the intended publication boundary");
+}
+void crash_recovery(const std::vector<std::string>& roots){
+    Fixture fixture;
+    const auto owner=fixture.root/L"owner",staged=fixture.root/L"staged",published=fixture.root/L"published";
+    create_owner_root(owner);
+    const auto source=utf8(owner),locator=utf8(owner/L"primary"/L"profile.state");
+    WorkspaceRegistry registry(utf8(owner/L"workspaces.sqlite"),roots,source);
+    const auto project=registry.create(utf8(fixture.first));
+    const fs::path key=context_digest(project.workspace_id);
+    create_owner_root(owner/key);
+    const auto db=[&](const fs::path& path){return utf8(path/key/L"state.sqlite");};
+    {
+        auto models=open_owner_models(locator,roots);
+        models->put_information("fixture","record","1").get();
+        PersistenceService project_store(db(owner),roots);
+        auto binding=bind_workspace_store(utf8(owner/key/L"profile.state"),db(owner),project_store);
+        project_store.put_information("fixture","record","1").get();
+    }
+    interrupt_move(fixture.root,roots,true);
+    require(workspace_storage(source)==source,"Unpublished copies replaced the active databases");
+    const auto check=[&](const fs::path& active,const std::string& value,const std::string& update){
+        auto models=open_owner_models(locator,roots);
+        PersistenceService reopened(db(active),roots);
+        auto binding=bind_workspace_store(utf8(owner/key/L"profile.state"),db(active),reopened);
+        for(auto store:{models.get(),&reopened}){
+            require(store->information("fixture","record").get()==value,"Storage crash lost an acknowledged write");
+            store->put_information("fixture","record",update).get();
+        }
+    };
+    check(owner,"1","2");
+    const auto protected_copy=[&](const fs::path& path){
+        try{check_workspace_storage(source,utf8(path));}catch(const std::runtime_error&){return true;}
+        return false;
+    };
+    require(protected_copy(staged),"A crash left staged private databases eligible for project access");
+    bool refused=false;
+    try{registry.create(utf8(staged));}catch(const std::runtime_error&){refused=true;}
+    require(refused&&registry.list().size()==1,"An interrupted copy was registered as a project");
+    interrupt_move(fixture.root,roots,false);
+    require(workspace_storage(source)==utf8(published),"Lost acknowledgement reverted a published move");
+    check(published,"2","3");
+    // Losing the decision record after publication must not reselect the
+    // original database just because its recovery copy is still available.
+    fs::rename(owner/L"storage.state",owner/L"unavailable.state");
+    bool missing=false;
+    try{(void)open_owner_models(locator,roots);}catch(const StorageMoveError&){missing=true;}
+    require(missing&&!fs::exists(owner/L"storage.state"),"Missing location record silently reopened obsolete data");
+    fs::rename(owner/L"unavailable.state",owner/L"storage.state");
+    check(published,"3","4");
+    require(protected_copy(staged)&&protected_copy(owner)&&protected_copy(published),"Recovery lost a storage boundary");
+    refused=false;
+    try{registry.add_folder(project.workspace_id,utf8(staged/key));}catch(const std::runtime_error&){refused=true;}
+    require(refused&&registry.get(project.workspace_id).folders.size()==1,"Project gained access to an abandoned database");
+    PersistenceService old(db(owner),roots),abandoned(db(staged),roots);
+    require(old.information("fixture","record").get()=="2"&&abandoned.information("fixture","record").get()=="1",
+            "Restart redirected a write to a recovery copy");
+    std::cout<<"Storage recovery verified before publication and before acknowledgement\n";
+
+    // The build and temporary roots can reside on different local volumes.
+    // Use only those two test locations. Keep single-volume builds supported.
+    const auto build=fs::path(test_image()).parent_path();
+    const auto scratch=build/fixture.root.filename();
+    const auto remote=scratch/L"moved",back=fixture.root/L"returned";
+    wchar_t volume1[MAX_PATH]{},volume2[MAX_PATH]{};
+    if(GetDriveTypeW(build.root_path().c_str())!=DRIVE_FIXED||remote.native().size()>155||
+       !GetVolumeNameForVolumeMountPointW(fixture.root.root_path().c_str(),volume1,MAX_PATH)||
+       !GetVolumeNameForVolumeMountPointW(build.root_path().c_str(),volume2,MAX_PATH)||
+       std::wstring_view(volume1)==volume2){
+        std::cout<<"Two distinct local fixture volumes unavailable, cross-volume check omitted\n";
+        return;
+    }
+    create_owner_root(scratch);
+    struct Cleanup{
+        const fs::path& directory;
+        ~Cleanup(){std::error_code ignored;fs::remove_all(directory,ignored);}
+    } cleanup{scratch};
+    const auto move=[&](const fs::path& from,const fs::path& to){
+        auto models=open_owner_models(locator,roots);
+        const auto review=move_workspace_storage(source,utf8(from),utf8(to),registry,{});
+        move_workspace_storage(source,utf8(from),utf8(to),registry,review.confirmation);
+        require(workspace_storage(source)==utf8(to),"Cross-volume move did not publish the new folder");
+    };
+    move(published,remote);
+    check(remote,"4","5");
+    fs::rename(remote,scratch/L"unavailable");
+    missing=false;
+    try{(void)open_owner_models(locator,roots);}catch(const std::runtime_error&){missing=true;}
+    require(missing&&!fs::exists(remote),"Unavailable secondary volume selected stale databases");
+    fs::rename(scratch/L"unavailable",remote);
+    check(remote,"5","6");
+    move(remote,back);
+    check(back,"6","7");
+    require(protected_copy(remote)&&protected_copy(staged),"A later move exposed a recovery folder");
+    std::cout<<"Cross-volume storage round trip verified "<<utf8(fixture.root.root_name())
+             <<" to "<<utf8(build.root_name())<<" and back\n";
+}
 }
 int main(int argc,char** argv){
-    if(argc!=3){std::cerr<<"Expected xlang3 module and pure-library directories\n";return 2;}
+    if(argc!=3&&argc!=4){std::cerr<<"Expected xlang3 module and pure-library directories\n";return 2;}
     try{
-        Fixture fixture;const std::vector<std::string> roots{argv[1],argv[2]};
+        const std::vector<std::string> roots{argv[1],argv[2]};
+        if(argc==4){
+            require(std::string(argv[3])=="--before"||std::string(argv[3])=="--after","Invalid fixture mode");
+            return move_child(roots,std::string(argv[3])=="--before");
+        }
+        crash_recovery(roots);
+        Fixture fixture;
         const auto primary_path=utf8(fixture.first),second_path=utf8(fixture.second),nested_path=utf8(fixture.nested),private_path=utf8(fixture.private_root);
         const auto storage_path=utf8(fixture.storage);
         WorkspaceRegistry registry(fixture.database,roots,storage_path);

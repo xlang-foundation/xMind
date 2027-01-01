@@ -331,6 +331,14 @@ against the originals. Keep the previous data for recovery. Project folders
 must never include either store. Report an unavailable configured folder
 clearly. Never silently start an empty store when the selected drive is missing.
 
+Before copying any database, record the private destination in a protected
+storage guard. Project creation and folder attachment must exclude the
+destination and its descendants even if the server exits before publishing
+the move. Retain this protection for interrupted copies across later moves.
+Only the committed location record selects the active databases. If the
+guard exists and the location record is unavailable, require recovery
+instead of falling back to the old data.
+
 ## One goal, parallel tasks
 
 A session can retain a goal across turns. Store the user instructions, goal
