@@ -455,6 +455,19 @@ The Windows entry point is `xmind.exe service`. The service name is
   upgrades are disabled for a registered service. Changing the registered
   runtime requires an installer-controlled change while stopped.
 
+During startup the service reports progress after acquiring machine
+ownership, preparing the workspace, opening persistence and binding the
+API. A pending checkpoint advances only when work finishes. The service
+accepts stop and shutdown controls after readiness. The control handler
+acknowledges the request and wakes a separate thread. That thread withdraws
+discovery readiness and requests shutdown of the server and inbox.
+
+An accepted stop suppresses automatic recovery even if cleanup fails.
+In that case xMind returns a failing process code and attempts to record
+the cleanup error in the Windows Application log. Review interrupted work
+before resuming. Unexpected exits, including a server returning success
+without an accepted stop, still request failure recovery.
+
 The Windows service path still needs an installed-system acceptance run.
 Policy tests alone cannot establish Session 0 access, boot startup, crash
 recovery, or interactive reconnection.

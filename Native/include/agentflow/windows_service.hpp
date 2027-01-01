@@ -9,5 +9,5 @@ namespace agentflow {
 bool require_installed_server(bool recovering_observer=false);
 int dispatch_windows_service();
 void set_service_recovery();
-int run_service_owner(std::stop_token,const std::function<void()>& ready);
+int run_service_owner(std::stop_token,const std::function<void()>& ready,const std::function<void()>& progress);
 }

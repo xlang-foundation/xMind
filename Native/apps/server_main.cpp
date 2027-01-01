@@ -187,7 +187,8 @@ void installed_defaults(std::map<std::string,std::string>& options) {
 }
 #endif
 static int run_workspace(int argc,char** argv,const std::string* workspace_auth,std::stop_token shutdown,
-                         const std::function<void()>& service_ready={}) {
+                         const std::function<void()>& service_ready={},
+                         const std::function<void()>& service_progress={}) {
     const bool primary=!workspace_auth||bool(service_ready);
     try {
         std::map<std::string,std::string> options;
@@ -294,6 +295,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         }
 #endif
         agentflow::PersistenceService persistence(options.at("--db"),{options.at("--modules"),options.at("--stdlib")},1024,bootstrap,legacy);
+        if(service_progress)service_progress();
 #if defined(_WIN32)
         auto storage_binding=options.contains("--profile-state")
             ?agentflow::bind_workspace_store(options.at("--profile-state"),options.at("--db"),persistence)
@@ -654,6 +656,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         );const auto bound=server.bind(port);
 #if defined(_WIN32)
         ipc_api.bind_web_requests(server.bound_requests(),bound,server.bound_running());
+        if(service_progress)service_progress();
 #endif
 #if defined(_WIN32)
         if(options.contains("--profile-state")&&(!runtime_generation||!executor))
@@ -663,7 +666,13 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
             SetConsoleCtrlHandler(control,TRUE);
         }
 #endif
-        std::stop_callback stop(shutdown,[&server]{server.stop();});
+        std::stop_callback stop(shutdown,[&]{
+#if defined(_WIN32) && defined(XMIND_UNIFIED_EXECUTABLE)
+            if(service_ready)agentflow::publish_machine_stopping();
+#endif
+            server.stop();
+            if(service_progress)service_progress();
+        });
 #if defined(XMIND_UNIFIED_EXECUTABLE)
         std::vector<std::jthread> workspaces;
         struct ServerLifetime {
@@ -737,6 +746,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
                 ok=run_embedded_local_web_view(std::move(local),options.at("--web-assets"),options.contains("--web-packages")?options.at("--web-packages"):std::string{},std::string(reinterpret_cast<const char*>(ready_bytes.data()),ready_bytes.size()),web_port,api_running,[&server]{server.stop();},publish_ready)==0;
             }catch(...){server.stop();api_listener.join();throw;}
             server.stop();api_listener.join();
+            if(service_progress&&shutdown.stop_requested())service_progress();
         }else
 #endif
         {
@@ -766,15 +776,18 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
     } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }
 #if defined(XMIND_UNIFIED_EXECUTABLE) && defined(_WIN32)
-int agentflow::run_service_owner(std::stop_token shutdown,const std::function<void()>& ready){
+int agentflow::run_service_owner(std::stop_token shutdown,const std::function<void()>& ready,
+                                 const std::function<void()>& progress){
     if(!acquire_machine_server())throw std::runtime_error("A different xMind owner is already running");
+    progress();
     auto launch=prepare_service_workspace();
+    progress();
     std::vector<char*> args;
     for(auto& value:launch.arguments)args.push_back(value.data());
     args.push_back(nullptr);
     const auto secret=launch.auth.view();
     std::string token(reinterpret_cast<const char*>(secret.data()),secret.size());
-    const auto code=run_workspace(static_cast<int>(args.size()-1),args.data(),&token,shutdown,ready);
+    const auto code=run_workspace(static_cast<int>(args.size()-1),args.data(),&token,shutdown,ready,progress);
     SecureZeroMemory(token.data(),token.size());
     return code;
 }

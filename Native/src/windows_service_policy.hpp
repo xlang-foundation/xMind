@@ -22,7 +22,10 @@ inline constexpr std::array<SC_ACTION,4> recovery{{
     {SC_ACTION_RESTART,5000},{SC_ACTION_RESTART,30000},
     {SC_ACTION_RESTART,120000},{SC_ACTION_NONE,0}
 }};
-inline DWORD exit_code(bool requested,int code){
-    return requested&&code==0?NO_ERROR:ERROR_PROCESS_ABORTED;
+inline DWORD service_exit_code(bool accepted_stop){
+    return accepted_stop?NO_ERROR:ERROR_PROCESS_ABORTED;
+}
+inline int process_exit_code(bool accepted_stop,int owner_code){
+    return accepted_stop&&owner_code==0?0:1;
 }
 }
