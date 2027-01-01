@@ -34,7 +34,7 @@ model run was replayed.
 | Gate | Available Windows evidence | Remaining live checks |
 | --- | --- | --- |
 | Packaging and ABI | [Packaged client](single-server-workspaces-windows-20261231.md), [SDK generation checks](single-server-ipc-windows-20261231.md) and [version rejection](single-server-faulted-startup-windows-20261231.md) | Installed service image and desktop client in separate sessions |
-| Startup race | [Two cold clients and two concurrent duplicate serve calls](single-server-workspaces-windows-20261231.md) retained one owner | Simultaneous cold start of the direct serve calls alongside both clients |
+| Startup race | [Two cold clients and two duplicate serve calls](single-server-workspaces-windows-20261231.md) retained one owner. The [four-process fixture](single-server-startup-race-windows-20261231.md) forced simultaneous offline observations in five rounds. | Simultaneous cold start of both packaged serve calls alongside both packaged clients |
 | Faulted startup | [Packaged discovery with controlled peers](single-server-faulted-startup-windows-20261231.md) covered slow, silent, occupied, mismatched and crashed hosts | Actual service initialization failure under SCM |
 | Shared activity | [CLI detach and Edge review](single-server-shared-clients-windows-20261231.md) preserved IDs and updated the open view | Live client reconnection after an installed service failure |
 | Isolation | [Folder selection](single-server-workspaces-windows-20261231.md), [app grants](single-server-app-grants-windows-20261231.md) and [browser scope](single-server-browser-scope-windows-20261231.md) | Second Windows user, separate interactive sessions and workspace switching during active work |
