@@ -126,7 +126,8 @@ struct ProviderProfileRuntime::Impl {
     std::shared_ptr<ExecutionPlatform> service;mutable std::mutex mutex;
     std::unique_ptr<WorkspaceTools> workspace_binding;std::string workspace_authority;
     Impl(PersistenceService& persistence,AgentSettings settings,std::vector<ProviderProfileExecutionPolicy> allowed,std::size_t count,std::size_t limit,AgentRootExecutorFactory factory)
-        :store(persistence),base(std::move(settings)),policy(std::move(allowed)),registry(bind_registry()),root_executor_factory(std::move(factory)),workers(count),capacity(limit),profiles(registry,routes(policy)){
+        :store(persistence),base(std::move(settings)),policy(std::move(allowed)),registry(bind_registry()),root_executor_factory(std::move(factory)),workers(count),capacity(limit),
+         profiles(registry,routes(policy),base.owner_models?ProviderRegistryScope::shared_owner:ProviderRegistryScope::workspace){
         if(count<1||count>16||limit<1||limit>4096)throw std::invalid_argument("Invalid provider execution capacity");
         if(base.workspace){workspace_binding=std::make_unique<WorkspaceTools>(*base.workspace);base.workspace=workspace_binding->root_path();workspace_authority=workspace_nonce();}
         // A workspace-backed Agent can choose the bounded native planning

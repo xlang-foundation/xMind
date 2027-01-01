@@ -44,6 +44,43 @@ struct PinnedWorker final:AgentRootExecutor{
         return workspace.complete_run(request.run_id,R"({"content":"ok"})").get();
     }
 };
+void different_owner_routes(const std::filesystem::path& root,const std::vector<std::string>& imports){
+    AgentSettings settings;
+    settings.owner_models=std::make_shared<PersistenceService>((root/"routes-owner.sqlite").string(),imports);
+    PersistenceService workspace((root/"restricted.sqlite").string(),imports);
+    auto common=policy().front(),extra=policy().at(1);
+    common.credential_scope=extra.credential_scope=AgentSettings::owner_model_scope;
+    ProviderProfileExecutionPolicy allowed;
+    allowed.route=common;allowed.provider.endpoint=common.endpoint;allowed.provider.wire=common.wire;
+    ProviderProfileRuntime live(workspace,settings,{allowed});
+    ProviderProfiles writer(*settings.owner_models,{common,extra});
+    writer.save("additional",extra.id,"one",key(openai),0,true);
+    const auto seen=live.configuration();
+    require(seen.revision==1&&seen.active.empty()&&seen.profiles.empty(),"Unexpected route leaked to live workspace");
+    ProviderProfileRuntime reopened(workspace,settings,{allowed});
+    require(reopened.configuration().active.empty(),"Unknown route prevented workspace reopen");
+    ProviderProfiles strict(*settings.owner_models,{common});
+    rejects<DatabaseError>([&]{strict.snapshot();});
+    ProviderProfiles restricted(*settings.owner_models,{common},ProviderRegistryScope::shared_owner);
+    rejects<NotFound>([&]{restricted.credential("additional");});
+    rejects<NotFound>([&]{restricted.select("additional",1);});
+    rejects<Conflict>([&]{restricted.save("additional",common.id,"overwrite",key(claude),1,true);});
+    const auto batch=[&](const std::string& id){
+        std::vector<ProviderProfileConfigEntry> entries;
+        entries.push_back({id,common.id,"two",key(claude)});
+        return restricted.save_config(std::move(entries),std::nullopt,1,{},[](const auto&,const auto&){
+            throw std::runtime_error("Prepared an inaccessible default");
+        });
+    };
+    rejects<Conflict>([&]{(void)batch("additional");});
+    const auto next=batch("local");
+    require(next.revision==2&&next.active.empty()&&next.profiles.size()==1&&
+            writer.snapshot().active=="additional"&&same(writer.credential("additional"),openai),
+            "Restricted update changed another route or exposed its selection");
+    restricted.select("local",2);
+    require(live.configuration().active=="local"&&writer.snapshot().profiles.size()==2,
+            "Allowed owner selection did not reach the live workspace");
+}
 void owner_defaults(const std::filesystem::path& root,const std::vector<std::string>& imports){
     const auto database=(root/"owner.sqlite").string();
     PersistenceService first((root/"first.sqlite").string(),imports),second((root/"second.sqlite").string(),imports);
@@ -114,6 +151,7 @@ int main(int argc,char** argv){
     try{
         Directory directory;const auto database=(directory.path/"profiles.sqlite").string();const std::vector<std::string> imports{argv[1],argv[2]};
         owner_defaults(directory.path,imports);
+        different_owner_routes(directory.path,imports);
         {
             PersistenceService store(database,imports);ProviderProfiles profiles(store,policy());require(profiles.snapshot().revision==0&&profiles.snapshot().profiles.empty(),"New registry must be empty without altering legacy setup");
             store.put_information("native-provider","active",R"({"legacy":"preserved"})").get();

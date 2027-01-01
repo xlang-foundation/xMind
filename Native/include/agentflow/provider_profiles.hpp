@@ -28,6 +28,7 @@ struct ProviderProfileConfigEntry {
     SecretBytes key{std::span<const std::uint8_t>{}};
 };
 enum class ProviderConfigSelection { explicit_selection, file_default };
+enum class ProviderRegistryScope { workspace, shared_owner };
 // Backend-owned encrypted profile registry. Never serialize credential references
 // directly as client metadata. Does not publish or replace an execution service.
 // The owner must validate candidate execution policy before activating a profile.
@@ -37,7 +38,8 @@ public:
     // publish it only after this operation returns successfully. A callback or
     // CAS failure must discard the candidate and retain the previous service.
     using Validator=std::function<void(const SavedProviderProfile&,const ProviderProfileRoute&)>;
-    ProviderProfiles(PersistenceService& store,std::vector<ProviderProfileRoute> policy);
+    ProviderProfiles(PersistenceService& store,std::vector<ProviderProfileRoute> policy,
+                     ProviderRegistryScope scope=ProviderRegistryScope::workspace);
     ProviderProfileSnapshot snapshot() const;
     ProviderProfileSnapshot save(std::string id,std::string route,std::string model,SecretBytes key,
         std::int64_t expected_revision,bool activate=false,Validator validate={});
@@ -71,5 +73,6 @@ private:
     const ProviderProfileRoute& route(const std::string& id) const;
     PersistenceService& store_;
     std::vector<ProviderProfileRoute> policy_;
+    ProviderRegistryScope scope_;
 };
 }
