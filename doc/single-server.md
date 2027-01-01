@@ -31,6 +31,8 @@ The [Windows observer checks](evidence/single-server-observers-windows-20261231.
 cover read recovery with a native SDK fixture and service restart policy.
 The [lost reply checks](evidence/single-server-receipts-windows-20261231.md)
 cover one-shot admission recovery, including a database reopen.
+The [Windows browser checks](evidence/single-server-browser-scope-windows-20261231.md)
+cover desktop policy and local browser process identity.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
