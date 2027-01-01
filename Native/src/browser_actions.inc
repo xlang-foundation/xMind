@@ -246,6 +246,9 @@ static Json operate(Connection &c, const Json &args, bool &observing) {
   const auto op = args.at("action").get<std::string>();
   // Only the very next approved snapshot can cite a clicked search link.
   const auto candidate=std::exchange(c.citation_candidate,{});
+  // Only confirm a URL already supplied by the caller. A redirect target
+  // can carry credentials and is never returned as part of this check.
+  const auto requested=std::exchange(c.requested_url,{});
   if (op == "tabs" || op == "new_tab" || op == "switch_tab" ||
       op == "close_tab")
     return tab_action(c, args);
@@ -325,9 +328,11 @@ static Json operate(Connection &c, const Json &args, bool &observing) {
     // not drop a fragment, query, or redirect, or reuse a failed load.
     // Explicit reload remains a separate action.
     if (op=="navigate" && url==target && initial.value("url","")==target &&
-        initial.value("urlFragment","").empty() && !initial.contains("unreachableUrl"))
+        initial.value("urlFragment","").empty() && !initial.contains("unreachableUrl")) {
+      c.requested_url=target;
       return {{"navigation","already_here"},{"next","snapshot"},
               {"hint","The requested page is already open. Read it here. Use reload only for a requested refresh."}};
+    }
     const auto root=initial.at("id");
     auto world=b.call("Page.createIsolatedWorld",
                       {{"frameId",root},{"worldName","xmind-controls"}})
@@ -372,6 +377,7 @@ static Json operate(Connection &c, const Json &args, bool &observing) {
     }
     // Navigation does not attest to any links. Keep the cited observation
     // as a separate, independently authorized action.
+    if(op=="navigate") c.requested_url=target;
     if(op=="search" && args.value("cite",false))
       return {{"navigation","started"},{"next","snapshot"},{"nextArguments",{{"action","snapshot"},{"cite",true}}}};
     return {{"navigation", "started"}, {"next", "snapshot"}};
@@ -427,8 +433,15 @@ static Json operate(Connection &c, const Json &args, bool &observing) {
           input["start"] = c.next;
           if (args.value("cite",false) && !candidate.empty())
             input["citationCandidate"]=candidate;
+          if (op=="snapshot" && !requested.empty())
+            input["requestedUrl"]=requested;
           auto result = b.dom(input);
           if (op == "snapshot") {
+            // Make negative evidence explicit even when a long list of
+            // controls separates the address comparison from the page text.
+            if (!requested.empty() && result.contains("matchesRequestedUrl") &&
+                result.at("matchesRequestedUrl")==false)
+              result["addressStatus"]=session_prompts::address_mismatch;
             c.next = result.value("next", c.next);
             result.erase("next");
             return result;

@@ -175,8 +175,11 @@ int main() {
                   value={{"error","Control changed"},{"stale",true}};
                 else if (expr.find(R"("action":"result_page")")!=std::string::npos)
                   value={{"url","https://docs.example.org/guide/"}};
-                else if (expr.find(R"("action":"snapshot")")!=std::string::npos)
+                else if (expr.find(R"("action":"snapshot")")!=std::string::npos) {
                   value={{"next",4},{"searchResults",Json::array({Json{{"index",3}}})}};
+                  if(expr.find(R"("requestedUrl":")")!=std::string::npos)
+                    value["matchesRequestedUrl"]=expr.find(R"("requestedUrl":"https://example.org/")")!=std::string::npos;
+                }
                 else value={{"x",25},{"y",40},{"label","Documentation"}};
               }
             }
@@ -260,6 +263,7 @@ int main() {
     check(!valid_browser_action({{"action","read_result"},{"index",2},{"cite",false}}));
     check(!valid_browser_action({{"action","read_result"},{"index",2},{"cite",true},{"url","https://example.org"}}));
     check(!valid_browser_action({{"action","snapshot"},{"citationCandidate","https://evil.example/"}}));
+    check(!valid_browser_action({{"action","snapshot"},{"requestedUrl","https://example.org/"}}));
     check(!valid_browser_action({{"action","snapshot"},{"cite","true"}}));
     check(!valid_browser_action({{"action","click"},{"index",0},{"cite",true}}));
     auto nav = Json{{"action", "navigate"}, {"url", "https://example.org/"},{"cite",false}};
@@ -286,10 +290,19 @@ int main() {
     check(clicks==1 && backs==1 && observed.at("returned")==true &&
           observed.at("result").at("url")=="https://docs.example.org/guide/" &&
           observed.at("searchResults").at(0).at("index")==3);
-    reading=false;
     check(browser_action(binding, nav).at("navigation")=="already_here" && navigated==0);
+    const Json snapshot={{"action","snapshot"}};
+    const auto exact=browser_action(binding,snapshot);
+    check(exact.at("matchesRequestedUrl")==true && !exact.contains("addressStatus"));
+    const auto unpaired=browser_action(binding,snapshot);
+    check(!unpaired.contains("matchesRequestedUrl") && !unpaired.contains("addressStatus"));
     nav["url"]="https://example.org/?view=other";
     check(browser_action(binding, nav).at("navigation") == "started" && navigated==1);
+    const auto changed=browser_action(binding,snapshot);
+    check(changed.at("matchesRequestedUrl")==false && changed.dump().find("view=other")==std::string::npos &&
+          changed.at("addressStatus").get<std::string>().find("unavailable")!=std::string::npos);
+    check(!browser_action(binding,snapshot).contains("addressStatus"));
+    reading=false;
     select["binding"] = binding;
     auto next = browser_settings(select);
     refused = false;

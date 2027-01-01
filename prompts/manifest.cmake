@@ -70,6 +70,7 @@ set(xmind_prompt_files
     recovery/short_reply
     tools/accessibility
     tools/browser_help
+    tools/address_mismatch
     tools/choose_result
     tools/cmake_full
     tools/cmake_short

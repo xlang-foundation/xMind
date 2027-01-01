@@ -41,7 +41,7 @@ struct BrowserEndpoint {
 struct Connection {
   std::string owner, id, target;
   BrowserEndpoint endpoint;
-  std::string navigation_origin, citation_candidate;
+  std::string navigation_origin, citation_candidate, requested_url;
   std::string engine = "google";
   int next = 0;
   bool vision = false;
@@ -307,7 +307,7 @@ void revoke_target(Connection &c) {
   // Keep the browser for explicit reselection or disconnect in Settings.
   // Selection rotates the binding again, so old actions cannot be revived.
   c.target.clear();
-  c.navigation_origin.clear(); c.citation_candidate.clear();
+  c.navigation_origin.clear(); c.citation_candidate.clear(); c.requested_url.clear();
   c.live.reset();
   c.upload = nullptr;
   c.image.clear();
@@ -481,7 +481,7 @@ Json browser_settings(const Json &args) {
     }
     auto c = active;
     c.target = args.at("target").get<std::string>();
-    c.navigation_origin.clear(); c.citation_candidate.clear();
+    c.navigation_origin.clear(); c.citation_candidate.clear(); c.requested_url.clear();
     c.live.reset();
     c.upload = nullptr;
     c.image.clear();

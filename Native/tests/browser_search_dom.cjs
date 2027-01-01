@@ -52,6 +52,11 @@ const dom=readFileSync(require.resolve('../src/browser_dom.hpp'),'utf8').split('
     assert.ok((await observe({action:'click',index:original})).error);
     await page.goto(source);
     assert.equal((await observe(snapshot)).citation,undefined);
+    assert.equal((await observe(snapshot)).matchesRequestedUrl,undefined);
+    assert.equal((await observe({...snapshot,requestedUrl:source})).matchesRequestedUrl,true);
+    const changed=await observe({...snapshot,requestedUrl:source+'?q=private'});
+    assert.equal(changed.matchesRequestedUrl,false);
+    assert.doesNotMatch(JSON.stringify(changed),/q=private|reference\/Array/);
     const cite={...snapshot,citationCandidate:source};
     assert.equal((await observe(cite)).citation,source);
     assert.equal((await observe({...cite,citationCandidate:source+'/other'})).citation,undefined);

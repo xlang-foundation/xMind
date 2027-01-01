@@ -69,7 +69,8 @@ inline constexpr char browser_dom[]=R"JS(
    !e.pathname.split('/').some(part=>/[a-z0-9_-]{40,}/i.test(part)&&
      !(listing&&/^[a-z]{1,16}(?:-[a-z]{1,16}){3,}$/.test(part))) &&
    !e.pathname.includes('...') ? e.href : '';
- const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:excerpt(firstVisible('h1'),200)});
+ const page=()=>({title:document.title.slice(0,200),site:location.hostname,heading:excerpt(firstVisible('h1'),200),
+   ...(a.requestedUrl?{matchesRequestedUrl:location.href===a.requestedUrl}:{})});
  // Internal observation after one requested result navigation. Do not
  // expose the redirect address or claim the landed URL is canonical.
  if(a.action==='result_page'){

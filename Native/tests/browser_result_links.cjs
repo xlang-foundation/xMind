@@ -30,6 +30,13 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
       querySelectorAll:s=>s.includes('a[href]')?anchors:[]}});
   const args={action:'snapshot',start:0,controlScope:'test'};
   const plain=read(args);
+  assert.equal(plain.matchesRequestedUrl,undefined);
+  assert.equal(read({...args,requestedUrl:'https://'+host+'/search'}).matchesRequestedUrl,true);
+  for(const suffix of ['/', '?q=private', '#private']){
+    const redirected=read({...args,requestedUrl:'https://'+host+'/search'+suffix});
+    assert.equal(redirected.matchesRequestedUrl,false);
+    assert.doesNotMatch(JSON.stringify(redirected),/private|requestedUrl/);
+  }
   assert.ok(plain.searchResults.every(item=>!('url' in item)));
   const cited=read({...args,cite:true});
   assert.equal(cited.searchResults.length,anchors.length);
@@ -46,6 +53,12 @@ for(const host of ['www.google.com','www.bing.com'])for(let i=0;i<omitted.length
   anchors[0].href='https://docs.example.org/changed';
   assert.equal(read(one).stale,true);
   anchors[0].href=target;
+  // A changed control stays retired even if its old address is restored.
+  assert.equal(read(one).stale,true);
+  const refreshed=read({...args,cite:true}).searchResults[0];
+  assert.equal(refreshed.url,target);
+  assert.notEqual(refreshed.index,one.index);
+  one.index=refreshed.index;
   const first=anchors[0],parent=first.parentElement;
   first.parentElement={matches:()=>false,querySelectorAll:s=>s.includes('h3')?[first]:[]};
   first.nextElementSibling={...visible('An adjacent visible description of the requested article.'),matches:()=>false};
