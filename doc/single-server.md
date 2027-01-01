@@ -109,7 +109,7 @@ submitting work. Release tests must exercise the packaged SDK and runtime.
 Expose host, workspace, session, goal, task, run, model, tool, settings and
 event operations through shared C++ services. The browser and external local
 applications use an authenticated, loopback-only versioned REST API. Document
-the supported subset in OpenAPI, including errors, authorization, request IDs,
+the [supported subset in OpenAPI](xmind-local.openapi.json), including errors, authorization, request IDs,
 pagination and event cursors. Stream activity through server-sent events (SSE).
 Local applications receive scoped access, never the server's owner credentials.
 
@@ -162,10 +162,26 @@ for that launch. Clients discover the running owner and cannot change its
 storage by specifying another path. The machine lock stays independent of
 any data directory.
 
-Preserve the existing store on upgrade. Moving it requires an explicit
-operation with the server quiescent, verified data and permissions, and a
-recoverable cutover. Report an unavailable configured folder clearly. Never
-silently start an empty store when the selected drive is missing.
+Preserve the existing store on upgrade. **Settings → Storage** shows the
+active database folder. A change is an explicit owner action. Show the
+destination and affected workspaces before applying it. xMind handles the
+move and reconnection automatically. Users should never have to copy SQLite
+files or restart the app to apply this setting.
+
+For managed Windows workspaces the protected startup folder remains the
+stable location for the runtime, OS access records, workspace index and
+encrypted location record. A location change moves the per-workspace
+databases, including sessions, history, model profiles and encrypted
+provider credentials. Preserve the runtime identity and browser connection.
+
+Serialize a move against workspace startup. Pause database writes between
+operations on each persistence thread, stage consistent SQLite copies,
+check integrity and acquire the destination leases. Publish one durable
+location record only after all copies are ready. Release queued work against
+the selected databases. If any preparation fails, release queued work
+against the originals. Keep the previous data for recovery. Project folders
+must never include either store. Report an unavailable configured folder
+clearly. Never silently start an empty store when the selected drive is missing.
 
 ## One goal, parallel tasks
 
