@@ -54,3 +54,17 @@ The previous browser controller published a replacement list while retaining the
 After packaging the client change, test 171 timed out. The Windows event log identified a sharing violation in the local hidden launcher's stop-file reader. The launcher now shares the signal file and rechecks the same process identity on transient read contention. Test budgets stayed unchanged. A fresh complete run passed 197/197 in 762.66 seconds, including test 171 in 9.86 seconds. Input inventory hashes before and after matched at `b393a8a30a841ebd9512170750a00a00eb0711b32f51f4b9ef00f202030a4abd`.
 
 Edge reconnected on the same port after restart. After loading the new client, the operator selected a temporary empty session created by CLI. The CLI removed that empty session. Without a page refresh, Edge selected the original Google conversation, restored its last answer and 24 completed runs, and showed CantorServe, GPT-OSS-120B and Full access again. No inference was replayed.
+
+## Additional browser evidence
+
+The [extended test](../multiturn-project-matrix.md) ran all eight Mars prompts in a fresh CLI session. The 17 model requests took 1,314.698 seconds of the 1,319.332 active seconds. The provider reported 165,678 cached tokens out of 220,655 input tokens. Turns 4–7 used history without any tools. The last search compared actual ordered URLs against the initial search.
+
+Completion did not guarantee factual accuracy. The second answer presented the requested link as the final address, although the snapshot originally exposed only the host. A second session ran the opening two prompts with an exact address comparison. The browser reported a mismatch and GPT-OSS still called the requested URL final. The revised browser tool supplies an explicit explanation on mismatch. Only the next snapshot can confirm a navigation. Neither the comparison nor the explanation reveals the changed address. These are separate cases from the 24-turn Google run.
+
+## Windows restart and cancellation
+
+The first clean coding run reached the default ten-minute limit before editing a file. Trusted imports applied a coding turn duration only at launch. Ordinary restarts restored the process registry without its duration. The registry now stores the optional duration with its profiles. Replacing the configuration without the override restores default behavior. The SQLite reopen contract checks 45 minutes for the turn and 120 seconds for the fixture command, unchanged executable revision, malformed input rejection and reset.
+
+The first full run with these changes failed test 110. The child had stopped waiting during cancellation. The operation was already cancelled but the owner had yet to commit the undispatched read result. The fixture now observes the same claim within the original five-second bound. It still requires a returned result, no dispatch, exactly two model calls, unchanged history and post-exit retirement.
+
+A fresh Windows x64 Release run passed 197/197 in 758.03 seconds. Test 110 passed in 50.86 seconds. The pre- and post-run inventory hashes matched at `b5ee099e02fc3f879877a5777624678fe150578fb1cff960ab47ea105ec2b6e7`. The deployed executable hash was `e0247ddc0ad4711adf4580482534fe75fb80c525348c6bd41862843880ca3a38`.
