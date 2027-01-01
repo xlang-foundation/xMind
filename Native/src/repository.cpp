@@ -566,11 +566,23 @@ bool goal_superseded(XlangSqlite& db,const std::string& root){
         "SELECT json_extract(NULLIF(g.input,''),'$.goal_revision'),json_extract(i.payload,'$.revision') "
         "FROM graph_roots g JOIN runs r ON r.id=g.run_id "
         "LEFT JOIN information i ON i.category='session-goal.v1' AND i.id=r.session_id "
-        "WHERE g.run_id=?",{root}).rows;
+        "WHERE g.run_id=COALESCE((SELECT root_run_id FROM graph_invocations WHERE run_id=?),?)",
+        {root,root}).rows;
     return !rows.empty()&&!std::holds_alternative<std::nullptr_t>(rows[0][0])&&rows[0][0]!=rows[0][1];
 }
 void check_goal_root(XlangSqlite& db,const std::string& root){
     if(goal_superseded(db,root))throw GoalSuperseded("The graph belongs to a superseded goal revision");
+}
+// Check at the transaction that grants new work. A goal revision can commit
+// while cancellation is in flight. Leave denial, cancellation, accounting and
+// late result recording available to the old owner so it can finish draining.
+void check_task_goal(XlangSqlite& db,const Run& owner){
+    if(!owner.parent_id.empty())check_goal_root(db,owner.parent_id);
+    else if(owner.graph_root)check_goal_root(db,owner.id);
+}
+template<class Scope>
+void check_worker_goal(XlangSqlite& db,const Scope& scope){
+    if(scope.owner_run_id!=scope.root_run_id)check_goal_root(db,scope.root_run_id);
 }
 }
 struct Repository::Impl {
@@ -680,8 +692,8 @@ struct Repository::Impl {
         if(current!=root||path.size()>259)throw Conflict("Graph node path exceeds immutable invocation limits");return path;
     }
     void root_boundary(const Run& current,RunState next){
-        if(current.graph_root&&current.parent_id.empty()&&(next==RunState::running||next==RunState::completed))
-            check_goal_root(database,current.id);
+        if(next==RunState::running||(current.graph_root&&current.parent_id.empty()&&next==RunState::completed))
+            check_task_goal(database,current);
         if(next==RunState::paused||terminal(next)){
             if(!database.execute("SELECT id FROM context_compactions WHERE owner_run_id=? AND state IN ('reserved','started','received')",{current.id}).rows.empty()||!database.execute("SELECT id FROM context_measures WHERE owner_id=? AND state IN ('reserved','started')",{current.id}).rows.empty())throw Conflict("Execution still owns context maintenance or counting transport");
         }
@@ -2212,6 +2224,7 @@ std::int64_t context_logical_limit(Repository& repo,const std::string& root,cons
     const auto p=repo.dynamic_plan(a.plan_id);for(const auto& n:p.nodes)if(n.child_run_id==owner)return dynamic_preset(p.capabilities,n.definition).turn_limit;throw Conflict("Child logical policy is unavailable");
 }
 void context_charge(XlangSqlite& db,const RootBudgetRecord& b,std::int64_t calls,std::int64_t held=0){
+    if(b.spec.policy_id=="native.graph-context")check_goal_root(db,b.root_run_id);
     if(calls<1||held<0||held>b.parent_calls_held||b.model_calls_reserved+b.parent_calls_held+calls-held>b.spec.max_model_calls)throw RootBudgetExhausted("Funded context and inference exceed physical root allowance");
     if(b.revision>=9007199254740991)throw RootBudgetExhausted("Root budget revision exhausted");
     changed_one(db.execute("UPDATE agent_execution_budgets SET model_calls_reserved=model_calls_reserved+?,parent_calls_held=parent_calls_held-?,revision=revision+1 WHERE root_run_id=? AND revision=?",{calls,held,b.root_run_id,b.revision}));
@@ -2399,7 +2412,9 @@ ContextMeasureReservation Repository::begin_context_measure(const ContextMeasure
     if(!db.execute("SELECT id FROM context_measures WHERE owner_id=? AND state IN ('reserved','started')",{request.owner_id}).rows.empty())throw Conflict("Input count owner already has a physical request");const auto count=request.root_run_id?integer(db.execute("SELECT count(*) FROM context_measures WHERE root_run_id=?",{*request.root_run_id}).rows.at(0).at(0)):integer(db.execute("SELECT count(*) FROM context_measures WHERE root_run_id IS NULL AND owner_id=?",{request.owner_id}).rows.at(0).at(0));if(count>=request.max_requests)throw ContextCapacityExceeded("Shared durable input count request allowance exhausted");
     changed_one(db.execute("INSERT INTO context_measures(id,owner_id,root_run_id,scope_kind,scope_id,binding_key,request_json,state,opened_ms) VALUES(?,?,?,?,?,?,?,'reserved',?)",{request.id,request.owner_id,request.root_run_id?SqlValue(*request.root_run_id):SqlValue(nullptr),std::string(context_scope_name(request.scope.kind)),request.scope.id,context_binding_key(request.binding),measure_request_json(request).dump(),now_ms()}));tx.commit();return {request,"reserved"};
 }
-ContextMeasureReservation Repository::start_context_measure(const std::string& id){auto& db=impl_->database;Transaction tx(db);const auto rows=db.execute("SELECT request_json,state,opened_ms FROM context_measures WHERE id=?",{id}).rows;if(rows.empty())throw NotFound("Input count reservation is absent");const auto request=decode_measure(text(rows[0][0]));if(text(rows[0][1])!="reserved")throw Conflict("Input count was already started or retired");validate_measure_owner(*this,db,request,integer(rows[0][2]));changed_one(db.execute("UPDATE context_measures SET state='started' WHERE id=? AND state='reserved'",{id}));tx.commit();return {request,"started"};}
+ContextMeasureReservation Repository::start_context_measure(const std::string& id){auto& db=impl_->database;Transaction tx(db);const auto rows=db.execute("SELECT request_json,state,opened_ms FROM context_measures WHERE id=?",{id}).rows;if(rows.empty())throw NotFound("Input count reservation is absent");const auto request=decode_measure(text(rows[0][0]));
+    if(request.root_run_id&&*request.root_run_id!=request.owner_id)check_goal_root(db,*request.root_run_id);
+    if(text(rows[0][1])!="reserved")throw Conflict("Input count was already started or retired");validate_measure_owner(*this,db,request,integer(rows[0][2]));changed_one(db.execute("UPDATE context_measures SET state='started' WHERE id=? AND state='reserved'",{id}));tx.commit();return {request,"started"};}
 void Repository::finish_context_measure(const ContextInputMeasure& result) try {
     if(result.semantics!=ContextMeasureSemantics::provider_exact||result.value<0||result.measured_elapsed_ms<0||result.measured_elapsed_ms>3600000)throw std::invalid_argument("Registered Responses count requires an actual exact result");const auto count=parse_responses_input_tokens_response(result.actual_response_json);if(count.input_tokens!=result.value)throw Conflict("Input count does not match its actual provider response");
     auto& db=impl_->database;Transaction tx(db);const auto rows=db.execute("SELECT request_json,state,result_json FROM context_measures WHERE id=?",{result.id}).rows;if(rows.empty())throw NotFound("Input count reservation is absent");const auto request=decode_measure(text(rows[0][0]));if(request.owner_id!=result.owner_id||request.scope!=result.scope||request.binding!=result.binding||request.head_revision!=result.head_revision||request.source_watermark!=result.source_watermark||request.payload_binding!=result.payload_binding||request.model_id!=result.model_id||request.serialized_bytes!=result.serialized_bytes)throw ContextBindingChanged("Acknowledged count does not match original admitted request");const auto encoded=measure_result_json(result).dump();
@@ -2449,7 +2464,9 @@ ContextStepReservation Repository::begin_context_compaction(const ContextCompact
 }
 ContextStepReservation Repository::start_context_compaction(const std::string& id,const std::string& attempt){
     auto& db=impl_->database;Transaction tx(db);auto s=read_compaction(db,id);if(s.attempt!=attempt||s.state!="reserved")throw Conflict("Maintenance is already dispatched or retired");validate_compaction_source(db,s);validate_compaction_owner(*this,db,s);
-    if(!std::holds_alternative<IdleContextAdmission>(s.admission)){const auto reservation=compaction_reservation(db,s);const auto& inference=*reservation.inference;changed_one(db.execute("UPDATE agent_model_call_reservations SET state='started' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='reserved' AND purpose='context_compaction'",{inference.root_run_id,attempt,inference.owner_run_id}));impl_->event(inference.owner_run_id,"budget.model_call.started",Json{{"root_run_id",inference.root_run_id},{"attempt_id",attempt},{"role",call_role(inference.role)},{"purpose","context_compaction"}}.dump());}
+    if(!std::holds_alternative<IdleContextAdmission>(s.admission)){const auto reservation=compaction_reservation(db,s);const auto& inference=*reservation.inference;
+    if(inference.root_run_id!=inference.owner_run_id)check_goal_root(db,inference.root_run_id);
+    changed_one(db.execute("UPDATE agent_model_call_reservations SET state='started' WHERE root_run_id=? AND attempt_id=? AND owner_run_id=? AND state='reserved' AND purpose='context_compaction'",{inference.root_run_id,attempt,inference.owner_run_id}));impl_->event(inference.owner_run_id,"budget.model_call.started",Json{{"root_run_id",inference.root_run_id},{"attempt_id",attempt},{"role",call_role(inference.role)},{"purpose","context_compaction"}}.dump());}
     changed_one(db.execute("UPDATE context_compactions SET state='started' WHERE id=? AND state='reserved'",{id}));s.state="started";context_journal(db,s,"context.compaction.started",Json{{"compaction_id",id},{"maintenance_attempt_id",attempt}});tx.commit();return compaction_reservation(db,s);
 }
 ContextProjection Repository::record_context_compaction_response(const ContextCompactionCommit& result) try {
@@ -2580,6 +2597,7 @@ ModelCallReservation Repository::start_model_call(const std::string& root,const 
     if(worker&&!((owner==root&&(root_budget(root).spec.policy_id=="native.direct-agent"||root_budget(root).spec.policy_id=="native.delegation"))||worker_delegated_owner(*this,*worker)||worker_uncounted_graph_owner(*this,*worker)||worker_dynamic_owner(*this,*worker)||worker_planning_attempt(*this,db,*worker,attempt)||worker_planning_root_owner(*this,*worker)))throw Conflict("Worker start requires exact ordinary or planning-continuation admission");
     if(worker)worker_require_tool_turns(*this,db,*worker);
     if(parent.state!=RunState::running||actor.state!=RunState::running)throw Conflict("Model attempt owners are not running");
+    if(parent.graph_root)check_goal_root(db,root);
     const auto rows=db.execute("SELECT role,state,purpose,inference_step_id FROM agent_model_call_reservations WHERE root_run_id=? AND attempt_id=? AND owner_run_id=?",{root,attempt,owner}).rows;
     if(rows.empty())throw NotFound("Owned model attempt not found");if(text(rows[0][1])!="reserved")throw Conflict("Model attempt has already started or retired");
     const auto role=text(rows[0][0])=="parent"?ModelCallRole::parent:ModelCallRole::leaf;
@@ -2815,10 +2833,14 @@ GraphContextOwnerRecord Repository::graph_context_owner(const std::string& root)
     const auto graph=graph_run(root);const auto rows=impl_->database.execute("SELECT backend_identity,authority_json FROM graph_context_owners WHERE root_run_id=?",{root}).rows;if(rows.empty())throw NotFound("Registered graph has no captured context owner");GraphContextOwnerRecord out{root,decode_graph_context(text(rows[0][1])),{}};if(out.authority.backend_identity!=text(rows[0][0])||root_budget(root).spec.policy_id!="native.graph-context")throw DatabaseError("Registered graph budget and authority differ");if(!impl_->database.execute("SELECT id FROM agent_budget_segments WHERE root_run_id=?",{root}).rows.empty())out.segment=dynamic_budget_segment(root);if(graph.run.state==RunState::paused){if(!out.segment)throw ContextBindingChanged("Paused registered graph has no clock");graph_context_closed(impl_->database,root,*out.segment);}return out;
 }
 GraphContextOpenRecord Repository::open_graph_context_owner(const GraphContextOpenSpec& s){
-    bounded_identity(s.segment_id);auto& db=impl_->database;Transaction tx(db);const auto capture=graph_context_owner(s.root_run_id);auto graph=graph_run(s.root_run_id);const auto budget=root_budget(s.root_run_id);if(capture.authority.backend_identity!=s.backend_identity)throw ContextBindingChanged("Registered graph settings changed");if(graph.checkpoint_revision!=s.expected_checkpoint_revision)throw ContextSourceChanged("Registered graph checkpoint changed");if(budget.revision!=s.expected_budget_revision)throw ContextBudgetChanged("Registered graph budget changed");if(graph.run.state!=RunState::queued||capture.segment)throw Conflict("Initial graph clock requires its queued captured owner and no prior segment");changed_one(db.execute("UPDATE runs SET state='running' WHERE id=? AND state='queued'",{s.root_run_id}));impl_->event(s.root_run_id,"run.running",R"({"reason":"graph_context_owner_activation"})");graph.run.state=RunState::running;const auto e=impl_->event(s.root_run_id,"budget.segment.opened",Json{{"segment_id",s.segment_id},{"ordinal",1},{"remaining_active_ms",budget.spec.wall_limit_ms}}.dump());changed_one(db.execute("INSERT INTO agent_budget_segments(root_run_id,id,ordinal,state,remaining_active_ms,opened_event_seq) VALUES(?,?,1,'open',?,?)",{s.root_run_id,s.segment_id,budget.spec.wall_limit_ms,e.sequence}));changed_one(db.execute("UPDATE agent_execution_budgets SET revision=revision+1 WHERE root_run_id=? AND revision=?",{s.root_run_id,budget.revision}));GraphContextOpenRecord out{graph,dynamic_budget_segment(s.root_run_id)};tx.commit();return out;
+    bounded_identity(s.segment_id);auto& db=impl_->database;Transaction tx(db);
+    check_goal_root(db,s.root_run_id);
+    const auto capture=graph_context_owner(s.root_run_id);auto graph=graph_run(s.root_run_id);const auto budget=root_budget(s.root_run_id);if(capture.authority.backend_identity!=s.backend_identity)throw ContextBindingChanged("Registered graph settings changed");if(graph.checkpoint_revision!=s.expected_checkpoint_revision)throw ContextSourceChanged("Registered graph checkpoint changed");if(budget.revision!=s.expected_budget_revision)throw ContextBudgetChanged("Registered graph budget changed");if(graph.run.state!=RunState::queued||capture.segment)throw Conflict("Initial graph clock requires its queued captured owner and no prior segment");changed_one(db.execute("UPDATE runs SET state='running' WHERE id=? AND state='queued'",{s.root_run_id}));impl_->event(s.root_run_id,"run.running",R"({"reason":"graph_context_owner_activation"})");graph.run.state=RunState::running;const auto e=impl_->event(s.root_run_id,"budget.segment.opened",Json{{"segment_id",s.segment_id},{"ordinal",1},{"remaining_active_ms",budget.spec.wall_limit_ms}}.dump());changed_one(db.execute("INSERT INTO agent_budget_segments(root_run_id,id,ordinal,state,remaining_active_ms,opened_event_seq) VALUES(?,?,1,'open',?,?)",{s.root_run_id,s.segment_id,budget.spec.wall_limit_ms,e.sequence}));changed_one(db.execute("UPDATE agent_execution_budgets SET revision=revision+1 WHERE root_run_id=? AND revision=?",{s.root_run_id,budget.revision}));GraphContextOpenRecord out{graph,dynamic_budget_segment(s.root_run_id)};tx.commit();return out;
 }
 GraphContextOpenRecord Repository::resume_graph_context_owner(const GraphContextOpenSpec& s){
-    bounded_identity(s.segment_id);auto& db=impl_->database;Transaction tx(db);const auto capture=graph_context_owner(s.root_run_id);auto graph=graph_run(s.root_run_id);const auto budget=root_budget(s.root_run_id);if(capture.authority.backend_identity!=s.backend_identity)throw ContextBindingChanged("Registered graph resume settings changed");if(graph.checkpoint_revision!=s.expected_checkpoint_revision)throw ContextSourceChanged("Registered graph resume checkpoint changed");if(budget.revision!=s.expected_budget_revision)throw ContextBudgetChanged("Registered graph resume budget changed");if(graph.run.state!=RunState::paused||!capture.segment)throw Conflict("Registered graph is not a verified closed paused owner");graph_context_closed(db,s.root_run_id,*capture.segment);std::set<std::string> runnable;
+    bounded_identity(s.segment_id);auto& db=impl_->database;Transaction tx(db);
+    check_goal_root(db,s.root_run_id);
+    const auto capture=graph_context_owner(s.root_run_id);auto graph=graph_run(s.root_run_id);const auto budget=root_budget(s.root_run_id);if(capture.authority.backend_identity!=s.backend_identity)throw ContextBindingChanged("Registered graph resume settings changed");if(graph.checkpoint_revision!=s.expected_checkpoint_revision)throw ContextSourceChanged("Registered graph resume checkpoint changed");if(budget.revision!=s.expected_budget_revision)throw ContextBudgetChanged("Registered graph resume budget changed");if(graph.run.state!=RunState::paused||!capture.segment)throw Conflict("Registered graph is not a verified closed paused owner");graph_context_closed(db,s.root_run_id,*capture.segment);std::set<std::string> runnable;
     if(!db.execute("SELECT run_id FROM graph_invocations WHERE root_run_id=? LIMIT 1",{s.root_run_id}).rows.empty()){
         const auto closed=impl_->closed_paused_graph_tree(s.root_run_id,true,&runnable);
         if(!closed.contains(s.root_run_id)||!runnable.contains(s.root_run_id))throw Conflict("Human input has not made a verified graph ancestry ready");
@@ -4533,7 +4555,9 @@ std::string worker_assistant_receipt(Repository& repository,XlangSqlite& db,cons
 }
 }
 AgentWorkerLeaseRecord Repository::admit_agent_worker(const AgentWorkerLeaseSpec& spec){
-    (void)worker_spec_json(spec);auto& db=impl_->database;Transaction tx(db);worker_running_scope(*this,db,spec,true);
+    (void)worker_spec_json(spec);auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,spec);
+    worker_running_scope(*this,db,spec,true);
     if(!db.execute("SELECT id FROM information WHERE category=? AND id=?",{std::string(worker_lease_category),spec.generation}).rows.empty())throw Conflict("Worker generation cannot be reused");
     const auto prior=db.execute("SELECT payload FROM information WHERE category=? AND id=?",{std::string(worker_current_category),spec.owner_run_id}).rows;
     if(!prior.empty()){const auto current=read_worker_lease(db,Json::parse(text(prior[0][0])).at("generation").get<std::string>());if(current.spec.owner_run_id!=spec.owner_run_id||current.state!="retired")throw Conflict("Worker owner already has an active generation");}
@@ -4637,7 +4661,9 @@ AgentWorkerPlanningClaimRecord Repository::adopt_agent_worker_planning(const Age
 }
 AgentWorkerModelClaimRecord Repository::agent_worker_model_claim(const std::string& root,const std::string& attempt){return read_worker_claim(impl_->database,root,attempt);}
 AgentWorkerModelClaimRecord Repository::claim_agent_worker_model(const AgentWorkerModelClaimSpec& spec){
-    (void)worker_claim_spec_json(spec);auto& db=impl_->database;Transaction tx(db);const auto lease=read_worker_lease(db,spec.generation);
+    (void)worker_claim_spec_json(spec);auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,spec);
+    const auto lease=read_worker_lease(db,spec.generation);
     if(lease.state!="active"||lease.spec.root_run_id!=spec.root_run_id||lease.spec.owner_run_id!=spec.owner_run_id)throw Conflict("Worker model dispatch has no active scoped lease");worker_current_scope(*this,db,lease.spec);
     worker_require_tool_turns(*this,db,lease.spec);
     const auto funded=worker_attempt_generation(db,spec.root_run_id,spec.owner_run_id,spec.attempt_id);if(funded&&*funded!=spec.generation)throw Conflict("Worker cannot dispatch another generation's funded attempt");
@@ -4854,7 +4880,9 @@ AgentWorkerReadClaimRecord Repository::claim_agent_worker_read(const AgentWorker
     impl_->event(lease.owner_run_id,"worker.read.claimed",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
 AgentWorkerReadClaimRecord Repository::start_agent_worker_read(const AgentWorkerLeaseSpec& lease,const AgentWorkspaceInvocation& call){
-    auto& db=impl_->database;Transaction tx(db);const auto model=worker_read_authority(*this,db,lease,call);auto record=read_worker_read(db,lease.root_run_id,call.attempt_id,call.call_id);
+    auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,lease);
+    const auto model=worker_read_authority(*this,db,lease,call);auto record=read_worker_read(db,lease.root_run_id,call.attempt_id,call.call_id);
     if(worker_claim_spec_json(record.model)!=worker_claim_spec_json(model)||record.invocation.serialize()!=call.serialize()||record.state!="awaiting_dispatch")throw Conflict("Worker read cannot start again or change its binding");
     record.state="executing";record.dispatched=true;changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_read_json(record).dump(),std::string(worker_read_category),worker_tool_call_key(lease.root_run_id,call.attempt_id,call.call_id)}));impl_->event(lease.owner_run_id,"worker.read.dispatching",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
@@ -4871,7 +4899,9 @@ AgentWorkerFileClaimRecord Repository::claim_agent_worker_file(const AgentWorker
     impl_->event(lease.owner_run_id,"worker.file.claimed",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
 AgentWorkerFileClaimRecord Repository::start_agent_worker_file(const AgentWorkerLeaseSpec& lease,const AgentFileToolInvocation& call){
-    auto& db=impl_->database;Transaction tx(db);const auto model=worker_file_authority(*this,db,lease,call);auto record=read_worker_file(db,lease.root_run_id,call.attempt_id,call.call_id);
+    auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,lease);
+    const auto model=worker_file_authority(*this,db,lease,call);auto record=read_worker_file(db,lease.root_run_id,call.attempt_id,call.call_id);
     if(worker_claim_spec_json(record.model)!=worker_claim_spec_json(model)||record.invocation.serialize()!=call.serialize()||record.state!="awaiting_dispatch")throw Conflict("Worker file call cannot start again or change its binding");
     record.state="executing";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_file_json(record).dump(),std::string(worker_file_category),worker_tool_call_key(lease.root_run_id,call.attempt_id,call.call_id)}));impl_->event(lease.owner_run_id,"worker.file.dispatching",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
@@ -4902,7 +4932,9 @@ AgentWorkerProcessClaimRecord Repository::claim_agent_worker_process(const Agent
     impl_->event(lease.owner_run_id,"worker.process.claimed",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
 AgentWorkerProcessClaimRecord Repository::start_agent_worker_process(const AgentWorkerLeaseSpec& lease,const AgentProcessToolInvocation& call){
-    auto& db=impl_->database;Transaction tx(db);const auto model=worker_process_authority(*this,db,lease,call);auto record=read_worker_process(db,lease.root_run_id,call.attempt_id,call.call_id);
+    auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,lease);
+    const auto model=worker_process_authority(*this,db,lease,call);auto record=read_worker_process(db,lease.root_run_id,call.attempt_id,call.call_id);
     if(worker_claim_spec_json(record.model)!=worker_claim_spec_json(model)||record.invocation.serialize()!=call.serialize()||record.state!="awaiting_dispatch")throw Conflict("Worker process call cannot start again or change its binding");
     record.state="executing";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_process_json(record).dump(),std::string(worker_process_category),worker_tool_call_key(lease.root_run_id,call.attempt_id,call.call_id)}));impl_->event(lease.owner_run_id,"worker.process.dispatching",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
@@ -4945,7 +4977,9 @@ AgentWorkerRemoteClaimRecord Repository::claim_agent_worker_remote(const AgentWo
     impl_->event(lease.owner_run_id,"worker.remote.claimed",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
 AgentWorkerRemoteClaimRecord Repository::start_agent_worker_remote(const AgentWorkerLeaseSpec& lease,const AgentRemoteToolInvocation& call){
-    auto& db=impl_->database;Transaction tx(db);const auto model=worker_remote_authority(*this,db,lease,call);auto record=read_worker_remote(db,lease.root_run_id,call.attempt_id,call.call_id);
+    auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,lease);
+    const auto model=worker_remote_authority(*this,db,lease,call);auto record=read_worker_remote(db,lease.root_run_id,call.attempt_id,call.call_id);
     if(worker_claim_spec_json(record.model)!=worker_claim_spec_json(model)||record.invocation.serialize()!=call.serialize()||record.state!="awaiting_dispatch")throw Conflict("Worker remote call cannot start again or change its binding");
     record.state="executing";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_remote_json(record).dump(),std::string(worker_remote_category),worker_tool_call_key(lease.root_run_id,call.attempt_id,call.call_id)}));impl_->event(lease.owner_run_id,"worker.remote.dispatching",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
@@ -4979,7 +5013,9 @@ AgentWorkerCallableClaimRecord Repository::claim_agent_worker_callable(const Age
     impl_->event(lease.owner_run_id,"worker.callable.claimed",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
 AgentWorkerCallableClaimRecord Repository::start_agent_worker_callable(const AgentWorkerLeaseSpec& lease,const AgentCallableInvocation& call){
-    auto& db=impl_->database;Transaction tx(db);const auto model=worker_callable_authority(*this,db,lease,call);auto record=read_worker_callable(db,lease.root_run_id,call.attempt_id,call.call_id);
+    auto& db=impl_->database;Transaction tx(db);
+    check_worker_goal(db,lease);
+    const auto model=worker_callable_authority(*this,db,lease,call);auto record=read_worker_callable(db,lease.root_run_id,call.attempt_id,call.call_id);
     if(worker_claim_spec_json(record.model)!=worker_claim_spec_json(model)||record.invocation.serialize()!=call.serialize()||record.state!="awaiting_dispatch")throw Conflict("Worker callable call cannot start again or change its binding");
     record.state="executing";changed_one(db.execute("UPDATE information SET payload=? WHERE category=? AND id=?",{worker_callable_json(record).dump(),std::string(worker_callable_category),worker_tool_call_key(lease.root_run_id,call.attempt_id,call.call_id)}));impl_->event(lease.owner_run_id,"worker.callable.dispatching",Json{{"generation",lease.generation},{"attempt_id",call.attempt_id},{"call_id",call.call_id}}.dump());tx.commit();return record;
 }
@@ -5242,8 +5278,10 @@ Operation Repository::request_operation(const std::string& id,const OperationSpe
     const auto resources=effect_resources(input);
     auto spec=input;spec.arguments_json=object_json(spec.arguments_json);
     auto& db=impl_->database;Transaction transaction(db);
-    if(run(spec.run_id).state!=RunState::running) throw Conflict("Operation requires a running owner");
-    const auto owner=run(spec.run_id);if(!owner.parent_id.empty()){const auto admission=child_admission(owner.id);if(admission.kind==ChildAdmissionKind::dynamic_agent){const auto p=dynamic_plan(admission.plan_id);const auto n=std::find_if(p.nodes.begin(),p.nodes.end(),[&](const auto& v){return v.child_run_id==owner.id;});if(n==p.nodes.end()||p.root_run_id!=admission.root_run_id||p.root_run_id!=owner.parent_id||run(p.root_run_id).state!=RunState::running||n->backend_node_id!=owner.node_id||n->definition.label!=admission.node_label||n->claim_id!=admission.claim_id||n->definition_revision!=admission.definition_revision||n->claim_revision!=admission.claim_revision)throw Conflict("Dynamic child effect differs from its actual native ownership");dynamic_effect_authority(spec,p,*n,dynamic_preset(p.capabilities,n->definition));}}
+    const auto owner=run(spec.run_id);
+    if(owner.state!=RunState::running) throw Conflict("Operation requires a running owner");
+    check_task_goal(db,owner);
+    if(!owner.parent_id.empty()){const auto admission=child_admission(owner.id);if(admission.kind==ChildAdmissionKind::dynamic_agent){const auto p=dynamic_plan(admission.plan_id);const auto n=std::find_if(p.nodes.begin(),p.nodes.end(),[&](const auto& v){return v.child_run_id==owner.id;});if(n==p.nodes.end()||p.root_run_id!=admission.root_run_id||p.root_run_id!=owner.parent_id||run(p.root_run_id).state!=RunState::running||n->backend_node_id!=owner.node_id||n->definition.label!=admission.node_label||n->claim_id!=admission.claim_id||n->definition_revision!=admission.definition_revision||n->claim_revision!=admission.claim_revision)throw Conflict("Dynamic child effect differs from its actual native ownership");dynamic_effect_authority(spec,p,*n,dynamic_preset(p.capabilities,n->definition));}}
     if(!db.execute("SELECT id FROM operations WHERE id=?",{id}).rows.empty()) throw Conflict("Operation already exists");
     const bool check_before_review=spec.tool=="mcp_tool" || spec.tool=="run_process" || spec.tool=="create_file" ||
         spec.tool=="replace_file" || spec.tool=="patch_file";
@@ -5308,6 +5346,7 @@ Operation Repository::decide_operation_control(const std::string& id,OperationDe
     if(result.state!=OperationState::awaiting_approval) throw Conflict("Operation is no longer awaiting approval");
     const auto owner=run(result.spec.run_id);
     if(owner.state!=RunState::running && owner.state!=RunState::paused) throw Conflict("Operation owner is no longer active");
+    if(decision==OperationDecision::allow)check_task_goal(db,owner);
     if(grant){
         const auto expected=Json::parse(grant->request_json),current=Json::parse(information("native-agent-permission-requests",id)),catalog=Json::parse(grant->catalog_json);
         if(expected!=current||grant->session_id!=owner.session_id||current.value("session_id",std::string{})!=owner.session_id||current.value("operation_id",std::string{})!=id||current.value("workspace_id",std::string{})!=result.spec.workspace||current.value("action",std::string{})!=result.spec.tool)throw Conflict("Permission approval scope changed");
@@ -5329,9 +5368,11 @@ Operation Repository::claim_operation(const std::string& id,const OperationSpec&
     if(result.state!=OperationState::ready) throw Conflict("Operation has no unconsumed approval");
     if(result.spec.run_id!=actual.run_id || result.spec.workspace!=actual.workspace || result.spec.tool!=actual.tool || result.spec.arguments_json!=arguments || result.spec.resources!=actual.resources)
         throw Conflict("Operation differs from its approval");
-    if(run(actual.run_id).state!=RunState::running) throw Conflict("Operation owner is not running");
+    const auto owner=run(actual.run_id);
+    if(owner.state!=RunState::running) throw Conflict("Operation owner is not running");
+    check_task_goal(db,owner);
     if(result.decision_actor.starts_with("full-access:")){
-        const auto access=session_access(run(actual.run_id).session_id,actual.workspace);
+        const auto access=session_access(owner.session_id,actual.workspace);
         if(access.mode!="full"||result.decision_actor!="full-access:"+std::to_string(access.revision))throw Conflict("Full access changed before dispatch; a fresh proposal is required");
     }
     const bool expired=result.expires_unix_ms<=now_ms();result.state=expired?OperationState::expired:OperationState::executing;

@@ -7,6 +7,7 @@
 #include "httplib.h"
 #endif
 #include "nlohmann/json.hpp"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -57,6 +58,41 @@ void verify_browser_review(PersistenceService& store){
 template<class E,class F>void rejects(F action){
     try{action();}catch(const E&){return;}
     throw std::runtime_error("Expected rejection was missing");
+}
+void superseded_model_dispatch(PersistenceService& store,const fs::path& workspace){
+    const std::string root="funded",model=R"({"wire":"chat-completions","model_id":"fixture"})";
+    store.create_session(root,"Pending model dispatch").get();
+    store.revise_goal(root,0,"Inspect",{"Check"}).get();
+    const auto content=Json{{"objective","Inspect"},{"criteria",{"Check"}}}.dump();
+    const auto input=Json{{"goal_revision",1},{"content",content}}.dump();
+    const GraphPlan plan(R"({"nodes":[{"id":"agent","type":"agent","prompt":"Inspect"},
+        {"id":"pending","type":"tool","tool":"read_file","arguments":{"path":"left"}}]})");
+    const GraphContextSpec context{std::string(64,'a'),{{"agent","fixture",model,std::string(64,'b'),4}}};
+    const WorkspaceMembershipSnapshot membership{"fixture-workspace",1,{{"fixture-workspace",workspace.string()}}};
+    store.start_graph_run(root,root,"funded-graph",1,plan,input,
+        RootBudgetSpec{"native.graph-context",1,membership.workspace_id,model,8,2,32,600000},context,membership).get();
+    store.open_graph_context_owner({root,"segment",context.backend_identity,
+        store.graph_run(root).get().checkpoint_revision,store.root_budget(root).get().revision}).get();
+    for(const std::string node:{"agent","pending"})
+        store.start_graph_child("child-"+node,root,node,R"({"content":"Inspect"})",
+            store.graph_run(root).get().checkpoint_revision).get();
+    store.transition("child-agent",RunState::queued,RunState::running).get();
+    store.reserve_model_call(root,"child-agent","reserved",ModelCallRole::leaf).get();
+    store.revise_goal(root,1,"Recheck",{"Updated"}).get();
+    rejects<GoalSuperseded>([&]{store.start_model_call(root,"child-agent","reserved").get();});
+    rejects<GoalSuperseded>([&]{store.transition("child-pending",RunState::queued,RunState::running).get();});
+    store.finish_model_call(root,"child-agent","reserved").get();
+    bool closed=false;
+    for(const auto& event:store.events("child-agent").get()){
+        require(event.kind!="budget.model_call.started","Stale model dispatch was journalled");
+        if(event.kind=="budget.model_call.finished")closed=Json::parse(event.json).at("was_started")==false;
+    }
+    require(closed&&store.root_budget(root).get().model_calls_reserved==1,"Undispatched reservation was lost");
+    store.transition("child-agent",RunState::running,RunState::cancelled).get();
+    store.transition("child-pending",RunState::queued,RunState::cancelled).get();
+    for(const auto* id:{"child-agent","child-pending"})store.settle_graph_child(id).get();
+    store.retire_graph_context_owner(root,RunState::cancelled,"{}","segment",1).get();
+    require(store.session_goal(root).get().attempts.empty(),"New revision inherited a stale model task");
 }
 Message admit(PersistenceService& store,const std::string& session,const std::string& id,const Json& data){
     store.start_prompt_run(id,session,data.dump()).get();
@@ -187,10 +223,11 @@ int main(int argc,char** argv){
             store.create_session("other","Separate session").get();
             verify_turn_context(store);
             verify_runner(store);
+            const auto nested=Json::parse(R"({"nodes":[{"id":"invoke","type":"graph","graph_id":"joined","prompt":"Read both sources"}]})");
             const auto catalog=GraphCatalogStore(store).apply(Json{{"graphs",Json::array({
-                {{"id","paused"},{"spec",paused}},{{"id","joined"},{"spec",spec}}
+                {{"id","paused"},{"spec",paused}},{{"id","joined"},{"spec",spec}},{{"id","nested"},{"spec",nested}}
             })}}.dump());
-            require(catalog.entries.size()==2,"Two graphs expected");
+            require(catalog.entries.size()==3,"Three graphs expected");
             AgentSettings settings;settings.workspace=workspace.string();
             GraphService graphs(store,settings,1,10,2);
             require(!store.session_goal("session").get().revision,"Goals must be opt-in");
@@ -261,8 +298,32 @@ int main(int argc,char** argv){
                 store.start_graph_child(name,"race",name,R"({"content":"read"})").get();
                 store.transition(name,RunState::queued,RunState::running).get();
             }
+            // The revision commits before the scheduler can cancel the old
+            // children. Cover all three operation states during that gap.
+            const auto expiry=std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count()+60000;
+            const OperationSpec pending{"left",workspace.string(),"read_file",R"({"path":"left"})"};
+            const OperationSpec running{"right",workspace.string(),"read_file",R"({"path":"right"})"};
+            for(const auto id:{"pending","approved"})store.request_operation(id,pending,expiry).get();
+            store.decide_operation("approved",OperationDecision::allow,"reviewer").get();
+            store.request_operation("started",running,expiry).get();
+            store.decide_operation("started",OperationDecision::allow,"reviewer").get();
+            store.claim_operation("started",running).get();
             const auto change=store.revise_goal("other",1,"Recheck",{"New result"}).get();
             require(change.cancel_root=="race","Running tasks must be cancelled after revision");
+            // Release the workspace claim so contention cannot mask stale authority.
+            store.finish_operation("started",OperationState::succeeded,R"({"recorded":true})").get();
+            require(store.operation("started").get().state==OperationState::succeeded,
+                    "A late receipt must survive supersession");
+            rejects<GoalSuperseded>([&]{store.claim_operation("approved",pending).get();});
+            rejects<GoalSuperseded>([&]{store.decide_operation("pending",OperationDecision::allow,"reviewer").get();});
+            rejects<GoalSuperseded>([&]{store.request_operation("obsolete",pending,expiry).get();});
+            rejects<NotFound>([&]{store.operation("obsolete").get();});
+            require(store.operation("pending").get().state==OperationState::awaiting_approval&&
+                    store.operation("approved").get().state==OperationState::ready,
+                    "Rejected stale approvals changed durable state");
+            store.decide_operation("pending",OperationDecision::deny,"reviewer").get();
+            store.cancel_operation("approved",pending).get();
             store.transition("left",RunState::running,RunState::cancelled).get();
             store.settle_graph_child("left").get();
             store.complete_run("right",R"({"content":"finished late"})").get();
@@ -276,6 +337,32 @@ int main(int argc,char** argv){
             rejects<NotFound>([&]{store.run("stale-insert").get();});
             rejects<Conflict>([&]{store.accept_goal("other",2,"race",{"right"}).get();});
             require(store.session_goal("other").get().attempts.empty(),"Rejected attempt leaked into the new revision");
+            superseded_model_dispatch(store,workspace);
+            // An invocation has its own graph record, but authority belongs
+            // to the ultimate goal owner. The nested input has no revision.
+            const auto catalog=GraphCatalogStore(store).load();
+            const auto outer=std::find_if(catalog.entries.begin(),catalog.entries.end(),
+                [](const auto& entry){return entry.id=="nested";});
+            require(outer!=catalog.entries.end(),"Nested graph missing after reopen");
+            store.create_session("tree","Nested goal").get();
+            store.revise_goal("tree",0,"Inspect",{"Check"}).get();
+            store.start_graph_run("outer","tree",outer->id,outer->revision,outer->plan,input).get();
+            store.transition("outer",RunState::queued,RunState::running).get();
+            store.start_graph_invocation("inner","outer","invoke",store.graph_run("outer").get().checkpoint_revision).get();
+            store.transition("inner",RunState::queued,RunState::running).get();
+            store.start_graph_child("leaf","inner","left",R"({"content":"Read"})",
+                store.graph_run("inner").get().checkpoint_revision).get();
+            store.transition("leaf",RunState::queued,RunState::running).get();
+            auto nested_pending=pending;
+            nested_pending.run_id="leaf";
+            store.request_operation("nested-pending",nested_pending,expiry).get();
+            store.decide_operation("nested-pending",OperationDecision::allow,"reviewer").get();
+            store.revise_goal("tree",1,"Changed",{"New check"}).get();
+            rejects<GoalSuperseded>([&]{store.claim_operation("nested-pending",nested_pending).get();});
+            store.cancel_operation("nested-pending",nested_pending).get();
+            store.transition("leaf",RunState::running,RunState::cancelled).get();
+            store.retire_graph_run("outer",RunState::cancelled,"{}").get();
+            require(store.run("inner").get().state==RunState::cancelled,"Nested goal did not drain");
             store.close();
         }
         for(const auto* file:{"left","right","join"})fs::remove(workspace/file);

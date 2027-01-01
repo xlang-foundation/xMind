@@ -325,6 +325,17 @@ and mark obsolete work explicitly. A worker from an older revision cannot
 declare the current goal complete. The parent checks the combined evidence
 against the current criteria and reports unresolved items.
 
+Committing a new goal revision closes the prior graph to new work, even
+while its cancellation request is pending. Check the owning revision
+inside the transaction that authorizes a task start, approval, dispatch or
+model call. Nested graphs use the outermost goal owner. A previously granted
+approval cannot start an operation after that revision changes.
+
+Preserve results from operations that started before the change. Their
+receipts remain with the old task. Allow denials, cancellation, cleanup
+and accounting to finish. Record a reserved call that never started as
+undispatched. Do not retry it or carry its result into the new revision.
+
 ### Explicit goal operations
 
 The native console and the [local API](xmind-local.openapi.json) share
