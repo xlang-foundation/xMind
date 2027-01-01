@@ -4449,7 +4449,14 @@ function graphView(record,children,histories,graphs=[],treeInput=false){
   for(const state of graph.checkpoint.nodes){const key=[...path,state.id].join('/');
     let row=graphRows.get(key);
     if(!row){const card=node('section',undefined,'graph-node'),heading=node('h4'),body=node('div',undefined,'graph-output'),responses=node('div',undefined,'graph-responses'),stream=node('div',undefined,'graph-live');card.append(heading,body,responses,stream);row={card,heading,body,responses,stream,text:'',usage:undefined};graphRows.set(key,row);byId('graph-view').append(card);}
-    const definition=definitions.get(state.id),child=children.find(c=>c.parent_id===graph.run.id&&c.node_id===state.id);row.childState=child?.state;row.heading.textContent=key+' · '+definition.type+' · '+state.state;
+    const definition=definitions.get(state.id),child=children.find(c=>c.parent_id===graph.run.id&&c.node_id===state.id);
+    row.childState=child?.state;
+    // A recovered checkpoint retains its last scheduling state even after
+    // its root has failed. Reviews cannot establish the command's exit.
+    const stopped=['failed','cancelled'].includes(record.run.state)||['failed','cancelled'].includes(graph.run.state);
+    const phase=stopped&&!child&&state.state==='pending'?'not started':
+      stopped&&child?.state==='failed'&&state.state==='uncertain'?'failed · outcome unknown':state.state;
+    row.heading.textContent=key+' · '+definition.type+' · '+phase;
     const waiting=definition.type==='human'&&state.state==='waiting_human'&&['paused','running'].includes(record.run.state);
     if(waiting&&graph.run.id!==root&&(treeInput!==true||graph.run.state!=='paused')){row.form=undefined;row.body.replaceChildren(node('p','This nested step is waiting. Answer submission is unavailable for this run.','inspection-note'));continue;}
     if(waiting){
