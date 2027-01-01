@@ -560,6 +560,39 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
 #endif
 #if defined(_WIN32)
         agentflow::XMindIpcServer ipc_api(persistence,executor.get(),auth,owner_control.get());
+        if(workspace_registry&&options.contains("--profile-state")){
+            const auto registry=workspace_registry;
+            const auto registered=registry->create(options.at("--workspace"));
+            const auto id=registered.workspace_id;
+            const auto catalog_path=std::filesystem::u8path(options.at("--workspace-registry")).parent_path().u8string();
+            const std::string root(reinterpret_cast<const char*>(catalog_path.data()),catalog_path.size());
+            ipc_api.bind_workspaces({
+                [registry,root]{
+                    std::vector<agentflow::WorkspaceGroupRecord> groups;
+                    for(const auto& saved:agentflow::list_local_workspace_profiles(root)){
+                        try{groups.push_back(registry->get(saved.workspace_id));}
+                        catch(const std::out_of_range&){
+                            // Existing installations may predate the registry.
+                            groups.push_back({saved.workspace_id,saved.name,saved.workspace_id,1,
+                                              {{saved.workspace_id,saved.workspace_id,saved.root,saved.name,0}}});
+                        }
+                    }
+                    return groups;
+                },
+                [registry,id]{return registry->get(id);},
+                [registry,id](const std::string& path){
+                    if(path.empty()||path.size()>32760||path.find('\0')!=std::string::npos||
+                       !std::filesystem::u8path(path).is_absolute())
+                        throw std::invalid_argument("An absolute workspace folder is required");
+                    return registry->add_folder(id,path);
+                },
+                [registry](const std::string& directory){
+                    if(directory.empty()||directory.size()>32760||directory.find('\0')!=std::string::npos||
+                       !std::filesystem::u8path(directory).is_absolute())
+                        throw std::invalid_argument("An absolute working directory is required");
+                    return registry->matching(directory);
+                }});
+        }
         std::cout<<"xMind API listening on "<<ipc_api.endpoint()<<std::endl;
 #endif
 #if defined(XMIND_POSIX_WEB)
@@ -648,7 +681,7 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
                         });
                         return true;
                     }catch(const std::exception&){return false;}
-                });
+                },agentflow::protect_workspace_locator(options.at("--profile-state")));
             }
 #endif
             agentflow::publish_machine_ready();

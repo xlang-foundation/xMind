@@ -60,6 +60,7 @@ enum class Phase { starting, ready, stopping };
 struct Discovery {
     std::mutex gate;
     WorkspaceOpener open;
+    std::string protected_locator;
     std::atomic<Phase> phase{Phase::starting};
     std::atomic<std::uint16_t> web{0};
     std::int64_t ApiVersion()const{return machine_service_version;}
@@ -71,6 +72,10 @@ struct Discovery {
         }
     }
     std::int64_t WebPort()const{return web.load();}
+    std::string WorkspaceLocator(){
+        std::lock_guard lock(gate);
+        return phase==Phase::ready?protected_locator:std::string{};
+    }
     bool OpenWorkspace(std::string key,std::string ticket){
         std::lock_guard lock(gate);
         return phase==Phase::ready&&open&&key.size()==64&&ticket.size()==64&&open(key,ticket);
@@ -79,6 +84,7 @@ struct Discovery {
         APISET().AddFunc<0>("ApiVersion",&Discovery::ApiVersion);
         APISET().AddFunc<0>("Status",&Discovery::Status);
         APISET().AddFunc<0>("WebPort",&Discovery::WebPort);
+        APISET().AddFunc<0>("WorkspaceLocator",&Discovery::WorkspaceLocator);
         APISET().AddFunc<2>("OpenWorkspace",&Discovery::OpenWorkspace);
     END_PACKAGE
 };
@@ -133,8 +139,26 @@ bool acquire_machine_server(){
 void publish_machine_ready(){discovery().phase=Phase::ready;}
 void publish_machine_stopping(){discovery().phase=Phase::stopping;discovery().web=0;}
 void publish_machine_web_port(std::uint16_t port){discovery().web=port;}
-void set_machine_workspace_opener(WorkspaceOpener open){
+void set_machine_workspace_opener(WorkspaceOpener open,std::string protected_locator){
     auto& service=discovery();std::lock_guard lock(service.gate);service.open=std::move(open);
+    service.protected_locator=std::move(protected_locator);
+}
+std::string machine_workspace_locator(const ServerObservation& owner){
+    const auto endpoint="lrpc:"+std::to_string(machine_server_port);
+    X::Runtime runtime;
+    const auto verify=[&]{
+        X3LrpcEndpointInfo info{};info.size=sizeof(info);
+        if(x3_runtime_probe_remote(runtime.get(),endpoint.c_str(),1000,&info)!=X3_STATUS_OK||
+           info.pid!=owner.pid||info.session_id!=owner.generation)
+            throw std::runtime_error("The xMind server changed during workspace discovery");
+    };
+    verify();
+    auto host=runtime.ImportRemote("xmind_host",endpoint.c_str());
+    X::Value result;
+    if(!host["WorkspaceLocator"].Call(std::vector<X::Value>{},result)||!result.IsString())
+        throw std::runtime_error("This server does not support managed workspace discovery");
+    verify();
+    return result.ToString();
 }
 bool request_machine_workspace(const ServerObservation& owner,const std::string& key,const std::string& ticket){
     const auto endpoint="lrpc:"+std::to_string(machine_server_port);

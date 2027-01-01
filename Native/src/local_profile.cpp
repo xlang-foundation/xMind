@@ -907,6 +907,7 @@ std::shared_ptr<void> bind_workspace_store(const std::string& profile,const std:
     require(online_stores.emplace(key,&service).second,"This workspace is already online");
     return binding;
 }
+std::mutex& workspace_storage_gate(){return storage_mutex;}
 std::string workspace_storage(const std::string& root){
     Store anchor(absolute(root));
     return storage_route(anchor).at("path").get<std::string>();
@@ -1007,6 +1008,76 @@ void move_workspace_storage(const std::string& root,const std::string& expected,
     }
     decision.set_value(true);
     for(auto& worker:workers)worker.get();
+}
+namespace {
+std::string locator_context(std::uint32_t pid){
+    return "xmind-owner-v1:"+std::to_string(pid)+":"+inspect_owner_process_birth(pid);
+}
+// The public IPC object carries only a DPAPI envelope. Independently verify
+// the protected record, workspace identity, image and live process before
+// using the private directory or sending the credential over xlang3.
+LocalProfileConnection discover_workspace_owner(const ServerObservation& owner,const std::string& requested){
+    require(owner.state=="ready","The xMind server is still starting or stopping");
+    const auto sealed=machine_workspace_locator(owner);
+    require(!sealed.empty(),"The running server has no managed workspace catalogue");
+    const auto plain=reveal_secret({"windows-dpapi-user-v1",decode(sealed)},locator_context(owner.pid));
+    const auto path=absolute(std::string(reinterpret_cast<const char*>(plain.view().data()),plain.view().size()));
+    require(path.filename()==L"profile.state","Invalid xMind workspace locator");
+    if(!requested.empty())
+        require(same(absolute(requested).native(),path.parent_path().parent_path().native()),
+                "The running xMind server uses another data folder");
+    Store workspace(path.parent_path());
+    auto record=workspace.state();
+    WorkspaceTools primary(record.at("workspace").get<std::string>());
+    shape(record,workspace,primary);
+    require(path.parent_path().filename()==wide(context_digest(primary.identity()))&&
+            record.at("pid")==owner.pid&&record.at("phase")=="ready"&&
+            record.value("ipc_endpoint",std::string{})=="lrpc:"+std::to_string(machine_server_port),
+            "The workspace catalogue is unavailable");
+    verify_process(record);
+    return profile_connection(record,false);
+}
+}
+std::string protect_workspace_locator(const std::string& profile){
+    const SecretBytes bytes({reinterpret_cast<const std::uint8_t*>(profile.data()),profile.size()});
+    return encode(protect_secret(bytes,locator_context(GetCurrentProcessId())).ciphertext);
+}
+std::optional<LocalProfileConnection> connect_workspace_catalogue(const std::string& root){
+    if(const auto owner=observe_machine_server())return discover_workspace_owner(*owner,root);
+    // A cold catalogue has no token yet. Bootstrap from an existing protected
+    // binding only. No workspace is created, selected in the UI or given work.
+    const auto profiles=list_local_workspace_profiles(root);
+    if(profiles.empty())return {};
+    LocalProfileOptions options;
+    options.profile_root=root;
+    options.workspace=profiles.front().root;
+    options.require_existing_profile=true;
+    return connect_local_profile(options);
+}
+std::string workspace_command(const LocalProfileConnection& connection,const std::string& method,const std::string& folder){
+    require(method=="Info"||method=="List"||method=="AddFolder"||method=="Resolve","Invalid workspace operation");
+    const auto session=NativeRequestSession::acquire(connection);
+    std::lock_guard lock(session->mutex);
+    const auto check=[&]{
+        require(session->probe()==session->generation,"Server changed during workspace request. Check current membership before retrying.");
+    };
+    check();
+    const auto bytes=connection.auth.view();
+    const std::string token(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    auto api=session->call(session->root["Workspaces"],{X::Value(session->runtime,token)});
+    require(session->call(api["ApiVersion"]).ToInt64()==1,"Incompatible workspace API");
+    std::vector<X::Value> arguments;
+    if(method=="AddFolder"||method=="Resolve")
+        arguments.emplace_back(session->runtime,text(fs::absolute(fs::u8path(folder))));
+    check();
+    const auto value=session->call(api[method.c_str()],arguments);
+    const auto result=sdk_values::from_value(value);
+    check();
+    if(result.is_object()&&result.contains("error"))
+        throw std::invalid_argument(result.at("error").get<std::string>());
+    require(result.is_object()&&result.contains(method=="List"||method=="Resolve"?"workspaces":"workspace_id"),
+            "Invalid workspace service response");
+    return result.dump();
 }
 void start_default_server(){
     // A desktop launch has no trustworthy project selection. Never grant the
@@ -1113,8 +1184,24 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
         requested_mcp_digest=context_digest(document);
         requested_mcp_document=document;
     }
-    WorkspaceTools workspace(options.workspace.empty() ? text(fs::current_path()) : options.workspace);
-    const auto base = absolute(options.profile_root.empty() ? default_root() : options.profile_root),
+    auto selection=options.workspace;
+    if(selection.empty()){
+        selection=text(fs::current_path());
+        if(auto catalogue=connect_workspace_catalogue(options.profile_root)){
+            const auto result=Json::parse(workspace_command(*catalogue,"Resolve",selection));
+            const auto& matches=result.at("workspaces");
+            require(matches.is_array()&&matches.size()<=1,
+                    "This folder belongs to multiple workspaces. Supply --workspace with the primary folder.");
+            if(!matches.empty())selection=matches.front().at("root").get<std::string>();
+        }
+    }
+    WorkspaceTools workspace(selection);
+    auto configured=options.profile_root;
+    if(const auto running=observe_machine_server();running&&running->pid!=GetCurrentProcessId()){
+        const auto primary=discover_workspace_owner(*running,configured);
+        configured=text(absolute(primary.directory).parent_path());
+    }
+    const auto base = absolute(configured.empty() ? default_root() : configured),
                selected = absolute(workspace.root_path());
     if (contains(selected, base) || contains(base, selected))
         throw std::invalid_argument("Profile storage overlaps the selected workspace");

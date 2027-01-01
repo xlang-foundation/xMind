@@ -39,6 +39,9 @@ int main(int argc,char** argv){
         require(attached.revision==2&&attached.folders.size()==2,"Folder attachment must advance one membership revision");
         require(attached.folders[0].folder_id==created.primary_folder_id&&attached.folders[1].ordinal==1,"Primary ordering must remain stable");
         require(attached.folders[0].identity!=attached.folders[1].identity,"Two native directories must keep distinct folder identities");
+        require(registry.matching(nested_path).at(0).workspace_id==created.workspace_id,"Nested working directory must resolve to the primary workspace");
+        require(registry.matching(second_path).at(0).workspace_id==created.workspace_id,"Attached directory must resolve to its registered workspace");
+        require(registry.matching(utf8(fixture.third)).empty(),"An unrelated directory must not select a workspace");
 
         const auto repeated_create=registry.create(primary_path,"Ignored duplicate name");
         require(repeated_create.workspace_id==created.workspace_id&&repeated_create.revision==2&&repeated_create.name==created.name,"Reopening the same primary folder must preserve the registered workspace");
@@ -113,6 +116,7 @@ int main(int argc,char** argv){
             restored.set_session_archived(initial.workspace_id,"session-a",false);require(named.archived_sessions(initial.workspace_id).empty(),"Restore must remove archived visibility metadata");
             require(named.get(initial.workspace_id).revision==initial.revision,"Archive presentation must not change folder membership revision");
             require(restored.add_folder(initial.workspace_id,utf8(names.second)).name=="Client projects","Attaching a folder must retain the chosen workspace name");
+            require(named.matching(utf8(names.second)).size()==2,"Shared members must remain ambiguous until the caller selects a primary folder");
         }
         std::cout<<"Native xlang3 workspace registry contracts passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

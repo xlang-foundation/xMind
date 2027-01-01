@@ -56,9 +56,33 @@ int main(int argc,char** argv){if(argc!=3)return 2;std::filesystem::path folder;
     auto call=[&](const X::Value& method,std::vector<X::Value> args){X::Value out;check(method.Call(args,out),"Native API method failed");return out;};
     auto refused=[&](const X::Value& method,std::vector<X::Value> args){X::Value out;check(!method.Call(args,out),"Closed or unauthorized service unexpectedly accepted a call");};
     auto host=call(root["Host"],{});check(call(host["ApiVersion"],{}).ToInt64()==1,"Process root must exist before public service binding");
+    X::Value old_workspaces;
     const std::string token_one(64,'a'),token_two(64,'b');refused(root["Sessions"],{text(token_one)});X::Value stale,stale_connections,captured,bound_sessions,bound_runs,bound_events,bound_operations,bound_permissions,bound_graphs,bound_run_events,bound_models,bound_providers,bound_commands,bound_workspace,bound_contexts,bound_skills,cursor;std::string server_identity;
     {
         ControlExecutor execution(*store);XMindIpcServer owner(*store,&execution,token_one);check(owner.endpoint()==endpoint,"Public binding must reuse the registered process listener");
+        refused(root["Workspaces"],{text(token_two)});
+        old_workspaces=call(root["Workspaces"],{text(token_one)});
+        refused(old_workspaces["Info"],{});
+        auto workspace=std::make_shared<WorkspaceGroupRecord>(WorkspaceGroupRecord{
+            "primary","Saved name","primary",1,{{"primary","primary","fixture","first",0}}});
+        owner.bind_workspaces({
+            [workspace]{return std::vector<WorkspaceGroupRecord>{*workspace};},
+            [workspace]{return *workspace;},
+            [workspace](const std::string& path){
+                workspace->folders.push_back({"second","second",path,"additional",1});
+                ++workspace->revision;return *workspace;
+            },
+            [workspace](const std::string& directory){
+                return directory=="fixture"?std::vector<WorkspaceGroupRecord>{*workspace}:std::vector<WorkspaceGroupRecord>{};
+            }});
+        check(call(old_workspaces["ApiVersion"],{}).ToInt64()==1,"Workspace API version mismatch");
+        const auto groups=sdk_values::from_value(call(old_workspaces["List"],{}));
+        check(groups.at("workspaces").at(0).at("name")=="Saved name","Workspace list must use the server registry");
+        check(sdk_values::from_value(call(old_workspaces["Resolve"],{text("fixture")}))==groups,"Resolve must query the authenticated registry");
+        const auto updated=sdk_values::from_value(call(old_workspaces["AddFolder"],{text("second folder")}));
+        check(updated.at("revision")==2&&updated.at("folders").at(1).at("root")=="second folder",
+              "Folder change must return the updated membership");
+        check(sdk_values::from_value(call(old_workspaces["Info"],{}))==updated,"Workspace state must remain bound");
         stale_connections=call(root["Connections"],{text(token_one)});check(call(stale_connections["List"],{})["active_id"].ToString()=="local","Connection catalog must bind the actual backend");
         check(stale_connections["Authenticate"].IsValid()&&!stale_connections["Authenticate"].IsNone(),"Authentication must be a registered standard SDK method");
         const auto connection_caps=call(stale_connections["Capabilities"],{});check(connection_caps.Size()==12&&connection_caps["remote_run_snapshots"].ToInt64()==1&&connection_caps["remote_event_consumers"].ToInt64()==1&&connection_caps["remote_scoped_run_events"].ToInt64()==1&&connection_caps["remote_scoped_run_cancel"].ToInt64()==1&&connection_caps["remote_scoped_run_submit"].ToInt64()==1&&connection_caps["remote_scoped_run_read"].ToInt64()==1&&connection_caps["remote_scoped_session_create"].ToInt64()==1&&connection_caps["remote_request_receipts"].ToInt64()==1&&connection_caps["remote_scoped_session_read"].ToInt64()==1&&connection_caps["remote_authorized_scopes"].ToInt64()==1&&connection_caps["remote_authentication"].ToInt64()==1&&connection_caps["remote_authentication_status"].ToInt64()==1,"SDK authentication must negotiate its capabilities without advertising remote routing");refused(stale_connections["OpenScope"],{text("local"),X::Value(client,1),text("scope")});refused(stale_connections["AuthorizedScopes"],{text("local"),X::Value(client,1)});refused(stale_connections["Authentication"],{text("local"),X::Value(client,1)});refused(stale_connections["Authentication"],{text("absent-remote"),X::Value(client,1)});
@@ -123,6 +147,8 @@ int main(int argc,char** argv){if(argc!=3)return 2;std::filesystem::path folder;
         XMindIpcServer owner(*store,nullptr,token_two);check(owner.endpoint()==endpoint,"Replacement binding must preserve the original root and listener");refused(root["Sessions"],{text(token_one)});refused(stale["Open"],{text("persisted")});
         auto rebound_catalog=call(root["Connections"],{text(token_two)});auto rebound=call(rebound_catalog["Open"],{text("local"),X::Value(client,2)});check(call(rebound["Identity"],{})["server_id"].ToString()==server_identity,"Rebinding must retain persisted server identity");refused(captured["Identity"],{});
         replacement=call(root["Sessions"],{text(token_two)});check(call(replacement["Open"],{text("persisted")})["title"].ToString()=="Scoped native API","Replacement owner must retain actual persisted session data");
+        refused(old_workspaces["Info"],{});
+        refused(old_workspaces["AddFolder"],{text("must not be added")});
     }
     store->close();store.reset();refused(stale_connections["OpenScope"],{text("absent-remote"),X::Value(client,1),text("scope")});refused(stale_connections["AuthorizedScopes"],{text("absent-remote"),X::Value(client,1)});refused(stale_connections["List"],{});refused(stale_connections["Capabilities"],{});refused(stale_connections["Authentication"],{text("absent-remote"),X::Value(client,1)});refused(stale_connections["Authenticate"],{text("local"),X::Value(client,1),sdk_values::to_value(client.host(),nlohmann::json{{"credential","synthetic-sdk-auth-not-live"},{"expected_credential_revision",0}})});refused(stale["Open"],{text("persisted")});refused(replacement["Open"],{text("persisted")});
     X::Value remote_scope,remote_scoped_sessions,remote_requests,remote_scoped_runs,remote_events,remote_event_cursor,remote_consumer,remote_consumer_cursor;

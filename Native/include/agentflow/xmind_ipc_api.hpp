@@ -2,12 +2,21 @@
 #include <memory>
 #include <string>
 #include <functional>
+#include "agentflow/workspace_registry.hpp"
 namespace httplib { struct Request; struct Response; }
 namespace agentflow {
 class PersistenceService;
 class RunExecutor;
 class BackendOwnerControl;
 class LocalConnectionBindings;
+// Captured by the backend for a single authenticated workspace. The caller
+// cannot supply a registry path, primary identity or alternate database.
+struct WorkspaceCommands {
+    std::function<std::vector<WorkspaceGroupRecord>()> list;
+    std::function<WorkspaceGroupRecord()> info;
+    std::function<WorkspaceGroupRecord(const std::string&)> add_folder;
+    std::function<std::vector<WorkspaceGroupRecord>(const std::string&)> resolve;
+};
 // Register the process root independently of public backend service binding.
 void ensure_xmind_ipc_api();
 // Binds public backend services to the process root and closes their admission
@@ -20,6 +29,7 @@ public:
     XMindIpcServer& operator=(const XMindIpcServer&)=delete;
     LocalConnectionBindings& connection_bindings()noexcept;
     const std::string& endpoint()const noexcept;
+    void bind_workspaces(WorkspaceCommands);
     void bind_web_requests(std::function<void(httplib::Request&,httplib::Response&)>,int port,std::function<bool()> running={});
 private:
     struct Impl;

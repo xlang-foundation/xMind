@@ -3,8 +3,6 @@
 #include "agentflow/windows_tray.hpp"
 #include "agentflow/local_profile.hpp"
 #include "agentflow/client_auth.hpp"
-#include "agentflow/workspace_registry.hpp"
-#include "agentflow/workspace_tools.hpp"
 #include "agentflow/agent_worker.hpp"
 #include "agentflow/agent_worker_entry.hpp"
 #include "nlohmann/json.hpp"
@@ -122,13 +120,6 @@ std::string package_root(){
         throw std::runtime_error("Workspace registry commands require the unified xmind.exe package");
     return path_text(std::filesystem::path(image).parent_path());
 }
-agentflow::WorkspaceRegistry workspace_registry(const agentflow::LocalProfileConnection& connection){
-    const auto profile_root=std::filesystem::u8path(connection.directory).parent_path();
-    const auto root=path_text(profile_root);
-    const auto package=std::filesystem::u8path(package_root());
-    return agentflow::WorkspaceRegistry(path_text(profile_root/L"workspaces.sqlite"),
-        {path_text(package/L"modules"),path_text(package/L"stdlib")},root);
-}
 int embedded_pip(int argc,char** argv){
     const auto package=package_root();X::Runtime runtime;
     std::vector<std::string> host_arguments;for(int i=0;i<argc;++i)host_arguments.emplace_back(argv[i]);
@@ -142,13 +133,6 @@ int embedded_pip(int argc,char** argv){
     for(int i=1;i<argc;++i)if(!arguments.Append(X::Value(runtime,std::string(argv[i]))))throw std::runtime_error("Cannot construct package arguments");
     X::Value result;if(!command["main"].Call(std::vector<X::Value>{arguments},result))throw std::runtime_error("Embedded pip failed: "+runtime.LastError());
     return static_cast<int>(result.ToInt64());
-}
-nlohmann::json workspace_json(const agentflow::WorkspaceGroupRecord& group){
-    auto folders=nlohmann::json::array();
-    for(const auto& folder:group.folders)
-        folders.push_back({{"folder_id",folder.folder_id},{"name",folder.name},{"root",folder.root},{"ordinal",folder.ordinal}});
-    return {{"workspace_id",group.workspace_id},{"name",group.name},{"revision",group.revision},
-            {"primary_folder_id",group.primary_folder_id},{"folders",std::move(folders)}};
 }
 #endif
 int dispatch(int argc,char** argv){
@@ -268,10 +252,8 @@ int dispatch(int argc,char** argv){
 #if defined(_WIN32)
     if(first<argc&&std::string_view(argv[first])=="workspaces"){
         if(named_port||first+1!=argc)throw std::invalid_argument("workspaces requires local profile storage and no command arguments");
-        auto workspaces=nlohmann::json::array();
-        for(const auto& value:agentflow::list_local_workspace_profiles(options.profile_root))
-            workspaces.push_back({{"workspace_id",value.workspace_id},{"root",value.root},{"name",value.name}});
-        std::cout<<nlohmann::json{{"workspaces",std::move(workspaces)}}.dump()<<'\n';return 0;
+        const auto connection=agentflow::connect_workspace_catalogue(options.profile_root);
+        std::cout<<(connection?agentflow::workspace_command(*connection,"List"):R"({"workspaces":[]})")<<'\n';return 0;
     }
 #endif
     if(first<argc&&std::string_view(argv[first])=="workspace"){
@@ -282,8 +264,7 @@ int dispatch(int argc,char** argv){
             if(first+2!=argc)throw std::invalid_argument("workspace init takes its primary folder from --workspace or the current directory");
 #if defined(_WIN32)
             const auto connected=profile();
-            auto registry=workspace_registry(connected);
-            std::cout<<workspace_json(registry.create(connected.workspace)).dump()<<'\n';return 0;
+            std::cout<<agentflow::workspace_command(connected,"Info")<<'\n';return 0;
 #else
             throw std::invalid_argument("Managed local profiles currently require Windows");
 #endif
@@ -292,9 +273,8 @@ int dispatch(int argc,char** argv){
             if(first+2!=argc)throw std::invalid_argument("workspace info accepts no arguments");
 #if defined(_WIN32)
             options.require_existing_profile=true;
-            const auto connected=profile();
-            auto registry=workspace_registry(connected);
-            std::cout<<workspace_json(registry.get(agentflow::WorkspaceTools(connected.workspace).identity())).dump()<<'\n';return 0;
+            const auto connected=agentflow::connect_local_profile(options);
+            std::cout<<agentflow::workspace_command(connected,"Info")<<'\n';return 0;
 #else
             throw std::invalid_argument("Managed local profiles currently require Windows");
 #endif
@@ -303,9 +283,8 @@ int dispatch(int argc,char** argv){
             if(first+3!=argc||!argv[first+2]||!*argv[first+2])throw std::invalid_argument("workspace add-folder requires one existing folder path");
 #if defined(_WIN32)
             options.require_existing_profile=true;
-            const auto connected=profile();
-            auto registry=workspace_registry(connected);
-            std::cout<<workspace_json(registry.add_folder(agentflow::WorkspaceTools(connected.workspace).identity(),argv[first+2])).dump()<<'\n';return 0;
+            const auto connected=agentflow::connect_local_profile(options);
+            std::cout<<agentflow::workspace_command(connected,"AddFolder",argv[first+2])<<'\n';return 0;
 #else
             throw std::invalid_argument("Managed local profiles currently require Windows");
 #endif

@@ -22,6 +22,7 @@ void publish_machine_ready();
 void publish_machine_stopping();
 void publish_machine_web_port(std::uint16_t);
 using WorkspaceOpener=std::function<bool(const std::string&,const std::string&)>;
-void set_machine_workspace_opener(WorkspaceOpener);
+void set_machine_workspace_opener(WorkspaceOpener,std::string protected_locator={});
+std::string machine_workspace_locator(const ServerObservation&);
 bool request_machine_workspace(const ServerObservation&,const std::string& key,const std::string& ticket);
 }

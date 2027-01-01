@@ -63,9 +63,8 @@ server running. Stopping a portable server requires explicit confirmation.
 
 ## Discovery and singleton ownership
 
-Use one well-known local xlang3 IPC endpoint per machine. `lrpc:1024` is an
-example only. The release must define one discovery convention shared by every
-client. The endpoint, workspace directory and HTTP port confer no authority.
+Use the well-known local xlang3 IPC endpoint `lrpc:17642` for machine
+discovery. The endpoint, workspace directory and HTTP port confer no authority.
 
 All launch paths share the same discovery and readiness checks. `xmind serve`
 must enforce ownership itself, even when invoked directly.
@@ -238,10 +237,13 @@ never create another run. A reconnect must not reset execution budgets.
 
 ## Delivery and acceptance
 
-The current [local profile controller](local-profiles.md) keys backend ownership
-by workspace. [ConsoleTransport](../Native/src/console_transport.cpp) still sends
-ordinary CLI requests over HTTP. The existing [IPC services](../Native/src/xmind_ipc_api.cpp),
-[interactive CLI](native-interactive-cli.md) and graph runner are starting points.
+The Windows [local controller](local-profiles.md) uses a protected record per
+workspace under one server. Native workspace commands bind the authenticated
+`xmind.Workspaces` SDK service. Its version 1 methods are `List`, `Info`,
+`Resolve` and `AddFolder`. A protected locator lets other processes under the
+same OS owner find a live custom data folder. Validate the process birth,
+image and profile binding before using it. [ConsoleTransport](../Native/src/console_transport.cpp)
+uses the SDK for managed commands. Explicit HTTP connections remain available.
 Preserve existing installations and histories. Automatic consolidation of old
 databases is outside this change. Detect existing owners and report conflicts
 before switching ownership.

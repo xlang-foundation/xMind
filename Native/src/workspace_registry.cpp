@@ -127,6 +127,7 @@ WorkspaceRegistry::WorkspaceRegistry(std::string database,std::vector<std::strin
     private_storage_root_=private_directory_path(private_storage_root_);
 }
 WorkspaceGroupRecord WorkspaceRegistry::create(const std::string& input,const std::string& requested_name)const{
+    std::lock_guard exclusive(workspace_storage_gate());
     WorkspaceTools folder(input);
     const auto root=folder.root_path(),identity=folder.identity();
     reject_overlap(private_storage_root_,root);
@@ -148,6 +149,7 @@ WorkspaceGroupRecord WorkspaceRegistry::create(const std::string& input,const st
     return read_group(db,identity);
 }
 WorkspaceGroupRecord WorkspaceRegistry::add_folder(const std::string& id,const std::string& input)const{
+    std::lock_guard exclusive(workspace_storage_gate());
     WorkspaceTools folder(input);
     const auto root=folder.root_path(),identity=folder.identity();
     reject_overlap(private_storage_root_,root);
@@ -200,6 +202,21 @@ void WorkspaceRegistry::set_session_archived(const std::string& id,const std::st
         if(archived){const auto count=db.execute("SELECT count(*) FROM workspace_session_archives WHERE workspace_id=? AND session_id<>?",{id,session}).rows;if(column_integer(count[0][0])>=4096)throw std::invalid_argument("Archived session limit reached");db.execute("INSERT OR IGNORE INTO workspace_session_archives(workspace_id,session_id) VALUES(?,?)",{id,session});}
         else db.execute("DELETE FROM workspace_session_archives WHERE workspace_id=? AND session_id=?",{id,session});db.commit();
     }catch(...){try{db.rollback();}catch(...){}throw;}
+}
+std::vector<WorkspaceGroupRecord> WorkspaceRegistry::matching(const std::string& directory)const{
+    const WorkspaceTools selected(directory);
+    std::vector<WorkspaceGroupRecord> result;
+    for(const auto& group:list()){
+        for(const auto& member:group.folders){
+            if(!path_prefix(member.root,selected.root_path()))continue;
+            if(WorkspaceTools(member.root).identity()!=member.identity||
+               WorkspaceTools(group.folders.front().root).identity()!=group.primary_folder_id)
+                throw std::invalid_argument("A registered workspace folder has been replaced");
+            result.push_back(group);
+            break;
+        }
+    }
+    return result;
 }
 WorkspaceGroupRecord WorkspaceRegistry::get(const std::string& id)const{
     XlangSqlite db(database_,xlang_import_roots_);schema(db);db.begin();

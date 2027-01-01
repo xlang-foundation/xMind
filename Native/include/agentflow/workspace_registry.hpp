@@ -32,6 +32,7 @@ public:
     std::vector<std::string> archived_sessions(const std::string& workspace_id) const;
     void set_session_archived(const std::string& workspace_id,const std::string& session_id,bool archived) const;
     std::vector<WorkspaceGroupRecord> list() const;
+    std::vector<WorkspaceGroupRecord> matching(const std::string& directory) const;
     WorkspaceGroupRecord get(const std::string& workspace_id) const;
 private:
     std::string database_,private_storage_root_;

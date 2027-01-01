@@ -48,6 +48,7 @@ struct ApiContext {
     std::function<void(httplib::Request&,httplib::Response&)> web_requests;
     int web_port=0;
     std::function<bool()> web_running;
+    WorkspaceCommands workspaces;
     ApiContext(PersistenceService& persistence,RunExecutor* execution,const std::string& auth,BackendOwnerControl* control):store(persistence),executor(execution),token(auth),connections(persistence),authentication(persistence,connections),bindings(persistence,execution,control),owner(control){}
     auto enter()const{std::shared_lock lock(lifetime);if(!active)throw RunUnavailable("unavailable");return lock;}
     std::optional<std::shared_lock<std::shared_mutex>> admit(){if(owner)return owner->admit();return {};}
@@ -363,6 +364,60 @@ struct ConnectionsApi {
         APISET().AddFunc<2>("Select",&ConnectionsApi::Select);
     END_PACKAGE
 };
+struct WorkspacesApi {
+    std::shared_ptr<ApiContext> context;
+    WorkspacesApi(RootApi*,std::string token);
+    static nlohmann::json encode(const WorkspaceGroupRecord& group){
+        auto folders=nlohmann::json::array();
+        for(const auto& folder:group.folders)
+            folders.push_back({{"folder_id",folder.folder_id},{"name",folder.name},{"root",folder.root},{"ordinal",folder.ordinal}});
+        return {{"workspace_id",group.workspace_id},{"name",group.name},{"revision",group.revision},
+                {"primary_folder_id",group.primary_folder_id},{"folders",std::move(folders)}};
+    }
+    std::int64_t ApiVersion(){
+        auto life=context->enter();
+        if(!context->workspaces.info)throw RunUnavailable("Workspace registry unavailable");
+        return 1;
+    }
+    X::Value catalogue(const std::vector<WorkspaceGroupRecord>& groups){
+        auto entries=nlohmann::json::array();
+        for(const auto& group:groups){
+            if(group.folders.empty())throw Conflict("Missing workspace primary folder");
+            entries.push_back({{"workspace_id",group.workspace_id},{"name",group.name},{"root",group.folders.front().root}});
+        }
+        return sdk_values::to_value(Host(),nlohmann::json{{"workspaces",std::move(entries)}});
+    }
+    X::Value List(){return api_call([&]{
+        auto life=context->enter();
+        if(!context->workspaces.list)throw RunUnavailable("Workspace registry unavailable");
+        return catalogue(context->workspaces.list());
+    });}
+    X::Value Resolve(std::string folder){return api_call([&]{
+        auto life=context->enter();
+        if(!context->workspaces.resolve)throw RunUnavailable("Workspace resolver unavailable");
+        return catalogue(context->workspaces.resolve(folder));
+    });}
+    X::Value Info(){return api_call([&]{
+        auto life=context->enter();
+        if(!context->workspaces.info)throw RunUnavailable("Workspace registry unavailable");
+        return sdk_values::to_value(Host(),encode(context->workspaces.info()));
+    });}
+    X::Value AddFolder(std::string folder){return api_call([&]{
+        auto life=context->enter();auto admission=context->admit();
+        if(!context->workspaces.add_folder)throw RunUnavailable("Workspace registry unavailable");
+        try{return sdk_values::to_value(Host(),encode(context->workspaces.add_folder(folder)));}
+        catch(const std::invalid_argument& error){
+            return sdk_values::to_value(Host(),nlohmann::json{{"error",error.what()}});
+        }
+    });}
+    BEGIN_PACKAGE(WorkspacesApi)
+        APISET().AddFunc<0>("ApiVersion",&WorkspacesApi::ApiVersion);
+        APISET().AddFunc<0>("List",&WorkspacesApi::List);
+        APISET().AddFunc<1>("Resolve",&WorkspacesApi::Resolve);
+        APISET().AddFunc<0>("Info",&WorkspacesApi::Info);
+        APISET().AddFunc<1>("AddFolder",&WorkspacesApi::AddFolder);
+    END_PACKAGE
+};
 struct RootApi {
     std::mutex binding;
     std::vector<std::shared_ptr<ApiContext>> contexts;
@@ -382,11 +437,13 @@ struct RootApi {
         APISET().AddClass<0,NativePlanningApi>("Planning");
         APISET().AddClass<1,ConnectionsApi,RootApi>("Connections");
         APISET().AddClass<1,WebRequestsApi,RootApi>("WebRequests");
+        APISET().AddClass<1,WorkspacesApi,RootApi>("Workspaces");
         APISET().AddClass<1,SessionsApi,RootApi>("Sessions");
         APISET().AddClass<1,RunsApi,RootApi>("Runs");
     END_PACKAGE
 };
 ConnectionsApi::ConnectionsApi(RootApi* root,std::string token):context(root->capture(token)){}
+WorkspacesApi::WorkspacesApi(RootApi* root,std::string token):context(root->capture(token)){}
 WebRequestsApi::WebRequestsApi(RootApi* root,std::string token):context(root->capture(token)){}
 SessionsApi::SessionsApi(RootApi* root,std::string token):context(root->capture(token)){}
 RunsApi::RunsApi(RootApi* root,std::string token):context(root->capture(token)){}
@@ -418,6 +475,12 @@ XMindIpcServer::XMindIpcServer(PersistenceService& store,RunExecutor* executor,c
 XMindIpcServer::~XMindIpcServer()=default;
 LocalConnectionBindings& XMindIpcServer::connection_bindings()noexcept{return impl_->context->bindings;}
 const std::string& XMindIpcServer::endpoint()const noexcept{return impl_->endpoint;}
+void XMindIpcServer::bind_workspaces(WorkspaceCommands commands){
+    if(!commands.list||!commands.info||!commands.add_folder||!commands.resolve)throw std::invalid_argument("Incomplete workspace service");
+    std::unique_lock lock(impl_->context->lifetime);
+    if(impl_->context->workspaces.info)throw Conflict("Workspace binding already established");
+    impl_->context->workspaces=std::move(commands);
+}
 void XMindIpcServer::bind_web_requests(std::function<void(httplib::Request&,httplib::Response&)> requests,int port,std::function<bool()> running){
     std::unique_lock lock(impl_->context->lifetime);impl_->context->web_requests=std::move(requests);impl_->context->web_port=port;impl_->context->web_running=std::move(running);
 }
