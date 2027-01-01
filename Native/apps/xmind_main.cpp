@@ -1,4 +1,6 @@
 #include "agentflow/program_entries.hpp"
+#include "agentflow/machine_server.hpp"
+#include "agentflow/windows_tray.hpp"
 #include "agentflow/local_profile.hpp"
 #include "agentflow/client_auth.hpp"
 #include "agentflow/workspace_registry.hpp"
@@ -7,6 +9,8 @@
 #include "agentflow/agent_worker_entry.hpp"
 #include "nlohmann/json.hpp"
 #include <charconv>
+#include <chrono>
+#include <thread>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -20,11 +24,20 @@
 #include "python_host.hpp"
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
 #endif
 namespace {
 void help(){
     std::cout<<"xMind Runtime, Coding Harness and AI Model Gateway\n"
         "Usage:\n"
+        "  xmind | xmind serve                  Start the server if needed\n"
+        "  xmind cli [connection options]       Interactive console\n"
+        "  xmind [connection options] chat | --continue | --resume SESSION\n"
+        "  xmind [connection options] -p PROMPT  Run once and emit JSONL. Use - for stdin.\n"
+        "  xmind server-status\n"
+#if defined(_WIN32)
+        "  xmind tray\n"
+#endif
         "  xmind [connection options] watch RUN --after SEQ --jsonl [--stop-on-input] [--diagnostics] [--tool-receipts [--search-coverage]]\n"
         "  xmind [connection options] exec --workspace DIR --stdin --jsonl --protocol 1 [--diagnostics] [--tool-receipts [--search-coverage]]\n"
         "  xmind [connection options] --workspace DIR outcomes RUN --json\n"
@@ -140,10 +153,43 @@ nlohmann::json workspace_json(const agentflow::WorkspaceGroupRecord& group){
 #endif
 int dispatch(int argc,char** argv){
     if(argc<1||!argv||!argv[0])throw std::invalid_argument("Missing program identity");
+    if(argc==1||(argc==2&&std::string_view(argv[1])=="serve")){
+#if defined(_WIN32)
+        agentflow::start_default_server();
+        return 0;
+#else
+        return run_server(1,argv);
+#endif
+    }
     if(argc==2&&(std::string_view(argv[1])=="--help"||std::string_view(argv[1])=="help")){help();return 0;}
     if(argc>1){
         const std::string_view mode=argv[1];
+        if(mode=="server-status"&&argc==2){
+            const auto owner=agentflow::observe_machine_server();
+            if(!owner){std::cout<<"{\"state\":\"offline\"}\n";return 1;}
+            std::cout<<nlohmann::json{{"state",owner->state},{"process_id",owner->pid},
+                {"generation",std::to_string(owner->generation)},{"api_version",agentflow::machine_service_version},
+                {"ipc_endpoint","lrpc:"+std::to_string(agentflow::machine_server_port)},
+                {"web_port",owner->web_port}}.dump()<<'\n';
+            return owner->state=="ready"?0:1;
+        }
 #if defined(_WIN32)
+        if(mode=="tray"&&argc==2)return agentflow::run_tray_client();
+        if(mode=="web"&&argc==2){
+            agentflow::start_default_server();
+            const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+            do{
+                const auto owner=agentflow::observe_machine_server();
+                if(owner&&owner->state=="ready"&&owner->web_port){
+                    const auto url=L"http://127.0.0.1:"+std::to_wstring(owner->web_port)+L"/ui/";
+                    if(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                        throw std::runtime_error("Could not open the xMind Web UI");
+                    return 0;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            }while(std::chrono::steady_clock::now()<deadline);
+            throw std::runtime_error("No Web UI published by this server. Check the packaged assets and web dependencies.");
+        }
         if(mode=="client-auth")return agentflow::run_client_auth(argc-1,argv+1);
 #endif
         int (*entry)(int,char**)=nullptr;
@@ -161,7 +207,9 @@ int dispatch(int argc,char** argv){
         if(entry){std::vector<char*> forwarded{argv[0]};for(int i=2;i<argc;++i)forwarded.push_back(argv[i]);forwarded.push_back(nullptr);return entry(static_cast<int>(forwarded.size()-1),forwarded.data());}
     }
     int first=1;std::string port="8765",workspace;bool named_port=false;agentflow::LocalProfileOptions options;std::set<std::string> seen;
+    if(first<argc&&std::string_view(argv[first])=="cli")++first;
     while(first<argc&&std::string_view(argv[first]).starts_with("--")){
+        if(std::string_view(argv[first])=="--continue"||std::string_view(argv[first])=="--resume")break;
         const std::string option=argv[first++];if(!seen.insert(option).second)throw std::invalid_argument("Duplicate console option");
         if(option=="--read-only"){options.approved_edits=false;continue;}
         if(option=="--workspace-edits"){

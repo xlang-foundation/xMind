@@ -1,4 +1,5 @@
 #include "posix_web.hpp"
+#include "agentflow/machine_server.hpp"
 #include "posix_web_catalogue.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/skill_context.hpp"
@@ -128,6 +129,7 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
     for(auto& [id,entry]:entries)if(entry.backend)server.mount_console_workspace(id,*entry.backend);
     EmbeddedWeb web(roots, {"xmind", "web"}, host);
     const std::string origin = "http://127.0.0.1:" + std::to_string(web.port());
+    publish_machine_web_port(static_cast<std::uint16_t>(web.port()));
     const std::string backend_host = "127.0.0.1:" + std::to_string(backend_port);
     const std::string authorization = "Bearer " + token;
 

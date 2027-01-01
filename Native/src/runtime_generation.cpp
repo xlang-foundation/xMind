@@ -69,6 +69,9 @@ bool relative(const std::string& value){if(value.empty()||value.size()>1024||val
 struct OrdinalNameLess {bool operator()(const std::wstring& a,const std::wstring& b)const{const auto result=CompareStringOrdinal(a.data(),static_cast<int>(a.size()),b.data(),static_cast<int>(b.size()),TRUE);require(result!=0);return result==CSTR_LESS_THAN;}};
 std::string folded(std::string value){std::transform(value.begin(),value.end(),value.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});return value;}
 bool allowed(const std::string& name){
+    // Static Web UI resources are pinned by the same inventory as the host.
+    static const std::regex assets(R"(^assets/(?:index\.html|[A-Za-z0-9_-]+\.(?:css|js)|licenses/[A-Za-z0-9_-]+\.txt)$)");
+    if(name.starts_with("assets/"))return std::regex_match(name,assets);
     if(std::find(native_files.begin(),native_files.end(),name)!=native_files.end())return true;
     if(name.starts_with("wheels/")){
         const auto wheel=name.substr(7);constexpr std::string_view suffix="-py3-none-win_amd64.whl";

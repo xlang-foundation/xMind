@@ -432,10 +432,10 @@ nlohmann::json mcp_attempt(const nlohmann::json& value,const nlohmann::json& bin
 nlohmann::json mcp_request(agentflow::ConsoleTransport& client,const httplib::Headers& headers,const std::string& path,const nlohmann::json* body=nullptr){
     auto response=body?client.Post(path,headers,body->dump(),"application/json"):client.Get(path,headers);if(!response)throw std::runtime_error("MCP sign-in reply unavailable. Inspect the recorded request ID; no automatic retry.");if(response->status!=(body?202:200))throw std::runtime_error("Backend rejected MCP sign-in request (HTTP "+std::to_string(response->status)+"). No automatic retry.");return mcp_parse(response->body);
 }
-std::string mcp_request_id(){
+std::string new_request_id(){
     std::array<unsigned char,32> bytes{};
 #if defined(_WIN32)
-    if(BCryptGenRandom(nullptr,bytes.data(),static_cast<ULONG>(bytes.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0)throw std::runtime_error("Cannot generate MCP sign-in request identity");
+    if(BCryptGenRandom(nullptr,bytes.data(),static_cast<ULONG>(bytes.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0)throw std::runtime_error("Cannot generate request identity");
 #else
     std::random_device random;for(auto& byte:bytes)byte=static_cast<unsigned char>(random());
 #endif
@@ -447,7 +447,7 @@ nlohmann::json mcp_command(agentflow::ConsoleTransport& client,const httplib::He
     if(command=="mcp-login"||command=="mcp-refresh"){
         const bool renewal=command=="mcp-refresh";
         mcp_identity(identity,true);const auto catalogue=mcp_servers(mcp_request(client,headers,root+"/servers"));const auto& servers=catalogue["servers"];const auto found=std::find_if(servers.begin(),servers.end(),[&](const auto& server){return server["id"]==identity;});if(found==servers.end()||!(*found)["enabled"].get<bool>()||!(*found)["configured"].get<bool>()||(renewal?((*found)["credential_revision"].get<std::int64_t>()<1||((*found)["state"]!="needs_login"&&(*found)["state"]!="authorized")):(*found)["state"]!="needs_login"))throw std::runtime_error(renewal?"Select a configured MCP server with an existing grant; inspect mcp-auth.":"Select a configured MCP server requiring sign-in; inspect mcp-auth.");
-        const auto id=mcp_request_id();const nlohmann::json binding={{"id",id},{"server_id",identity},{"config_revision",(*found)["config_revision"]},{"credential_revision",(*found)["credential_revision"]}},body={{"request_id",id},{"server_id",identity},{"expected_config_revision",binding["config_revision"]},{"expected_credential_revision",binding["credential_revision"]}};
+        const auto id=new_request_id();const nlohmann::json binding={{"id",id},{"server_id",identity},{"config_revision",(*found)["config_revision"]},{"credential_revision",(*found)["credential_revision"]}},body={{"request_id",id},{"server_id",identity},{"expected_config_revision",binding["config_revision"]},{"expected_credential_revision",binding["credential_revision"]}};
         std::cerr<<"MCP "<<(renewal?"renewal":"login")<<" request "<<id<<" for "<<identity<<". If the reply is lost, use mcp-login-status "<<id<<"; do not restart automatically.\n"<<std::flush;if(!std::cerr)throw std::runtime_error("Cannot publish MCP observation identity; no request sent");return mcp_attempt(mcp_request(client,headers,root+(renewal?"/renewals":"/attempts"),&body),binding);
     }
     mcp_identity(identity);auto value=mcp_attempt(mcp_request(client,headers,root+"/attempts/"+identity),{{"id",identity}});
@@ -2803,6 +2803,24 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
             if(argc!=4 || !json_flag){std::cerr<<"Usage: capabilities --json\n";return 2;}
             path="/v1/health";
         }
+        else if(command=="-p"&&argc==4){
+            std::string prompt=argv[3];
+            if(prompt=="-"){
+                prompt.clear();
+                char ch;
+                while(std::cin.get(ch)){
+                    if(prompt.size()>=1024*1024-2048)throw std::invalid_argument("Prompt too large");
+                    prompt.push_back(ch);
+                }
+                if(!std::cin.eof())throw std::invalid_argument("Cannot read the prompt");
+            }
+            if(prompt.find_first_not_of(" \r\n\t")==std::string::npos||prompt.find('\0')!=std::string::npos)
+                throw std::invalid_argument("Expected a nonempty prompt");
+            body={{"request_id",new_request_id()},{"prompt",std::move(prompt)}};
+            if(body.dump().size()>1024*1024-2048)throw std::invalid_argument("Prompt too large");
+        }
+        else if(command=="--resume"&&argc==4){chat=true;path=id(argv[3]);}
+        else if(command=="--continue"&&argc==3){chat=true;}
         else if(command=="health" && argc==3) path="/v1/health";
         else if(command=="info" && argc==3) path="/v1/info";
         else if(command=="connections"&&argc==3){path="/v1/connections";connection_operation=true;}
@@ -3022,7 +3040,14 @@ int cli_main(int argc,char** argv,const std::string& workspace,const std::functi
                 std::cerr<<"tool_receipts_unavailable\n";return 5;
             }
         }
-        if(application)return application_exec(client,headers,std::move(body),diagnostics,tool_receipts,search_coverage);
+        if(application||command=="-p")return application_exec(client,headers,std::move(body),diagnostics,tool_receipts,search_coverage);
+        if(command=="--continue"){
+            const auto response=client.Get("/v1/sessions",headers);
+            if(!response||response->status!=200)throw std::runtime_error("Cannot load the workspace sessions");
+            const auto sessions=Json::parse(response->body);
+            if(!sessions.is_array()||sessions.empty())throw std::runtime_error("No session to continue in this workspace");
+            path=id(sessions.back().at("id").get<std::string>());
+        }
         if(stream_json)return watch_jsonl(client,headers,path,watch_cursor,{},{},stop_on_input,diagnostics,tool_receipts,search_coverage);
         if(command=="cancel" && json_flag){
             // Pin all reads and the single mutation to the caller's literal ID.

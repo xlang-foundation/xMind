@@ -50,6 +50,13 @@ struct LocalWorkspaceProfile {
 // Native machine-local process rendezvous. Agent state and all SQLite I/O remain
 // in the backend. A failed/unknown owner never authorizes a new empty profile.
 LocalProfileConnection connect_local_profile(const LocalProfileOptions &options);
+void start_default_server();
+struct WorkspaceLaunch {
+    std::vector<std::string> arguments;
+    SecretBytes auth;
+};
+WorkspaceLaunch consume_workspace_ticket(const std::string& primary_record,
+    const std::string& key,const std::string& ticket);
 // Read the same protected profile and authenticate an already active replacement
 // after the exact captured owner has exited. Never launch or activate an owner.
 std::optional<LocalProfileConnection> observe_local_profile_replacement(const LocalProfileConnection &previous);

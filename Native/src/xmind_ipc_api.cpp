@@ -51,13 +51,12 @@ struct ApiContext {
     ApiContext(PersistenceService& persistence,RunExecutor* execution,const std::string& auth,BackendOwnerControl* control):store(persistence),executor(execution),token(auth),connections(persistence),authentication(persistence,connections),bindings(persistence,execution,control),owner(control){}
     auto enter()const{std::shared_lock lock(lifetime);if(!active)throw RunUnavailable("unavailable");return lock;}
     std::optional<std::shared_lock<std::shared_mutex>> admit(){if(owner)return owner->admit();return {};}
-    void authorize(const std::string& supplied)const {
+    bool accepts(const std::string& supplied)const {
         // The existing local owner token grants integration access, never
         // arbitrary SQL, credentials or a worker's private execution authority.
-        auto lifetime_lock=enter();
-        if(supplied.size()!=token.size())throw std::runtime_error("unauthorized");
+        if(supplied.size()!=token.size())return false;
         unsigned different=0;for(std::size_t i=0;i<token.size();++i)different|=static_cast<unsigned char>(token[i])^static_cast<unsigned char>(supplied[i]);
-        if(different)throw std::runtime_error("unauthorized");
+        return different==0;
     }
 };
 template<class F>auto api_call(F action)->decltype(action()){
@@ -366,8 +365,13 @@ struct ConnectionsApi {
 };
 struct RootApi {
     std::mutex binding;
-    std::shared_ptr<ApiContext> context;
-    std::shared_ptr<ApiContext> capture(){std::lock_guard lock(binding);if(!context)throw RunUnavailable("Public backend services are unavailable");return context;}
+    std::vector<std::shared_ptr<ApiContext>> contexts;
+    std::shared_ptr<ApiContext> capture(const std::string& token){
+        std::lock_guard lock(binding);
+        for(const auto& candidate:contexts)
+            if(candidate->accepts(token))return candidate;
+        throw std::runtime_error("unauthorized");
+    }
     BEGIN_PACKAGE(RootApi)
         APISET().AddClass<0,HostApi,RootApi>("Host");
         APISET().AddClass<0,PythonToolsApi>("PythonTools");
@@ -382,10 +386,10 @@ struct RootApi {
         APISET().AddClass<1,RunsApi,RootApi>("Runs");
     END_PACKAGE
 };
-ConnectionsApi::ConnectionsApi(RootApi* root,std::string token):context(root->capture()){context->authorize(token);}
-WebRequestsApi::WebRequestsApi(RootApi* root,std::string token):context(root->capture()){context->authorize(token);}
-SessionsApi::SessionsApi(RootApi* root,std::string token):context(root->capture()){context->authorize(token);}
-RunsApi::RunsApi(RootApi* root,std::string token):context(root->capture()){context->authorize(token);}
+ConnectionsApi::ConnectionsApi(RootApi* root,std::string token):context(root->capture(token)){}
+WebRequestsApi::WebRequestsApi(RootApi* root,std::string token):context(root->capture(token)){}
+SessionsApi::SessionsApi(RootApi* root,std::string token):context(root->capture(token)){}
+RunsApi::RunsApi(RootApi* root,std::string token):context(root->capture(token)){}
 RootApi& api_root(){
     static auto root=[] {auto value=std::make_shared<RootApi>();auto& runtime=xmind_ipc_runtime();retain_xmind_ipc_service(value);auto package=runtime.RegisterPackage("xmind",*value);runtime.RegisterRemoteObject("xmind",package);(void)xmind_ipc_port();return value;}();return *root;
 }
@@ -397,13 +401,17 @@ struct XMindIpcServer::Impl {
     std::string endpoint;
     Impl(PersistenceService& store,RunExecutor* executor,const std::string& token,BackendOwnerControl* owner):root(api_root()){
         validate_local_auth_token(token);endpoint="lrpc:"+std::to_string(xmind_ipc_port());
-        std::lock_guard lock(root.binding);if(root.context)throw Conflict("Public xMind services already have an active owner");context=std::make_shared<ApiContext>(store,executor,token,owner);root.context=context;
-        try{context->bindings.start();}catch(...){root.context.reset();throw;}
+        std::lock_guard lock(root.binding);
+        for(const auto& existing:root.contexts)
+            if(&existing->store==&store||existing->accepts(token))throw Conflict("Workspace already has an active owner");
+        context=std::make_shared<ApiContext>(store,executor,token,owner);
+        context->bindings.start();
+        root.contexts.push_back(context);
     }
     ~Impl(){
         context->drain_web_replies();
         {std::unique_lock lock(context->lifetime);context->active=false;}context->bindings.close();
-        std::lock_guard lock(root.binding);if(root.context==context)root.context.reset();
+        std::lock_guard lock(root.binding);std::erase(root.contexts,context);
     }
 };
 XMindIpcServer::XMindIpcServer(PersistenceService& store,RunExecutor* executor,const std::string& token,BackendOwnerControl* owner):impl_(std::make_unique<Impl>(store,executor,token,owner)){}

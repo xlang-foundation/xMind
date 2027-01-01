@@ -1,4 +1,5 @@
 #include "agentflow/windows_tray.hpp"
+#include "agentflow/machine_server.hpp"
 #if defined(_WIN32)
 #define NOMINMAX
 #include <windows.h>
@@ -9,7 +10,6 @@
 #include <atomic>
 #include <charconv>
 #include <cmath>
-#include <filesystem>
 #include <future>
 #include <stdexcept>
 #include <string_view>
@@ -18,7 +18,7 @@
 namespace agentflow {
 namespace {
 constexpr UINT callback_message=WM_APP+73,icon_id=1;
-constexpr UINT open_ui=101,open_folder=103,quit_server=104;
+constexpr UINT open_ui=101,quit_server=104,status_message=WM_APP+74;
 constexpr wchar_t window_class[]=L"xMind.LocalWeb.Tray";
 std::wstring wide(const std::string& text){
     if(text.empty())return {};
@@ -65,17 +65,39 @@ HICON make_icon(){
     if(mask)DeleteObject(mask);DeleteObject(color);return result;
 }
 }
+bool interactive_tray_session() noexcept{
+    DWORD session=0;
+    return ProcessIdToSessionId(GetCurrentProcessId(),&session)&&session!=0;
+}
 struct WindowsTray::Impl {
-    std::wstring url,workspace,title;
+    struct IconSlot{
+        HANDLE handle=nullptr;
+        bool claim(){
+            if(!interactive_tray_session())return false;
+            handle=CreateEventW(nullptr,TRUE,FALSE,L"Local\\xMind.Server.Tray");
+            if(!handle)return false;
+            // Older portable servers have the same hidden notification window
+            // but predate the session lock. Leave their icon and process alone.
+            if(GetLastError()!=ERROR_ALREADY_EXISTS&&!FindWindowW(window_class,L"xMind tray"))return true;
+            CloseHandle(handle);handle=nullptr;return false;
+        }
+        ~IconSlot(){if(handle)CloseHandle(handle);}
+    } slot;
+    bool companion=false;
+    std::wstring url,title;
     std::function<void()> quit;
     std::atomic<HWND> window=nullptr;
     std::atomic<bool> installed=false;
     std::thread thread;
     HICON icon=nullptr;
     UINT taskbar_created=0;
-    Impl(std::string address,std::string root,std::function<void()> stop):url(local_url(address)),workspace(wide(root)),quit(std::move(stop)){
-        const auto path=std::filesystem::u8path(root);if(!path.is_absolute()||!std::filesystem::is_directory(path))throw std::invalid_argument("Tray workspace is unavailable");
-        title=L"xMind - "+path.filename().wstring();if(title.size()>110)title.resize(110);
+    Impl(std::string address,std::function<void()> stop):url(local_url(address)),quit(std::move(stop)){
+        title=L"xMind Server - Running";
+        start();
+    }
+    Impl():companion(true),title(L"xMind Server - Connecting"){start();}
+    void start(){
+        if(!slot.claim())return;
         std::promise<void> ready;auto future=ready.get_future();
         thread=std::thread([this,ready=std::move(ready)]()mutable{
             struct Apartment{HRESULT status=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);~Apartment(){if(SUCCEEDED(status))CoUninitialize();}} apartment;
@@ -105,29 +127,61 @@ struct WindowsTray::Impl {
     void menu(){
         const auto popup=CreatePopupMenu();if(!popup)return;
         AppendMenuW(popup,MF_STRING|MF_DISABLED,0,title.c_str());AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(popup,MF_STRING,open_ui,L"Open web UI");SetMenuDefaultItem(popup,open_ui,FALSE);
-        AppendMenuW(popup,MF_STRING,open_folder,L"Open workspace");
-        AppendMenuW(popup,MF_SEPARATOR,0,nullptr);AppendMenuW(popup,MF_STRING,quit_server,L"Quit this xMind server...");
+        AppendMenuW(popup,MF_STRING|(url.empty()?MF_DISABLED:0),open_ui,L"Open Web UI");SetMenuDefaultItem(popup,open_ui,FALSE);
+        AppendMenuW(popup,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(popup,MF_STRING,quit_server,companion?L"Exit tray":L"Stop server...");
         POINT point{};GetCursorPos(&point);SetForegroundWindow(window.load());
         const auto action=TrackPopupMenuEx(popup,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,point.x,point.y,window.load(),nullptr);
         DestroyMenu(popup);PostMessageW(window.load(),WM_NULL,0,0);
-        if(action==open_ui)launch(url);else if(action==open_folder)launch(workspace);
-        else if(action==quit_server&&MessageBoxW(window.load(),L"Quit this xMind server?\n\nActive work on this server will stop. Saved conversations remain on disk.",L"Quit xMind",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES&&quit)quit();
+        if(action==open_ui&&!url.empty())launch(url);
+        else if(action==quit_server&&companion)PostMessageW(window.load(),WM_CLOSE,0,0);
+        else if(action==quit_server&&MessageBoxW(window.load(),L"Stop xMind Server?\n\nThis stops active tasks in all workspaces. Saved conversations remain on disk.",L"Stop xMind Server",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES&&quit)quit();
     }
     static LRESULT CALLBACK procedure(HWND handle,UINT message,WPARAM wparam,LPARAM lparam){
         auto* self=reinterpret_cast<Impl*>(GetWindowLongPtrW(handle,GWLP_USERDATA));
         if(message==WM_NCCREATE){self=static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);SetWindowLongPtrW(handle,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         if(!self)return DefWindowProcW(handle,message,wparam,lparam);
+        if(message==status_message&&self->companion){
+            self->title=wparam?L"xMind Server - Connected":L"xMind Server - Reconnecting";
+            self->url=wparam&&lparam>0&&lparam<=65535?L"http://127.0.0.1:"+std::to_wstring(lparam)+L"/ui/":L"";
+            self->add_icon();return 0;
+        }
         if(message==self->taskbar_created&&self->taskbar_created){self->add_icon();return 0;}
-        if(message==callback_message){try{const auto event=LOWORD(lparam);if(event==WM_CONTEXTMENU||event==NIN_SELECT||event==NIN_KEYSELECT)self->menu();}catch(...){/* No UI failure may stop the backend. */}return 0;}
+        if(message==callback_message){
+            try{
+                const auto event=LOWORD(lparam);
+                if(event==NIN_SELECT&&!self->url.empty())self->launch(self->url);
+                else if(event==WM_CONTEXTMENU||event==NIN_SELECT||event==NIN_KEYSELECT)self->menu();
+            }catch(...){/* No UI failure may stop the backend. */}
+            return 0;
+        }
         if(message==WM_CLOSE){DestroyWindow(handle);return 0;}
         if(message==WM_DESTROY){auto data=self->notification();Shell_NotifyIconW(NIM_DELETE,&data);self->installed.store(false);self->window.store(nullptr);PostQuitMessage(0);return 0;}
         return DefWindowProcW(handle,message,wparam,lparam);
     }
 };
-WindowsTray::WindowsTray(std::string url,std::string workspace,std::function<void()> quit):impl_(std::make_unique<Impl>(std::move(url),std::move(workspace),std::move(quit))){}
+WindowsTray::WindowsTray(std::string url,std::function<void()> quit):impl_(std::make_unique<Impl>(std::move(url),std::move(quit))){}
+WindowsTray::WindowsTray():impl_(std::make_unique<Impl>()){}
 WindowsTray::~WindowsTray()=default;
 bool WindowsTray::visible()const noexcept{return impl_->installed.load();}
 std::uintptr_t WindowsTray::native_window()const noexcept{return reinterpret_cast<std::uintptr_t>(impl_->window.load());}
+int run_tray_client(){
+    if(!interactive_tray_session())throw std::runtime_error("The tray requires an interactive Windows session");
+    WindowsTray tray;
+    int last=-2;
+    while(const auto window=reinterpret_cast<HWND>(tray.native_window())){
+        int port=-1;
+        try{
+            const auto owner=observe_machine_server();
+            if(owner&&owner->state=="ready")port=owner->web_port;
+        }catch(const std::exception&){/* Service unavailable. Clear any stale link. */}
+        if(port!=last&&tray.native_window()==reinterpret_cast<std::uintptr_t>(window)){
+            PostMessageW(window,status_message,port>=0,port);
+            last=port;
+        }
+        for(int i=0;i<20&&tray.native_window();++i)Sleep(100);
+    }
+    return 0;
+}
 }
 #endif

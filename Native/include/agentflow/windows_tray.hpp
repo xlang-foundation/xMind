@@ -6,10 +6,13 @@
 #include <string>
 
 namespace agentflow {
-// One icon per embedded web owner, never per CLI/IPC client or worker.
+// The portable server and the service's desktop companion share one icon slot.
+bool interactive_tray_session() noexcept;
+int run_tray_client();
 class WindowsTray final {
 public:
-    WindowsTray(std::string web_url,std::string workspace,std::function<void()> quit);
+    WindowsTray(std::string web_url,std::function<void()> quit);
+    WindowsTray();
     ~WindowsTray();
     WindowsTray(const WindowsTray&)=delete;
     WindowsTray& operator=(const WindowsTray&)=delete;

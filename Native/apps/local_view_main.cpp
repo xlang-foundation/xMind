@@ -6,6 +6,7 @@
 #include "agentflow/workspace_tools.hpp"
 #include "agentflow/workspace_registry.hpp"
 #include "agentflow/windows_tray.hpp"
+#include "agentflow/machine_server.hpp"
 #include "httplib.h"
 #include "../src/native_request_channel.hpp"
 #include "embedded_web.hpp"
@@ -1266,8 +1267,9 @@ int run_local_view_impl(int argc, char **argv,std::shared_ptr<agentflow::LocalPr
         require(metadata && metadata->status == 200, "Native view workspace unavailable");
         const auto workspace = Json::parse(metadata->body);
         std::unique_ptr<agentflow::WindowsTray> tray;
-        if(web&&stop){
-            try{tray=std::make_unique<agentflow::WindowsTray>(origin+"/ui/",connection->workspace,std::move(stop));}
+        if(web&&embedded)agentflow::publish_machine_web_port(static_cast<std::uint16_t>(port));
+        if(web&&stop&&agentflow::interactive_tray_session()){
+            try{tray=std::make_unique<agentflow::WindowsTray>(origin+"/ui/",std::move(stop));}
             catch(...){std::cerr<<"Windows tray unavailable; the web UI remains available\n";}
         }
         const auto rendezvous_parent = std::filesystem::u8path(ready).parent_path().u8string();

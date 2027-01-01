@@ -1,4 +1,5 @@
 #include "agentflow/local_profile.hpp"
+#include "agentflow/machine_server.hpp"
 #include "agentflow/provider_yaml_config.hpp"
 #include "agentflow/client_auth.hpp"
 #include "agentflow/local_auth.hpp"
@@ -446,8 +447,16 @@ void shape(const Json &value, const Store &store, const WorkspaceTools &workspac
     if(value.contains("upgrade_intent"))require(value.at("upgrade_intent").is_boolean()&&value.at("upgrade_intent").get<bool>());
     if(value.contains("replacement_manifest"))require((value.contains("owner_receipt")||value.contains("upgrade_intent"))&&hex(value.at("replacement_manifest").get<std::string>(),64));
     require(!value.contains("replacement_port")||value.contains("owner_receipt")||value.contains("upgrade_intent"));
-    require(contains(store.directory, absolute(value.at("runtime").get<std::string>())),
-            "Saved runtime escaped its private profile directory");
+    const auto runtime=absolute(value.at("runtime").get<std::string>());
+    if(!contains(store.directory,runtime)){
+        // A workspace hosted in the same process can only use the verified
+        // runtime directly underneath a sibling's protected storage.
+        const auto owner=value.value("runtime_owner",std::string{});
+        const auto leaf=utf8(runtime.filename().native());
+        require(hex(owner,64)&&runtime.parent_path()==store.directory.parent_path()/wide(owner)&&
+                leaf.starts_with("runtime-")&&hex(leaf.substr(8),64),
+                "Saved runtime escaped its private storage");
+    }
     if(value.contains("replacement_runtime")){
         require((value.contains("owner_receipt")||value.contains("upgrade_intent"))&&
                     value.contains("replacement_manifest")&&
@@ -549,37 +558,7 @@ bool denied_web_port(int port) {
     WSACleanup();
     return denied;
 }
-Child launch(Store &store, Json &state) {
-    Child child;
-    child.job.value = CreateJobObjectW(nullptr, nullptr);
-    require(child.job.value != nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    require(SetInformationJobObject(child.job.value, JobObjectExtendedLimitInformation, &limits,
-                                    sizeof(limits)) != 0);
-    SIZE_T size = 0;
-    InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
-    std::vector<std::uint8_t> storage(size);
-    auto *attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-    require(InitializeProcThreadAttributeList(attributes, 2, 0, &size) != 0);
-    struct Delete {
-        LPPROC_THREAD_ATTRIBUTE_LIST value;
-        ~Delete() { DeleteProcThreadAttributeList(value); }
-    } cleanup{attributes};
-    HANDLE job = child.job.value;
-    require(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job),
-                                      nullptr, nullptr) != 0,
-            "Atomic managed process ownership is unavailable");
-    auto log = store.open(L"native.log", FILE_APPEND_DATA, OPEN_ALWAYS, FILE_SHARE_READ | FILE_SHARE_WRITE);
-    SECURITY_ATTRIBUTES inherited{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    Handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited,
-                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    require(input.value != INVALID_HANDLE_VALUE &&
-            SetHandleInformation(log.value, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0);
-    std::array<HANDLE, 2> inherited_handles{input.value, log.value};
-    require(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                      inherited_handles.data(), sizeof(inherited_handles), nullptr,
-                                      nullptr) != 0);
+std::vector<std::wstring> server_arguments(const Store &store,const Json &state) {
     const auto runtime = absolute(state.at("runtime").get<std::string>()), program = runtime / L"xmind.exe";
     // The loader can reject a near-MAX_PATH image before main while resolving
     // its adjacent runtime DLL. Keep the verified identity canonical, but use
@@ -643,6 +622,41 @@ Child launch(Store &store, Json &state) {
             args.push_back(wide(value));
         }
     }
+    return args;
+}
+Child launch(Store &store, Json &state) {
+    Child child;
+    child.job.value = CreateJobObjectW(nullptr, nullptr);
+    require(child.job.value != nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    require(SetInformationJobObject(child.job.value, JobObjectExtendedLimitInformation, &limits,
+                                    sizeof(limits)) != 0);
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 2, 0, &size);
+    std::vector<std::uint8_t> storage(size);
+    auto *attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    require(InitializeProcThreadAttributeList(attributes, 2, 0, &size) != 0);
+    struct Delete {
+        LPPROC_THREAD_ATTRIBUTE_LIST value;
+        ~Delete() { DeleteProcThreadAttributeList(value); }
+    } cleanup{attributes};
+    HANDLE job = child.job.value;
+    require(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job),
+                                      nullptr, nullptr) != 0,
+            "Atomic managed process ownership is unavailable");
+    auto log = store.open(L"native.log", FILE_APPEND_DATA, OPEN_ALWAYS, FILE_SHARE_READ | FILE_SHARE_WRITE);
+    SECURITY_ATTRIBUTES inherited{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    Handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    require(input.value != INVALID_HANDLE_VALUE &&
+            SetHandleInformation(log.value, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) != 0);
+    std::array<HANDLE, 2> inherited_handles{input.value, log.value};
+    require(UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                      inherited_handles.data(), sizeof(inherited_handles), nullptr,
+                                      nullptr) != 0);
+    const auto args=server_arguments(store,state);
+    const auto& native_program=args.front();
     std::wstring command;
     for (const auto &arg : args) {
         if (!command.empty())
@@ -841,6 +855,45 @@ void retire_for_upgrade(Store& store,Json& state,const WorkspaceTools& workspace
     state["runtime"]=state.at("replacement_runtime");state["manifest"]=state.at("replacement_manifest");state["pid"]=static_cast<std::uint32_t>(0);state["birth"]="";state["port"]=0;state["phase"]="preparing";store.write(state);
 }
 } // namespace
+void start_default_server(){
+    // A desktop launch has no trustworthy project selection. Never grant the
+    // agent access to an arbitrary shortcut directory or the install tree.
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    while(const auto server=observe_machine_server()){
+        if(server->state=="ready")return;
+        require(std::chrono::steady_clock::now()<deadline,"The existing server is not ready");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    const auto package=absolute(loaded_root());
+    require(fs::is_regular_file(package/L"native-runtime-manifest.json"),"Server startup requires a packaged xMind runtime");
+    Store landing(absolute(default_root()).parent_path()/L"xMind-Start",true);
+    LocalProfileOptions options;
+    options.workspace=text(landing.directory);
+    options.new_profile_execution=LocalProfileOptions::NewProfileExecutionPolicy{"thread",false};
+    (void)connect_local_profile(options);
+}
+WorkspaceLaunch consume_workspace_ticket(const std::string& primary_record,
+                                        const std::string& key,const std::string& ticket){
+    require(hex(key,64)&&hex(ticket,64));
+    const auto root=absolute(primary_record).parent_path().parent_path();
+    Store store(root/wide(key),false);
+    auto state=store.state();
+    WorkspaceTools workspace(state.at("workspace").get<std::string>());
+    shape(state,store,workspace);
+    require(key==context_digest(workspace.identity())&&state.at("phase")=="starting"&&
+            state.at("pid")==GetCurrentProcessId()&&state.at("birth")==inspect_owner_process_birth(GetCurrentProcessId())&&
+            state.at("runtime")==loaded_root()&&state.value("mount_ticket",std::string{})==ticket,
+            "Workspace activation ticket is invalid");
+    state.erase("mount_ticket");store.write(state);
+    const auto& auth=state.at("auth").get_ref<const std::string&>();
+    WorkspaceLaunch launch{{},SecretBytes({reinterpret_cast<const std::uint8_t*>(auth.data()),auth.size()})};
+    // Only the primary workspace owns browser startup and process controls.
+    state.erase("web_assets");state.erase("web_packages");state.erase("web_port");
+    const auto args=server_arguments(store,state);
+    launch.arguments.push_back(loaded_root());
+    for(std::size_t i=2;i<args.size();++i)launch.arguments.push_back(utf8(args[i]));
+    return launch;
+}
 std::vector<LocalWorkspaceProfile> list_local_workspace_profiles(const std::string &profile_root) {
     const auto configured = absolute(profile_root.empty() ? default_root() : profile_root);
     if (!fs::exists(configured))
@@ -913,12 +966,39 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
     if (contains(selected, base) || contains(base, selected))
         throw std::invalid_argument("Profile storage overlaps the selected workspace");
     Store root(base, !options.require_existing_profile);
+    // Serialize first startup across workspace directories, including clients
+    // racing before the first IPC listener has been published.
+    auto machine_startup=root.lock();
     const auto profile_directory = root.directory / wide(context_digest(workspace.identity()));
     if (options.require_existing_profile)
         require(fs::exists(profile_directory / L"profile.state"),
                 "Workspace is not present in the existing local profile catalogue");
     Store store(profile_directory, !options.require_existing_profile);
     auto lock = store.lock();
+    const auto machine=observe_machine_server();
+    std::optional<Json> host;
+    unsigned hosted=0;
+    if(machine){
+        require(machine->state=="ready","Machine server is still starting or stopping");
+        for(const auto& entry:fs::directory_iterator(root.directory)){
+            const auto name=utf8(entry.path().filename().native());
+            if(!hex(name,64)||!fs::exists(entry.path()/L"profile.state"))continue;
+            try{
+                Store sibling(entry.path(),false);
+                auto candidate=sibling.state();
+                if(candidate.at("pid")!=machine->pid||candidate.at("phase")!="ready"||
+                   candidate.value("ipc_endpoint",std::string{})!="lrpc:"+std::to_string(machine_server_port))continue;
+                WorkspaceTools other(candidate.at("workspace").get<std::string>());
+                shape(candidate,sibling,other);
+                if(context_digest(other.identity())!=name)continue;
+                verify_process(candidate);
+                ++hosted;
+                if(!host)host=std::move(candidate);
+            }catch(const std::exception&){continue;}
+        }
+        require(host.has_value(),"The running xMind server belongs to another protected data directory");
+        require(!options.upgrade_backend||hosted==1,"Multiple workspaces are active. Stop the server before upgrading.");
+    }
     Json state;
     bool started = false;
     bool recovered_stopped_owner = false;
@@ -1176,7 +1256,26 @@ LocalProfileConnection connect_local_profile(const LocalProfileOptions &options)
         state["mcp_config_pending"]=!options.mcp_config.empty();
         store.write(state);
     }
-    if (state.at("phase") == "preparing") {
+    const auto previous_pid=state.at("pid").get<std::uint32_t>();
+    const bool attach=host&&!options.upgrade_backend&&
+        (!previous_pid||observe_owner_exit(previous_pid,state.at("birth").get<std::string>(),0).exited);
+    if(attach){
+        require(!state.contains("owner_receipt")&&!state.contains("upgrade_intent")&&
+                host->at("manifest")==state.at("manifest"),
+                "Workspace needs a compatible runtime before it can join the machine server");
+        const auto shared=absolute(host->at("runtime").get<std::string>());
+        state["runtime_owner"]=utf8(shared.parent_path().filename().native());
+        state["runtime"]=text(shared);
+        state["pid"]=machine->pid;
+        state["birth"]=host->at("birth");
+        state["phase"]="starting";
+        state["mount_ticket"]=random_id();
+        shape(state,store,workspace);
+        verify_process(state);
+        store.write(state);
+        require(request_machine_workspace(*machine,context_digest(workspace.identity()),state.at("mount_ticket").get<std::string>()),
+                "The existing xMind server could not mount this workspace");
+    }else if (state.at("phase") == "preparing") {
         if(state.contains("owner_receipt")){
             // A receipt binds recovery to the fully staged target generation.
             // The app package may have changed since staging; finish this
