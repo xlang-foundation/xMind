@@ -6,7 +6,9 @@
 [parallel goals](evidence/single-server-parallel-goals-windows-20261231.md) and
 [portable owner recovery](evidence/single-server-windows-service-20261231.md).
 The [shared client check](evidence/single-server-shared-clients-windows-20261231.md)
-also exercises live updates and goal review in Edge.
+also exercises live updates and goal review in Edge. The
+[startup checks](evidence/single-server-faulted-startup-windows-20261231.md)
+cover silent, conflicting, incompatible and disappearing endpoints.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
@@ -98,6 +100,13 @@ must enforce ownership itself, even when invoked directly.
 Host discovery must report lifecycle state, service contract version, supported
 capabilities and server generation. Provide process identity for authorized
 diagnostics. Keep credentials and workspace data out of public health replies.
+
+The native client gives each discovery exchange up to five seconds, including
+import and metadata reads. It checks the endpoint PID and generation around
+the exchange and verifies the owner lock before accepting a remote response.
+For a starting or stopping owner it backs off from 25 to 300 milliseconds
+within a 30-second startup budget. These limits use the calling thread's
+xlang3 LRPC deadline. They do not set time limits on models or tools.
 
 ## Interfaces and ABI
 
@@ -285,8 +294,8 @@ The Windows entry point is `xmind.exe service`. The service name is
 * Use the same Windows account that owns the data and can decrypt the
   protected record. Do not run an owner-writable image as LocalSystem or
   grant it extra privileges. Use an SDK with owner-only global IPC objects.
-  The initial Windows SDK change is
-  [36c72701](https://github.com/CantorAI/xlang3/commit/36c72701f4120bf03eea17391bac35b8eb9cc86e).
+  The tested [SDK revision](https://github.com/CantorAI/xlang3/commit/f9c86f710cabf0279a617590ea12644af128a5c1)
+  includes both Windows owner access control and scoped LRPC deadlines.
   A different user or a second interactive session has not been qualified.
 * With permission to configure the registered service, the installer can run
   `xmind.exe service set-recovery` from that exact image. This explicitly
