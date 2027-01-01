@@ -101,6 +101,7 @@ struct WebRequestsApi {
         return web_objects().__xlang3_package_->CreateInstance("Response",std::make_shared<WebResponseApi>(context,std::move(output),std::move(cancellation)));
     }
     std::int64_t ReplyProtocol()const{return 3;}
+    std::int64_t BackendPort()const{auto life=context->enter();return context->web_port;}
     X::Value BeginRequest(X::Value input){
         const auto value=sdk_values::from_value(input);auto state=std::make_shared<WebRequestState>(context);
         const auto object=web_objects().__xlang3_package_->CreateInstance("Request",std::make_shared<WebRequestJob>(state));
@@ -118,6 +119,7 @@ struct WebRequestsApi {
     X::Value RequestSnapshot(X::Value input){return deliver(input,true);}
     BEGIN_PACKAGE(WebRequestsApi)
       APISET().AddFunc<0>("ReplyProtocol",&WebRequestsApi::ReplyProtocol);
+      APISET().AddFunc<0>("BackendPort",&WebRequestsApi::BackendPort);
       APISET().AddFunc<1>("BeginRequest",&WebRequestsApi::BeginRequest);
       APISET().AddFunc<1>("RequestSnapshot",&WebRequestsApi::RequestSnapshot);
       APISET().AddFunc<1>("Request",&WebRequestsApi::Request);

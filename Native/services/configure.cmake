@@ -1,0 +1,16 @@
+# Render an explicit installation plan. Registration is a separate OS action.
+if(NOT XMIND_SERVICE_USER MATCHES "^[A-Za-z_][A-Za-z0-9_.-]*$" OR XMIND_SERVICE_USER STREQUAL "root")
+  message(FATAL_ERROR "Set XMIND_SERVICE_USER to the non-root xMind owner")
+endif()
+if(NOT XMIND_SERVICE_EXECUTABLE MATCHES "^/[a-zA-Z0-9./_ +()-]+/bin/xmind$" OR
+   XMIND_SERVICE_EXECUTABLE MATCHES "/[.][.]?/" OR NOT EXISTS "${XMIND_SERVICE_EXECUTABLE}")
+  message(FATAL_ERROR "Select the absolute path of the installed bin/xmind")
+endif()
+if(APPLE)
+  set(unit org.xlangfoundation.xmind.plist)
+elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+  set(unit xmind.service)
+else()
+  message(FATAL_ERROR "Use the native installer for this platform")
+endif()
+configure_file("${CMAKE_CURRENT_LIST_DIR}/${unit}.in" "${CMAKE_CURRENT_BINARY_DIR}/${unit}" @ONLY)

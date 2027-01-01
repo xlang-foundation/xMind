@@ -1,5 +1,5 @@
 #include "posix_web.hpp"
-#include "agentflow/machine_server.hpp"
+#include "posix_owner.hpp"
 #include "posix_web_catalogue.hpp"
 #include "../src/posix_workspace_files.hpp"
 #include "agentflow/skill_context.hpp"
@@ -108,8 +108,9 @@ std::unique_ptr<RunExecutor> open_web_workspace(const std::string& root) {
     return std::make_unique<PosixWebWorkspace>(root);
 }
 
-bool run_posix_web(HttpServer& server, PersistenceService& persistence, const RunExecutor& workspace,
-                   PosixProviderSetup* profiles, int backend_port, const std::string& token, const std::map<std::string,std::string>& options) {
+bool run_posix_web(HttpServer& server, PersistenceService& persistence, RunExecutor& workspace,
+                   PosixProviderSetup* profiles, int backend_port, const std::string& token,
+                   const std::map<std::string,std::string>& options,const std::function<void(int)>& ready) {
     const auto host = [&] {
         const auto port = options.find("--web-port");
         if (port == options.end()) return 0;
@@ -129,7 +130,6 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
     for(auto& [id,entry]:entries)if(entry.backend)server.mount_console_workspace(id,*entry.backend);
     EmbeddedWeb web(roots, {"xmind", "web"}, host);
     const std::string origin = "http://127.0.0.1:" + std::to_string(web.port());
-    publish_machine_web_port(static_cast<std::uint16_t>(web.port()));
     const std::string backend_host = "127.0.0.1:" + std::to_string(backend_port);
     const std::string authorization = "Bearer " + token;
 
@@ -203,6 +203,13 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
             entries.at(selected).dispatch(request,response);
         }
     }, authorization, server.bound_running());
+    // Capture the same catalogue the browser has mounted. Retire IPC before
+    // destroying the per-workspace executors and their stores.
+    std::vector<ExecutionWorkspaceMetadata> catalogue{primary};
+    for(const auto& [id,entry]:entries)if(entry.backend)catalogue.push_back(entry.metadata);
+    XMindIpcServer ipc_api(persistence,&workspace,token);
+    ipc_api.bind_workspaces(posix_workspace_commands(catalogue));
+    ipc_api.bind_web_requests(server.console_requests(),backend_port,server.bound_running());
     // Embedded browser requests use dispatch() directly. Independent CLI
     // callers also need the authenticated loopback socket to accept requests.
     std::exception_ptr api_error;
@@ -213,6 +220,7 @@ bool run_posix_web(HttpServer& server, PersistenceService& persistence, const Ru
         server.stop();
     });
     try{
+        ready(web.port());
         std::cout << "xMind Browser listening on " << origin << "/ui/" << std::endl;
         web.serve(options.at("--web-assets"));
     }catch(...){

@@ -30,14 +30,24 @@ struct NativeRequestSession {
     }
     explicit NativeRequestSession(const LocalProfileConnection& connection)
         :endpoint(connection.ipc_endpoint),process_id(connection.process_id),port(connection.port),owner(connection.auth.view()){
-        generation=probe();root=runtime.ImportRemote("xmind",endpoint.c_str());
+        const auto expected_generation=connection.ipc_generation;
+        generation=probe();
+        if(expected_generation&&generation!=expected_generation)throw std::runtime_error("xMind server generation changed");
+        root=runtime.ImportRemote("xmind",endpoint.c_str());
+        if(expected_generation){
+            const auto host=call(root["Host"]);
+            const auto version=call(host["ApiVersion"]);
+            if(!version.IsInt64()||version.ToInt64()!=1||probe()!=expected_generation)
+                throw std::runtime_error("Incompatible xMind service or owner changed");
+        }
         const std::string credential(reinterpret_cast<const char*>(owner.view().data()),owner.view().size());
         service=call(root["WebRequests"],{X::Value(runtime,credential)});
         X::Value value;const auto capability=service["ReplyProtocol"];
         protocol=capability.IsValid()&&capability.Call(std::vector<X::Value>{},value)?value.ToInt64():0;
     }
     bool matches(const LocalProfileConnection& connection)const{
-        return endpoint==connection.ipc_endpoint&&process_id==connection.process_id&&port==connection.port&&
+        return (!connection.ipc_generation||connection.ipc_generation==generation)&&
+            endpoint==connection.ipc_endpoint&&process_id==connection.process_id&&port==connection.port&&
             owner.view().size()==connection.auth.view().size()&&std::equal(owner.view().begin(),owner.view().end(),connection.auth.view().begin());
     }
     static std::shared_ptr<NativeRequestSession> acquire(const LocalProfileConnection& connection){

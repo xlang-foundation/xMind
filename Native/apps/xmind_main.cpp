@@ -25,6 +25,8 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#elif defined(__APPLE__) || defined(__linux__)
+#include "posix_owner.hpp"
 #endif
 namespace {
 void help(){
@@ -55,7 +57,8 @@ void help(){
         "  xmind ipc --endpoint lrpc:PORT host | connections list | connections save REV JSON_ARRAY | connections select ID REV | connections open ID REV | connections session-create ID REV SESSION TITLE | connections session-open ID REV SESSION | connections messages ID REV SESSION BEFORE_SEQUENCE COUNT | connections run-submit ID REV JSON_OBJECT | connections run-start ID REV RUN SESSION PROMPT | connections run-open ID REV RUN | connections run-cancel ID REV RUN | connections operations ID REV SESSION RUN | connections operation ID REV SESSION RUN OPERATION | connections operation-decide ID REV SESSION RUN OPERATION allow|deny | connections graphs ID REV | connections graph-children ID REV ROOT | connections graph-open ID REV ROOT | connections graph-submit ID REV JSON_OBJECT | connections graph-input ID REV ROOT NODE JSON_INPUT CHECKPOINT_REV | connections graph-tree-input ID REV ROOT OWNER NODE JSON_INPUT ROOT_REV OWNER_REV | connections graph-resume ID REV ROOT CHECKPOINT_REV | connections events ID REV SESSION RUN JSON_CURSOR | session create ID TITLE | session open ID | run open ID | run start ID SESSION PROMPT | run cancel ID\n"
 #endif
 #if defined(__APPLE__) || defined(__linux__)
-        "  xmind [--workspace DIR] [COMMAND ARGS...]  (XMIND_BACKEND_PORT and XMIND_AUTH_TOKEN)\n"
+        "  xmind [--workspace DIR] [COMMAND ARGS...]\n"
+        "  xmind workspaces | workspace info\n"
         "  xmind serve --db FILE --workspace DIR [--port PORT] [--web-port PORT] [--web-workspaces FILE]  (installed package)\n"
 #endif
         "  xmind serve --db FILE --modules DIR --stdlib DIR [--agent-execution thread|process-read|process-code] [server options]\n"
@@ -101,7 +104,7 @@ void help(){
         "--config selects provider YAML; --python-tools-config selects trusted embedded xlang3 tools; --language-server-config selects trusted LSP servers; --process-config selects trusted process profiles; --mcp-config selects trusted MCP servers. --agent-execution selects thread, process-read or process-code for the managed backend.\n"
         "--upgrade-backend safely replaces the managed profile runtime when the current owner supports it.\n"
 #else
-        "Without --port, set XMIND_BACKEND_PORT to the local API port. The workspace defaults to the current directory.\n"
+        "Without --port or XMIND_BACKEND_PORT, attach to the running server over xlang3 IPC.\n"
 #endif
         "Explicit --port attaches to an operator-selected backend using XMIND_AUTH_TOKEN.\n"
         "No key is accepted on the command line. Worker execution is private to the local runtime.\n"
@@ -155,6 +158,9 @@ int dispatch(int argc,char** argv){
     if(argc==2&&(std::string_view(argv[1])=="--help"||std::string_view(argv[1])=="help")){help();return 0;}
     if(argc>1){
         const std::string_view mode=argv[1];
+#if defined(__APPLE__) || defined(__linux__)
+        if(mode=="service"&&argc==2)return run_server(argc,argv);
+#endif
         if(mode=="server-status"&&argc==2){
             const auto owner=agentflow::observe_machine_server();
             if(!owner){std::cout<<"{\"state\":\"offline\"}\n";return 1;}
@@ -255,9 +261,15 @@ int dispatch(int argc,char** argv){
 #if defined(_WIN32)
     if(!named_port)profile=[options]{return agentflow::connect_local_profile(options);};
 #else
-    if(!named_port)throw std::invalid_argument("Select the local backend with --port or XMIND_BACKEND_PORT and set XMIND_AUTH_TOKEN");
 #if defined(__APPLE__) || defined(__linux__)
+    if(!named_port){
+        for(const auto& option:seen)if(option!="--workspace")
+            throw std::invalid_argument("Only --workspace can select a running local server workspace");
+        profile=[workspace]{return agentflow::connect_posix_owner(workspace);};
+    }
     if(inherited_port && workspace.empty())workspace=path_text(std::filesystem::current_path());
+#else
+    if(!named_port)throw std::invalid_argument("Select the local backend with --port and set XMIND_AUTH_TOKEN");
 #endif
 #endif
     if(first<argc&&std::string_view(argv[first])=="profile-info"){
@@ -269,6 +281,11 @@ int dispatch(int argc,char** argv){
         if(named_port||first+1!=argc)throw std::invalid_argument("workspaces requires local profile storage and no command arguments");
         const auto connection=agentflow::connect_workspace_catalogue(options.profile_root);
         std::cout<<(connection?agentflow::workspace_command(*connection,"List"):R"({"workspaces":[]})")<<'\n';return 0;
+    }
+#elif defined(__APPLE__) || defined(__linux__)
+    if(first<argc&&std::string_view(argv[first])=="workspaces"){
+        if(named_port||first+1!=argc)throw std::invalid_argument("workspaces requires a local server and no command arguments");
+        std::cout<<agentflow::workspace_command(profile(),"List")<<'\n';return 0;
     }
 #endif
     if(first<argc&&std::string_view(argv[first])=="workspace"){
@@ -290,6 +307,9 @@ int dispatch(int argc,char** argv){
             options.require_existing_profile=true;
             const auto connected=agentflow::connect_local_profile(options);
             std::cout<<agentflow::workspace_command(connected,"Info")<<'\n';return 0;
+#elif defined(__APPLE__) || defined(__linux__)
+            const auto connected=profile();
+            std::cout<<agentflow::workspace_command(connected,"InfoFor",connected.workspace)<<'\n';return 0;
 #else
             throw std::invalid_argument("Managed local profiles currently require Windows");
 #endif

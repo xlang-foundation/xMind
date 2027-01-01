@@ -1,24 +1,28 @@
+#if defined(_WIN32)
 #include "connection_run_input.hpp"
 #include "agentflow/agent_worker_native_execution.hpp"
 #include "agentflow/agent_worker_native_links.hpp"
 #include "agentflow/agent_worker_native_planning.hpp"
-#include "agentflow/xmind_ipc_api.hpp"
 #include "agentflow/agent_worker_native_model.hpp"
-#include "agentflow/xmind_ipc_runtime.hpp"
 #include "agentflow/python_tool_ipc_api.hpp"
 #include "agentflow/schema_worker_service.hpp"
-#include "agentflow/persistence_service.hpp"
-#include "agentflow/run_executor.hpp"
-#include "agentflow/local_auth.hpp"
 #include "agentflow/backend_owner_control.hpp"
 #include "agentflow/connection_profiles.hpp"
 #include "agentflow/remote_connection_authentication.hpp"
 #include "agentflow/http_stream_transport.hpp"
 #include "agentflow/connection_binding.hpp"
 #include "connection_binding_values.hpp"
-#include "agent_worker_sdk_values.hpp"
 #include "remote_event_values.hpp"
 #include "remote_snapshot_values.hpp"
+#endif
+#include "agentflow/xmind_ipc_api.hpp"
+#include "agentflow/xmind_ipc_runtime.hpp"
+#include "agentflow/persistence_service.hpp"
+#include "agentflow/run_executor.hpp"
+#include "agentflow/local_auth.hpp"
+#include "agentflow/backend_owner.hpp"
+#include "agent_worker_sdk_values.hpp"
+#include <shared_mutex>
 #include <optional>
 #include <mutex>
 #include <condition_variable>
@@ -32,10 +36,12 @@ struct ApiContext {
     PersistenceService& store;
     RunExecutor* executor;
     std::string token;
+#if defined(_WIN32)
     ConnectionProfiles connections;
     RemoteConnectionAuthentication authentication;
     LocalConnectionBindings bindings;
     BackendOwnerControl* owner=nullptr;
+#endif
     mutable std::shared_mutex lifetime;
     bool active=true;
     std::mutex web_reply_mutex;
@@ -49,9 +55,19 @@ struct ApiContext {
     int web_port=0;
     std::function<bool()> web_running;
     WorkspaceCommands workspaces;
+#if defined(_WIN32)
     ApiContext(PersistenceService& persistence,RunExecutor* execution,const std::string& auth,BackendOwnerControl* control):store(persistence),executor(execution),token(auth),connections(persistence),authentication(persistence,connections),bindings(persistence,execution,control),owner(control){}
-    auto enter()const{std::shared_lock lock(lifetime);if(!active)throw RunUnavailable("unavailable");return lock;}
     std::optional<std::shared_lock<std::shared_mutex>> admit(){if(owner)return owner->admit();return {};}
+#else
+    ApiContext(PersistenceService& persistence,RunExecutor* execution,const std::string& auth,BackendOwnerControl* control)
+        :store(persistence),executor(execution),token(auth){
+        if(control)throw std::invalid_argument("Owner replacement is unavailable on this platform");
+    }
+    // POSIX owns a fixed runtime for the process lifetime. The shared lifetime
+    // lock covers admission until service teardown takes the exclusive lock.
+    std::optional<std::shared_lock<std::shared_mutex>> admit(){return {};}
+#endif
+    auto enter()const{std::shared_lock lock(lifetime);if(!active)throw RunUnavailable("unavailable");return lock;}
     bool accepts(const std::string& supplied)const {
         // The existing local owner token grants integration access, never
         // arbitrary SQL, credentials or a worker's private execution authority.
@@ -63,10 +79,12 @@ struct ApiContext {
 template<class F>auto api_call(F action)->decltype(action()){
     try{return action();}catch(const NotFound&){throw std::runtime_error("not_found");}catch(const Conflict&){throw std::runtime_error("conflict");}catch(const BackendQuiesced&){throw std::runtime_error("backend_quiesced");}catch(const RunBusy&){throw std::runtime_error("busy");}catch(const RunUnavailable&){throw std::runtime_error("unavailable");}catch(const std::invalid_argument&){throw std::runtime_error("invalid_arguments");}catch(...){throw std::runtime_error("internal_error");}
 }
+#if defined(_WIN32)
 template<class F>auto authentication_call(F action)->decltype(action()){
     try{return action();}catch(const RemoteEventCursorGap&){throw std::runtime_error("remote_cursor_reset_required");}catch(const RemoteNegotiationError& error){throw std::runtime_error(error.reason()==RemoteNegotiationFailure::server_mismatch?"remote_server_mismatch":error.reason()==RemoteNegotiationFailure::unsupported_version?"remote_protocol_unsupported":error.reason()==RemoteNegotiationFailure::missing_capability?"remote_capability_missing":error.reason()==RemoteNegotiationFailure::expired_grant?"remote_grant_expired":"remote_protocol_invalid");}catch(const ProviderHttpError& error){throw std::runtime_error(error.status==401?"remote_unauthenticated":error.status==403?"remote_forbidden":"remote_unavailable");}catch(const TransportError&){throw std::runtime_error("remote_unavailable");}catch(...){const auto failure=std::current_exception();return api_call([&]()->decltype(action()){std::rethrow_exception(failure);});}
 }
 
+#endif
 void set(X::Value& value,const char* name,const X::Value& field){if(!value.Set(name,field))throw std::runtime_error("Cannot construct xMind API record");}
 X::Value session_value(X3PackageHost* host,const Session& session){auto value=X::Value::Dict(host);set(value,"id",X::Value::String(host,session.id));set(value,"title",X::Value::String(host,session.title));set(value,"parent_id",X::Value::String(host,session.parent_id));return value;}
 X::Value run_value(X3PackageHost* host,const Run& run){auto value=X::Value::Dict(host);set(value,"id",X::Value::String(host,run.id));set(value,"session_id",X::Value::String(host,run.session_id));set(value,"state",X::Value::String(host,to_string(run.state)));set(value,"parent_id",X::Value::String(host,run.parent_id));set(value,"node_id",X::Value::String(host,run.node_id));set(value,"graph_root",X::Value(run.graph_root));return value;}
@@ -103,6 +121,7 @@ struct RunsApi {
         APISET().AddFunc<1>("Cancel",&RunsApi::Cancel);
     END_PACKAGE
 };
+#if defined(_WIN32)
 X::Value bound_value(X3PackageHost* host,const BoundConnectionSession& value){return sdk_values::to_value(host,connection_values::bound(value));}
 X::Value bound_value(X3PackageHost* host,const BoundConnectionRun& value){return sdk_values::to_value(host,connection_values::bound(value));}
 struct BoundSessionsApi {
@@ -364,6 +383,7 @@ struct ConnectionsApi {
         APISET().AddFunc<2>("Select",&ConnectionsApi::Select);
     END_PACKAGE
 };
+#endif
 struct WorkspacesApi {
     std::shared_ptr<ApiContext> context;
     WorkspacesApi(RootApi*,std::string token);
@@ -402,6 +422,14 @@ struct WorkspacesApi {
         if(!context->workspaces.info)throw RunUnavailable("Workspace registry unavailable");
         return sdk_values::to_value(Host(),encode(context->workspaces.info()));
     });}
+    X::Value InfoFor(std::string folder){return api_call([&]{
+        auto life=context->enter();
+        if(!context->workspaces.resolve)throw RunUnavailable("Workspace resolver unavailable");
+        for(const auto& group:context->workspaces.resolve(folder))
+            if(!group.folders.empty()&&group.folders.front().root==folder)
+                return sdk_values::to_value(Host(),encode(group));
+        return sdk_values::to_value(Host(),nlohmann::json{{"error","No registered workspace at the selected root"}});
+    });}
     X::Value AddFolder(std::string folder){return api_call([&]{
         auto life=context->enter();auto admission=context->admit();
         if(!context->workspaces.add_folder)throw RunUnavailable("Workspace registry unavailable");
@@ -415,6 +443,7 @@ struct WorkspacesApi {
         APISET().AddFunc<0>("List",&WorkspacesApi::List);
         APISET().AddFunc<1>("Resolve",&WorkspacesApi::Resolve);
         APISET().AddFunc<0>("Info",&WorkspacesApi::Info);
+        APISET().AddFunc<1>("InfoFor",&WorkspacesApi::InfoFor);
         APISET().AddFunc<1>("AddFolder",&WorkspacesApi::AddFolder);
     END_PACKAGE
 };
@@ -429,6 +458,7 @@ struct RootApi {
     }
     BEGIN_PACKAGE(RootApi)
         APISET().AddClass<0,HostApi,RootApi>("Host");
+#if defined(_WIN32)
         APISET().AddClass<0,PythonToolsApi>("PythonTools");
         APISET().AddClass<0,SchemasApi>("Schemas");
         APISET().AddClass<0,NativeWorkersApi>("Workers");
@@ -436,13 +466,16 @@ struct RootApi {
         APISET().AddClass<0,NativeWorkerLinksApi>("WorkerLinks");
         APISET().AddClass<0,NativePlanningApi>("Planning");
         APISET().AddClass<1,ConnectionsApi,RootApi>("Connections");
+#endif
         APISET().AddClass<1,WebRequestsApi,RootApi>("WebRequests");
         APISET().AddClass<1,WorkspacesApi,RootApi>("Workspaces");
         APISET().AddClass<1,SessionsApi,RootApi>("Sessions");
         APISET().AddClass<1,RunsApi,RootApi>("Runs");
     END_PACKAGE
 };
+#if defined(_WIN32)
 ConnectionsApi::ConnectionsApi(RootApi* root,std::string token):context(root->capture(token)){}
+#endif
 WorkspacesApi::WorkspacesApi(RootApi* root,std::string token):context(root->capture(token)){}
 WebRequestsApi::WebRequestsApi(RootApi* root,std::string token):context(root->capture(token)){}
 SessionsApi::SessionsApi(RootApi* root,std::string token):context(root->capture(token)){}
@@ -462,18 +495,25 @@ struct XMindIpcServer::Impl {
         for(const auto& existing:root.contexts)
             if(&existing->store==&store||existing->accepts(token))throw Conflict("Workspace already has an active owner");
         context=std::make_shared<ApiContext>(store,executor,token,owner);
+#if defined(_WIN32)
         context->bindings.start();
+#endif
         root.contexts.push_back(context);
     }
     ~Impl(){
         context->drain_web_replies();
-        {std::unique_lock lock(context->lifetime);context->active=false;}context->bindings.close();
+        {std::unique_lock lock(context->lifetime);context->active=false;}
+#if defined(_WIN32)
+        context->bindings.close();
+#endif
         std::lock_guard lock(root.binding);std::erase(root.contexts,context);
     }
 };
 XMindIpcServer::XMindIpcServer(PersistenceService& store,RunExecutor* executor,const std::string& token,BackendOwnerControl* owner):impl_(std::make_unique<Impl>(store,executor,token,owner)){}
 XMindIpcServer::~XMindIpcServer()=default;
+#if defined(_WIN32)
 LocalConnectionBindings& XMindIpcServer::connection_bindings()noexcept{return impl_->context->bindings;}
+#endif
 const std::string& XMindIpcServer::endpoint()const noexcept{return impl_->endpoint;}
 void XMindIpcServer::bind_workspaces(WorkspaceCommands commands){
     if(!commands.list||!commands.info||!commands.add_folder||!commands.resolve)throw std::invalid_argument("Incomplete workspace service");

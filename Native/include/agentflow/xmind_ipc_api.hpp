@@ -27,7 +27,9 @@ public:
     ~XMindIpcServer();
     XMindIpcServer(const XMindIpcServer&)=delete;
     XMindIpcServer& operator=(const XMindIpcServer&)=delete;
+#if defined(_WIN32)
     LocalConnectionBindings& connection_bindings()noexcept;
+#endif
     const std::string& endpoint()const noexcept;
     void bind_workspaces(WorkspaceCommands);
     void bind_web_requests(std::function<void(httplib::Request&,httplib::Response&)>,int port,std::function<bool()> running={});

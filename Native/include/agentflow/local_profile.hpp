@@ -43,6 +43,9 @@ struct LocalProfileConnection {
     // replies retain their original session across connection replacement.
     std::shared_ptr<NativeRequestSessionCache> request_session=std::make_shared<NativeRequestSessionCache>();
     std::string process_birth;
+    // A discovered IPC owner must remain the same even when a request
+    // channel is rebuilt after an interrupted observation.
+    std::uint64_t ipc_generation=0;
 };
 struct LocalWorkspaceProfile {
     std::string workspace_id, root, name;

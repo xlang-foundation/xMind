@@ -4,14 +4,15 @@
 #include "agentflow/program_entries.hpp"
 #if defined(XMIND_UNIFIED_EXECUTABLE) && (defined(__APPLE__) || defined(__linux__))
 #include "posix_web.hpp"
+#include "posix_owner.hpp"
 #include "posix_provider_setup.hpp"
 #include "posix_agent.hpp"
 #include "posix_mcp_servers.hpp"
 #include "posix_xlang_tools.hpp"
 #define XMIND_POSIX_WEB 1
 #endif
-#if defined(_WIN32)
 #include "agentflow/xmind_ipc_api.hpp"
+#if defined(_WIN32)
 #include "agentflow/owner_process.hpp"
 #endif
 #include "agentflow/agent_instructions.hpp"
@@ -196,6 +197,12 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
                 throw std::invalid_argument("Usage: xmind_server --db FILE --modules DIR --stdlib DIR [--port PORT] [--provider-config FILE | --model ID --model-endpoint URL] [--python-tools-config FILE] [--language-server-config FILE] [--model-wire chat-completions|responses] [--model-tools supported|unsupported|unknown] [--model-stream-usage supported|unsupported|unknown] [--models ID1,ID2] [--workspace DIR | --inspection-workspace DIR] [--workspace-edits approved] [--credential-id ID] [--workers 1..16] [--queue-limit 1..4096] [--instructions-config FILE] [--graphs-config FILE] [--agent-execution thread|process-read|process-code]");
         }
 #if defined(XMIND_POSIX_WEB)
+        std::string automatic_token;
+        if(options.empty()){
+            (void)installed_root();
+            automatic_token=agentflow::prepare_posix_owner(options);
+            workspace_auth=&automatic_token;
+        }
         installed_defaults(options);
         if(options.contains("--web-workspaces")&&!options.contains("--web-assets"))
             throw std::invalid_argument("Workspace catalogue requires the POSIX web host");
@@ -733,12 +740,21 @@ static int run_workspace(int argc,char** argv,const std::string* workspace_auth,
         }else
 #endif
         {
-        publish_ready(0);
 #if defined(XMIND_POSIX_WEB)
-        if(options.contains("--web-assets"))ok=agentflow::run_posix_web(server,persistence,*executor,posix_provider_setup.get(),bound,auth,options);
-        else
-#endif
+        if(options.contains("--web-assets")){
+            ok=agentflow::run_posix_web(server,persistence,*executor,posix_provider_setup.get(),bound,auth,options,publish_ready);
+        }else{
+            agentflow::XMindIpcServer ipc_api(persistence,executor.get(),auth);
+            if(executor&&options.contains("--workspace"))
+                ipc_api.bind_workspaces(agentflow::posix_workspace_commands({executor->execution_workspace()}));
+            ipc_api.bind_web_requests(server.bound_requests(),bound,server.bound_running());
+            publish_ready(0);
+            ok=server.listen();
+        }
+#else
+        publish_ready(0);
         ok=server.listen();
+#endif
         }
 #if defined(_WIN32)
         if(!workspace_auth){
@@ -768,11 +784,19 @@ int run_server(int argc,char** argv){
     try{
 #if defined(_WIN32)
         if(agentflow::require_installed_server())return 0;
-#endif
-        if(!agentflow::acquire_machine_server()){
-            std::cout<<"xMind Server is already running"<<std::endl;
-            return 0;
+#elif defined(XMIND_POSIX_WEB)
+        if(argc==2&&std::string_view(argv[1])=="service"){
+            agentflow::verify_posix_service_launch();
+            if(!agentflow::acquire_machine_server())
+                throw std::runtime_error("A different xMind server still owns the machine");
+            return run_workspace(1,argv,nullptr,{});
         }
+        if(agentflow::posix_service_installed()){
+            if(agentflow::wait_for_machine_server())return 0;
+            throw std::runtime_error("Installed xMind service is offline. Check the OS service manager.");
+        }
+#endif
+        if(!agentflow::acquire_machine_server())return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 #endif
     return run_workspace(argc,argv,nullptr,{});

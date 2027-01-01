@@ -370,7 +370,7 @@ struct HttpServer::Impl {
     };
     NativeRequestRouter server;
 #if !defined(_WIN32)
-    bool console_workspaces=false;
+    std::map<std::string,std::function<void(const Request&,Response&)>> console_workspaces;
 #endif
     int port=-1;
     bool owner_admission_open()const{
@@ -1015,7 +1015,7 @@ struct HttpServer::Impl {
             if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Workspace metadata does not accept query parameters");
             const auto actual=executor?executor->execution_workspace():ExecutionWorkspaceMetadata{};
 #if !defined(_WIN32)
-            if(console_workspaces)response.set_header("X-XMind-Console-Workspaces","1");
+            if(!console_workspaces.empty())response.set_header("X-XMind-Console-Workspaces","1");
 #endif
             reply(response,connection_values::workspace(actual));
         }));
@@ -2273,11 +2273,24 @@ void HttpServer::mount_console_workspace(const std::string& id,HttpServer& works
     };
     // Register directly on the socket, outside NativeRequestRouter's
     // in-process inventory. Browser selection remains cookie-bound.
+    if(!impl_->console_workspaces.emplace(prefix,forward).second)
+        throw std::invalid_argument("Duplicate console workspace");
     httplib::Server& socket=impl_->server;
     socket.Get(route,forward);
     socket.Post(route,forward);
     socket.Delete(route,forward);
-    impl_->console_workspaces=true;
+}
+std::function<void(httplib::Request&,httplib::Response&)> HttpServer::console_requests(){
+    return [state=impl_,primary=bound_requests()](Request& req,Response& res){
+        constexpr std::string_view base="/v1/console-workspaces/";
+        if(state->stopping||!req.path.starts_with(base))return primary(req,res);
+        const auto end=req.path.find('/',base.size());
+        const auto entry=state->console_workspaces.find(req.path.substr(0,end));
+        if(end==std::string::npos||entry==state->console_workspaces.end()){
+            reply(res,{{"detail","Workspace unavailable"}},404);return;
+        }
+        entry->second(req,res);
+    };
 }
 #endif
 }

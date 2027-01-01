@@ -112,6 +112,13 @@ int main(){
                 require(failed&&fixture.requests==admitted+2,"An admitted failure was replayed");
                 read(target);require(fixture.factories==4,"Request failure unnecessarily reimported the backend");
                 auto separate=connection(endpoint);read(separate);require(fixture.factories==5,"Separate connections shared an owner cache");
+                const auto before_stale=fixture.requests.load();
+                const auto observed=separate.request_session->session->generation;
+                separate.ipc_generation=observed==1?2:1;
+                bool stale_denied=false;
+                try{read(separate);}catch(...){stale_denied=true;}
+                require(stale_denied&&!separate.request_session->session&&fixture.factories==5&&
+                        fixture.requests==before_stale,"A stale discovery generation reused or rebound a native client");
                 auto retained=target.request_session->session;auto moved=std::move(target);read(moved);
                 require(moved.request_session->session==retained&&fixture.factories==5,"Moving the connection lost its imported service");
                 auto direct=connection("");direct.bound_requests=[](auto&,auto& response){response.status=200;response.body="{}";};read(direct);

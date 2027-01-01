@@ -34,6 +34,8 @@ public:
 #if !defined(_WIN32)
     // Configure before listen(). Mounted routes are never available to a bound browser view.
     void mount_console_workspace(const std::string& id,HttpServer& workspace);
+    // Only the authenticated native console can select a mounted workspace.
+    std::function<void(httplib::Request&,httplib::Response&)> console_requests();
 #endif
     std::function<bool()> bound_running();
 private:

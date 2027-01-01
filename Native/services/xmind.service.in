@@ -1,0 +1,18 @@
+[Unit]
+Description=xMind local server
+After=local-fs.target
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=exec
+User=@XMIND_SERVICE_USER@
+ExecStart="@XMIND_SERVICE_EXECUTABLE@" service
+UMask=0077
+PrivateTmp=no
+Restart=on-failure
+RestartSec=5s
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
