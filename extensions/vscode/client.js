@@ -2294,7 +2294,9 @@ function profileBindingFields(binding){if(binding===undefined)return {};exactFie
 function validateProviderProfiles(value,withRoutes=true){
   exactFields(value,withRoutes?['revision','active','profiles','routes']:['revision','active','profiles'],'Invalid provider profile metadata');profileRevision(value.revision);
   if(typeof value.active!=='string'||!Array.isArray(value.profiles)||value.profiles.length>32)throw new Error('Invalid provider profile metadata');
-  if(value.revision===0?(value.profiles.length!==0||value.active!==''):value.profiles.length===0)throw new Error('Invalid provider profile metadata');
+  // The revision belongs to the owner registry. All its routes may be
+  // unavailable in this workspace, leaving an empty view at a later revision.
+  if(value.revision===0&&(value.profiles.length!==0||value.active!==''))throw new Error('Invalid provider profile metadata');
   const ids=new Set();for(const profile of value.profiles){exactFields(profile,['id','route_id','provider','model','revision'],'Invalid provider profile metadata');profileIdentity(profile.id);profileIdentity(profile.route_id);profileIdentity(profile.provider);if(profile.model!=='')profileIdentity(profile.model);profileRevision(profile.revision);if(profile.revision<1||profile.revision>value.revision||ids.has(profile.id))throw new Error('Invalid provider profile metadata');ids.add(profile.id);}
   if(value.active&&!ids.has(value.active))throw new Error('Invalid active provider profile');
   if(withRoutes){if(!Array.isArray(value.routes)||!value.routes.length||value.routes.length>64)throw new Error('Invalid provider profile routes');
