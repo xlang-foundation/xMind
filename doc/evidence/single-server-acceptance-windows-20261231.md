@@ -25,6 +25,38 @@ No Windows service was registered. The local token was unelevated.
 This check did not deliver a real SCM control, write a Windows event,
 restart a service, boot Windows or operate another user's session.
 
+## Service discovery during restart
+
+Revision `62017440` keeps the result of the installed service check through
+workspace discovery. Previously, a client checked the service PID, discarded
+it, then looked up an owner independently. The tray companion used IPC
+alone. Now both clients check the Windows service PID before and after
+the xlang3 observation. A service change invalidates the sample, including
+the Web UI port. Workspace connection checks the same PID and generation
+again under the store locks without waiting there for scheduled recovery.
+
+The native service contract injected service transitions during the IPC
+probe. It checked replacement of PID 712 by 713, reconnection to the new
+generation and port, mismatched PID, zero generation, intentional stop,
+failure and start pending. The stopped and pending cases skipped IPC.
+
+On this machine no service was installed. The exclusive test started four
+fixture processes and used the actual service lookup and xlang3 endpoint.
+The tray lookup observed portable owner 35572 with generation
+`1798781480651766800`. Both installed-only lookups returned empty.
+Three contenders observed the same owner and discovery returned offline
+after exit. This test opened no tray or browser.
+
+All four focused contracts passed in 0.90 s. The full x64 Release native
+inventory passed 96/96 in 154.68 s. The 101 Node registrations remained
+excluded. All 7,731 input paths and hashes matched before and after.
+Inventory SHA-256 was
+`aa055aa5975147a10f75176c4bb97d06eeb91598ce2afd98555692bdab9b2dbb`.
+The build emitted C4819 and C4996 warnings. All 1,730 package entries
+and ten icon frames matched. The executable SHA-256 was
+`5f7401e8bfb5e02671c1ca56534586c95345846709591a466e566aadd9ef0198`.
+The desktop app stayed closed.
+
 ## Acceptance by gate
 
 The references below are results from the revisions named in each record.
@@ -46,7 +78,7 @@ Linux and macOS remain unverified. The [POSIX handoff](single-server-ipc-windows
 records the stopped Linux prerequisite build and separate OS acceptance
 steps. No platform-wide support claim follows from these Windows checks.
 
-## Build and inventory
+## Earlier build and inventory at `bb1c2f7d`
 
 The initial test compilation lacked the standard chrono header. After that
 correction the focused service, IPC session and owner contracts passed in
