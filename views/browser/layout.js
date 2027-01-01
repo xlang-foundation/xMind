@@ -460,6 +460,64 @@
   const now=make('div',undefined,'activity-now'),nowDot=make('span',undefined,'activity-dot'),nowText=make('span','Ready');now.id='activity-now';now.setAttribute('role','status');now.setAttribute('aria-live','polite');nowDot.setAttribute('aria-hidden','true');now.append(nowDot,nowText);
   const runningList=make('div'),finished=make('details',undefined,'activity-finished'),finishedLabel=make('summary','Finished'),finishedList=make('div'),activityEmpty=make('p','Tool calls and file operations will appear here as xMind works.','inspector-empty');
   runningList.id='activity-running';finished.id='activity-finished';finished.append(finishedLabel,finishedList);finished.hidden=true;liveActivity.append(now,runningList,finished,activityEmpty);activity.prepend(liveActivity);
+  const goalPanel=make('section',undefined,'activity-goal');
+  goalPanel.hidden=true;goalPanel.setAttribute('aria-label','Session goal');
+  liveActivity.insertBefore(goalPanel,runningList);
+  let goalDisplayKey,goalReview;
+  function displayGoal({goal,workspace,selected,unavailable}){
+    // Keep focus and unfinished selections across identical polling responses.
+    const key=JSON.stringify([goal,workspace,selected,unavailable]);
+    if(key===goalDisplayKey)return;
+    goalDisplayKey=key;goalReview=undefined;goalPanel.replaceChildren();
+    goalPanel.hidden=!goal?.revision&&!unavailable;
+    if(unavailable){goalPanel.append(make('p','Goal status unavailable. Reconnecting…'));return;}
+    if(!goal?.revision)return;
+    const labels={active:'Active',queued:'Queued',running:'Running',paused:'Waiting for input',
+      failed:'Attempt failed',cancelled:'Attempt cancelled',review:'Needs review',completed:'Accepted'};
+    const heading=make('div',undefined,'goal-heading');
+    heading.append(make('strong','Goal · revision '+goal.revision),make('span',labels[goal.status]||goal.status));
+    goalPanel.dataset.state=goal.status;
+    const details=make('details'),criteria=make('ol'),review=goal.status==='review'&&goal.run_id===selected;
+    details.open=review;
+    details.append(make('summary',goal.objective));
+    goalPanel.append(heading,details);
+    if(goal.status==='review')details.append(make('p',review?
+      'Check the outputs, then select the task that satisfies each criterion.':
+      'Select run '+goal.run_id+' in Run details to review its outputs.'));
+    const choices=[];
+    for(const [index,text] of goal.criteria.entries()){
+      const row=make('li');criteria.append(row);
+      if(review){
+        const label=make('label',text),select=make('select'),placeholder=make('option','Choose a completed task');
+        placeholder.value='';select.append(placeholder);
+        for(const task of goal.tasks)if(task.state==='completed'){
+          const option=make('option',task.id);option.value=task.id;select.append(option);
+        }
+        label.append(select);row.append(label);choices.push(select);
+      }else{
+        row.append(make('span',text));
+        if(goal.evidence[index])row.append(make('code',goal.evidence[index]));
+      }
+    }
+    details.append(criteria);
+    if(!review)return;
+    const accept=make('button','Accept goal');
+    accept.type='button';details.append(accept);
+    const sync=()=>{accept.disabled=!choices.length||choices.some(select=>!select.value);};
+    for(const select of choices)select.onchange=sync;
+    sync();
+    goalReview={session:goal.session_id,run:goal.run_id,revision:goal.revision,release:()=>{
+      for(const select of choices)select.disabled=false;
+      accept.textContent='Accept goal';sync();
+    }};
+    accept.onclick=()=>{
+      if(accept.disabled||goalDisplayKey!==key)return;
+      accept.disabled=true;accept.textContent='Saving…';
+      for(const select of choices)select.disabled=true;
+      window.xMindView.postMessage({type:'goal-accept',workspace,session:goal.session_id,
+        run:goal.run_id,revision:goal.revision,evidence:choices.map(select=>select.value)});
+    };
+  }
   // Retain only projected text and evidence for older rows. Never keep
   // detached tool cards, command tails, raw arguments or review controls.
   const earlier=make('details'),earlierLabel=make('summary'),earlierPage=make('div');
@@ -1590,6 +1648,13 @@
   };
   window.addEventListener('message',event=>{
     if(event.source!==window||event.origin!==location.origin)return;const message=event.data;if(!message||typeof message!=='object')return;
+    if(message.type==='session-goal'){displayGoal(message);return;}
+    if(message.type==='goal-review-settled'){
+      if(goalReview&&goalReview.session===message.session&&goalReview.run===message.run&&
+        goalReview.revision===message.revision)goalReview.release();
+      return;
+    }
+    if(message.type==='reset-run')displayGoal({});
     if(message.type==='model-wait-status'){
       if(waitCheckAt&&liveAttempt&&message.run_id===activityRun&&message.attempt_id===liveAttempt){
         waitCheckedAt=Date.now();

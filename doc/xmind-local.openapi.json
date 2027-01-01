@@ -222,6 +222,38 @@
         }
       }
     },
+    "/v1/sessions/{session}/goal/summary": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "session",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSessionGoalSummary",
+        "summary": "Read current goal status and task identities without tool outputs",
+        "description": "The latest run_id and tasks appear after admission. A completed graph still needs review until the goal is accepted.",
+        "responses": {
+          "200": {
+            "description": "Current session goal without the full graph",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionGoal"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Failure"
+          }
+        }
+      }
+    },
     "/v1/sessions/{session}/goal/{revision}": {
       "parameters": [
         {
@@ -756,6 +788,21 @@
             },
             "minItems": 0,
             "maxItems": 32
+          },
+          "run_id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "state": { "type": "string" }
+              },
+              "required": ["id", "state"],
+              "additionalProperties": false
+            }
           },
           "graph": {
             "type": "object"

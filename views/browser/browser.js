@@ -156,7 +156,63 @@ class BrowserController {
     if(!this.mcpController){this.mcpController=new McpAuthorizationController(this.client,this.post,{current:()=>!this.disposed,save:bindings=>{this.mcpBindings=bindings;this.remember();}});return this.mcpController.read(this.mcpBindings||[]);}
     return this.mcpController.read();
   }
-  present(){this.post({type:'runs',runs:this.runs,selected:this.runId,busy:this.busy()});}
+  present(){
+    this.post({type:'runs',runs:this.runs,selected:this.runId,busy:this.busy()});
+    const pin=JSON.stringify([this.generation,this.session,this.runId,this.runs.find(r=>r.id===this.runId)?.state]);
+    if(pin!==this.goalPin){
+      this.goalPin=pin;
+      this.goalRead=this.goalSummary=undefined;
+      this.post({type:'session-goal'});
+      if(this.session)void this.refreshGoal();
+    }
+  }
+  async refreshGoal(){
+    if(this.health?.session_goal_controls!==true||!this.session||this.disposed||
+       (this.loadingSession!==undefined&&this.loadingSession!==this.session))return;
+    const version=this.generation,session=this.session,client=this.client,read={};
+    this.goalRead=read;
+    const current=()=>this.goalRead===read&&this.current(version)&&session===this.session&&client===this.client&&
+      (this.loadingSession===undefined||this.loadingSession===session);
+    try{
+      const value=await client.request('/v1/sessions/'+encodeURIComponent(session)+'/goal/summary');
+      if(!current())return;
+      if(value?.session_id!==session||!Number.isSafeInteger(value.revision)||value.revision<0||
+         !Array.isArray(value.criteria)||!Array.isArray(value.evidence)||typeof value.objective!=='string'||
+         (value.run_id&&!Array.isArray(value.tasks)))throw new Error('Invalid goal status');
+      this.goalSummary=value;
+      this.post({type:'session-goal',workspace:this.workspaceId,selected:this.runId,goal:value});
+    }catch{
+      if(!current())return;
+      const hadGoal=this.goalSummary?.revision>0;
+      this.goalSummary=undefined;
+      this.post({type:'session-goal',unavailable:hadGoal});
+    }
+  }
+  async acceptGoal(message){
+    const goal=this.goalSummary,version=this.generation,client=this.client,session=this.session;
+    const current=()=>this.current(version)&&client===this.client&&session===this.session&&!this.loadingSession&&
+      message.workspace===this.workspaceId&&message.session===session&&message.run===this.runId&&
+      this.goalSummary?.status==='review'&&this.goalSummary.revision===message.revision&&
+      this.goalSummary.run_id===message.run;
+    try{
+      if(!current()||!Array.isArray(message.evidence)||message.evidence.length!==goal.criteria.length||
+         !message.evidence.every(id=>goal.tasks.some(task=>task.id===id&&task.state==='completed')))
+        throw new Error('Check the current goal and select a completed task for each criterion.');
+      const workspace=await client.workspace(),membership=await client.workspaceMembership(workspace);
+      if(!current())throw new Error('Goal changed during review.');
+      await client.request('/v1/sessions/'+encodeURIComponent(session)+'/goal/accept',{
+        run_id:message.run,expected_revision:message.revision,evidence:message.evidence,
+        expected_workspace_id:workspace.workspace_id,expected_workspace_authority_id:workspace.authority_id,
+        expected_workspace_revision:membership.revision
+      });
+    }finally{
+      // A missing reply never authorizes replaying a write.
+      if(this.current(version)&&session===this.session){
+        await this.refreshGoal();
+        this.post({type:'goal-review-settled',session,run:message.run,revision:message.revision});
+      }
+    }
+  }
   async refreshCapabilities({health:observedHealth}={}){
     const version=this.generation,health=observedHealth||await this.client.health();
     if(!this.current(version))return;
@@ -368,6 +424,8 @@ class BrowserController {
     this.sessionRefreshTimer=setTimeout(async()=>{
       this.sessionRefreshTimer=undefined;
       if(this.disposed)return;
+      // A revision or review may change without a new run or stream event.
+      void this.refreshGoal();
       await this.observeRefresh('sessions',this.generation,()=>this.refreshSessions({followExternal:true}));
       if(!this.disposed)this.scheduleSessionRefresh();
     },5000);
@@ -912,6 +970,7 @@ class BrowserController {
       }
       if(this.selection){if(Date.now()>this.selection.expires||!this.selection.ids.includes(message.id))throw new Error('Fetch models and select a returned ID');const selection=this.selection,configured=await this.client.configureProvider(message.id,selection.key,selection.revision);selection.key=undefined;if(!this.current(version))return;this.post({type:'provider-wire',wire:viewEnrollmentWire(configured)});selection.revision=configured.revision;selection.expires=Infinity;clearTimeout(this.keyTimer);await this.refreshCapabilities();this.post({type:'model-list',models:selection.ids.map(id=>({id})),model:message.id});}else if(!this.models.models.some(model=>model.id===message.id))throw new Error('Select an advertised model');this.model=message.id;await this.saveSessionModel(message.id);this.remember();return;}
     if(message.type==='graph-select'){if(message.id&&!this.graphs.some(g=>g.id===message.id&&g.executable))throw new Error('Select an executable workflow');this.graphId=message.id||undefined;this.remember();this.post({type:'graphs',graphs:this.graphs,selected:this.graphId});return;}
+    if(message.type==='goal-accept')return this.acceptGoal(message);
     if(message.type==='graph-input'){
       if(!this.graph||message.root!==this.runId||message.revision!==this.graph.checkpoint_revision)throw new Error('Refresh the current human step');
       const nested=message.owner!==this.runId,owner=nested?this.graphOwners.get(message.owner):this.graph;

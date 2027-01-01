@@ -657,6 +657,7 @@ struct HttpServer::Impl {
             const auto models=executor?executor->models():std::vector<std::string>{};
             auto health=Json{{"status",executor && !executor->healthy()?"degraded":"ok"},{"api_version","v1"},{"core","C++"},{"storage","xlang3-sqlite"},{"session_access_modes",executor!=nullptr},{"session_rename",true},{"session_fork",true},{"active_session_map",true},{"session_inbox_dispatch",executor!=nullptr},{ "skill_controls",executor&&executor->supports_session_skills()},{"agent_selection",executor&&executor->supports_agent_selection()},{"session_model_selection",executor&&executor->supports_session_models()},{"file_edit_proposals",executor&&executor->supports_file_edit_proposals()},{"backend_owner_control",owner_control!=nullptr},{"agent_execution",owner_admission_open() && executor && executor->available()},{"model",models.empty()?"":models.front()},{"provider_profile_admission",executor&&executor->supports_profile_admission()},{"graph_provider_profile_admission",graphs&&graphs->supports_graph_profile_admission()},{"graph_tree_human_input",graphs&&graphs->supports_graph_tree_human_input()},{"owned_child_observation",true},{"agent_delegation",executor&&executor->supports_delegation()},{"agent_planning",executor&&executor->supports_dynamic_planning()},{"context_controls",executor&&executor->supports_context()},{"mcp_elicitation",true}};
             health["graph_catalogue"]=graphs!=nullptr;
+            health["session_goal_controls"]=executor&&graphs;
             health["inbox_receipts"]=true;
             health["inbox_claim_lookup"]=true;
             health["watch_jsonl"]=true;
@@ -1409,7 +1410,7 @@ struct HttpServer::Impl {
             server.Post(R"(/v1/terminals/([0-9a-f]{32})/close)",guarded([this](const Request& request,Response& response){if(request.target.find('?')!=std::string::npos||!request.params.empty())throw std::invalid_argument("Terminal close does not accept query parameters");body(request,{});terminals->close(request.matches[1]);reply(response,{{"closed",true}});}));
         }
 #endif
-        const auto goal_view=[this](const SessionGoal& goal){
+        const auto goal_view=[this](const SessionGoal& goal,bool summary=false){
             Json value={{"session_id",goal.session_id},{"objective",goal.objective},{"revision",goal.revision},
                 {"current_revision",goal.current_revision},{"criteria",goal.criteria},
                 {"attempts",goal.attempts},{"evidence",goal.evidence}};
@@ -1417,7 +1418,16 @@ struct HttpServer::Impl {
             if(!goal.attempts.empty()){
                 const auto graph=persistence.graph_run(goal.attempts.back()).get();
                 if(graph.run.session_id!=goal.session_id)throw Conflict("Goal graph ownership changed");
-                value["graph"]=graph_record(graph);
+                if(summary){
+                    // Polling clients need task identities for review, never tool
+                    // output, prompts or the full graph specification here.
+                    auto tasks=Json::array();
+                    const auto checkpoint=Json::parse(graph.checkpoint_json);
+                    for(const auto& node:checkpoint.at("nodes"))
+                        tasks.push_back({{"id",node.at("id")},{"state",node.at("state")}});
+                    value["tasks"]=std::move(tasks);
+                    value["run_id"]=graph.run.id;
+                }else value["graph"]=graph_record(graph);
                 status=to_string(graph.run.state);
                 if(graph.run.state==RunState::completed)status=goal.evidence.empty()?"review":"completed";
             }
@@ -1425,6 +1435,10 @@ struct HttpServer::Impl {
             value["status"]=status;
             return value;
         };
+        server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/goal/summary)",guarded([this,goal_view](const Request& request,Response& response){
+            if(request.target.find('?')!=std::string::npos)throw std::invalid_argument("Unexpected goal query");
+            reply(response,goal_view(persistence.session_goal(identifier(request.matches[1])).get(),true));
+        }));
         server.Get(R"(/v1/sessions/([A-Za-z0-9_-]+)/goal(?:/([0-9]+))?)",guarded([this,goal_view](const Request& request,Response& response){
             if(request.target.find('?')!=std::string::npos)throw std::invalid_argument("Unexpected goal query");
             std::int64_t revision=0;

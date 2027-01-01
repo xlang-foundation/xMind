@@ -263,6 +263,18 @@ body select option:disabled{color:#9ea9ba}
 .conversation-layout #inspector-changes #workspace-vcs-patch{max-height:none;font-size:11px;overflow-x:auto}
 .conversation-layout #inspector-changes .review-columns{display:block}
 .conversation-layout #inspector-activity{padding:12px}
+.activity-goal{margin:0 0 14px;padding:12px;border:1px solid #364459;border-radius:10px;background:#192332;color:#e3ebf5;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.activity-goal .goal-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:6px}
+.activity-goal .goal-heading span{color:#acc9e6}
+.activity-goal[data-state=review] .goal-heading span{color:#f4cb82}
+.activity-goal[data-state=completed] .goal-heading span{color:#87ddc1}
+.activity-goal summary{cursor:pointer;white-space:pre-wrap}
+.activity-goal p{margin:8px 0;color:#b9c8da}
+.activity-goal ol{padding-left:18px;margin:8px 0 0}
+.activity-goal li{margin:8px 0;white-space:pre-wrap}
+.activity-goal select{display:block;width:100%;margin-top:4px}
+.activity-goal code{display:block;color:#87ddc1}
+.activity-goal button{margin-top:4px}
 .inspector-empty{font-size:12px!important;line-height:1.7;color:#7e8a9c;margin:10px 2px}
 .activity-now{display:flex;gap:8px;align-items:center;min-height:24px;font-size:12px;color:#b3c1d4;margin-bottom:12px}
 .activity-now>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
