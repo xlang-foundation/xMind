@@ -35,6 +35,8 @@ The [Windows browser checks](evidence/single-server-browser-scope-windows-202612
 cover desktop policy and local browser process identity.
 The [Windows acceptance record](evidence/single-server-acceptance-windows-20261231.md)
 maps each gate to the available evidence and documents service stop handling.
+The [full Windows run](evidence/single-server-graph-origins-windows-20270101.md)
+covers all 197 registered tests and the packaged single-server startup check.
 The acceptance table below describes the full target. This specification
 supersedes earlier designs that start a backend per workspace or require a
 local xMind profile.
@@ -469,8 +471,20 @@ missing evidence. A proposal in a reply does not grant permissions, change the
 saved revision or accept a result. Those changes require explicit operations.
 The [Windows model check](evidence/single-server-model-review-windows-20261231.md)
 records an unintended dispatch, the corrected proposal-only run and a
-separate evidence review. The model can misdescribe the origin of a
-report. Use the recorded task outputs when deciding what to accept.
+separate evidence review. That review attributed work described in a report
+to the graph that read it.
+
+For new completed graphs, the final conversation message identifies the
+run and graph revision. Each completed node carries an `origin` derived
+from its admitted definition. Tool results name the tool. Agent and human
+results identify the source type. A nested graph includes its identity,
+revision and the origins of completed children by node ID. A skipped node
+has no result origin. Reading a report establishes what it contained.
+Verifying the actions it describes requires separate evidence.
+
+The [Windows review check](evidence/single-server-graph-origins-windows-20270101.md)
+covers the history entry and the request received at the model boundary.
+Child outputs, graph checkpoints and historical messages stay unchanged.
 
 ### Queued prompts and goal revisions
 
