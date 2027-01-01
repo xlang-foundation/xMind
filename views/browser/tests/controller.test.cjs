@@ -240,6 +240,46 @@ test('browser surfaces and replies to a pending approval from another run in the
  try{await view.refreshSessionPermissions();assert.ok(posted.at(-1).operations.some(item=>item.id===proposal.id));await view.handle({type:'decide',id:proposal.id,decision:'allow'});assert.deepEqual(calls,[['selected-session',proposal.id,'allow']]);assert.equal(view.sessionPermissionRequests.size,0);assert.ok(posted.at(-1).operations.every(item=>item.id!==proposal.id));}finally{view.dispose();}
 });
 
+for(const emptyTick of [false,true])test('external session replacement retires the old transcript before publishing the new id, empty tick='+emptyTick,async()=>{
+ const posted=[],saved=[],reads=[];
+ let sessions=[];
+ const client={sessions:async()=>sessions,runs:async id=>{reads.push(id);return [];},
+   history:async id=>[{seq:1,role:'user',data:{content:id}}],sessionInbox:async()=>({items:[]})};
+ const view=new BrowserController(client,message=>posted.push(message),{save:item=>saved.push(item)});
+ view.health={active_session_map:true};view.session='removed';view.runId=view.inspectedRun='old';
+ view.runs=[{id:'old',state:'cancelled'}];view.inbox=[{id:'pending'}];view.sessionModel={selected:{model_id:'previous'}};
+ await view.readHistory();posted.length=0;
+ try{
+   if(emptyTick){
+     await view.refreshSessions({followExternal:true});
+     assert.equal(view.session,undefined);assert.equal(view.runId,undefined);
+     assert.deepEqual(posted.findLast(m=>m.type==='history').history,[]);
+     assert.deepEqual(posted.findLast(m=>m.type==='sessions').sessions,[]);
+   }
+   sessions=[{id:'first'},{id:'latest'}];
+   await view.refreshSessions({followExternal:true});
+   assert.deepEqual(reads,['latest']);assert.equal(view.session,'latest');assert.equal(saved.at(-1).session,'latest');
+   assert.equal(view.inspectedRun,undefined);assert.equal(view.sessionModel,undefined);assert.deepEqual(view.inbox,[]);
+   assert.deepEqual(posted.filter(m=>m.type==='error'),[]);
+   const published=posted.findIndex(m=>m.type==='sessions'&&m.sessions.length);
+   assert.equal(posted[published].selected,'latest');
+   assert.equal(posted.slice(0,published).findLast(m=>m.type==='history').history[0].data.content,'latest');
+   assert.deepEqual(posted.findLast(m=>m.type==='runs').runs,[]);
+ }finally{view.dispose();}
+});
+
+test('a user selection pending in the command queue wins over an external replacement',async()=>{
+ let resume;
+ const view=new BrowserController({sessions:async()=>[{id:'other'}]},()=>{});
+ view.session='removed';view.health={active_session_map:true};view.queue=new Promise(resolve=>{resume=resolve;});
+ const selected=[];view.select=async id=>selected.push(id);
+ try{
+   const read=view.refreshSessions({followExternal:true});await new Promise(resolve=>setImmediate(resolve));
+   view.loadingSession='explicit';resume();await read;
+   assert.deepEqual(selected,[]);assert.equal(view.loadingSession,'explicit');
+ }finally{view.dispose();}
+});
+
 for(const state of ['running','completed'])test(`browser empty conversation adopts its first externally admitted ${state} run and transcript`,async()=>{
  const run={id:'external-first',session_id:'session',state,parent_id:'',node_id:'',graph_root:false},posted=[],saved=[],streams=[];let available=false;
  const history=[{seq:1,role:'user',data:{content:'External coding request'}},{seq:2,role:'assistant',data:{content:'External committed coding response'}}];

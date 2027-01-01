@@ -359,8 +359,40 @@ class BrowserController {
     const active=new Set(Object.keys(data));return sessions.map(session=>({...session,active:active.has(session.id)}));
   }
   publishSessions(sessions){const signature=JSON.stringify([this.session,sessions.map(item=>[item.id,item.title,item.active===true,item.archived===true]),this.health?.session_archiving===true]);if(signature===this.sessionCatalogueSignature)return;this.sessionCatalogueSignature=signature;this.post({type:'sessions',sessions,selected:this.session,...(this.health?.session_archiving===true?{archive_capability:true}:{})});}
+  clearRemovedSession(){
+    this.stop();this.session=undefined;this.loadingSession=this.selectionIntent=undefined;
+    this.runId=this.inspectedRun=this.sessionModel=undefined;this.runs=[];this.inbox=[];
+    this.children.clear();this.graphPaths.clear();this.graphOwners.clear();this.graph=undefined;
+    this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;
+    this.post({type:'reset-run'});this.present();this.remember();
+    this.post({type:'history',...this.historyPager.clear()});this.post({type:'inbox',items:[]});
+    this.post({type:'operations',operations:[]});this.post({type:'graph-clear'});
+  }
   async refreshSessions({followExternal=false}={}){
-    const version=this.generation,sessions=await this.sessionCatalog();if(!this.current(version))return;this.publishSessions(sessions);
+    const version=this.generation,target=this.client,session=this.session,sessions=await this.sessionCatalog();
+    if(!this.current(version)||target!==this.client||session!==this.session)return;
+    // A native select falls back to its first option when the selected id
+    // disappears. Reconcile the controller first so the title, access mode,
+    // transcript and Send target cannot belong to different conversations.
+    if(followExternal&&(session?!sessions.some(item=>item.id===session):sessions.length)){
+      this.queue=this.queue.then(async()=>{
+        if(!this.current(version)||target!==this.client||session!==this.session||this.loadingSession!==undefined)return;
+        if(session)this.clearRemovedSession();
+        const next=sessions.at(-1);
+        if(!next){
+          this.publishSessions(sessions);this.post({type:'status',text:'Ready · conversation removed'});return;
+        }
+        this.loadingSession=next.id;
+        const expected=this.generation+1;
+        try{await this.select(next.id,undefined,{sessions});}
+        catch(error){
+          if(this.current(expected)&&this.loadingSession===next.id)this.clearRemovedSession();
+          if(!this.disposed)this.post({type:'error',text:error.message});
+        }
+      });
+      await this.queue;return;
+    }
+    this.publishSessions(sessions);
     const pin=this.subscription?.pin;
     if(this.busy()&&this.subscription?.snapshotFallback&&pin&&pin.generation===version&&
        pin.session===this.session&&pin.client===this.client&&pin.origin===this.client.baseUrl){
@@ -894,8 +926,7 @@ class BrowserController {
         const remaining=await target.sessions();if(!this.current(version)||this.client!==target)return;
         if(remaining.length){await this.select(remaining.at(-1).id);if(this.disposed||this.client!==target)return;}
         else{
-          this.stop();this.session=undefined;this.loadingSession=this.selectionIntent=undefined;this.runId=undefined;this.runs=[];this.inbox=[];this.sessionModel=undefined;this.historyPager.clear();this.children.clear();this.graphPaths.clear();this.graph=undefined;this.operations.clear();this.runOperations.clear();this.sessionPermissionRequests.clear();this.sessionPermissionsLoaded=false;
-          this.present();this.remember();this.post({type:'history',...this.historyPager.snapshot()});this.post({type:'inbox',items:[]});this.post({type:'operations',operations:[]});this.post({type:'graph-clear'});await this.refreshSessions();if(this.disposed||this.client!==target)return;this.post({type:'status',text:'Ready · conversation removed'});
+          this.clearRemovedSession();await this.refreshSessions();if(this.disposed||this.client!==target)return;this.post({type:'status',text:'Ready · conversation removed'});
         }
         this.post({type:'session-delete-result',id:session,success:true});
       }catch(error){if(this.current(version)&&this.client===target)this.post({type:'session-delete-result',id:session,success:false,text:error.message});}

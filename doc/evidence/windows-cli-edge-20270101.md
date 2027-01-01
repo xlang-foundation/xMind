@@ -1,0 +1,56 @@
+# Windows CLI and Edge verification, 2027-01-01
+
+## Single executable
+
+The Windows x64 Release build tested for [the original 24 turns](../multiturn-browser-matrix.md) corresponds to `76a1dba5`. The one application image in `out/build/x64-Release/bin` had SHA-256 `8e1cbc416675da051c4ac5bec30ef7f7f69dd64146c60832e46f876df48d5ce4`. CLI, server and worker processes used the same path. No Windows service was installed.
+
+The first full run after the startup record fix failed the patch HTTP fixture during cleanup. After the bounded cleanup correction, the complete CTest inventory passed 197/197 in 758.27 seconds. Before and after input inventory hashes matched at `003591f65ac21fc08ebb0d454581ff9083902d0045beb2115d97729465919edd`. This is Windows evidence only.
+
+## Original browser sequence
+
+The CLI created the session, then sent all 24 messages one at a time through the workspace inbox. All were claimed once with matching prompts and completed using CantorServe GPT-OSS-120B, Full access and one shared Edge tab. The open Web UI followed the running and completed turns. The last selection showed 24 completed runs, and all three link targets matched the displayed URLs. No hints or retries were sent by the operator.
+
+The 42 requests accounted for 3,428.630 seconds of the 3,438.310 seconds of active turn time. This excludes gaps between prompts. The model timer includes transport and any serving delays. It cannot isolate GPU time. The provider reported 460,028 cached input tokens out of 580,696. The private CLI report has SHA-256 `68bed846ecc811b833f6002a582025545c81945413b8d0c09caa5c8a8ef488a8`.
+
+| Turn | Requests | Input tokens | Cached tokens | Elapsed seconds | Browser calls |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 21189 | 13579 | 201.397 | 2 |
+| 2 | 3 | 29077 | 19275 | 229.651 | 2 |
+| 3 | 3 | 32607 | 24553 | 186.155 | 2 |
+| 4 | 3 | 36417 | 26841 | 217.732 | 2 |
+| 5 | 3 | 40280 | 29704 | 289.129 | 2 |
+| 6 | 4 | 45599 | 31878 | 383.971 | 2 |
+| 7 | 1 | 15075 | 4096 | 240.130 | 0 |
+| 8 | 1 | 15251 | 13824 | 62.425 | 0 |
+| 9 | 1 | 15332 | 14336 | 55.632 | 0 |
+| 10 | 1 | 15448 | 14336 | 45.433 | 0 |
+| 11 | 1 | 15471 | 14336 | 71.709 | 0 |
+| 12 | 3 | 48950 | 45892 | 136.561 | 2 |
+| 13 | 1 | 17025 | 4096 | 256.794 | 0 |
+| 14 | 1 | 17145 | 15872 | 108.692 | 0 |
+| 15 | 1 | 17308 | 15872 | 47.954 | 0 |
+| 16 | 1 | 17329 | 16384 | 27.461 | 0 |
+| 17 | 1 | 17365 | 16384 | 55.922 | 0 |
+| 18 | 1 | 17499 | 16384 | 56.398 | 0 |
+| 19 | 1 | 17508 | 16384 | 71.961 | 0 |
+| 20 | 1 | 17564 | 16384 | 61.454 | 0 |
+| 21 | 3 | 54236 | 51218 | 160.884 | 2 |
+| 22 | 1 | 18204 | 4096 | 251.264 | 0 |
+| 23 | 2 | 20380 | 16896 | 169.275 | 0 |
+| 24 | 1 | 18437 | 17408 | 50.326 | 0 |
+
+- Turns 1–4 each ran a fresh search and snapshot. The first three URLs matched the first three web results in order.
+- Turns 5–6 switched to the literal NSA request. Turn 6 included four distinct links from positions 1, 2, 3 and 5, excluding the unrelated NASA result in position 4.
+- Turns 7–11 retained the relevant links, recalled the original Webb query exactly and summarized both selected entries in Chinese without tools.
+- Turn 12 switched to NASA Hubble and returned the first four links. Turns 13–20 preserved the requested subsets, recovered all four in reverse order after answering 391, distinguished second from second-to-last, and paired the first Webb and Hubble URLs without browsing.
+- Turn 21 ran the original search again. Turns 22–24 kept the first two URLs, added the distinct third observed result, then emitted exactly three numbered links in order. The final destinations were `https://www.nasa.gov/gallery/james-webb-space-telescope/`, `https://science.nasa.gov/mission/webb/multimedia/images/` and `https://www.flickr.com/photos/nasawebbtelescope/albums/`.
+
+These checks compare conversation answers with the recorded browser observations. They do not independently verify the content of the linked websites.
+
+## Removing a selected session from another client
+
+The previous browser controller published a replacement list while retaining the removed session's transcript, permissions and run. The updated controller reconciles the selection through its command queue. All 185 controller tests passed, including deletion between refreshes, an intervening empty catalogue and a competing manual selection.
+
+After packaging the client change, test 171 timed out. The Windows event log identified a sharing violation in the local hidden launcher's stop-file reader. The launcher now shares the signal file and rechecks the same process identity on transient read contention. Test budgets stayed unchanged. A fresh complete run passed 197/197 in 762.66 seconds, including test 171 in 9.86 seconds. Input inventory hashes before and after matched at `b393a8a30a841ebd9512170750a00a00eb0711b32f51f4b9ef00f202030a4abd`.
+
+Edge reconnected on the same port after restart. After loading the new client, the operator selected a temporary empty session created by CLI. The CLI removed that empty session. Without a page refresh, Edge selected the original Google conversation, restored its last answer and 24 completed runs, and showed CantorServe, GPT-OSS-120B and Full access again. No inference was replayed.
