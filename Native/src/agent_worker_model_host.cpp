@@ -95,6 +95,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         throw Conflict("Worker read recovery requires a backend-owned model context");
     if(!policy_.request_context){if(request.tools.size()!=tools_.size())throw Conflict("Worker changed its admitted model tool catalogue");for(std::size_t i=0;i<tools_.size();++i)if(request.tools[i].name!=tools_[i].name||request.tools[i].description!=tools_[i].description||request.tools[i].input_schema_json!=tools_[i].input_schema_json)throw Conflict("Worker changed its admitted model tool catalogue");}
     if(policy_.request_context&&encode_agent_model_request(policy_.request_context(linked.get_token()))!=encode_agent_model_request(request))throw Conflict("Worker request differs from backend guidance or history");
+    // Consume read receipts before deciding which tools to offer next.
+    if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
+        for(auto it=request.messages.rbegin();it!=request.messages.rend()&&it->role==MessageRole::tool;++it)
+            discovery_.delivered_page(it->tool_call_id,it->content);
     auto selected=provider_;
     const auto correction=pending_correction_;
     pending_correction_=Correction::none;
@@ -118,6 +122,11 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
     const bool prior_projection=static_cast<bool>(projected)||selected.retry_after_tool;
+    bool discovery_paused=false,findings=false;
+    selected.review_after_tool=inspection_review_pending_&&supports_empty_stream_recovery(selected,request)&&
+        !request.messages.empty()&&request.messages.back().role==MessageRole::tool&&
+        !request.answer_only&&!request.recovery_read&&request.unfinished_file.empty()&&
+        request.browser_result_indices.empty()&&!request.tools.empty();
     if(length_pending_||inspection_review_pending_||upstream_retry){
         length_pending_=false;
         if(!projected)projected=request;
@@ -125,11 +134,15 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             incomplete_replies_==2?
             session_prompts::no_progress:
             session_prompts::short_reply;
-        if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
+        if(selected.review_after_tool){
+            // Keep the ordinary inspection schema and prefix for the next
+            // decision. The adapter appends the hint outside the receipt.
+            const auto window=selected.max_input_tokens();
+            if(window&&*window>=16384&&*window<=32768)findings=offer_inspection_findings(*projected);
+        }else if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+std::string(hint);
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
-    bool discovery_paused=false,findings=false;
     // A format correction is still the same decision. Reapply discovery
     // limits to the corrected request without restoring any excluded tools.
     const bool correcting_action=correction==Correction::invalid_action||correction==Correction::trailing_action||
@@ -139,6 +152,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
           [](const auto& t){return t.name=="run_process";})){
         auto candidate=projected?*projected:request;
         discovery_paused=pause_repeated_discovery(candidate,inspection_rounds_);
+        // The one-response checkpoint replaces the catalogue and history.
+        // Keep that temporary request out of the main conversation cache.
+        if(discovery_paused&&inspection_rounds_>=inspection_checkpoint_rounds&&supports_empty_stream_recovery(selected,candidate))
+            candidate.preserve_conversation_cache=true;
         if(!discovery_paused&&discovery_.pivot()&&!candidate.canonical_window&&!candidate.recovery_read&&
            !candidate.messages.empty()&&candidate.messages.front().role==MessageRole::system&&
            std::any_of(candidate.tools.begin(),candidate.tools.end(),[](const auto& t){return t.name=="search_files";})&&
@@ -192,7 +209,9 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
     const bool complete_reply=selected.document_after_empty_stream||selected.complete_verification_reply;
     const auto bytes=request_bytes(selected,offered);
-    const auto binding=selected.retry_after_tool?"tool-correction:"+bytes:complete_reply?"document:"+bytes:bytes;
+    auto binding=selected.retry_after_tool?"tool-correction:"+bytes:complete_reply?"document:"+bytes:bytes;
+    if(selected.review_after_tool)binding="inspection-review:"+binding;
+    if(offered.preserve_conversation_cache&&!offered.tools.empty())binding="ephemeral:"+binding;
     AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(binding)};
     check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
@@ -397,8 +416,6 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
-        for(auto it=offered.messages.rbegin();it!=offered.messages.rend()&&it->role==MessageRole::tool;++it)
-            discovery_.delivered_page(it->tool_call_id,it->content);
         discovery_.observe(response);
         inspection_rounds_=inspection_only_round(response)?inspection_rounds_+1:0;
     }

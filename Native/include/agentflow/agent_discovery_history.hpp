@@ -12,7 +12,7 @@ namespace agentflow {
 class DiscoveryHistory {
     std::deque<std::string> recent_;
     // A projected page may contain fewer lines than the requested range.
-    struct Page {std::string source,id;unsigned start,end;};
+    struct Page {std::string source,id;unsigned start,end;bool fresh=true;};
     std::deque<Page> pages_;
     unsigned overlaps_=0;
     bool pivot_=false;
@@ -31,6 +31,7 @@ class DiscoveryHistory {
             const auto& old=pages_[i];
             if(old.source!=next.source)continue;
             const auto low=std::max(old.start,start),high=std::min(old.end,next.end);
+            if(high>low)next.fresh=false;
             if(high>low&&(high-low)*4>=size*3){overlap=true;break;}
         }
         if(pages_.size()<32)pages_.push_back(std::move(next));
@@ -48,13 +49,21 @@ public:
             pages_.erase(std::prev(page.base()));
             return;
         }
-        if(!value.is_object()||!value.contains("model_read_page")||value["model_read_page"]!=true||
+        if(!value.is_object()||value.contains("error")||
            !value.contains("path")||value["path"]!=nlohmann::json::parse(page->source).at("path")||
            !value.contains("offset")||value["offset"]!=page->start||
            !value.contains("next_offset")||!value["next_offset"].is_number_unsigned())return;
         const auto next=value["next_offset"].get<std::uint64_t>();
-        if(next>page->start&&next<page->end&&value.contains("lines_read")&&value["lines_read"]==next-page->start)
-            page->end=static_cast<unsigned>(next);
+        if(next<=page->start||next>page->end||!value.contains("lines_read")||
+           value["lines_read"]!=next-page->start)return;
+        const bool content_present=value.contains("content")&&value["content"].is_string()&&
+            !value["content"].get_ref<const std::string&>().empty();
+        if(!content_present&&(!value.contains("model_read_page")||value["model_read_page"]!=true))return;
+        page->end=static_cast<unsigned>(next);
+        // A confirmed, previously unseen range fulfills the request to
+        // inspect evidence. An attempted or overlapping read does not.
+        if(content_present&&page->fresh)pause_=0;
+        page->fresh=false;
     }
     static bool broad(const std::string& name){
         return name=="read_repository_instructions"||name=="search_files"||name=="list_files"||name=="glob_files"||name=="find_files";

@@ -83,6 +83,9 @@ void coding_workflow_contract(){
     check(false,true,false);
     check(false,false,true);
     const auto full=check(true,true,true);
+    require(full.find("prefer create_file when available")!=std::string::npos&&
+            full.find("start immediately with + lines and omit @@")!=std::string::npos,
+            "New-file guidance must distinguish creation from update hunks");
     require(full.find("preserve failing inputs, assertions and test discovery")!=std::string::npos,"Repairs must retain regression coverage");
     require(full.find("Follow next_offset")!=std::string::npos,"Retain document paging guidance");
     require(full.find("It includes all ancestors.")!=std::string::npos,
@@ -91,9 +94,9 @@ void coding_workflow_contract(){
             "Shared workflow must allow protocols that support only one action at a time");
 #ifdef _WIN32
     require(full.find("Respect no-popup requirements")!=std::string::npos,"Retain Windows process guidance");
-    constexpr auto expected="41861e742ef060a633f89f6c5ae2758f834a074c6c131b720ef4cbe6e292e074";
+    constexpr auto expected="c6ede593b790664d945c3c630121f933a12196c89f0be45672a2b05a9bd1089b";
 #else
-    constexpr auto expected="75cc3bda5d24b55969b5f8d0ad1123f142a59b03b4b213feaa4ef6234cb1e44e";
+    constexpr auto expected="23e8b74a7e22f7624bfe3704551984fedf399b7ac6c35f61c584b36f4c02481c";
 #endif
     require(context_digest(full)==expected,"Full workflow must preserve its platform-specific UTF-8 bytes");
 }

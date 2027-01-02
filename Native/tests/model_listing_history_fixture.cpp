@@ -656,11 +656,23 @@ void contract(){
         blank.tool_calls.front().name="read_file";history.observe(blank);
         blank.tool_calls.front().name="search_files";history.observe(blank);
         require(history.paused(),"Detect recurrence across focused reads");
-        auto two=history;
+        auto two=history,waiting=history;
         blank.tool_calls.front().name="run_process";history.observe(blank);
         require(!history.paused(),"Execution invalidates the trail");
         blank.tool_calls.front().name="read_file";two.observe(blank);
         require(two.paused(),"Do not immediately return to discovery");
+        auto focused=blank;
+        focused.tool_calls.front()={"focus","read_file",R"({"path":"src/file","offset":50,"limit":10})"};
+        waiting.observe(focused);
+        require(waiting.paused(),"A proposed read alone does not prove progress");
+        const auto result=R"({"path":"src/file","offset":50,"lines_read":2,"next_offset":52,"content":"a\nb"})";
+        waiting.delivered_page("unrelated",result);
+        require(waiting.paused(),"Ignore unpaired page data");
+        auto fresh=waiting;
+        waiting.delivered_page("focus",R"({"error":{"code":"file_error"}})");
+        require(waiting.paused(),"An unsuccessful read cannot restore discovery early");
+        fresh.delivered_page("focus",result);
+        require(!fresh.paused(),"An actual fresh page restores discovery before the next model request");
         two.observe(blank);require(!two.paused(),"Restore broad search");
         DiscoveryHistory pages;
         auto page=[&](unsigned offset){

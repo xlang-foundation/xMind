@@ -81,4 +81,13 @@ try{
  await stop();await start(false);assert.deepEqual((await api('/.well-known/agent-card.json')).skills,[],'Unavailable execution must not advertise an executable skill');
  const restarted=await open('tasks/resubscribe',{id:run.id},null);await task(restarted);await final(restarted,'completed');assert.equal(assembled(restarted),'Synthetic prefix 🌍 suffix');assert.equal(requests.length,8);
  console.log('Native A2A streaming passed actual persisted partial output, Task-first JSON-RPC SSE, reconnect/backfill without reexecution, bounded stream capacity and control fairness, disconnect isolation, terminal/failure/cancel/input-required closure, authenticated discovery, real file-tool turn replacement, multi-page event draining, refusal preservation and restart. Official SDK 1.3.0 passed explicit v0.3 discovery/stream/get interoperability. Provider replies are synthetic; full A2A compliance and native v1 wire support remain unproven.');
-}finally{for(const stream of streams)await close(stream);await stop();for(const reply of held.values())reply.destroy();await new Promise(resolve=>peer.close(resolve));assert.equal(dirname(resolve(root)),resolve(tmpdir()));assert.ok(basename(root).startsWith('xmind-a2a-stream-'));await rm(root,{recursive:true,force:true});}
+}finally{
+ for(const stream of streams)await close(stream);
+ await stop();
+ for(const reply of held.values())reply.destroy();
+ await new Promise(resolve=>peer.close(resolve));
+ assert.equal(dirname(resolve(root)),resolve(tmpdir()));
+ assert.ok(basename(root).startsWith('xmind-a2a-stream-'));
+ // Windows can briefly retain a handle on the SQLite shared-memory file.
+ await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}

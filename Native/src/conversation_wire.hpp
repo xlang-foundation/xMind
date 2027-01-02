@@ -211,7 +211,7 @@ inline Json located_pages(const ModelRequest& request,std::size_t back=0){
     return pages.dump().size()<=1536?pages:Json::array();
 }
 inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false,
-                                      bool named_action=false,bool retry_after_tool=false){
+                                      bool named_action=false,bool retry_after_tool=false,bool review_after_tool=false){
     const bool tail=retry_after_tool&&correction&&!named_action&&!source.answer_only&&
         !source.recovery_read&&source.unfinished_file.empty()&&source.browser_result_indices.empty()&&
         !source.messages.empty()&&source.messages.back().role==MessageRole::tool&&!source.tools.empty();
@@ -431,6 +431,9 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
     }
     // Append only backend-owned protocol guidance, outside the quoted
     // observation. No rejected proposal or new user turn is added.
+    if(review_after_tool&&!source.messages.empty()&&source.messages.back().role==MessageRole::tool&&
+       !source.answer_only&&!source.recovery_read&&!source.tools.empty())
+        wire.messages.back().content+="\n\n"+std::string(session_prompts::inspection_review);
     if(tail){
         Json names=Json::array();
         for(const auto& definition:definitions)names.push_back(definition.at("name"));

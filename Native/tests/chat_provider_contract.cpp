@@ -165,6 +165,15 @@ int main(int argc,char** argv) {
                 task.tools={{"read_file","Read","{}"},{"run_process","Process","{}"}};
                 const auto first=cantorserve::conversation_wire(task,false);
                 const auto retry=cantorserve::conversation_wire(task,false,true,false,true);
+                const auto review=cantorserve::conversation_wire(task,false,false,false,false,true);
+                require(review.messages.size()==first.messages.size()&&
+                        review.messages.back().role==first.messages.back().role&&
+                        review.messages.back().content==first.messages.back().content+"\n\n"+session_prompts::inspection_review,
+                        "Keep the review outside the receipt without adding a new user turn");
+                for(std::size_t i=0;i+1<first.messages.size();++i)
+                    require(first.messages[i].role==review.messages[i].role&&
+                            first.messages[i].content==review.messages[i].content,
+                            "Inspection review changed the reusable prefix");
                 require(first.messages.size()==retry.messages.size(),"Correction must not add a user turn");
                 for(std::size_t i=0;i+1<first.messages.size();++i)
                     require(first.messages[i].role==retry.messages[i].role&&
@@ -1655,6 +1664,16 @@ use(value);)"&&review->messages.back().content.find("int consume() {")!=std::str
                 side.answer_only=true;
                 const auto original=nlohmann::json::parse(serialize_chat_request(slow,side));
                 require(!original["messages"][0].contains("name"),"Answer-only does not imply ephemeral");
+                auto checkpoint=side;
+                checkpoint.answer_only=false;
+                checkpoint.tools={{"run_process","process","{}"}};
+                checkpoint.preserve_conversation_cache=true;
+                auto paused=cantorserve::conversation_wire(checkpoint,false);
+                const auto temporary=nlohmann::json::parse(serialize_chat_request(slow,paused));
+                require(temporary["messages"][0].at("name")=="cantor_ephemeral"&&
+                        temporary["messages"][0].at("content").get<std::string>().find("run_process")!=std::string::npos&&
+                        temporary["messages"][0].at("content").get<std::string>().find("search_files")==std::string::npos,
+                        "Only mark the checkpoint wire and preserve its restricted catalogue");
                 side.preserve_conversation_cache=true;
                 const auto wire=cantorserve::conversation_wire(side,false);
                 auto marked=nlohmann::json::parse(serialize_chat_request(slow,wire));

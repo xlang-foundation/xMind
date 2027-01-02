@@ -92,6 +92,8 @@ struct ChatProviderConfig {
     // Native text adapter only. Place a format clarification after a tool
     // receipt so the original system prompt and conversation stay reusable.
     bool retry_after_tool=false;
+    // Owner-only hint for a budgeted review of an inspection-only answer.
+    bool review_after_tool=false;
     std::optional<std::uint32_t> max_input_tokens() const {
         if(wire!=ProviderWire::chat_completions)return std::nullopt;
         const auto limit=model_input_limits.find(model);
