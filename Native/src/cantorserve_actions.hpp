@@ -255,7 +255,7 @@ struct RejectedEdit final : IncompleteAction {
 };
 // Never include the rejected proposal, provider fields or parser exceptions in the journal.
 struct InvalidProposal final : IncompleteAction {
-    enum class Shape { receipt, syntax, trailing, non_object, missing_tool, command_envelope, command_json, command_list, command_arguments, command_chain, command_sequence, create_end, create_sequence };
+    enum class Shape { receipt, syntax, trailing, bare_patch, non_object, missing_tool, command_envelope, command_json, command_list, command_arguments, command_chain, command_sequence, create_end, create_sequence };
     Shape shape;
     InvalidProposal(Shape reason,bool tagged):IncompleteAction(
         reason==Shape::create_end||reason==Shape::create_sequence?"Invalid file block":
@@ -268,6 +268,7 @@ struct InvalidProposal final : IncompleteAction {
         case Shape::receipt: label="receipt";break;
         case Shape::syntax: break;
         case Shape::trailing: label="trailing_content";break;
+        case Shape::bare_patch: label="bare_patch";break;
         case Shape::non_object: label="non_object";break;
         case Shape::missing_tool: label="missing_tool";break;
         case Shape::command_envelope: label="command_envelope";break;
@@ -5981,6 +5982,15 @@ inline void decode_single_action(ModelCompletion& result, const ModelRequest& so
     std::string_view body(result.content);
     body.remove_prefix(first);
     if(imitates_receipt(body))throw InvalidProposal(InvalidProposal::Shape::receipt,true);
+    // A standalone patch envelope after a tool result is ambiguous. Ask
+    // the model to choose between showing it and proposing an edit. Never
+    // turn plain assistant text into an authorized file operation.
+    if(!source.answer_only&&!source.recovery_read&&source.unfinished_file.empty()&&
+       !source.messages.empty()&&source.messages.back().role==MessageRole::tool&&
+       (body.starts_with("*** Begin Patch\n")||body.starts_with("*** Begin Patch\r\n"))&&
+       body.substr(0,body.find_last_not_of(" \t\r\n")+1).ends_with("\n*** End Patch")&&
+       std::ranges::any_of(source.tools,[](const auto& t){return t.name=="apply_patch"||t.name=="edit_file";}))
+        throw InvalidProposal(InvalidProposal::Shape::bare_patch,false);
     const bool tagged=body.starts_with("ACTION ");
     // Prose followed by a Markdown action is neither an executable request
     // nor a finished diagnosis. Never extract a tool from inside prose.

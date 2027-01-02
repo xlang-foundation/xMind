@@ -108,6 +108,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         std::string hint=correction==Correction::empty?session_prompts::empty:session_prompts::invalid_action;
         selected.retry_named_action=correction==Correction::trailing_action;
         if(selected.retry_named_action)hint+="\n"+std::string(session_prompts::trailing_action);
+        if(correction==Correction::bare_patch)hint+="\n"+std::string(session_prompts::bare_patch);
         if(!projected->messages.empty()&&projected->messages.front().role==MessageRole::system)
             projected->messages.front().content+="\n"+hint;
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
@@ -128,7 +129,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     bool discovery_paused=false,findings=false;
     // A format correction is still the same decision. Reapply discovery
     // limits to the corrected request without restoring any excluded tools.
-    const bool correcting_action=correction==Correction::invalid_action||correction==Correction::trailing_action;
+    const bool correcting_action=correction==Correction::invalid_action||correction==Correction::trailing_action||
+                                 correction==Correction::bare_patch;
     if(policy_.request_context&&(!projected||correcting_action)&&selected.wire==ProviderWire::chat_completions&&
        selected.chat_dialect==ChatDialect::openai&&std::any_of(request.tools.begin(),request.tools.end(),
           [](const auto& t){return t.name=="run_process";})){
@@ -191,7 +193,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     std::optional<bool> independent_request_deadline;
     bool visible_output=false;
     bool rejected_proposal=false,explicit_empty=false,provider_rejected_request=false,model_output_seen=false;
-    bool trailing_proposal=false;
+    bool trailing_proposal=false,bare_patch=false;
     try{
         check();
         if(policy_.admit_context)policy_.admit_context(attempt,request,linked.get_token());
@@ -237,6 +239,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
                 rejected_proposal=info.is_object()&&info.size()==2&&info.contains("shape")&&
                     info["shape"].is_string()&&info.contains("transport")&&info["transport"]=="stream";
                 trailing_proposal=rejected_proposal&&info["shape"]=="trailing_content";
+                bare_patch=rejected_proposal&&info["shape"]=="bare_patch";
             }
             if(event.kind=="agent.empty_stream"){
                 explicit_empty=Json::parse(event.json,nullptr,false)==Json{{"content_field",true},{"content_state","empty"},
@@ -363,7 +366,8 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         if(rejected&&(code==AgentWorkerModelFailure::recoverable_empty_stream||
                      code==AgentWorkerModelFailure::recoverable_invalid_action)){
             pending_correction_=code==AgentWorkerModelFailure::recoverable_empty_stream?Correction::empty:
-                trailing_proposal?Correction::trailing_action:Correction::invalid_action;
+                trailing_proposal?Correction::trailing_action:
+                bare_patch?Correction::bare_patch:Correction::invalid_action;
             throw AgentWorkerEmptyRetry();
         }
         if(code==AgentWorkerModelFailure::recoverable_chat_input_limit&&rejected)throw AgentWorkerChatInputRetry();

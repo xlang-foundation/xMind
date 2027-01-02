@@ -541,6 +541,8 @@ public:
                     request.messages.front().content.find(hint)!=std::string::npos,"Missing rejection-specific correction");
             require((request.messages.front().content.find("extra characters after a complete JSON object")!=std::string::npos)
                     ==(mode=="proposal-trailing"),"Trailing-content correction must match the rejected shape");
+            require((request.messages.front().content.find("standalone patch")!=std::string::npos)
+                    ==(mode=="proposal-patch"),"Only a rejected patch envelope may trigger patch guidance");
         }
         if(turn==first||mode=="twice"){
             sink({"model.http_response",R"({"status":200,"request_id":"req_123456789012345678901234567890ab"})"});
@@ -557,6 +559,10 @@ public:
             if(mode=="unavailable"||mode=="invalid"||mode=="invalid-partial"||mode.starts_with("proposal")){
                 if(mode=="unavailable")throw ModelProtocolError("Invalid or unavailable text action");
                 if(mode=="invalid-partial"||mode=="proposal-partial")sink({"model.text",R"({"text":"already visible"})"});
+                if(mode=="proposal-patch"){
+                    sink({"agent.invalid_proposal",R"({"shape":"bare_patch","transport":"stream"})"});
+                    throw ModelProtocolError("Malformed text action");
+                }
                 if(mode=="proposal-trailing"){
                     sink({"agent.invalid_proposal",R"({"shape":"trailing_content","transport":"stream"})"});
                     throw ModelProtocolError("Invalid action fields");
@@ -585,7 +591,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
     for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","unavailable","invalid-partial",
-        "proposal","proposal-trailing","proposal-partial","header-after","header-twice","header-partial",
+        "proposal","proposal-trailing","proposal-patch","proposal-partial","header-after","header-twice","header-partial",
         "upstream-after","upstream-twice","upstream-header","upstream-partial","upstream-uncorrelated","upstream-usage"}){
         if(mode=="cap")for(int turn:{2,4,6})
             std::filesystem::create_directories(std::filesystem::u8path(*settings.workspace)/("step-"+std::to_string(turn)));
@@ -629,7 +635,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
             continue;
         }
         const auto expected=mode=="cap"?7:mode=="progress"?4:mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
-        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="unavailable"||mode=="proposal"||mode=="proposal-trailing";
+        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="unavailable"||mode=="proposal"||mode=="proposal-trailing"||mode=="proposal-patch";
         if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){
             std::cerr<<mode<<" calls "<<gateway->calls<<std::endl;
             for(const auto& e:events)std::cerr<<e.kind<<" ";

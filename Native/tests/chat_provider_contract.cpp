@@ -145,6 +145,33 @@ int main(int argc,char** argv) {
             }
             r.messages.push_back({MessageRole::assistant,"",{{"fresh","read_file","{}"}}});
             r.messages.push_back({MessageRole::tool,"new",{},"fresh"});
+            {
+                auto task=r;
+                task.tools={{"apply_patch","patch","{}"}};
+                const std::string raw="*** Begin Patch\r\n*** Add File: private.txt\r\n+private\r\n*** End Patch\r\n";
+                cantorserve::PublicText display(false);
+                std::size_t markers=0;
+                for(const auto& part:{raw.substr(0,4),raw.substr(4)}){
+                    display.observe({"model.text",nlohmann::json{{"text",part}}.dump()},[&](const ModelEvent& e){
+                        require(e.kind=="model.text"&&draft_progress::known(e.json),"No patch draft bytes before validation");
+                        ++markers;
+                    });
+                }
+                ModelCompletion patch{raw,"","stop"};
+                bool rejected=false;
+                try{cantorserve::decode_action(patch,task,"unused");}
+                catch(const cantorserve::InvalidProposal& error){
+                    rejected=error.shape==cantorserve::InvalidProposal::Shape::bare_patch&&
+                             error.diagnostic(false).json.find("private")==std::string::npos;
+                }
+                require(markers==2&&rejected&&patch.tool_calls.empty(),"Bare patches need clarification, never dispatch");
+                ModelCompletion explanation{"```diff\n"+raw+"```","","stop"};
+                cantorserve::decode_action(explanation,task,"unused");
+                require(explanation.tool_calls.empty(),"An example patch is plain text");
+                task.tools.clear();
+                cantorserve::decode_action(patch,task,"unused");
+                require(patch.tool_calls.empty()&&patch.content==raw,"Preserve text-only patches");
+            }
             require(sg::resolve(r).evidence==std::vector<std::string>{"fresh"},"Prior evidence reused");
             auto observed=r;
             require(sg::project(observed,sg::resolve(r)) && observed.messages.back().content=="new" &&

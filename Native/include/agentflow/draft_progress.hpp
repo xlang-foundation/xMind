@@ -6,6 +6,7 @@ namespace agentflow::draft_progress {
 inline constexpr std::string_view generic=R"({"text":"","pending":true})";
 struct Marker { std::string_view prefix, payload; };
 inline constexpr Marker markers[]={
+    {"*** Begin Patch",R"({"text":"","pending":true,"draft":"edit"})"},
     {"CREATE ",R"({"text":"","pending":true,"draft":"create"})"},
     {"EDIT ",R"({"text":"","pending":true,"draft":"edit"})"},
     {"BEGIN_TEST\n",R"({"text":"","pending":true,"draft":"edit"})"},
