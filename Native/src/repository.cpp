@@ -4486,6 +4486,7 @@ bool worker_chat_rejection_observed(XlangSqlite& db,const AgentWorkerModelClaimS
             if(events.size()!=3||diagnostic!=Json{{"code","chat_upstream_timeout"}})return false;
         }else if(invalid_action){
             if(diagnostic!=Json{{"code","chat_review_choice_invalid"}} &&
+               diagnostic!=Json{{"code","chat_action_arguments_invalid"}} &&
                diagnostic!=Json{{"code","chat_action_unavailable"}} &&
                diagnostic!=Json{{"code","chat_proposal_rejected"}})return false;
         }else if(diagnostic!=Json{{"code","chat_content_missing"}})return false;

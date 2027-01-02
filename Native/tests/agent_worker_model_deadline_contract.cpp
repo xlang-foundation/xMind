@@ -560,7 +560,9 @@ public:
             sink({"model.usage",R"({"prompt_tokens":17,"completion_tokens":4,"total_tokens":21})"});
             if(mode=="unavailable"||mode=="invalid"||mode=="invalid-partial"||mode.starts_with("proposal")){
                 if(mode=="unavailable")throw ModelProtocolError("Invalid or unavailable text action");
-                if(mode=="invalid-partial"||mode=="proposal-partial")sink({"model.text",R"({"text":"already visible"})"});
+                if(mode=="invalid-partial"||mode=="proposal-partial"||mode=="proposal-vector-partial")
+                    sink({"model.text",R"({"text":"already visible"})"});
+                if(mode=="proposal-vector"||mode=="proposal-vector-partial")throw ModelProtocolError("Unexpected argument vector");
                 if(mode=="proposal-patch"){
                     sink({"agent.invalid_proposal",R"({"shape":"bare_patch","transport":"stream"})"});
                     throw ModelProtocolError("Malformed text action");
@@ -593,7 +595,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
     settings.provider.endpoint="https://serve.cantorai.com/v1/chat/completions";
     settings.provider.model="gpt-oss-120b-4080x2";
     for(const std::string mode:{"before","after","progress","cap","twice","partial","invalid","unavailable","invalid-partial",
-        "proposal","proposal-trailing","proposal-patch","proposal-partial","header-after","header-twice","header-partial",
+        "proposal","proposal-trailing","proposal-patch","proposal-vector","proposal-vector-partial","proposal-partial","header-after","header-twice","header-partial",
         "upstream-after","upstream-twice","upstream-header","upstream-partial","upstream-uncorrelated","upstream-usage"}){
         if(mode=="cap")for(int turn:{2,4,6})
             std::filesystem::create_directories(std::filesystem::u8path(*settings.workspace)/("step-"+std::to_string(turn)));
@@ -636,8 +638,10 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
                 "A model timeout must never replay completed tools");
             continue;
         }
-        const auto expected=mode=="cap"?7:mode=="progress"?4:mode=="after"?3:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?1:2;
-        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="unavailable"||mode=="proposal"||mode=="proposal-trailing"||mode=="proposal-patch";
+        const bool partial=mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial"||mode=="proposal-vector-partial";
+        const auto expected=mode=="cap"?7:mode=="progress"?4:mode=="after"?3:partial?1:2;
+        const auto success=mode=="progress"||mode=="before"||mode=="after"||mode=="invalid"||mode=="unavailable"||
+            mode=="proposal"||mode=="proposal-trailing"||mode=="proposal-patch"||mode=="proposal-vector";
         if(gateway->calls!=expected||store.run(root).get().state!=(success?RunState::completed:RunState::failed)){
             std::cerr<<mode<<" calls "<<gateway->calls<<std::endl;
             for(const auto& e:events)std::cerr<<e.kind<<" ";
@@ -646,7 +650,7 @@ void empty_reply_contract(PersistenceService& store,AgentSettings settings,
         require(service.idle()&&service.healthy()&&store.root_budget(root).get().model_calls_reserved==expected,
                 "Every request needs a distinct funded attempt and a terminal worker");
         require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="worker.model.rejected";})==
-                (mode=="cap"?3:mode=="progress"?2:(mode=="partial"||mode=="invalid-partial"||mode=="proposal-partial")?0:1),"Only proven rejections without output may recover within the cap");
+                (mode=="cap"?3:mode=="progress"?2:partial?0:1),"Only proven rejections without output may recover within the cap");
         require(std::count_if(events.begin(),events.end(),[](const auto& e){return e.kind=="agent.model_call_limits";})==expected,
                 "Each attempt must publish its own clock");
         const auto ops=store.operations(root).get();

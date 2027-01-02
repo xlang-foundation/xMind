@@ -347,6 +347,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             if(!visible_output&&!request.recovery_read&&!selected.document_after_empty_stream&&
                policy_.request_context&&supports_empty_stream_recovery(selected,offered)&&
                (rejected_proposal||model_protocol_diagnostic(error)=="chat_review_choice_invalid"||
+                model_protocol_diagnostic(error)=="chat_action_arguments_invalid"||
                 model_protocol_diagnostic(error)=="chat_action_unavailable")&&!linked.stop_requested()&&
                std::chrono::steady_clock::now()<deadline_)
                 code=AgentWorkerModelFailure::recoverable_invalid_action;

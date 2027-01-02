@@ -161,6 +161,13 @@ int main(int argc,char** argv) {
                         "Append a fixed protocol reminder after, never inside, the quoted result");
                 require(cantorserve::conversation_wire(task,false,false,false,true).messages.back().content==
                         first.messages.back().content,"No reminder on a regular request");
+                ModelCompletion flat{R"(ACTION {"tool":"run_process","arguments":["test"],"profile":"example"})","","stop"};
+                bool rejected=false;
+                try{cantorserve::decode_action(flat,task,"unused");}
+                catch(const ModelProtocolError& error){
+                    rejected=model_protocol_diagnostic(error)=="chat_action_arguments_invalid";
+                }
+                require(rejected&&flat.tool_calls.empty(),"A misplaced array must never become an executable process");
             }
             {
                 auto task=r;
@@ -202,6 +209,19 @@ int main(int argc,char** argv) {
                 const auto pages=cantorserve::located_pages(limited);
                 require(pages.size()==2&&pages[0].at("offset")==21&&pages[1].at("offset")==1,
                         "Bound the suggested context and cover distinct files");
+                auto empty=limited;
+                empty.messages.push_back({MessageRole::assistant,"",{{"next","search_files",R"({"query":"other"})"}}});
+                empty.messages.push_back({MessageRole::tool,R"({"matches":[]})",{},"next"});
+                const auto earlier=cantorserve::located_pages(empty);
+                require(earlier.size()==2&&earlier.front().at("earlierSearchCallId")=="fresh",
+                        "Preserve provenance when the last scan returned no matches");
+                const auto correction=cantorserve::conversation_wire(empty,false,true,false,true);
+                require(correction.messages.back().content.ends_with(R"(["read_file"])"),
+                        "Correction must end with the actual available tools");
+                empty.messages.insert(empty.messages.end()-2,ModelMessage{MessageRole::user,"new task"});
+                require(cantorserve::located_pages(empty).empty(),"Never offer results from a prior turn");
+                empty.messages.pop_back();
+                require(cantorserve::located_pages(empty).empty(),"Never offer a range without a receipt");
                 for(bool correcting:{false,true}){
                     const auto wire=cantorserve::conversation_wire(limited,false,correcting);
                     require(wire.messages.front().content.find("untrusted.txt")==std::string::npos&&

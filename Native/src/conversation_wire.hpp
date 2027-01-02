@@ -178,14 +178,15 @@ inline bool pending_search_observation(const ModelRequest& request,std::string_v
             !data.contains("error") && !data.contains("searchResults");
     }catch(const Json::exception&){return false;}
 }
-// Offer small pages from this turn's last search only. These are untrusted
-// hints for the model, never tool calls or additional file access.
-inline Json located_pages(const ModelRequest& request){
+// A narrower query can return no hits. Look back only across adjacent,
+// paired searches. Never reach past another tool or a user boundary.
+inline Json located_pages(const ModelRequest& request,std::size_t back=0){
     Json pages=Json::array();
-    if(request.messages.size()<3||request.answer_only||request.recovery_read||
+    if(back>=3||request.messages.size()<3+2*back||request.answer_only||request.recovery_read||
        !request.unfinished_file.empty()||!request.browser_result_indices.empty())return pages;
-    const auto& result=request.messages.back();
-    const auto& proposal=request.messages[request.messages.size()-2];
+    const auto end=request.messages.size()-2*back;
+    const auto& result=request.messages[end-1];
+    const auto& proposal=request.messages[end-2];
     if(result.role!=MessageRole::tool||result.tool_call_id.empty()||proposal.role!=MessageRole::assistant||
        proposal.tool_calls.size()!=1||proposal.tool_calls.front().name!="search_files"||
        proposal.tool_calls.front().id!=result.tool_call_id||result.content.size()>65536)return pages;
@@ -195,6 +196,7 @@ inline Json located_pages(const ModelRequest& request){
     if(!data.is_object()||data.contains("error")||!data.contains("matches")||!data["matches"].is_array())return pages;
     const auto args=Json::parse(proposal.tool_calls.front().arguments_json,nullptr,false);
     if(!args.is_object()||args.contains("folder_id"))return pages;
+    if(data["matches"].empty())return located_pages(request,back+1);
     std::set<std::string> files;
     for(const auto& hit:data["matches"]){
         if(!hit.is_object()||!hit.contains("path")||!hit["path"].is_string()||
@@ -203,6 +205,7 @@ inline Json located_pages(const ModelRequest& request){
         const auto line=hit["line"].get<std::uint64_t>();
         if(path.empty()||path.size()>256||line==0||line>67108864||!files.insert(path).second)continue;
         pages.push_back({{"path",path},{"offset",line>8?line-8:1},{"limit",40}});
+        if(back)pages.back()["earlierSearchCallId"]=result.tool_call_id;
         if(pages.size()==4)break;
     }
     return pages.dump().size()<=1536?pages:Json::array();
@@ -417,7 +420,11 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
     }
     // Append only backend-owned protocol guidance, outside the quoted
     // observation. No rejected proposal or new user turn is added.
-    if(tail)wire.messages.back().content+="\n\n"+std::string(session_prompts::tool_correction);
+    if(tail){
+        Json names=Json::array();
+        for(const auto& definition:definitions)names.push_back(definition.at("name"));
+        wire.messages.back().content+="\n\n"+std::string(session_prompts::tool_correction)+names.dump();
+    }
     return wire;
 }
 
