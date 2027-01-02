@@ -618,6 +618,18 @@ void contract(){
                 {"offset",start},{"lines_read",10},{"next_offset",start+10}}.dump());
         }
         require(!pages.pivot(),"Following delivered offsets must retain read_file even for short pages");
+        pages=DiscoveryHistory{};
+        for(unsigned start:{1u,301u}){
+            auto& call=blank.tool_calls.front();
+            call.id="blocked-"+std::to_string(start);
+            page(start);
+            pages.delivered_page(call.id,Json{{"error",{{"code","repository_instructions_required"}}}}.dump());
+            call.id="actual-"+std::to_string(start);
+            page(start+5);
+        }
+        require(!pages.pivot(),"Blocked reads must not force a pivot when the file becomes readable");
+        page(6);page(306);
+        require(pages.pivot(),"Successful overlapping reads must still count after a blocked read");
         ModelCompletion truncated;
         truncated.finish_reason="length";
         require(retry_truncated_turn(truncated,false)&&!retry_truncated_turn(truncated,true),

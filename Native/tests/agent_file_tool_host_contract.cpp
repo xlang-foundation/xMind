@@ -55,6 +55,32 @@ void inherited_guidance_contract(){
     std::filesystem::create_directories(child);
     write(project/"AGENTS.md","parent rules");
     WorkspaceTools workspace(directory.path.string());
+    {
+        const auto sibling=project/"sibling";
+        std::filesystem::create_directories(sibling);
+        RepositoryInstructionContext deep(workspace,workspace.repository_instructions("."));
+        deep.prepare();
+        need(!deep.ready("project/child"),"First deep read cannot dispatch before guidance");
+        const auto rules=deep.prepare();
+        need(rules.find("parent rules")!=std::string::npos&&deep.ready("project/child")&&
+             deep.ready("project/sibling"),"Deep discovery must expose the owning scope to siblings");
+        const auto first=deep.precondition("project/sibling");
+        first.verify({});
+        need(deep.prepare()==rules,"A verified sibling must not change the prefix");
+        write(child/"AGENTS.md","child only");
+        need(!deep.ready("project/child"),"A newly introduced child rule must block the read");
+        need(deep.prepare().find("child only")!=std::string::npos&&deep.ready("project/child"),
+             "A narrower chain must be published before use");
+        first.verify({});
+        need(std::filesystem::remove(child/"AGENTS.md"),"Expected narrower chain");
+        need(!deep.ready("project/child"),"Do not inherit past a removed child rule");
+        need(deep.prepare().find("child only")==std::string::npos,"Removed rules must leave the prompt");
+        write(project/"AGENTS.md","changed rules");
+        rejects<ToolGuidanceChanged>([&]{first.verify({});});
+        need(!deep.ready("project/sibling"),"Stale inherited rules must block a sibling read");
+        need(deep.prepare().find("changed rules")!=std::string::npos,"Missing parent update");
+        write(project/"AGENTS.md","parent rules");
+    }
     RepositoryInstructionContext context(workspace,workspace.repository_instructions("."));
     context.request_scope("project");
     const auto original=context.prepare();

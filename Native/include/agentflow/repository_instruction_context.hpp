@@ -23,6 +23,7 @@ public:
 private:
     using Scopes=std::map<std::string,std::vector<WorkspaceSnapshot>>;
     static std::string render(const Scopes& scopes);
+    void queue_scope(const std::string& directory,std::vector<WorkspaceSnapshot> files,std::stop_token cancel);
     WorkspaceTools& workspace_;
     SkillContext skills_;
     Scopes delivered_,requested_;

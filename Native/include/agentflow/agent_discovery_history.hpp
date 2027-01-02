@@ -2,6 +2,7 @@
 #include "agentflow/model_stream.hpp"
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include "nlohmann/json.hpp"
 #include <string>
 
@@ -41,6 +42,12 @@ public:
         const auto page=std::find_if(pages_.rbegin(),pages_.rend(),[&](const auto& p){return p.id==id;});
         if(page==pages_.rend())return;
         const auto value=nlohmann::json::parse(content,nullptr,false);
+        // A read rejected before dispatch delivered no lines. A later
+        // successful read of that range is not a repeated inspection.
+        if(value.is_object()&&value.contains("error")&&!value.contains("content")){
+            pages_.erase(std::prev(page.base()));
+            return;
+        }
         if(!value.is_object()||!value.contains("model_read_page")||value["model_read_page"]!=true||
            !value.contains("path")||value["path"]!=nlohmann::json::parse(page->source).at("path")||
            !value.contains("offset")||value["offset"]!=page->start||

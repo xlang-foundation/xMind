@@ -77,17 +77,43 @@ std::string RepositoryInstructionContext::metadata() const {
     for(const auto& [directory,files]:delivered_){auto sources=Json::array();for(const auto& file:files)sources.push_back({{"path",file.path},{"workspace_id",file.workspace_id},{"file_id",file.file_id},{"content_sha256",file.content_sha256},{"byte_count",file.content.size()}});scopes.push_back({{"directory",directory},{"sources",std::move(sources)}});}
     auto result=Json{{"snapshot","before_model_request"},{"scopes",std::move(scopes)}};const auto skills=Json::parse(skills_.metadata());if(!skills.empty())result["skills"]=skills;return result.dump();
 }
+void RepositoryInstructionContext::queue_scope(const std::string& directory,std::vector<WorkspaceSnapshot> files,std::stop_token cancel){
+    auto candidate=requested_;
+    candidate[directory]=std::move(files);
+    try{render(candidate);}
+    catch(const ToolContentConflict&){
+        // A changed ancestor may still have its old snapshot in another
+        // requested chain. Refresh those chains once. A concurrent change
+        // against the new observation must still fail closed.
+        for(auto& [path,chain]:candidate)
+            if(path!=directory)chain=workspace_.repository_instructions(path,cancel);
+        render(candidate);
+    }
+    requested_=std::move(candidate);
+}
 void RepositoryInstructionContext::request_scope(const std::string& input,std::stop_token cancel){
-    const auto directory=normalized_directory(input);auto candidate=requested_;
-    candidate[directory]=workspace_.repository_instructions(directory,cancel);
-    render(candidate);requested_=std::move(candidate);
+    const auto directory=normalized_directory(input);
+    queue_scope(directory,workspace_.repository_instructions(directory,cancel),cancel);
 }
 bool RepositoryInstructionContext::ready(const std::string& input,std::stop_token cancel){
     const auto directory=normalized_directory(input);auto current=workspace_.repository_instructions(directory,cancel);
     if(!skills_.ready(cancel))return false;
     const auto found=nearest_scope(delivered_,directory);
     if(found!=delivered_.end() && same(found->second,current))return true;
-    auto candidate=requested_;candidate[directory]=std::move(current);render(candidate);requested_=std::move(candidate);return false;
+    // On first access below a new instruction file, publish the chain at
+    // the directory that owns it. Siblings can then inherit it, but only
+    // after ready() verifies their entire live chain. Never promote a
+    // previously requested scope or fall back past a delivered override.
+    auto scope=directory;
+    if(!current.empty()&&!requested_.contains(directory)&&found!=delivered_.end()){
+        const auto owner=file_directory(current.back().path);
+        if(owner!="."&&directory.starts_with(owner+"/")&&
+           (found->first=="."||owner.starts_with(found->first+"/"))&&
+           !requested_.contains(owner))
+            scope=owner;
+    }
+    queue_scope(scope,std::move(current),cancel);
+    return false;
 }
 InstructionPrecondition RepositoryInstructionContext::precondition(const std::string& input) {
     using Json=nlohmann::json;const auto directory=normalized_directory(input);
