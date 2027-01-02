@@ -1356,7 +1356,7 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
             // Leave only existing local execution and repair capabilities.
             // The next request gets the full catalogue back, including guidance.
             return t.name!="run_process"&&t.name!="wait_process"&&t.name!="edit_file"&&
-                   t.name!="apply_patch"&&t.name!="write_file";
+                   t.name!="apply_patch"&&t.name!="create_file";
         });
         const std::string note=session_prompts::inspection_checkpoint;
         if(!request.messages.empty()&&request.messages.front().role==MessageRole::system)

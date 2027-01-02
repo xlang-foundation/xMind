@@ -562,6 +562,11 @@ void contract(){
         clipped.tools.push_back({"read_repository_instructions","guidance","{}"});
         clipped.tools.push_back({"inspect_plan","plan","{}"});
         clipped.tools.push_back({"edit_file","edit","{}"});
+        auto with_creation=clipped;
+        with_creation.tools.push_back({"create_file","create","{}"});
+        require(pause_repeated_discovery(with_creation,12)&&with_creation.tools.size()==3&&
+                with_creation.tools.back().name=="create_file",
+                "A discovery pause keeps an admitted single-file creation tool");
         ModelCompletion inspection;
         inspection.tool_calls={{"a","read_file","{}"},{"b","search_files","{}"}};
         require(inspection_only_round(inspection)&&!pause_repeated_discovery(clipped,11)&&
