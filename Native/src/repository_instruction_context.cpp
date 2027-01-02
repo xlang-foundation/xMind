@@ -47,7 +47,25 @@ std::string RepositoryInstructionContext::render(const Scopes& scopes){
 }
 std::string RepositoryInstructionContext::prepare(std::stop_token cancel){
     auto next=requested_;for(auto& [directory,files]:next)files=workspace_.repository_instructions(directory,cancel);
-    auto text=render(next)+skills_.prepare(cancel);requested_=next;delivered_=std::move(next);return text;
+    // Check the complete snapshot first. A directory inheriting the exact
+    // ordered parent chain need not invalidate the provider's prompt prefix.
+    // Retain it for future refresh, metadata and dispatch-time verification.
+    auto text=render(next);
+    auto published=published_scopes_;
+    Scopes visible;
+    for(const auto& [directory,files]:next){
+        if(directory!="."&&!files.empty()&&!published.contains(directory)){
+            const auto slash=directory.rfind('/');
+            const auto parent=nearest_scope(next,slash==std::string::npos?".":directory.substr(0,slash));
+            if(parent!=next.end()&&same(parent->second,files))continue;
+        }
+        visible.emplace(directory,files);
+        published.insert(directory);
+    }
+    if(visible.size()!=next.size())text=render(visible);
+    text+=skills_.prepare(cancel);
+    requested_=next;delivered_=std::move(next);published_scopes_=std::move(published);
+    return text;
 }
 std::string RepositoryInstructionContext::activate_skill(const std::string& arguments,std::size_t base_instruction_bytes,std::stop_token cancel){
     const auto repository_bytes=render(requested_).size();

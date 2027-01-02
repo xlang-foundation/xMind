@@ -151,6 +151,22 @@ int main(int argc,char** argv) {
                     observed.messages[5].content==r.messages[5].content,
                     "Preserve the current user boundary across tool calls");
             {
+                auto limited=r;
+                limited.tools={{"read_file","Read","{}"}};
+                limited.messages[6].tool_calls[0]={"fresh","search_files",R"({"query":"needle"})"};
+                for(bool correcting:{false,true}){
+                    const auto wire=cantorserve::conversation_wire(limited,false,correcting);
+                    const auto old=nlohmann::json::parse(wire.messages[6].content);
+                    require(old.at("archivedCallId")=="fresh" && old.at("available")==false &&
+                            old.at("arguments").at("query")=="needle" &&
+                            wire.messages[7].content.find("new")!=std::string::npos,
+                            "An unavailable action must retain its evidence without inviting a replay");
+                }
+                limited.tools.push_back({"search_files","Search","{}"});
+                require(cantorserve::conversation_wire(limited,false).messages[6].content.starts_with("ACTION "),
+                        "Restored tools use ordinary history without mutating the stored call");
+            }
+            {
                 using Json=nlohmann::json;
                 auto browser=r;
                 browser.messages[6].tool_calls[0].name="browser_use";

@@ -48,6 +48,36 @@ void wire_contract(){
     call.arguments_json.push_back('x');rejects<std::invalid_argument>([&]{call.serialize();});
     std::cout<<"Strict file invocation wire preserves exact arguments and rejects forged authority, duplicates, invalid types and out-of-range values.\n";
 }
+void inherited_guidance_contract(){
+    Directory directory;
+    const auto project=directory.path/"project";
+    const auto child=project/"child";
+    std::filesystem::create_directories(child);
+    write(project/"AGENTS.md","parent rules");
+    WorkspaceTools workspace(directory.path.string());
+    RepositoryInstructionContext context(workspace,workspace.repository_instructions("."));
+    context.request_scope("project");
+    const auto original=context.prepare();
+    context.request_scope("project/child");
+    need(context.prepare()==original,"Inherited guidance should preserve the model prefix");
+    need(Json::parse(context.metadata()).at("scopes").size()==3,"Inherited directory must remain monitored");
+    const auto inherited=context.precondition("project/child");
+    inherited.verify({});
+    const auto added=child/"AGENTS.md";
+    write(added,"local rules");
+    rejects<ToolGuidanceChanged>([&]{inherited.verify({});});
+    need(!context.ready("project/child"),"New rules must block dispatch until delivered");
+    const auto changed=context.prepare();
+    need(changed.find("local rules")!=std::string::npos&&changed.find("project/child")!=std::string::npos,
+         "New child guidance must reach the model");
+    const auto specific=context.precondition("project/child");
+    need(std::filesystem::remove(added),"Expected child instruction file");
+    rejects<ToolGuidanceChanged>([&]{specific.verify({});});
+    const auto restored=context.prepare();
+    need(restored.find("local rules")==std::string::npos&&restored.find("project/child")!=std::string::npos&&
+         restored.find("parent rules")!=std::string::npos,"Removal must explicitly replace the child scope");
+    context.precondition("project/child").verify({});
+}
 void repository_guidance_render_contract(){
     Directory directory;
     const auto nested=directory.path/"nested";
@@ -87,6 +117,7 @@ void repository_guidance_render_contract(){
 int main(int argc,char** argv){if(argc!=3)return 2;try{
     wire_contract();
     repository_guidance_render_contract();
+    inherited_guidance_contract();
     durable_file_host_contract({argv[1],argv[2]});
     durable_file_result_failure_contract({argv[1],argv[2]});
     Directory directory;const auto primary=directory.path/"primary",secondary=directory.path/"secondary";std::filesystem::create_directory(primary);std::filesystem::create_directory(secondary);

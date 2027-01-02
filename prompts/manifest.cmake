@@ -93,6 +93,7 @@ set(xmind_prompt_files
     tools/run_process
     tools/run_process_short
     tools/project_scope
+    tools/repository_read
     tools/shared_browser
     tools/test_execution
     tools/xlang_execution

@@ -126,10 +126,13 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
     bool discovery_paused=false,findings=false;
-    if(policy_.request_context&&!projected&&selected.wire==ProviderWire::chat_completions&&
+    // A format correction is still the same decision. Reapply discovery
+    // limits to the corrected request without restoring any excluded tools.
+    const bool correcting_action=correction==Correction::invalid_action||correction==Correction::trailing_action;
+    if(policy_.request_context&&(!projected||correcting_action)&&selected.wire==ProviderWire::chat_completions&&
        selected.chat_dialect==ChatDialect::openai&&std::any_of(request.tools.begin(),request.tools.end(),
           [](const auto& t){return t.name=="run_process";})){
-        auto candidate=request;
+        auto candidate=projected?*projected:request;
         discovery_paused=pause_repeated_discovery(candidate,inspection_rounds_);
         if(!discovery_paused&&discovery_.pivot()&&!candidate.canonical_window&&!candidate.recovery_read&&
            !candidate.messages.empty()&&candidate.messages.front().role==MessageRole::system&&
@@ -146,7 +149,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             candidate.messages.front().content+=session_prompts::discovery;
         }
         const auto window=selected.max_input_tokens();
-        if(!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
+        if(!correcting_action&&!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
             findings=offer_inspection_findings(candidate);
         if(discovery_paused||findings)projected=std::move(candidate);
     }

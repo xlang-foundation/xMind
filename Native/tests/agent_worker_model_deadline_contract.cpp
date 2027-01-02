@@ -85,13 +85,15 @@ void coding_workflow_contract(){
     const auto full=check(true,true,true);
     require(full.find("preserve failing inputs, assertions and test discovery")!=std::string::npos,"Repairs must retain regression coverage");
     require(full.find("Follow next_offset")!=std::string::npos,"Retain document paging guidance");
+    require(full.find("It includes all ancestors.")!=std::string::npos,
+            "A single target guidance read must cover its parents");
     require(full.find("in one response")==std::string::npos,
             "Shared workflow must allow protocols that support only one action at a time");
 #ifdef _WIN32
     require(full.find("Respect no-popup requirements")!=std::string::npos,"Retain Windows process guidance");
-    constexpr auto expected="275f90ce597397de66e05d680b1ae5340291ad1df5ea301250384060e61ce4a3";
+    constexpr auto expected="41861e742ef060a633f89f6c5ae2758f834a074c6c131b720ef4cbe6e292e074";
 #else
-    constexpr auto expected="eb2eeb03518d7eec973731f0215b94c4437046166507150f74d44f037872292d";
+    constexpr auto expected="75cc3bda5d24b55969b5f8d0ad1123f142a59b03b4b213feaa4ef6234cb1e44e";
 #endif
     require(context_digest(full)==expected,"Full workflow must preserve its platform-specific UTF-8 bytes");
 }

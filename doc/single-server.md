@@ -791,8 +791,14 @@ and redistributable hashes and checks x64 imports, including delay loads,
 without loading the binaries. From the repository root run
 
 ```powershell
-./Tools/verify-windows-sdk.ps1 -BuildDirectory build/skill-state-native -PackageDirectory out/build/x64-Release/bin
+./Tools/verify-windows-sdk.ps1 -BuildDirectory out/build/x64-Release -PackageDirectory out/build/x64-Release/bin
 ```
+
+Keep the build cache and pinned xlang3 SDK inputs in the same target and
+configuration tree. Match the SDK headers, import library and runtime to the
+revision recorded in the package provenance. Only `bin` contains the runnable
+Windows distribution. Neither the repository's old staging folders nor a
+second copy in AppData is required.
 
 Validate these gates on Windows, Linux and macOS before claiming support.
 

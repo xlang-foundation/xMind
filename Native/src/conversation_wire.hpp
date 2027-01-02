@@ -275,7 +275,11 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 std::string history=message.content;
                 for(const auto& call:message.tool_calls){
                     if(!history.empty())history+='\n';
-                    if(i<boundary && std::none_of(source.tools.begin(),source.tools.end(),[&](const auto& t){
+                    // A temporary catalogue restriction can also make calls
+                    // earlier in this turn unavailable. Preserve their data
+                    // without showing the model an executable ACTION example.
+                    if((i<boundary || !source.tools.empty()) &&
+                       std::none_of(source.tools.begin(),source.tools.end(),[&](const auto& t){
                         return display(t.name)==call.name || t.name==call.name;
                     })){
                         history+=Json{{"archivedCallId",call.id},{"available",false},

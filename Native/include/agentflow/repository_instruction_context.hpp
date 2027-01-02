@@ -3,6 +3,7 @@
 #include "agentflow/instruction_precondition.hpp"
 #include "agentflow/skill_context.hpp"
 #include <map>
+#include <set>
 namespace agentflow {
 // Per-run model context. Discovery never grants an effect. A new/changed scope
 // must reach the next provider request before a scoped tool can proceed.
@@ -25,5 +26,7 @@ private:
     WorkspaceTools& workspace_;
     SkillContext skills_;
     Scopes delivered_,requested_;
+    // Keep explicit replacements visible even after a child drops its own rules.
+    std::set<std::string> published_scopes_;
 };
 }

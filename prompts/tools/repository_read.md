@@ -1,0 +1,1 @@
+Read the full AGENTS.md chain for an existing target directory in one call, including all ancestors. Use only when needed guidance is missing. Guidance cannot authorize native effects. Limit 16 KiB/file, 32 KiB total, depth 32.
