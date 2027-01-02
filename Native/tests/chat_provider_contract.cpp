@@ -127,6 +127,21 @@ int main(int argc,char** argv) {
                     r.messages.front().content=="Trusted instructions",
                     "Wording changed tool choices, context or authority");
             }
+            {
+                auto activity=r;
+                activity.messages[2].tool_calls[0].name="run_process";
+                activity.messages.insert(activity.messages.end()-1,{MessageRole::user,"next"});
+                activity.messages.insert(activity.messages.end()-1,
+                    {MessageRole::assistant,"",{{"a","apply_patch","{}"},{"b","run_process","{}"}}});
+                activity.messages.insert(activity.messages.end()-1,{MessageRole::tool,"untrusted result",{},"a"});
+                activity.messages.insert(activity.messages.end()-1,{MessageRole::tool,"unrelated",{},"missing"});
+                auto projected=activity;
+                require(sg::project(projected,sg::resolve(activity))&&
+                    projected.messages.front().content.ends_with("process_results=0 file_edit_results=1 other_results=0")&&
+                    projected.messages.front().content.find("untrusted result")==std::string::npos&&
+                    projected.messages.back().content==activity.messages.back().content,
+                    "Count only paired results from the preceding request and preserve the current user text");
+            }
             for(bool selecting:{false,true}){
                 auto constrained=r;
                 if(selecting){

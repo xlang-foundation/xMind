@@ -1377,6 +1377,8 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
     // deduplicate a subsequent read. Use recurrence only for a one-turn
     // change of focus, and only after a complete inspection response.
     std::size_t rounds=0,commands=0,reads=0,duplicates=0;
+    std::size_t inspection_groups=0;
+    bool previous_command=true;
     std::set<std::string> recent;
     std::size_t scans=0;
     // Match a scan to its own result. A new directory, a refined query or
@@ -1412,8 +1414,12 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
         if(!rounds&&command)return false;
         ++rounds;
         if(command)++commands;
+        if(!command&&previous_command)++inspection_groups;
+        previous_command=command;
         if(scan_only&&rounds==scans+1)++scans;
-        const bool mixed=rounds>=7&&commands&&reads>=4&&duplicates>=2;
+        // One check after a command sequence may be looking at new data.
+        // Require actual alternation before pausing across command boundaries.
+        const bool mixed=rounds>=7&&inspection_groups>=3&&reads>=4&&duplicates>=2;
         if(mixed)repeated=true;
         // Two consecutive identical single searches with confirmed results
         // already demonstrate recurrence. Distinct scans keep their allowance.

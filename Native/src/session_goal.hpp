@@ -55,6 +55,31 @@ inline bool project(ModelRequest& wire,const Goal& goal){
     }
     wire.messages.front().content+='\n';
     wire.messages.front().content+=session_prompts::conversation;
+    if(std::any_of(wire.tools.begin(),wire.tools.end(),[](const auto& t){return t.name=="run_process";})){
+        // Only fixed categories and counts may enter trusted instructions.
+        // Do not copy command strings, result text or untrusted tool names.
+        std::size_t commands=0,edits=0,other=0;
+        for(auto i=goal.sources[goal.sources.size()-2]+1;i<goal.current;++i){
+            const auto& proposal=wire.messages[i];
+            if(proposal.role!=MessageRole::assistant)continue;
+            for(auto j=i+1;j<goal.current&&wire.messages[j].role==MessageRole::tool;++j){
+                const auto& id=wire.messages[j].tool_call_id;
+                if(id.empty())continue;
+                const auto call=std::find_if(proposal.tool_calls.begin(),proposal.tool_calls.end(),
+                    [&](const auto& c){return c.id==id;});
+                if(call==proposal.tool_calls.end())continue;
+                const auto& name=call->name;
+                if(name=="run_process"||name=="wait_process")++commands;
+                else if(name=="edit_file"||name=="apply_patch"||name=="create_file"||name=="write_file")++edits;
+                else ++other;
+            }
+        }
+        auto& system=wire.messages.front().content;
+        system+='\n';
+        system+=session_prompts::prior_activity;
+        system+="\nprocess_results="+std::to_string(commands)+" file_edit_results="+std::to_string(edits)+
+                " other_results="+std::to_string(other);
+    }
     return true;
 }
 }

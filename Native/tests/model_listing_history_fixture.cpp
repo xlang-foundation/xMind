@@ -543,6 +543,16 @@ void contract(){
             interleaved.messages[49+2*i].content=R"({"exit_code":0})";
         }
         auto boundary=interleaved;
+        auto refreshed=interleaved;
+        refreshed.messages.erase(refreshed.messages.begin()+48,refreshed.messages.end());
+        for(int i=0;i<7;++i){
+            const auto id="refresh"+std::to_string(i);
+            const bool command=i==4||i==5;
+            refreshed.messages.push_back({MessageRole::assistant,"",{{id,command?"run_process":"search_files",
+                command?R"({"profile":"build"})":R"({"query":"x"})"}}});
+            refreshed.messages.push_back({MessageRole::tool,command?R"({"exit_code":0})":R"({"matches":[]})",{},id});
+        }
+        require(!pause_repeated_discovery(refreshed),"A single post-command search is not an alternating loop");
         boundary.messages[60].tool_calls.front().name="edit_file";
         require(!pause_repeated_discovery(boundary),"Never count inspections across edits");
         require(pause_repeated_discovery(interleaved)&&interleaved.tools.size()==1&&

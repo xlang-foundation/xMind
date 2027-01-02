@@ -37,6 +37,7 @@ set(xmind_prompt_files
     context/pause_search
     context/prior_denial
     context/prior_requests
+    context/prior_activity
     context/rejected_options
     context/repeated_commands
     context/repeated_inspections
