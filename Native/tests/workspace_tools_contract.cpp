@@ -240,7 +240,13 @@ int main(int argc,char** argv) {
         rejects<std::invalid_argument>([&]{tools.read_file_page("README.txt",0);});rejects<std::invalid_argument>([&]{tools.read_file_page("README.txt",1,2001);});
         const auto definitions=tools.definitions();require(definitions.size()==6,"Available definitions must match implemented tools");
         const auto read_definition=std::find_if(definitions.begin(),definitions.end(),[](const auto& definition){return definition.name=="read_file";});
-        require(read_definition!=definitions.end()&&read_definition->description.find("use search_files to locate the relevant symbol")!=std::string::npos&&read_definition->description.find("focused limit around the match")!=std::string::npos,"Model guidance must lead with targeted source reads for focused coding work");
+        require(read_definition!=definitions.end()&&
+                read_definition->description.find("exact path")!=std::string::npos&&
+                read_definition->description.find("1-based offset")!=std::string::npos&&
+                read_definition->description.find("focused limit")!=std::string::npos&&
+                read_definition->description.find("next_offset")!=std::string::npos&&
+                read_definition->description.find("search_files")==std::string::npos,
+                "A targeted page read must be usable without referring to a potentially unavailable search tool");
         const auto glob=tools.glob_files("glob-src/**/*.{cpp,hpp}");
         require(glob.paths==std::vector<std::string>{"glob-src/main.cpp","glob-src/main.hpp","glob-src/nested/item1.cpp","glob-src/nested/item2.hpp","glob-src/nested/\xe4\xb8\xad\xe6\x96\x87\xf0\x9f\x98\x80.cpp"},"Glob must support zero/multiple directory levels and brace alternatives with actual UTF-8 filenames");
         require(glob.truncated&&glob.skipped_entries>=2,"Unsafe hard links and junctions must be skipped with explicit incomplete coverage");

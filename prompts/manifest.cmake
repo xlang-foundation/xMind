@@ -66,6 +66,7 @@ set(xmind_prompt_files
     protocols/selection
     recovery/announcement
     recovery/discovery
+    recovery/located_matches
     recovery/invalid_action
     recovery/trailing_action
     recovery/no_progress
@@ -94,6 +95,7 @@ set(xmind_prompt_files
     tools/run_process_short
     tools/project_scope
     tools/repository_read
+    tools/read_page
     tools/shared_browser
     tools/test_execution
     tools/xlang_execution

@@ -1390,7 +1390,19 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
         if(scan_only&&rounds==scans+1)++scans;
         const bool mixed=rounds>=7&&commands&&reads>=4&&duplicates>=2;
         if(mixed)repeated=true;
-        if(mixed||(repeated&&rounds==3&&!commands)||scans==3){
+        // Two consecutive identical single searches with confirmed results
+        // already demonstrate recurrence. Distinct scans keep their allowance.
+        const auto n=request.messages.size();
+        bool same_search=false;
+        if(scans==2&&rounds==2&&duplicates==1&&n>=4&&
+           request.messages[n-4].tool_calls.size()==1&&request.messages[n-2].tool_calls.size()==1&&
+           request.messages[n-2].tool_calls.front().name=="search_files"&&
+           request.messages[n-3].content==request.messages.back().content){
+            const auto data=Json::parse(request.messages.back().content,nullptr,false);
+            same_search=data.is_object()&&!data.contains("error")&&data.contains("matches")&&
+                        data.at("matches").is_array()&&!data.at("matches").empty();
+        }
+        if(same_search||mixed||(repeated&&rounds==3&&!commands)||scans==3){
             if(!std::erase_if(request.tools,[&](const auto& t){return discovery(t.name)||(repeated&&t.name=="read_file");}))return false;
             const std::string note=repeated?
                 session_prompts::repeated_inspections:

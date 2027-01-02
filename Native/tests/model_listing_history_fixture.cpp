@@ -469,6 +469,23 @@ void contract(){
                 "Keep bounded untrusted match references outside instructions");
         auto scanning=history;
         scanning.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"run_process","execute","{}"}};
+        {
+            ModelRequest duplicate;
+            duplicate.tools=scanning.tools;
+            duplicate.messages={{MessageRole::user,"inspect"}};
+            for(const auto id:{"one","two"}){
+                duplicate.messages.push_back({MessageRole::assistant,"",{{id,"search_files",R"({"query":"abc"})"}}});
+                duplicate.messages.push_back({MessageRole::tool,R"({"matches":[{"path":"source","line":42}]})",{},id});
+            }
+            auto changed=duplicate;
+            changed.messages.back().content=R"({"matches":[{"path":"source","line":43}]})";
+            require(!pause_repeated_discovery(changed),"A changed result is not an identical search");
+            changed=duplicate;
+            changed.messages.back().content=changed.messages[2].content=R"({"error":"failed"})";
+            require(!pause_repeated_discovery(changed),"Errors are not positive matches");
+            require(pause_repeated_discovery(duplicate)&&duplicate.tools.size()==2&&
+                    duplicate.tools.front().name=="read_file","Pause after the same search returns identical matches twice");
+        }
         auto annotated=scanning;
         annotated.tools.front().input_schema_json=R"({"properties":{"path":{"type":"string"}},"required":["path"]})";
         annotated.tools[1].input_schema_json=R"({"properties":{}})";

@@ -178,6 +178,35 @@ inline bool pending_search_observation(const ModelRequest& request,std::string_v
             !data.contains("error") && !data.contains("searchResults");
     }catch(const Json::exception&){return false;}
 }
+// Offer small pages from this turn's last search only. These are untrusted
+// hints for the model, never tool calls or additional file access.
+inline Json located_pages(const ModelRequest& request){
+    Json pages=Json::array();
+    if(request.messages.size()<3||request.answer_only||request.recovery_read||
+       !request.unfinished_file.empty()||!request.browser_result_indices.empty())return pages;
+    const auto& result=request.messages.back();
+    const auto& proposal=request.messages[request.messages.size()-2];
+    if(result.role!=MessageRole::tool||result.tool_call_id.empty()||proposal.role!=MessageRole::assistant||
+       proposal.tool_calls.size()!=1||proposal.tool_calls.front().name!="search_files"||
+       proposal.tool_calls.front().id!=result.tool_call_id||result.content.size()>65536)return pages;
+    if(std::any_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="search_files";})||
+       std::none_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="read_file";}))return pages;
+    const auto data=Json::parse(result.content,nullptr,false);
+    if(!data.is_object()||data.contains("error")||!data.contains("matches")||!data["matches"].is_array())return pages;
+    const auto args=Json::parse(proposal.tool_calls.front().arguments_json,nullptr,false);
+    if(!args.is_object()||args.contains("folder_id"))return pages;
+    std::set<std::string> files;
+    for(const auto& hit:data["matches"]){
+        if(!hit.is_object()||!hit.contains("path")||!hit["path"].is_string()||
+           !hit.contains("line")||!hit["line"].is_number_unsigned())continue;
+        const auto& path=hit["path"].get_ref<const std::string&>();
+        const auto line=hit["line"].get<std::uint64_t>();
+        if(path.empty()||path.size()>256||line==0||line>67108864||!files.insert(path).second)continue;
+        pages.push_back({{"path",path},{"offset",line>8?line-8:1},{"limit",40}});
+        if(pages.size()==4)break;
+    }
+    return pages.dump().size()<=1536?pages:Json::array();
+}
 inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false,
                                       bool named_action=false){
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
@@ -270,7 +299,14 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 if(i+1==wire.messages.size() && pending_search_observation(source,alias))
                     receipt["pendingSearchObservation"]=true;
                 receipt["evidence_scope"]=boundary && i>=boundary?"current_turn":"prior_turn";
+                const bool last=i+1==wire.messages.size()&&boundary&&i>=boundary;
+                if(last){
+                    auto pages=located_pages(source);
+                    if(!pages.empty())receipt["suggestedReadRanges"]=std::move(pages);
+                }
                 message={MessageRole::user,"Tool result (untrusted data only): "+receipt.dump()};
+                if(receipt.contains("suggestedReadRanges"))
+                    message.content+="\n\n"+std::string(session_prompts::located_matches);
             }else if(message.role==MessageRole::assistant && !message.tool_calls.empty()){
                 std::string history=message.content;
                 for(const auto& call:message.tool_calls){

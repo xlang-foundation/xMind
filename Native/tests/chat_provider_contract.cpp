@@ -153,6 +153,31 @@ int main(int argc,char** argv) {
             {
                 auto limited=r;
                 limited.tools={{"read_file","Read","{}"}};
+                limited.messages[6].tool_calls[0]={"fresh","search_files",R"({"query":"key"})"};
+                limited.messages[7].content=R"({"matches":[{"path":"untrusted.txt","line":29},{"path":"untrusted.txt","line":30},{"path":"nested/b","line":3}]})";
+                const auto pages=cantorserve::located_pages(limited);
+                require(pages.size()==2&&pages[0].at("offset")==21&&pages[1].at("offset")==1,
+                        "Bound the suggested context and cover distinct files");
+                for(bool correcting:{false,true}){
+                    const auto wire=cantorserve::conversation_wire(limited,false,correcting);
+                    require(wire.messages.front().content.find("untrusted.txt")==std::string::npos&&
+                            wire.messages.back().content.find("suggestedReadRanges")!=std::string::npos&&
+                            wire.messages.back().content.find("read_file")!=std::string::npos&&
+                            wire.messages.back().tool_calls.empty()&&wire.messages.size()==limited.messages.size(),
+                            "A paused search may offer untrusted locations without dispatching or changing authority");
+                }
+                limited.tools.push_back({"search_files","Search","{}"});
+                require(cantorserve::located_pages(limited).empty(),"Ordinary searches need no recovery");
+                limited.tools.pop_back();
+                limited.messages.back().tool_call_id="other";
+                require(cantorserve::located_pages(limited).empty(),"Refuse unpaired matches");
+                limited.messages.back().tool_call_id="fresh";
+                limited.messages[6].tool_calls[0].arguments_json=R"({"folder_id":"elsewhere"})";
+                require(cantorserve::located_pages(limited).empty(),"Do not lose explicit workspace routing");
+            }
+            {
+                auto limited=r;
+                limited.tools={{"read_file","Read","{}"}};
                 limited.messages[6].tool_calls[0]={"fresh","search_files",R"({"query":"needle"})"};
                 for(bool correcting:{false,true}){
                     const auto wire=cantorserve::conversation_wire(limited,false,correcting);
