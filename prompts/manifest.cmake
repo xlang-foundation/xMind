@@ -21,6 +21,7 @@ set(xmind_prompt_files
     context/command_failure
     context/conversation_only
     context/current_denial
+    context/current_request
     context/discovery_checkpoint
     context/diverse_sample
     context/edit_history

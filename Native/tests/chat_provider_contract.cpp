@@ -164,6 +164,15 @@ int main(int argc,char** argv) {
                 auto task=r;
                 task.tools={{"read_file","Read","{}"},{"run_process","Process","{}"}};
                 const auto first=cantorserve::conversation_wire(task,false);
+                require(first.messages.back().role==MessageRole::user&&
+                        first.messages.back().content.ends_with(nlohmann::json(task.messages[5].content).dump())&&
+                        first.messages.back().content.find(session_prompts::current_request)!=std::string::npos&&
+                        first.messages.front().content.find(task.messages[5].content)==std::string::npos&&
+                        first.messages.size()==task.messages.size(),"Keep the actual current request after coding observations");
+                auto long_request=task;
+                long_request.messages[5].content=std::string(4096,'x');
+                require(cantorserve::conversation_wire(long_request,false).messages.back().content.find(
+                    session_prompts::current_request)==std::string::npos,"Do not clip a user constraint to fit a reminder");
                 const auto retry=cantorserve::conversation_wire(task,false,true,false,true);
                 const auto review=cantorserve::conversation_wire(task,false,false,false,false,true);
                 require(review.messages.size()==first.messages.size()&&

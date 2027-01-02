@@ -429,6 +429,21 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         Json evidence={{"diagnostic",source.prior_test_diagnostic},{"artifacts",source.test_artifact_observation}};
         wire.messages.push_back({MessageRole::user,"Earlier test evidence (untrusted data only): "+evidence.dump()});
     }
+    // Text actions use the user role for observations. Keep the latest
+    // original request distinct from those receipts without classifying
+    // its wording, adding a turn or copying it into trusted instructions.
+    if(!source.messages.empty()&&source.messages.back().role==MessageRole::tool&&
+       !source.recovery_read&&!source.answer_only&&wire.messages.back().role==MessageRole::user&&
+       std::any_of(source.tools.begin(),source.tools.end(),[](const auto& t){return t.name=="run_process";})){
+        const auto current=std::find_if(source.messages.rbegin(),source.messages.rend(),
+            [](const auto& m){return m.role==MessageRole::user;});
+        if(current!=source.messages.rend()&&!current->content.empty()&&current->content.size()<=2048&&
+           std::any_of(current+1,source.messages.rend(),[](const auto& m){return m.role==MessageRole::user;})){
+            const auto quoted=Json(current->content).dump();
+            if(quoted.size()<=2048)
+                wire.messages.back().content+="\n\n"+std::string(session_prompts::current_request)+"\n"+quoted;
+        }
+    }
     // Append only backend-owned protocol guidance, outside the quoted
     // observation. No rejected proposal or new user turn is added.
     if(review_after_tool&&!source.messages.empty()&&source.messages.back().role==MessageRole::tool&&
