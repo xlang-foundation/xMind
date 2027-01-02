@@ -298,6 +298,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                 past+=index.dump();
             }
         }
+        std::map<std::size_t,ModelMessage> extra_history;
         for(std::size_t i=0;i<wire.messages.size();++i){
             auto& message=wire.messages[i];
             if(message.role==MessageRole::tool){
@@ -315,19 +316,20 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                     message.content+="\n\n"+std::string(session_prompts::located_matches);
             }else if(message.role==MessageRole::assistant && !message.tool_calls.empty()){
                 std::string history=message.content;
+                Json archived=Json::array();
                 for(const auto& call:message.tool_calls){
-                    if(!history.empty())history+='\n';
                     // A temporary catalogue restriction can also make calls
-                    // earlier in this turn unavailable. Preserve their data
-                    // without showing the model an executable ACTION example.
+                    // earlier in this turn unavailable. Never demonstrate an
+                    // archive object as a valid assistant response.
                     if((i<boundary || !source.tools.empty()) &&
                        std::none_of(source.tools.begin(),source.tools.end(),[&](const auto& t){
                         return display(t.name)==call.name || t.name==call.name;
                     })){
-                        history+=Json{{"archivedCallId",call.id},{"available",false},
-                                      {"arguments",Json::parse(call.arguments_json)}}.dump();
+                        archived.push_back({{"archivedCallId",call.id},{"available",false},
+                                            {"arguments",Json::parse(call.arguments_json)}});
                         continue;
                     }
+                    if(!history.empty())history+='\n';
                     const auto name=display(call.name);
                     const auto args=Json::parse(call.arguments_json).dump();
                     // Match the order in the protocol example. Project prior
@@ -336,10 +338,19 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
                         "{\"tool\":"+Json(name).dump()+",\"arguments\":"+args+"}");
                 }
                 message={MessageRole::assistant,std::move(history)};
+                if(!archived.empty()){
+                    ModelMessage data{MessageRole::user,std::string(session_prompts::tool_history)+"\n"+archived.dump()};
+                    if(message.content.empty())message=std::move(data);
+                    else extra_history.emplace(i,std::move(data));
+                }
             }else if(message.role==MessageRole::assistant && imitates_receipt(message.content)){
                 message.content="[Unverified assistant claim]";
             }
         }
+        // Keep narration and still-available calls in their original role.
+        // Insert mixed batches only after computing the original turn scopes.
+        for(auto it=extra_history.rbegin();it!=extra_history.rend();++it)
+            wire.messages.insert(wire.messages.begin()+it->first+1,std::move(it->second));
     };
     if(!source.browser_result_indices.empty()){
         if(source.tools.size()!=1 || source.tools.front().name!="browser_use" ||

@@ -30,6 +30,7 @@ set(xmind_prompt_files
     context/historical_matches
     context/inspection_checkpoint
     context/inspection_fact
+    context/tool_history
     context/listing_prefix
     context/log_excerpt
     context/missing_name

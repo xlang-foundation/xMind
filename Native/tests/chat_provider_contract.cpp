@@ -245,12 +245,29 @@ int main(int argc,char** argv) {
                 limited.messages[6].tool_calls[0]={"fresh","search_files",R"({"query":"needle"})"};
                 for(bool correcting:{false,true}){
                     const auto wire=cantorserve::conversation_wire(limited,false,correcting);
-                    const auto old=nlohmann::json::parse(wire.messages[6].content);
-                    require(old.at("archivedCallId")=="fresh" && old.at("available")==false &&
+                    const auto& data=wire.messages[6];
+                    const auto old=nlohmann::json::parse(data.content.substr(data.content.find('['))).at(0);
+                    require(data.role==MessageRole::user&&data.content.starts_with(session_prompts::tool_history)&&
+                            old.at("archivedCallId")=="fresh" && old.at("available")==false &&
                             old.at("arguments").at("query")=="needle" &&
                             wire.messages[7].content.find("new")!=std::string::npos,
                             "An unavailable action must retain its evidence without inviting a replay");
                 }
+                auto batch=limited;
+                batch.messages[6].content="Earlier observation";
+                batch.messages[6].tool_calls.push_back({"live","read_file",R"({"path":"sample"})"});
+                batch.messages.push_back({MessageRole::tool,"other",{},"live"});
+                auto mixed=cantorserve::conversation_wire(batch,false);
+                require(mixed.messages.size()==batch.messages.size()+1&&
+                        mixed.messages[6].role==MessageRole::assistant&&
+                        mixed.messages[6].content.starts_with("Earlier observation\nACTION ")&&
+                        mixed.messages[6].content.find("needle")==std::string::npos&&
+                        mixed.messages[7].role==MessageRole::user&&
+                        mixed.messages[7].content.find("needle")!=std::string::npos&&
+                        mixed.messages[8].content.find("new")!=std::string::npos&&
+                        mixed.messages[9].content.find("other")!=std::string::npos&&
+                        batch.messages[6].tool_calls.size()==2,
+                        "Keep mixed batch metadata out of the assistant example without losing observations");
                 limited.tools.push_back({"search_files","Search","{}"});
                 require(cantorserve::conversation_wire(limited,false).messages[6].content.starts_with("ACTION "),
                         "Restored tools use ordinary history without mutating the stored call");
@@ -281,7 +298,8 @@ int main(int argc,char** argv) {
                 auto forked=history;
                 forked.messages[2].tool_calls[0].name="mcp_previous";
                 const auto disconnected=cantorserve::conversation_wire(forked,false);
-                require(disconnected.messages[2].content.find("archivedCallId")!=std::string::npos &&
+                require(disconnected.messages[2].role==MessageRole::user &&
+                        disconnected.messages[2].content.find("archivedCallId")!=std::string::npos &&
                         disconnected.messages[2].content.find("ACTION ")==std::string::npos,
                         "Do not advertise expired tools as executable actions");
                 forked.tools.push_back({"mcp_new","browser_use: fixture","{}"});
