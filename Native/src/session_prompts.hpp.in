@@ -43,7 +43,7 @@ inline constexpr char compact_edit[] = R"XMIND(
 
 @xm_compact_edit@)XMIND";
 inline constexpr char patch_error[] = R"XMIND(@xm_patch_error@)XMIND";
-inline constexpr char announcement[] = R"XMIND(@xm_announcement@)XMIND";
+inline constexpr char inspection_review[] = R"XMIND(@xm_announcement@)XMIND";
 inline constexpr char no_progress[] = R"XMIND(@xm_no_progress@)XMIND";
 inline constexpr char short_reply[] = R"XMIND(@xm_short_reply@)XMIND";
 inline constexpr char overlap[] = R"XMIND(

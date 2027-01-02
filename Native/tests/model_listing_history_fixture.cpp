@@ -593,17 +593,33 @@ void contract(){
         ModelCompletion blank;
         blank.finish_reason="stop";blank.content=" \n";
         require(blank_model_stop(blank),"Whitespace cannot complete a coding task");
-        auto progress=blank;progress.content="Let me inspect the parser implementation.";
-        unsigned count=0;
-        require(!recover_incomplete_reply(progress,count)&&recover_incomplete_reply(progress,count,true)&&
-                !recover_incomplete_reply(progress,count,true),"Only recover an announcement once after work starts");
-        for(auto text:{"Let me know if you need more.","I will check if you approve.","I checked the parser.",
-                       "Let me check the parser. All tests passed.","I will inspect it if you agree."}){
-            progress.content=text;
-            require(!inspection_announcement(progress),"Preserve answers and permission questions");
+        ModelRequest coding;
+        coding.tools={{"read_file","read","{}"},{"run_process","execute","{}"}};
+        auto inspected=blank;inspected.finish_reason="tool_calls";
+        inspected.tool_calls={{"r","read_file","{}"}};
+        for(auto text:{"Let me inspect the parser implementation.","I will check if you approve.",
+                       "All tests passed.","\xe6\xb5\x8b\xe8\xaf\x95\xe9\x80\x9a\xe8\xbf\x87","The file contains two definitions."}){
+            auto draft=blank;draft.content=text;
+            InspectionReview review;
+            for(unsigned n=0;n<11;++n)
+                require(!review.observe(coding,inspected),"No inspection may be replayed");
+            require(!review.observe(coding,draft),"Keep short inspections within their original request budget");
+            require(!review.observe(coding,inspected)&&review.observe(coding,draft)&&!review.observe(coding,draft),
+                    "Use only observed actions to request one check, regardless of language or wording");
+            InspectionReview executed;
+            auto command=inspected;command.tool_calls[0].name="run_process";
+            require(!executed.observe(coding,command),"Do not replay commands");
+            for(unsigned n=0;n<12;++n)executed.observe(coding,inspected);
+            require(!executed.observe(coding,draft),"Never infer inspection-only work after a command");
+            InspectionReview readonly;
+            auto limited=coding;limited.tools.pop_back();
+            for(unsigned n=0;n<12;++n)readonly.observe(limited,inspected);
+            require(!readonly.observe(limited,draft),
+                    "Do not add a review to a read-only tool catalogue");
+            auto refusal=draft;refusal.refusal="declined";
+            require(!readonly.observe(coding,refusal)&&!readonly.observe(coding,blank),
+                    "A refusal or blank reply is not a draft for review");
         }
-        progress.content="Let me check the build.";progress.refusal="declined";
-        require(!inspection_announcement(progress),"Respect refusal");
         unsigned failures=0;
         require(recover_incomplete_reply(blank,failures)&&recover_incomplete_reply(blank,failures)&&
                 !recover_incomplete_reply(blank,failures)&&failures==2,"Bound empty reply retries");

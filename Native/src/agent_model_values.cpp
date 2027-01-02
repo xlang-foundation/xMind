@@ -1320,6 +1320,22 @@ void collect_inspection_findings(ModelCompletion& result){
     }
     if(!finding.empty()&&result.content.empty())result.content="Observation: "+finding;
 }
+bool InspectionReview::observe(const ModelRequest& request,const ModelCompletion& reply){
+    if(closed_)return false;
+    if(reply.finish_reason=="tool_calls"&&!reply.tool_calls.empty()){
+        if(inspection_only_round(reply))++inspections_;
+        else closed_=true;
+        return false;
+    }
+    if(inspections_<inspection_checkpoint_rounds||reply.finish_reason!="stop"||!reply.tool_calls.empty()||
+       !reply.refusal.empty()||reply.provider_items_json!="[]"||
+       reply.content.find_first_not_of(" \r\n\t")==std::string::npos||
+       request.canonical_window||request.recovery_read||request.answer_only||
+       !request.unfinished_file.empty()||!request.browser_result_indices.empty())return false;
+    if(std::none_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="run_process";}))return false;
+    closed_=true;
+    return true;
+}
 bool inspection_only_round(const ModelCompletion& completion){
     return !completion.tool_calls.empty()&&std::all_of(completion.tool_calls.begin(),completion.tool_calls.end(),
         [](const auto& call){return call.name=="read_repository_instructions"||inspection_result_field(call.name)!=nullptr;});
@@ -1334,7 +1350,7 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
     if(std::none_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="read_file";}))return false;
     // This count belongs to the worker lease. Unlike projected tool pairs,
     // it survives compaction and changes to search spelling or page offsets.
-    if(inspection_rounds>=12&&std::any_of(request.tools.begin(),request.tools.end(),
+    if(inspection_rounds>=inspection_checkpoint_rounds&&std::any_of(request.tools.begin(),request.tools.end(),
             [](const auto& t){return t.name=="run_process";})){
         std::erase_if(request.tools,[&](const auto& t){
             // Leave only existing local execution and repair capabilities.

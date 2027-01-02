@@ -6,6 +6,15 @@ struct Message;
 bool offer_inspection_findings(ModelRequest&);
 void collect_inspection_findings(ModelCompletion&);
 bool inspection_only_round(const ModelCompletion&);
+inline constexpr std::size_t inspection_checkpoint_rounds=12;
+// Both the runner and its model owner observe the same settled proposals.
+// A review never replays a call or classifies user text.
+class InspectionReview {
+    std::size_t inspections_=0;
+    bool closed_=false;
+public:
+    bool observe(const ModelRequest&,const ModelCompletion&);
+};
 bool pause_repeated_discovery(ModelRequest&,std::size_t inspection_rounds=0);
 struct WorkspaceToolFolder;
 // One shared history projection for the native loop and backend-owned windows.

@@ -1,5 +1,6 @@
 #pragma once
 #include "agentflow/agent_discovery_history.hpp"
+#include "agentflow/agent_model_values.hpp"
 #include "agentflow/agent_model_gateway.hpp"
 #include "agentflow/agent_worker_records.hpp"
 #include "agentflow/agent_worker_model_admission.hpp"
@@ -51,7 +52,8 @@ private:
     bool source_reviewed_=false;
     std::size_t inspection_rounds_=0;
     DiscoveryHistory discovery_;
-    bool length_pending_=false, announcement_pending_=false, saw_tool_turn_=false;
+    InspectionReview inspection_review_;
+    bool length_pending_=false, inspection_review_pending_=false;
     unsigned incomplete_replies_=0;
     std::vector<ModelToolDefinition> tools_;
     AgentWorkerModelPolicy policy_;

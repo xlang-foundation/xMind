@@ -118,11 +118,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
     const bool prior_projection=static_cast<bool>(projected)||selected.retry_after_tool;
-    if(length_pending_||upstream_retry){
+    if(length_pending_||inspection_review_pending_||upstream_retry){
         length_pending_=false;
         if(!projected)projected=request;
-        const auto hint=upstream_retry?session_prompts::short_reply:announcement_pending_?
-            session_prompts::announcement:
+        const auto hint=inspection_review_pending_?session_prompts::inspection_review:upstream_retry?session_prompts::short_reply:
             incomplete_replies_==2?
             session_prompts::no_progress:
             session_prompts::short_reply;
@@ -387,15 +386,14 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     try{store_.record_agent_worker_model_response(claim,actual,assistant).get();}catch(...){throw AgentWorkerModelOutcomeUnrecorded("Actual worker model response could not be recorded");}
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
-        length_pending_=recover_incomplete_reply(response,incomplete_replies_,saw_tool_turn_);
+        length_pending_=recover_incomplete_reply(response,incomplete_replies_);
+        inspection_review_pending_=inspection_review_.observe(request,response);
         if(reviewing){
             source_reviewed_=true;
             if(!length_pending_)pending_source_review_.clear();
-        }else if(!source_reviewed_ && !length_pending_){
+        }else if(!source_reviewed_ && !length_pending_ && !inspection_review_pending_){
             pending_source_review_=expanded_source_review(request,response);
         }
-        announcement_pending_=length_pending_&&inspection_announcement(response);
-        if(response.finish_reason=="tool_calls"&&!response.tool_calls.empty())saw_tool_turn_=true;
     }
     if(policy_.request_context&&!request.canonical_window&&!request.recovery_read)
     {
