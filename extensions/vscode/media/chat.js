@@ -456,9 +456,26 @@ let renameCapability=false,forkCapability=false,deleteCapability=false,deletePen
 const forkButtons=new Set();
 let currentWorkspaceRoot;
 let accessState,accessAvailable=false,accessPending=false,streamHasTools=false;
-function refreshAccess(){const control=byId('access-mode');control.hidden=!accessAvailable;control.disabled=!accessAvailable||accessPending;control.value=accessState?.mode||'default';control.classList.toggle('full-access',accessState?.mode==='full');const note=byId('file-mode');if(accessAvailable){note.hidden=false;note.textContent=accessState?.mode==='full'?' · Full access':' · Default permissions';}}
+function refreshAccess(){
+  const control=byId('access-mode'),note=byId('file-mode');
+  const awaitingState=!!renderedSession&&!accessState;
+  control.hidden=!accessAvailable||awaitingState;
+  control.disabled=control.hidden||accessPending;
+  control.value=accessState?.mode||'default';
+  control.classList.toggle('full-access',accessState?.mode==='full');
+  if(accessAvailable){
+    note.hidden=awaitingState;
+    note.textContent=awaitingState?'':accessState?.mode==='full'?' · Full access':' · Default permissions';
+  }
+}
 function progress(label){const view=byId('turn-progress');view.hidden=!activeRun;if(label)byId('turn-progress-text').textContent=cancellingRun?'Cancelling…':label;}
-byId('access-mode').onchange=()=>{const mode=byId('access-mode').value;accessPending=true;refreshAccess();api.postMessage({type:'access-change',session:byId('sessions').selectedOptions[0]?.dataset.sessionId||'',mode,revision:accessState?.revision||0,workspace:accessState?.workspace_id});};
+byId('access-mode').onchange=()=>{
+  const control=byId('access-mode'),session=byId('sessions').selectedOptions[0]?.dataset.sessionId;
+  if(control.disabled||session!==accessState?.session_id){refreshAccess();return;}
+  const mode=control.value;
+  accessPending=true;refreshAccess();
+  api.postMessage({type:'access-change',session:session||'',mode,revision:accessState?.revision||0,workspace:accessState?.workspace_id});
+};
 const operationSections=new Map();
 const operationRows=new Map();
 const a2aTaskInspections=new Map();
@@ -4251,6 +4268,9 @@ function switchDraft(session,workspace,empty=false){
     commandMenu.close();resizePrompt();
   }else if(pendingSend)pendingSend.key=next;
   draftKey=next;renderedSession=session;renderedWorkspace=workspace;
+  // A picker change updates selectedOptions before the sessions reply arrives.
+  // Retire the previous acknowledgement at the same time as its draft.
+  accessState=undefined;accessPending=false;refreshAccess();
   restoreReloadDraft?.(next);
   refreshSendControl();
 }
@@ -5343,7 +5363,7 @@ window.addEventListener('message',event=>{
   if(m.type==='submission-disconnected'&&pendingSelection)pendingSelection.failed=true;
   if(m.type==='workspace-clear'){forkIds.clear();updateForkContext();syncStopControl();clearInboxClaims();clearCompletedActions();pendingSelection=undefined;failedPrompts.clear();cancelledPrompts.clear();resetFailure();drafts.clear();checkReceipt=undefined;rejectedDraft=false;draftKey=renderedSession=renderedWorkspace=attachmentRevision=undefined;submissionNotice.hidden=true;resetTurn();activeRun=false;progress();historySignature=undefined;renderSessionMetrics([]);}
   if(m.type==='workspace'){const root=byId('workspace-root');if(root&&typeof m.root==='string'&&m.root.length<=32760&&Array.isArray(m.roots)){currentWorkspaceRoot=m.root;root.textContent='Backend root: '+m.root+(m.roots.length>1?' · active root from '+m.roots.length+' workspace folders':'')+(m.backendChangePending===true?' · Backend changes pending; using saved backend':'');root.hidden=false;}}
-  else if(m.type==='workspace-clear'){stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
+  else if(m.type==='workspace-clear'){accessState=undefined;accessPending=accessAvailable=false;refreshAccess();stopPending();pendingSend=undefined;++draftRevision;refreshSendControl();modelRequestFacts.clear();currentWorkspaceRoot=undefined;promptFiles=[];showPromptFiles();clearAgentSelection();operations([]);const root=byId('workspace-root');if(root){root.textContent='';root.hidden=true;}const mode=byId('file-mode');if(mode){mode.textContent='';mode.hidden=true;}byId('prompt').value='';resizePrompt();}
   else if(m.type==='prompt-files'){if(Array.isArray(m.files)&&m.files.length<=32&&m.files.every(file=>file&&typeof file.path==='string'&&typeof file.folder_id==='string')){updatePromptFiles(m.files,m.revision);}}
   else if(m.type==='graphs'){const select=byId('workflow');select.replaceChildren();const single=node('option','Agent (default)');single.value='';select.append(single);for(const graph of m.graphs){const option=node('option',graph.id+' · '+graph.node_count+' nodes'+(graph.executable?'':' · unavailable'));option.value=graph.id;option.disabled=!graph.executable;option.dataset.executable=graph.executable?'true':'';option.selected=graph.id===m.selected;select.append(option);}if(!m.selected)select.value='';workflowExecutable=!!m.graphs.find(g=>g.id===m.selected&&g.executable);byId('workflow-picker').hidden=!m.graphs.length;refreshSendControl();}
   else if(m.type==='graph-clear')clearGraph();
@@ -5364,7 +5384,8 @@ window.addEventListener('message',event=>{
   else if(m.type==='graph-event')graphEvent(m);
   else if(m.type==='access-state'){
     const value=m.snapshot,session=byId('sessions').selectedOptions[0]?.dataset.sessionId;
-    if(!value||value.session_id!==session||!['default','full'].includes(value.mode)||!Number.isSafeInteger(value.revision)||value.revision<0||typeof value.workspace_id!=='string'||!value.workspace_id)return;
+    if(!accessAvailable||!value||value.session_id!==session||session!==renderedSession||!['default','full'].includes(value.mode)||!Number.isSafeInteger(value.revision)||value.revision<0||typeof value.workspace_id!=='string'||!value.workspace_id)return;
+    if(accessState&&value.revision<accessState.revision)return;
     accessState=value;accessPending=false;refreshAccess();
   }
   else if(m.type==='access-error'){accessPending=false;refreshAccess();byId('status').textContent=m.text||'Could not change permissions.';}
@@ -5379,7 +5400,7 @@ window.addEventListener('message',event=>{
     forkIds.clear();
     for(const item of m.sessions)if(item.parent_id&&item.fork?.session_id===item.parent_id)forkIds.add(item.id);
     updateForkContext(m.selected);
-    switchDraft(m.selected,m.workspace_id,m.sessions.length===0);const priorSession=byId('sessions').selectedOptions[0]?.dataset.sessionId;byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
+    switchDraft(m.selected,m.workspace_id,m.sessions.length===0);byId('sessions').replaceChildren();if(!m.sessions.length)byId('sessions').append(node('option','No sessions yet'));
     const titles=new Map(),prefixes=new Map();
     if(byId('editor-metrics'))for(const session of m.sessions){
       const prefix=session.id.slice(0,8);
@@ -5393,7 +5414,7 @@ window.addEventListener('message',event=>{
       if(session.title==='CLI session')option.textContent+=' · '+tag;
       else option.title=session.title+' · '+session.id;
     }
-    option.value=session.id;option.dataset.sessionId=session.id;option.dataset.sessionTitle=session.title;option.dataset.sessionActive=session.active?'true':'false';if(!option.title)option.title=session.active?'A run is active in this conversation':session.title;option.selected=session.id===m.selected;byId('sessions').append(option);}if(priorSession!==m.selected){accessState=undefined;accessPending=false;refreshAccess();}if(accessAvailable&&m.selected)api.postMessage({type:'access-load',session:m.selected});forkPending=false;deletePending=false;refreshRename();refreshForkControls();refreshDeleteControls();}
+    option.value=session.id;option.dataset.sessionId=session.id;option.dataset.sessionTitle=session.title;option.dataset.sessionActive=session.active?'true':'false';if(!option.title)option.title=session.active?'A run is active in this conversation':session.title;option.selected=session.id===m.selected;byId('sessions').append(option);}if(accessAvailable&&m.selected)api.postMessage({type:'access-load',session:m.selected});forkPending=false;deletePending=false;refreshRename();refreshForkControls();refreshDeleteControls();}
   else if(m.type==='session-exported'){if(!m.archive||m.archive.format!=='xmind.session'){byId('status').textContent='The backend returned an invalid session archive.';return;}const blob=new Blob([JSON.stringify(m.archive,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),link=node('a');link.href=url;link.download='xmind-session-'+byId('sessions').value+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),0);byId('status').textContent='Conversation archive downloaded.';}
   else if(m.type==='session-imported'){byId('status').textContent='Imported conversation · '+m.title;}
   else if(m.type==='session-transfer-error'){byId('status').textContent='Session transfer failed · '+m.text;}

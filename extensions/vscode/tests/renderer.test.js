@@ -94,6 +94,28 @@ test('saved model receipt imitations stay distinct from runtime results',()=>{
   assert.equal(doc.querySelector('.model-receipt'),null);
  }finally{r.dom.window.close();}
 });
+test('picker immediately retires permissions before the new session catalogue arrives',()=>{
+ const r=renderer(),doc=r.dom.window.document;try{
+  const control=doc.getElementById('access-mode'),sessions=doc.getElementById('sessions');
+  const catalogue={type:'sessions',sessions:[{id:'one',title:'One'},{id:'two',title:'Two'}],workspace_id:'workspace'};
+  const access=(session_id,revision,mode)=>r.send({type:'access-state',snapshot:{session_id,workspace_id:'workspace',revision,mode}});
+  r.send({type:'capabilities',execution:true,sessionAccessModes:true,models:[]});
+  r.send({...catalogue,selected:'one'});access('one',3,'full');
+  assert.equal(control.value,'full');
+  sessions.value='two';sessions.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(control.hidden,true);assert.equal(control.disabled,true);
+  assert.equal(control.classList.contains('full-access'),false);
+  assert.equal(doc.getElementById('file-mode').textContent,'');
+  control.value='full';control.dispatchEvent(new r.dom.window.Event('change'));
+  assert.equal(r.posted.some(item=>item.type==='access-change'),false);
+  access('one',4,'full');r.send({...catalogue,selected:'two'});
+  assert.equal(control.hidden,true);assert.equal(control.disabled,true);
+  access('two',2,'default');access('two',1,'full');
+  assert.equal(control.hidden,false);assert.equal(control.disabled,false);assert.equal(control.value,'default');
+  access('two',3,'full');r.send({type:'workspace-clear'});access('two',4,'full');
+  assert.equal(control.hidden,true);assert.equal(control.disabled,true);assert.equal(control.value,'default');
+ }finally{r.dom.window.close();}
+});
 test('composer full access uses acknowledged native state and resets between conversations',()=>{
  const r=renderer(),doc=r.dom.window.document;try{
   r.send({type:'capabilities',execution:true,sessionAccessModes:true,models:[]});r.send({type:'sessions',sessions:[{id:'one',title:'One'}],selected:'one'});assert.equal(r.posted.at(-1).type,'access-load');

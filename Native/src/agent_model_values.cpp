@@ -1363,23 +1363,32 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
     std::size_t rounds=0,commands=0,reads=0,duplicates=0;
     std::set<std::string> recent;
     std::size_t scans=0;
-    std::set<std::string> replies;
+    // Match a scan to its own result. A new directory, a refined query or
+    // changed results are not evidence of a loop merely because three
+    // inspections ran in sequence. Views refer to this immutable transcript.
+    std::map<std::string,std::string_view> replies;
+    std::set<std::pair<std::string,std::string_view>> seen_scans;
+    bool repeated_scan=false;
     for(auto i=request.messages.rbegin();i!=request.messages.rend();++i){
         if(i->provider_items_json!="[]"||!i->refusal.empty())return false;
         if(i->role==MessageRole::tool){
-            if(!replies.insert(i->tool_call_id).second)return false;
+            if(!replies.emplace(i->tool_call_id,i->content).second)return false;
             continue;
         }
         if(i->role!=MessageRole::assistant||i->tool_calls.empty()||replies.size()!=i->tool_calls.size())return false;
         bool command=false,scan_only=true;
         for(const auto& call:i->tool_calls){
-            if(!replies.erase(call.id))return false;
+            const auto reply=replies.extract(call.id);
+            if(reply.empty())return false;
             if(call.name=="run_process"){
                 command=true;
                 scan_only=false;
             }else if(call.name=="read_file"||discovery(call.name)){
                 scan_only&=discovery(call.name);
                 ++reads;
+                if(discovery(call.name)&&call.arguments_json.size()<=2048&&reply.mapped().size()<=65536&&
+                   !seen_scans.emplace(call.name+" "+call.arguments_json,reply.mapped()).second)
+                    repeated_scan=true;
                 if(call.arguments_json.size()<=2048&&call.arguments_json!="{}"&&
                    !recent.insert(call.name+" "+call.arguments_json).second)++duplicates;
             }else return false;
@@ -1402,7 +1411,7 @@ bool pause_repeated_discovery(ModelRequest& request,std::size_t inspection_round
             same_search=data.is_object()&&!data.contains("error")&&data.contains("matches")&&
                         data.at("matches").is_array()&&!data.at("matches").empty();
         }
-        if(same_search||mixed||(repeated&&rounds==3&&!commands)||scans==3){
+        if(same_search||mixed||(repeated&&rounds==3&&!commands)||(rounds==scans&&scans>=3&&repeated_scan)){
             if(!std::erase_if(request.tools,[&](const auto& t){return discovery(t.name)||(repeated&&t.name=="read_file");}))return false;
             const std::string note=repeated?
                 session_prompts::repeated_inspections:

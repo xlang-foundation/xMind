@@ -470,6 +470,27 @@ void contract(){
         auto scanning=history;
         scanning.tools={{"read_file","read","{}"},{"search_files","search","{}"},{"run_process","execute","{}"}};
         {
+            ModelRequest exploring;
+            exploring.tools=scanning.tools;
+            exploring.tools.push_back({"list_files","list","{}"});
+            exploring.messages={{MessageRole::user,"inspect"}};
+            const auto scan=[&](std::string id,std::string name,std::string args,std::string result){
+                exploring.messages.push_back({MessageRole::assistant,"",{{id,name,args}}});
+                exploring.messages.push_back({MessageRole::tool,result,{},id});
+            };
+            scan("first","search_files",R"({"query":"alpha"})",R"({"matches":[]})");
+            scan("second","search_files",R"({"query":"beta"})",R"({"matches":[]})");
+            scan("third","list_files",R"({"path":"lib"})",R"({"entries":[{"name":"sub"}]})");
+            require(!pause_repeated_discovery(exploring)&&exploring.tools.size()==4,
+                    "Two search misses and a directory listing must allow further navigation");
+            scan("fourth","list_files",R"({"path":"lib/sub"})",R"({"entries":[]})");
+            scan("fifth","search_files",R"({"query":"alpha"})",R"({"matches":[{"path":"src","line":1}]})");
+            require(!pause_repeated_discovery(exploring),"Changed results are progress across a longer chain");
+            scan("sixth","search_files",R"({"query":"beta"})",R"({"matches":[]})");
+            require(pause_repeated_discovery(exploring)&&exploring.tools.size()==2,
+                    "An identical action and result still break an interleaved scan loop");
+        }
+        {
             ModelRequest duplicate;
             duplicate.tools=scanning.tools;
             duplicate.messages={{MessageRole::user,"inspect"}};
