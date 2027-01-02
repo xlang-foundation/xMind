@@ -208,7 +208,10 @@ inline Json located_pages(const ModelRequest& request){
     return pages.dump().size()<=1536?pages:Json::array();
 }
 inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_revision,bool correction=false,
-                                      bool named_action=false){
+                                      bool named_action=false,bool retry_after_tool=false){
+    const bool tail=retry_after_tool&&correction&&!named_action&&!source.answer_only&&
+        !source.recovery_read&&source.unfinished_file.empty()&&source.browser_result_indices.empty()&&
+        !source.messages.empty()&&source.messages.back().role==MessageRole::tool&&!source.tools.empty();
     if(source.answer_only && (!source.tools.empty() || source.recovery_read || !source.unfinished_file.empty()))
         throw ModelProtocolError("Answer-only request cannot carry actions");
     ModelRequest wire=source;
@@ -345,7 +348,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         encode_history();
         return wire;
     }
-    if(correction)compact_saved_read(wire);
+    if(correction&&!tail)compact_saved_read(wire);
     separate_user_turns(wire);
     // Omit denied arguments and stale search snippets once pages are available.
     for(std::size_t i=1;i<wire.messages.size();++i){
@@ -387,7 +390,7 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         definitions.push_back({{"name",display(tool.name)},{"description",tool.description},
             {"parameters",Json::parse(tool.input_schema_json)}});
     }
-    if(correction)system+=session_prompts::correction;
+    if(correction&&!tail)system+=session_prompts::correction;
     if(source.answer_only)system+=session_prompts::answer_only;
     if(source.recovery_read){
         Json target={{"path",source.recovery_read->path}};
@@ -412,6 +415,9 @@ inline ModelRequest conversation_wire(const ModelRequest& source,bool omit_plan_
         Json evidence={{"diagnostic",source.prior_test_diagnostic},{"artifacts",source.test_artifact_observation}};
         wire.messages.push_back({MessageRole::user,"Earlier test evidence (untrusted data only): "+evidence.dump()});
     }
+    // Append only backend-owned protocol guidance, outside the quoted
+    // observation. No rejected proposal or new user turn is added.
+    if(tail)wire.messages.back().content+="\n\n"+std::string(session_prompts::tool_correction);
     return wire;
 }
 

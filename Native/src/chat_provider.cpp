@@ -54,7 +54,8 @@ ModelCompletion cantorserve::detail::exchange(const ChatProviderConfig& config,c
         !request.answer_only&&!request.recovery_read&&request.unfinished_file.empty()&&
         request.browser_result_indices.empty()&&!request.tools.empty()&&shared_browser_alias(request).empty();
     if(text_mode){
-        wire=conversation_wire(request,config.omit_plan_revision,mode==Exchange::text_document,named_action);
+        wire=conversation_wire(request,config.omit_plan_revision,mode==Exchange::text_document,named_action,
+                               config.retry_after_tool);
     }
     const auto body=config.chat_dialect==ChatDialect::deepseek?serialize_deepseek_request(config,request):
         config.chat_dialect==ChatDialect::mistral?serialize_mistral_request(config,request):serialize_chat_request(config,wire ? *wire : request);

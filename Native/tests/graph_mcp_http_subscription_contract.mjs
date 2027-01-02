@@ -84,5 +84,8 @@ try{
   console.log('Native graph HTTP MCP subscription contract passed: unexpected listener completion invalidates the pinned alias, retires any approved-but-undispatched operation, and closes the listener before the graph child fails. No peer tool effect is sent.');
 }finally{
   await stop();peer.closeAllConnections();await new Promise(resolve=>peer.close(resolve));
-  assert.equal(dirname(resolve(root)),resolve(tmpdir()));assert.ok(basename(root).startsWith('xmind-graph-http-subscription-'));await rm(root,{recursive:true,force:true});
+  assert.equal(dirname(resolve(root)),resolve(tmpdir()));
+  assert.ok(basename(root).startsWith('xmind-graph-http-subscription-'));
+  // Windows may briefly retain the SQLite shared-memory file after exit.
+  await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
 }

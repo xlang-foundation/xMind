@@ -517,6 +517,8 @@ public:
         }
         if(mode=="progress"){
             require(config.document_after_empty_stream==(turn==2||turn==4),"Retry format leaked between steps");
+            const bool coding=std::any_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="run_process";});
+            require(config.retry_after_tool==(turn==4&&coding),"Only correct after a recorded tool result");
             if(turn==2)return {"","","tool_calls","{}",{{"progress-write","create_file",R"({"path":"progress.txt","content":"once"})"}},"[]"};
             if(turn>=3){
                 require(request.messages.back().role==MessageRole::tool&&request.messages.back().tool_call_id=="progress-write",

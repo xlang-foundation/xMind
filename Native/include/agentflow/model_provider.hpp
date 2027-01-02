@@ -89,6 +89,9 @@ struct ChatProviderConfig {
     bool complete_verification_reply=false;
     // Per-attempt wire projection only, never persisted in provider settings.
     bool retry_named_action=false;
+    // Native text adapter only. Place a format clarification after a tool
+    // receipt so the original system prompt and conversation stay reusable.
+    bool retry_after_tool=false;
     std::optional<std::uint32_t> max_input_tokens() const {
         if(wire!=ProviderWire::chat_completions)return std::nullopt;
         const auto limit=model_input_limits.find(model);

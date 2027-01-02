@@ -100,10 +100,14 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     pending_correction_=Correction::none;
     const bool upstream_retry=correction==Correction::upstream_timeout;
     selected.document_after_empty_stream=correction!=Correction::none&&!upstream_retry;
+    selected.retry_after_tool=correction==Correction::invalid_action&&!request.answer_only&&
+        !request.recovery_read&&request.unfinished_file.empty()&&request.browser_result_indices.empty()&&
+        !request.messages.empty()&&request.messages.back().role==MessageRole::tool&&
+        std::any_of(request.tools.begin(),request.tools.end(),[](const auto& t){return t.name=="run_process";});
     selected.omit_plan_revision=policy_.project_plan_revision&&!request.recovery_read&&
         !store_.dynamic_plan_for_owner(lease_.owner_run_id).get();
     auto projected=after_empty_plan_inspection(selected,request);
-    if(selected.document_after_empty_stream){
+    if(selected.document_after_empty_stream&&!selected.retry_after_tool){
         if(!projected)projected=request;
         std::string hint=correction==Correction::empty?session_prompts::empty:session_prompts::invalid_action;
         selected.retry_named_action=correction==Correction::trailing_action;
@@ -113,7 +117,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             projected->messages.front().content+="\n"+hint;
         else projected->messages.insert(projected->messages.begin(),ModelMessage{MessageRole::system,hint});
     }
-    const bool prior_projection=static_cast<bool>(projected);
+    const bool prior_projection=static_cast<bool>(projected)||selected.retry_after_tool;
     if(length_pending_||upstream_retry){
         length_pending_=false;
         if(!projected)projected=request;
@@ -151,7 +155,7 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
             candidate.messages.front().content+=session_prompts::discovery;
         }
         const auto window=selected.max_input_tokens();
-        if(!correcting_action&&!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
+        if((!correcting_action||selected.retry_after_tool)&&!discovery_paused&&selected.tools==Capability::supported&&window&&*window>=16384&&*window<=32768)
             findings=offer_inspection_findings(candidate);
         if(discovery_paused||findings)projected=std::move(candidate);
     }
@@ -188,7 +192,10 @@ ModelCompletion AgentWorkerModelHost::complete(const std::string& attempt,const 
     const ModelRequest& offered=projected?*projected:request;
     selected.complete_verification_reply=policy_.request_context&&prefer_complete_verification_reply(selected,offered);
     const bool complete_reply=selected.document_after_empty_stream||selected.complete_verification_reply;
-    const auto bytes=request_bytes(selected,offered);AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(complete_reply?"document:"+bytes:bytes)};check();store_.claim_agent_worker_model(claim).get();
+    const auto bytes=request_bytes(selected,offered);
+    const auto binding=selected.retry_after_tool?"tool-correction:"+bytes:complete_reply?"document:"+bytes:bytes;
+    AgentWorkerModelClaimSpec claim{lease_.generation,lease_.root_run_id,lease_.owner_run_id,attempt,context_digest(binding)};
+    check();store_.claim_agent_worker_model(claim).get();
     ModelCompletion response;const auto started=std::chrono::steady_clock::now();std::optional<std::int64_t> first_token;
     std::optional<bool> independent_request_deadline;
     bool visible_output=false;

@@ -147,6 +147,23 @@ int main(int argc,char** argv) {
             r.messages.push_back({MessageRole::tool,"new",{},"fresh"});
             {
                 auto task=r;
+                task.tools={{"read_file","Read","{}"},{"run_process","Process","{}"}};
+                const auto first=cantorserve::conversation_wire(task,false);
+                const auto retry=cantorserve::conversation_wire(task,false,true,false,true);
+                require(first.messages.size()==retry.messages.size(),"Correction must not add a user turn");
+                for(std::size_t i=0;i+1<first.messages.size();++i)
+                    require(first.messages[i].role==retry.messages[i].role&&
+                            first.messages[i].content==retry.messages[i].content,
+                            "Correction changed the reusable prefix");
+                require(retry.messages.back().content.starts_with(first.messages.back().content)&&
+                        retry.messages.back().content.find("xMind format correction")!=std::string::npos&&
+                        retry.messages.back().role==first.messages.back().role,
+                        "Append a fixed protocol reminder after, never inside, the quoted result");
+                require(cantorserve::conversation_wire(task,false,false,false,true).messages.back().content==
+                        first.messages.back().content,"No reminder on a regular request");
+            }
+            {
+                auto task=r;
                 task.tools={{"apply_patch","patch","{}"}};
                 const std::string raw="*** Begin Patch\r\n*** Add File: private.txt\r\n+private\r\n*** End Patch\r\n";
                 cantorserve::PublicText display(false);

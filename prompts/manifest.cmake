@@ -67,6 +67,7 @@ set(xmind_prompt_files
     recovery/announcement
     recovery/discovery
     recovery/bare_patch
+    recovery/tool_correction
     recovery/located_matches
     recovery/invalid_action
     recovery/trailing_action
